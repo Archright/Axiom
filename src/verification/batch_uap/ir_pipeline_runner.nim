@@ -20,67 +20,26 @@
 
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
-import std/[strutils, tables, sets, math, options, algorithm, sequtils, os]
-import core/axiom_pragmas
-import core/lean_lsp_types
-import core/trusted/axiom_ir
-import core/trusted/symbol_table_types
-import core/trusted/evidence_capture
-import core/trusted/specification_artifact
-import core/trusted/evidence_calculus
-import core/trusted/claim_authority
-import core/trusted/assurance_profile
-import core/trusted/semantic_profile
-import core/trusted/binding_inventory
-import core/trusted/ir_to_smt
+import core/[axiom_pragmas, lean_lsp_types, trusted/axiom_ir, trusted/symbol_table_types, trusted/specification_artifact, trusted/evidence_calculus, trusted/claim_authority, trusted/assurance_profile, trusted/semantic_profile, trusted/binding_inventory, trusted/ir_to_smt, trusted/semantic_fact_types, trusted/private/chc_build_result, trusted/private/chc_types, trusted/private/loop_transition_lowering, trusted/private/obligation_smt_lowering, proof/proof_budget, logic/smt_logic, trusted/ir_to_lean, trusted/contract_synthesis, orchestrator/orchestrator_request_types, sorter/sorter_core_index_base, results, deterministic_cas_key, utils/repo_root, crypto/hash_kernel, parsers/safe_parsers, trusted/candidate_evidence, trusted/verification_model_types, trusted/solver_invocation]
+import verification/[obligation/canonical_obligation_generator, obligation/obligation_ir, obligation/obligation_types, obligation/canonical_verification, obligation/kernel_acceptance_authority, cross_validation, solver/provers, ax_classify, admissibility, obligation/candidate_eligibility, solver_adapter]
+import infrastructure/[logging_facade, external_ir_materializer, evidence_artifact_io]
 import core/trusted/private/ir_loop_to_horn
-import verification/obligation/canonical_obligation_generator
-import verification/obligation/obligation_ir  ## P3: ObligationGenerationResultKind type
-import verification/obligation/obligation_types  ## P3: ObligationSkipReason
-import verification/obligation/canonical_verification  ## S1-A: executeCanonicalVerification
-import verification/obligation/kernel_acceptance_authority  ## CanonicalLeanEvidence
-import verification/obligation/semantic_environment  ## WP4-j.2 Phase C+D: semantic facts
-import core/trusted/semantic_fact_types
-import core/trusted/private/chc_build_result
-import core/trusted/private/chc_types
-import core/trusted/private/loop_transition_lowering
-import core/trusted/private/obligation_smt_lowering
-import core/proof/proof_budget
+import core/trusted/evidence_capture
+import core/trusted/ir_inline_pass
+import core/trusted/backend_capability
+import core/telemetry/complexity
+import verification/evidence_validator
+import verification/obligation/semantic_environment
+import verification/obligation/canonical_outcome
+import verification/obligation/verification_result_interpreter
+import verification/ax_tautology
+import verification/ax_implication
+import verification/counterexample_validator
 import core/trusted/verification_result_types as vrt except SolverStatus
 import core/types/solver_types as coreSolverTypes
-import core/logic/smt_logic
-import core/trusted/ir_to_lean
-import core/trusted/contract_synthesis
-import core/trusted/ir_inline_pass  # inlineSmallFunctions — pre-SMT inlining
-import core/orchestrator/orchestrator_request_types
-import core/sorter/sorter_core_index_base
-import verification/cross_validation
-import core/results
-import verification/solver/provers
+import std/[strutils, tables, sets, math, options, algorithm, sequtils, os]
 import sieve/trivial_lean_router
-import infrastructure/logging_facade
-import infrastructure/external_ir_materializer
-import infrastructure/evidence_artifact_io
-import core/deterministic_cas_key
-import core/utils/repo_root
 import engine/proof_certificate  ## AGENT-C: ProofCertificate ADT
-import verification/obligation/canonical_outcome  ## P5: outcome contract invariant
-import verification/obligation/verification_result_interpreter  ## P3: SemanticOutcome
-import core/telemetry/complexity
-import core/crypto/hash_kernel
-import core/parsers/safe_parsers
-import verification/ax_tautology
-import verification/ax_classify
-import verification/ax_implication
-import verification/admissibility
-import verification/obligation/candidate_eligibility
-import core/trusted/candidate_evidence
-import core/trusted/backend_capability
-import core/trusted/verification_model_types
-import verification/evidence_validator
-import verification/solver_adapter
-import core/trusted/solver_invocation
-import verification/counterexample_validator
 
 type
   ## Backend that actually executed, per C13.
@@ -607,6 +566,872 @@ func captureMatchesEntry(ve: ValidatedIrEntry): bool {.raises: [].}
 func resolvedCompletenessEvidence(ve: ValidatedIrEntry;
     funcDef: IRFuncDef): CompletenessEvidence {.raises: [].}
 
+type
+  PipelineStop = object
+    stopped: bool
+    result: IrPipelineResult
+
+  IrPipelineLoweringState = object
+    smtScript: string
+    obligationExec: ObligationExecutionRecord
+    goldenOblId: string
+    goldenOblDerivationRule: string
+    goldenOblLowered: bool
+
+func wrapStop(res: IrPipelineResult): PipelineStop {.raises: [].} =
+  PipelineStop(stopped: true, result: res)
+
+func obligationPrecheckOutcome(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; ogr: ObligationGenerationResult): PipelineStop {.raises: [].} =
+  case ogr.kind
+  of ogrNoApplicableObligation:
+    # Proven absence of obligations - distinct from "not encodable".
+    # Reuse vsNoObligation (existing enum) with a new reason string
+    # so downstream telemetry can distinguish "no obligation exists"
+    # from "obligation exists but backend cannot encode it".
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name, modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: vrt.deriveVerdict(vsNoObligation, rkNoObligation, tkCompleted, smNone, pkNone, psUnbounded),
+      provenance: vpNone,
+      success: true, skipped: true,
+      crossValidation: CrossValidationResult(consistent: false),
+      complexity: fnComplexity,
+      backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
+      fallbackOccurred: false, fallbackReason: "",
+      requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
+      obligationVerdict: ObligationVerdictInfo(
+        kind: ogrNoApplicableObligation,
+        reason: "semanticNoApplicable",
+        obligationCount: 0)))
+  of ogrUnsupported:
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name, modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: vrt.makeInconclusive(rkObligationUnsupported),
+      provenance: vpNone,
+      success: false, skipped: false,
+      crossValidation: CrossValidationResult(consistent: false),
+      complexity: fnComplexity,
+      backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
+      fallbackOccurred: false, fallbackReason: "",
+      requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
+      obligationVerdict: ObligationVerdictInfo(
+        kind: ogrUnsupported,
+        reason: $ogr.unsupportedReason,
+        obligationCount: 0)))
+  of ogrIllFormed:
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name, modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: vrt.makeInconclusive(rkObligationIllFormed),
+      provenance: vpNone,
+      success: false, skipped: false,
+      crossValidation: CrossValidationResult(consistent: false),
+      complexity: fnComplexity,
+      backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
+      fallbackOccurred: false, fallbackReason: "",
+      requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
+      obligationVerdict: ObligationVerdictInfo(
+        kind: ogrIllFormed,
+        reason: $ogr.illFormedReason,
+        obligationCount: 0)))
+  of ogrGenerated:
+    PipelineStop(stopped: false)
+
+proc runCanonicalGeneratedPath(ve: ValidatedIrEntry; funcDef: IRFuncDef;
+    ogr: ObligationGenerationResult; fnComplexity: float;
+    generatedCount: int; subjectRepoRoot: string): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let entry = ve.entry
+  let canonicalResult = executeCanonicalVerification(
+    funcDef, entry.sourcePath, entry.name, entry.sourceContent,
+    subjectRepoRoot = subjectRepoRoot,
+    # sec. 2.1a completeness anchor: the materializer saves the CompletenessEvidence
+    # artifact against the PRE-synthesis funcDef (ve.funcDef - value-copied, the
+    # synthesizeContracts mutation at :439 touches only `funcDef`), while the
+    # canonical path sees the post-synthesis one. Same deterministic two-anchor
+    # evidence search the runner performs at :982-997 - never AST re-interpretation.
+    preSynthesisIrDigest = computeDeterministicCasKey(serializeIRFuncDef(ve.funcDef)),
+    parseBound = ve.parseBound
+  )
+  if canonicalResult.success:
+    # Genuine Lean kernel acceptance. Dual evidence is claimed ONLY when
+    # the Z3 leg actually ran in THIS execution on the SAME proposition
+    # the Lean theorem states: `okContractPost`. `obligations[0]` is the
+    # division-safety guard (kind ordinal order), so lowering it here
+    # would bind the certificate to a different proposition - theater,
+    # not dual verification. An absent/refused/non-unsat Z3 leg leaves
+    # the honest Lean-only result untouched (fail-closed).
+    var dualSmtScript = ""
+    var dualZ3Sat = false
+    var dualDetail = "no okContractPost obligation"
+    if ogr.kind == ogrGenerated:
+      let dualSmtLogic = classifySmtLogic(funcDef)
+      let completeness = resolvedCompletenessEvidence(ve, funcDef)
+      if not completeness.translationLossFree or
+          not completeness.bindingUniverseComplete:
+        dualDetail = "completeness evidence not measured for this subject"
+      else:
+        # DEBT#585: the dual SMT leg proves the SAME recorded obligation as
+        # the Lean theorem - its assumptions asserted, its conclusion
+        # negated - not a conjunction of unrelated postconditions. The
+        # classic SMT emitter is run over a single-obligation view of the
+        # funcDef so the query bytes and the selected proposition agree.
+        # `includeOverflowDefines=false` is deliberate: the Lean theorem is
+        # over Int and states no BV no-overflow goal. Conjoining one would
+        # make the Z3 query a strictly stronger proposition than the KAA
+        # proved (measured: the i+1 goal is SAT at i=2^63-1), so dual
+        # evidence would be claimed for a proposition Lean never accepted.
+        let selectionRes = selectRecordedObligation(funcDef, ogr.obligations.value)
+        if selectionRes.isErr:
+          dualDetail = "no single recorded obligation: " & selectionRes.error
+        else:
+          var dualFuncDef = funcDef
+          dualFuncDef.postConditions = @[selectionRes.get().obligation.proposition]
+          dualFuncDef.leanPostConditions = @[]
+          let dualScript = irToSmtScript(dualFuncDef,
+            includeOverflowDefines = false, logic = dualSmtLogic)
+          if dualScript.len == 0:
+            dualDetail = "classic SMT emitter refused the contract"
+          else:
+            var ceDigest, tpDigest: string
+            let outcome = runZ3CheckViaIR(dualScript,
+              phase = spBmc, canonicalEnvelopeDigest = ceDigest,
+              transportPayloadDigest = tpDigest)
+            if outcome.status == sosUnsat:
+              dualSmtScript = dualScript
+              dualZ3Sat = true
+              dualDetail = "z3 unsat"
+            else:
+              dualDetail = "z3 " & $outcome.status
+    if not dualZ3Sat:
+      logWarn("ir_pipeline_runner", "[dual-declined] " & entry.name &
+        " \u{2014} " & dualDetail & " (Lean KAA remains lean-only)")
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      smtScript: dualSmtScript,
+      leanSource: canonicalResult.leanSourceHash,
+      crossValidation: CrossValidationResult(consistent: false),
+      z3Sat: dualZ3Sat,
+      verification: vrt.deriveVerdict(vsProved, rkNone, tkCompleted,
+        (if dualZ3Sat: smBMC else: smNone),
+        (if dualZ3Sat: pkDual else: pkLean), psBounded),
+      provenance: (if dualZ3Sat: vpDual else: vpTypeLevelEncoding),
+      success: true,
+      skipped: false,
+      complexity: fnComplexity,
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      obligationVerdict: ObligationVerdictInfo(
+        kind: ogrGenerated,
+        reason: "canonicalVerified",
+        obligationCount: generatedCount),
+      verifiedClaim: some(deriveKernelClaim(funcDef)),
+      evidence: canonicalResult.canonicalEvidence))
+  # sec. 0.9 (no silent discard): the canonical path DECLINED for this funcDef.
+  # The declined result carries the exact refusal point (sealError - the
+  # sec. 2.1a binding component that was unmeasurable - or the kernel-check
+  # outcome). Dropping it here would leave the failure cause unattributable
+  # while the pipeline silently falls through to BMC, so the decline and its
+  # reason are surfaced before the fall-through (DEBT#465 attribution
+  # addendum: the canonical-I6 pre-kernel decline was previously discarded
+  # with no kernel-check dump or log record).
+  var decline = "[canonical-declined] " & entry.name & " \u{2014} evidence=" &
+    canonicalResult.evidence
+  if canonicalResult.sealError.len > 0:
+    decline.add(" sealError=" & canonicalResult.sealError)
+  logWarn("ir_pipeline_runner", decline)
+  PipelineStop(stopped: false)
+
+proc maybeBmcSkip(ve: ValidatedIrEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let entry = ve.entry
+  if ve.entry.bmcSkippable:
+    logInfo("ir_pipeline_runner",
+      "[runIrPipeline] BMC skip: " & entry.name &
+      " \u{2014} retType=" & $funcDef.retType.kind &
+      " (float/string not representable in QF_BV)")
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: vrt.makeInconclusive(vrt.rkNoProperty),
+      provenance: vpBmcSkipped,
+      success: true,
+      skipped: true,
+      crossValidation: CrossValidationResult(consistent: false),
+      complexity: fnComplexity,
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      obligationVerdict: generatedObligationVerdict(generatedCount)))
+  PipelineStop(stopped: false)
+
+proc runCanonicalChcDeclined(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; policy: BackendPolicy;
+    contract: ContractInfo; loopExpr: IRExpr; chcBuild: ChcBuildResult): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # Canonical CHC declined (not encodable/unsupported).
+  logInfo("ir_pipeline_runner",
+    "[loop-chc-vm] " & entry.name & " \u{2014} canonical CHC declined: " & chcBuildMessage(chcBuild))
+  if policy == bpRequire:
+    # Fail-closed: no implicit legacy fallback.
+    logInfo("ir_pipeline_runner",
+      "[loop-chc-vm] " & entry.name & " \u{2014} bpRequire: canonical CHC declined; refusing silent legacy fallback")
+    let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
+    # Distinguish a genuinely vacuous function (nothing to prove -
+    # cnaNoObligations) from one that HAS an obligation but the canonical
+    # CHC encoder could not encode/discharge it. Both short-circuit under
+    # bpRequire, but they carry different semantics (sec. 0.9 Anti-Theater:
+    # "no obligations" must never be conflated with "cannot prove").
+    let reason = if chcBuild.kind == cbNotApplicable and
+                    chcBuild.notApplicableReason == cnaNoObligations:
+      makeNoObligation()
+    else:
+      makeNotEncodable()
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: reason,
+      provenance: vpBmcSkipped,
+      success: true,
+      skipped: true,
+      crossValidation: CrossValidationResult(consistent: false),
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: fbOccurred,
+      fallbackReason: fbReason,
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: selBackend,
+      complexity: fnComplexity,
+      obligationVerdict: generatedObligationVerdict(generatedCount)
+     ))
+  # bpAllowFallback: fall through to legacy encoder.
+  # Admission gate: only route to legacy if the obligation is
+  # admitted for a runnable backend (bkChc is the sole executable
+  # backend; bkBmc has no executor wired - routing to it would
+  # be theater per sec. 0.9).
+  let loopModel2 = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
+  let admission2 = if loopModel2.isSome:
+    admissionDecision(loopModel2.get, policy)
+  else:
+    (false, vbCanonicalChc, "not-admitted: cannot lower loop to transition model")
+  if not admission2.permitted:
+    logInfo("ir_pipeline_runner",
+      "[loop-chc-vm] " & entry.name & " \u{2014} admission declined: " & admission2.reason)
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: makeInconclusive(rkEvidenceRejected),
+      provenance: vpNone,
+      success: false,
+      crossValidation: CrossValidationResult(consistent: false),
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      complexity: fnComplexity,
+      obligationVerdict: generatedObligationVerdict(generatedCount)))
+  logInfo("ir_pipeline_runner",
+    "[loop-chc-vm] " & entry.name & " \u{2014} bpAllowFallback: routing to legacy CHC encoder")
+proc runCanonicalChcVerification(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; policy: BackendPolicy;
+    contract: ContractInfo; loopExpr: IRExpr; chcScript: string): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var chcCanonicalDigest, chcTransportDigest: string
+  let chcOutcome = runZ3CheckViaIR(chcScript, phase = spBmc,
+    canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
+  let chcCe = toCandidateEvidence(chcOutcome)
+  let loopModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
+  let chcResult =
+    if loopModel.isNone:
+      makeInconclusive(rkEvidenceRejected)
+    elif chcOutcome.status == sosUnsat:
+      # CHC `unsat` is solver-safe, not an independent proof (#985).
+      chcCertificateVerdict(loopModel.get, chcOutcome, "z3",
+        getBudgetFor(spBmc).timeoutMs)
+    else:
+      evidenceVerdict(loopModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
+  if vrt.isUnboundedProved(chcResult):
+    logInfo("ir_pipeline_runner",
+      "[loop-chc-vm] " & entry.name & " \u{2014} inductive loop verified via CHC/Spacer (VerificationModel route), backend=" & $vbCanonicalChc)
+    let (selBackend, fbOccurred, fbReason) = selectBackend(policy, true)
+    var r = IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      smtScript: chcScript,
+      leanSource: "",
+      crossValidation: CrossValidationResult(consistent: false),
+      z3Sat: true,
+      verification: chcResult,
+      provenance: vpInductiveLoop,
+      success: true,
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: selBackend,
+      actualBackend: selBackend,
+      fallbackOccurred: fbOccurred,
+      fallbackReason: fbReason,
+      complexity: fnComplexity,
+      obligationVerdict: generatedObligationVerdict(generatedCount)
+    )
+    r.backend = vbCanonicalChc
+    return wrapStop(r)
+proc runCanonicalLoopAttempt(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; policy: BackendPolicy;
+    contract: ContractInfo; loopExpr: IRExpr): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let chcBuild = buildChcFromLoop(loopExpr, funcDef.symbolTable, contract)
+  if chcBuild.kind == cbSuccess:
+    let chcScript = chcBuild.program
+    let chcStop = runCanonicalChcVerification(entry, funcDef, fnComplexity,
+      generatedCount, policy, contract, loopExpr, chcScript)
+    if chcStop.stopped:
+      return chcStop
+    # Canonical CHC did not prove the loop.
+    logInfo("ir_pipeline_runner",
+      "[loop-chc-vm] " & entry.name & " \u{2014} CHC/Spacer via VerificationModel did not prove loop (backend=" & $vbCanonicalChc & ")")
+    let loopModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
+    if policy == bpRequire:
+      # Fail-closed: no implicit legacy fallback.
+      logInfo("ir_pipeline_runner",
+        "[loop-chc-vm] " & entry.name & " \u{2014} bpRequire: canonical CHC did not prove loop; refusing silent legacy fallback")
+      let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
+      return wrapStop(IrPipelineResult(
+        funcName: entry.name,
+        modulePath: entry.sourcePath,
+        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+        verification: makeInconclusive(rkEvidenceRejected),
+        provenance: vpNone,
+        success: false,
+        crossValidation: CrossValidationResult(consistent: false),
+        backend: vbCanonicalChc,
+        actualBackend: vbCanonicalChc,
+        fallbackOccurred: fbOccurred,
+        fallbackReason: fbReason,
+        requestedBackend: vbCanonicalChc,
+        selectedBackend: selBackend,
+        complexity: fnComplexity,
+        obligationVerdict: generatedObligationVerdict(generatedCount)
+      ))
+    # bpAllowFallback: fall through to legacy encoder.
+    # Admission gate: only route to legacy if the obligation is
+    # admitted for a runnable backend (bkChc is the sole executable
+    # backend; bkBmc has no executor wired - routing to it would
+    # be theater per sec. 0.9).
+    let admission = admissionDecision(loopModel.get, policy)
+    if not admission.permitted:
+      logInfo("ir_pipeline_runner",
+        "[loop-chc-vm] " & entry.name & " \u{2014} admission declined: " & admission.reason)
+      return wrapStop(IrPipelineResult(
+        funcName: entry.name,
+        modulePath: entry.sourcePath,
+        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+        verification: makeInconclusive(rkEvidenceRejected),
+        provenance: vpNone,
+        success: false,
+        crossValidation: CrossValidationResult(consistent: false),
+        backend: vbCanonicalChc,
+        actualBackend: vbCanonicalChc,
+        fallbackOccurred: false,
+        fallbackReason: "",
+        requestedBackend: vbCanonicalChc,
+        selectedBackend: vbCanonicalChc,
+        complexity: fnComplexity,
+        obligationVerdict: generatedObligationVerdict(generatedCount)))
+    logInfo("ir_pipeline_runner",
+      "[loop-chc-vm] " & entry.name & " \u{2014} bpAllowFallback: routing to legacy CHC encoder")
+  else:
+    return runCanonicalChcDeclined(entry, funcDef, fnComplexity, generatedCount, policy, contract, loopExpr, chcBuild)
+  PipelineStop(stopped: false)
+
+proc runLegacyLoopEncoder(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; policy: BackendPolicy;
+    contract: ContractInfo; loopExpr: IRExpr): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  # === Legacy encoder path (only reached under bpAllowFallback) ===
+  let model = buildChcTransitionSystem(loopExpr, funcDef.symbolTable, useIntSort = true)
+  case model.kind
+  of cmBuilt:
+    let property = buildChcProperty(funcDef, loopExpr, model, funcDef.symbolTable)
+    case property.kind
+    of cpBuilt:
+      var lines: seq[string] = @[]
+      lines.add(model.prelude)
+      if property.postDeclarations.len > 0:
+        lines.add(property.postDeclarations)
+      lines.add(model.stateRel)
+      lines.add("(declare-rel error ())")
+      lines.add(model.initRule)
+      lines.add(model.transRule)
+      lines.add(property.propertyRule)
+      lines.add(property.queryCmd)
+      lines.add("(check-sat)")
+      let fullScript = lines.join("\n")
+      var chcCanonicalDigest, chcTransportDigest: string
+      let chcOutcome = runZ3CheckViaIR(fullScript, phase = spBmc,
+        canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
+      let chcCe = toCandidateEvidence(chcOutcome)
+      let legacyModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
+      let chcResult =
+        if legacyModel.isNone:
+          makeInconclusive(rkEvidenceRejected)
+        elif chcOutcome.status == sosUnsat:
+          # Same rule as the canonical branch (#985).
+          chcCertificateVerdict(legacyModel.get, chcOutcome, "z3",
+            getBudgetFor(spBmc).timeoutMs)
+        else:
+          evidenceVerdict(legacyModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
+      if vrt.isUnboundedProved(chcResult):
+        logInfo("ir_pipeline_runner",
+          "[loop-chc] " & entry.name & " \u{2014} inductive loop verified via CHC/Spacer (legacy backend)")
+        let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
+        var r = IrPipelineResult(
+          funcName: entry.name,
+          modulePath: entry.sourcePath,
+          irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+          smtScript: fullScript,
+          leanSource: "",
+          crossValidation: CrossValidationResult(consistent: false),
+          z3Sat: true,
+          verification: chcResult,
+          provenance: vpInductiveLoop,
+          success: true,
+          requestedBackend: vbCanonicalChc,
+          selectedBackend: selBackend,
+          actualBackend: selBackend,
+          fallbackOccurred: fbOccurred,
+          fallbackReason: fbReason,
+          complexity: fnComplexity,
+          obligationVerdict: generatedObligationVerdict(generatedCount)
+        )
+        r.backend = vbLegacy
+        return wrapStop(r)
+      logInfo("ir_pipeline_runner",
+        "[loop-chc] " & entry.name & " \u{2014} CHC/Spacer did not prove loop (or counterexample)")
+    of cpNoProperty:
+      logInfo("ir_pipeline_runner",
+        "[loop-chc] " & entry.name & " \u{2014} no postcondition \u{2014} CHC property not built")
+      let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
+      return wrapStop(IrPipelineResult(
+        funcName: entry.name,
+        modulePath: entry.sourcePath,
+        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+        verification: makeNoProperty(),
+        provenance: vpNone,
+        success: true,
+        skipped: true,
+        crossValidation: CrossValidationResult(consistent: false),
+        backend: vbLegacy,
+        actualBackend: vbLegacy,
+        fallbackOccurred: fbOccurred,
+        fallbackReason: fbReason,
+        requestedBackend: vbCanonicalChc,
+        selectedBackend: selBackend,
+        complexity: fnComplexity,
+        obligationVerdict: generatedObligationVerdict(generatedCount)
+      ))
+  of cmNotEncodable:
+    logInfo("ir_pipeline_runner",
+      "[loop-chc] " & entry.name & " \u{2014} loop not CHC-encodable (" & model.notEncodableReason & ")")
+  PipelineStop(stopped: false)
+
+proc runTautologyAndImplicationChecks(entry: RuntimeAxiomEntry;
+    funcDef: IRFuncDef; fnComplexity: float; generatedCount: int): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if funcDef.preConditions.len > 0:
+    let tautResult = checkInvariantVacuity(funcDef.preConditions)
+    if tautResult == tcTautology:
+      logWarn("ir_pipeline_runner", "[tautology] " & entry.name & ": invariant is tautological \u{2014} REJECT")
+      return wrapStop(IrPipelineResult(
+        funcName: entry.name,
+        modulePath: entry.sourcePath,
+        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+        verification: vrt.makeInconclusive(vrt.rkNoProperty),
+        provenance: vpBmcSkipped,
+        success: false,
+        crossValidation: CrossValidationResult(consistent: false),  # no cross-validation ran
+        complexity: fnComplexity,
+        backend: vbCanonicalChc,
+        actualBackend: vbCanonicalChc,
+        fallbackOccurred: false,
+        fallbackReason: "",
+        requestedBackend: vbCanonicalChc,
+        selectedBackend: vbCanonicalChc,
+        obligationVerdict: generatedObligationVerdict(generatedCount)))
+
+  # -- T5: Implication Check -----------------------------------------------------
+  if funcDef.preConditions.len > 0 and funcDef.postConditions.len > 0:
+    let implResult = checkAllImplications(funcDef.preConditions, funcDef.postConditions)
+    if implResult == irNotImplied:
+      logWarn("ir_pipeline_runner", "[implication] " & entry.name & ": invariant does not imply postcondition")
+  PipelineStop(stopped: false)
+
+proc runTypeLevelFastPath(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; lspClient: LeanLspClient): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if lspClient != nil:
+    {.push warning[BareExcept]: off.}
+    try:
+      let routerVerdict = routeToTypeLevel(funcDef, lspClient)
+      if routerVerdict.compiled:
+        logInfo("ir_pipeline_runner",
+          "[type-level] " & entry.name & " \u{2014} type-level encoding compiled; awaiting VerificationModel for evidence validation")
+        return wrapStop(IrPipelineResult(
+          funcName: entry.name,
+          modulePath: entry.sourcePath,
+          irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+          leanSource: routerVerdict.leanSource,
+          crossValidation: CrossValidationResult(consistent: false),  # no SMT\u{2192}structural cross-validation
+          z3Sat: false,
+          verification: makeInconclusive(rkEvidenceRejected),
+          provenance: vpTypeLevelEncoding,
+          success: true,
+          complexity: fnComplexity,
+          backend: vbCanonicalChc,
+          actualBackend: vbCanonicalChc,
+          fallbackOccurred: false,
+          fallbackReason: "",
+          requestedBackend: vbCanonicalChc,
+          selectedBackend: vbCanonicalChc,
+          obligationVerdict: generatedObligationVerdict(generatedCount)))
+    except CatchableError as e:
+      logWarn("ir_pipeline_runner",
+        "LSP route failed (" & e.msg & ") \u{2014} falling back to standard pipeline")
+    {.pop.}
+  else:
+    if classifyTypeLevel(funcDef):
+      logInfo("ir_pipeline_runner",
+        "type-level candidate '" & entry.name & "' but no LSP \u{2014} routed to standard SMT pipeline")
+    # Fall through to Stage 2-4 (standard SMT+Lean+Z3 pipeline)
+  PipelineStop(stopped: false)
+
+func prepareSmtScript(ve: ValidatedIrEntry; funcDef: IRFuncDef;
+    ogr: ObligationGenerationResult): IrPipelineLoweringState {.raises: [].} =
+  let smtLogic = classifySmtLogic(funcDef)
+  # W4 overflow semantics are governed by the Semantic Profile (V1), not a hardcoded bool:
+  # same build -> same IR -> same SMT output across every path (pipeline, cross-validation, tests).
+  # The V1 VERIFIED profile (spOverflowObligationDischarged) and the nominal bounded
+  # profile (spOverflowBounded) both emit the no-overflow goal defines: the 2026-10-07
+  # declaration weakening (DEBT#494) is a declaration move only - SMT emission is
+  # byte-identical to the pre-weakening pipeline.
+  let includeOverflowDefines = GlobalSemanticProfileV1.overflowMode in
+    {spOverflowBounded, spOverflowObligationDischarged}
+  var smtScript = irToSmtScript(funcDef, includeOverflowDefines = includeOverflowDefines, logic = smtLogic)
+  # -- P3 Typed Obligation Lowering (primary path for ogrGenerated) --
+  # When obligations were generated with typed propositions,
+  # lower the first obligation's proposition through the typed
+  # ProofIR -> SMT path. This produces a semantically grounded
+  # SMT script from the obligation's typed IRExpr, rather than
+  # relying solely on the classic adapter's string-based output.
+  # The classic adapter output is kept as the fallback so that
+  # the TheaterGuard below correctly fires when typed lowering
+  # is unsupported (empty result -> fail-closed).
+  # -- P3 Obligation Execution Ledger (v10) ------------------
+  # Capture all generated obligation ids and classify them:
+  # exactly ONE golden obligation (the one actually lowered/executed)
+  # goes into plans; all other generated ids are recorded as dropped
+  # with reason osrDroppedOutsideScope.
+  var obligationExec: ObligationExecutionRecord
+  var goldenOblId: string
+  var goldenOblDerivationRule: string
+  var goldenOblLowered: bool
+  if ogr.kind == ogrGenerated:
+    obligationExec.generatedObligationIds = ogr.obligations.value.mapIt(it.id)
+    var firstObl = ogr.obligations.value[0]
+    # -- S6: synthesized-claim golden-obligation selection -------------------
+    # For a synthesized claim carrier (the overlay beta-composite AND the
+    # single-origin carrier - base32 rem / base36 buffer pattern) the
+    # contract-post obligation IS the claim (the relational roundtrip or
+    # buffer-binding theorem); the div guards are literal tautologies
+    # (`179 != 0` / `277 != 0`) whose SMT check can never observe a mutation
+    # of the sizing bodies. When the kernel lane could not seal (a
+    # kernel-REJECTED subject - the PROPOSITION_DISPROVED direction), the BMC lane must
+    # check the CLAIM, so the golden obligation is the okContractPost entry
+    # and the overlay domain preconditions are asserted as semantic facts
+    # (in-domain counterexamples only - an out-of-domain SAT model would be
+    # a wrap artifact, not a bug). Kernel-sealed carriers return upstream
+    # before this lane, so the selection change is observable only for
+    # kernel-rejected synthesized claims. Single-symbol entries keep the
+    # existing selection (zero-diff).
+    var domainFacts: seq[SemanticFact] = @[]
+    if ve.parseBound.synthesizedComposite:
+      for obl in ogr.obligations.value:
+        if obl.kind == okContractPost and obl.proposition != nil:
+          firstObl = obl
+          break
+      for pre in funcDef.preConditions:
+        if pre == nil:
+          continue
+        domainFacts.add(SemanticFact(
+          id: "s6-composite-domain:" & sha256Hex(serializeIRExpr(pre)),
+          proposition: pre,
+          provenance: FactProvenance(
+            origin: foCompileTimeBinding,
+            occurrenceRef: "composite-domain-precondition",
+            sourceRef: "")))
+    if firstObl.proposition != nil:
+      let completeness = resolvedCompletenessEvidence(ve, funcDef)
+      var E_all = deriveSemanticFactsFromIR(funcDef)
+      if not captureMatchesEntry(ve):
+        E_all.boundaryRecords.add(BoundaryRecord(
+          symbol: funcDef.name, reason: "capture-generation-mismatch"))
+      if ve.sourceBindingInventory.isSome:
+        let inv = ve.sourceBindingInventory.get
+        for w in inv.instantiationWitnesses:
+          if w.calleeSymbol != funcDef.name:
+            continue
+          let witnessFacts = deriveInstantiationFacts(w, funcDef,
+            ve.sourceBindingInventory)
+          if witnessFacts.len == 0:
+            E_all.boundaryRecords.add(BoundaryRecord(
+              symbol: w.calleeSymbol, reason: "instantiation-fact-unobserved"))
+          else:
+            for f in witnessFacts:
+              E_all.facts.add(f)
+      else:
+        E_all.boundaryRecords.add(BoundaryRecord(
+          symbol: funcDef.name, reason: "source-inventory-unmeasured"))
+      let E_safe = filterResolvableFacts(completeness, funcDef,
+        firstObl.proposition, E_all, ve.sourceBindingInventory)
+      let loweringCtx = SmtLoweringContext(
+        # `SmtLoweringContext.logic` is caller authority and is decided HERE.
+        # `set-logic` states what the whole script is, and the pipeline is what
+        # composes the script; `classifySmtLogic` reads the function's own type
+        # profile, which never sees the uninterpreted symbol a binding's right-
+        # hand side introduces. `selectLoweringLogic` widens only when the
+        # obligation needs something the declared logic cannot carry, and the
+        # lowerer still refuses such a script if a caller gets this wrong.
+        logic: selectLoweringLogic(smtLogic, firstObl.proposition),
+        rlimit: z3DeterministicBudget,
+        obligationKind: $firstObl.kind,
+        # S6: for the beta-composite the domain preconditions ride as asserted
+        # facts - the counterexample must be in-domain (an out-of-domain SAT
+        # model would be a bv-wrap artifact, not a bug).
+        semanticFacts: E_safe.facts & domainFacts,
+        # The bindings that define the proposition's free variables live here,
+        # not in the proposition; the lowerer decides which of them become
+        # nested SMT `let`s from their `lossFree` flag and the proposition.
+        sourceBindings: funcDef.recordedBindings,
+        # DEBT#465 body-binding restoration: the subject funcDef rides along so
+        # the proposition's `result` binds to the actual body via the typed
+        # define-fun impl form (classic emitter precedent) instead of an
+        # unconstrained 0-ary constant. A body outside the typed slice makes
+        # the lowering refuse (fail-closed) and the classic script below stays.
+        funcDef: some(funcDef))
+      let lowered = lowerObligationToSmt(firstObl.proposition, loweringCtx)
+      if not lowered.empty:
+        smtScript = lowered.smtScript
+        goldenOblId = firstObl.id
+        goldenOblDerivationRule = firstObl.derivationRule
+        goldenOblLowered = true
+  IrPipelineLoweringState(
+    smtScript: smtScript,
+    obligationExec: obligationExec,
+    goldenOblId: goldenOblId,
+    goldenOblDerivationRule: goldenOblDerivationRule,
+    goldenOblLowered: goldenOblLowered)
+
+proc checkEmptySmtGuards(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int;
+    ogr: ObligationGenerationResult; smtScript: string): PipelineStop
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if smtScript.len == 0 and ogr.kind == ogrGenerated:
+    logWarn("ir_pipeline_runner",
+      "[TheaterGuard] " & entry.name &
+      " \u{2014} obligation generated but adapter produced empty SMT script")
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: vrt.makeInconclusive(rkObligationIllFormed),
+      provenance: vpNone,
+      success: false, skipped: false,
+      crossValidation: CrossValidationResult(consistent: false),
+      z3Sat: false,
+      complexity: fnComplexity,
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      obligationVerdict: theaterDetectedVerdict(generatedCount)))
+  if smtScript.len == 0:
+    # Vacuous proof - no postconditions to check.
+    # NOTE (DEBT#423): statically unreachable today - the case dispatch above
+    # returns for every non-generated ogr.kind, so this branch can only be
+    # entered with ogr.kind == ogrGenerated, which the TheaterGuard just
+    # returned for. Kept as defense-in-depth; its pre-generation (0) verdict
+    # is retained deliberately.
+    return wrapStop(IrPipelineResult(
+      funcName: entry.name,
+      modulePath: entry.sourcePath,
+      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
+      verification: makeNoProperty(),
+      provenance: vpBmcSkipped,
+      success: true,
+      skipped: true,
+      crossValidation: CrossValidationResult(consistent: false),
+      z3Sat: false,
+      complexity: fnComplexity,
+      backend: vbCanonicalChc,
+      actualBackend: vbCanonicalChc,
+      fallbackOccurred: false,
+      fallbackReason: "",
+      requestedBackend: vbCanonicalChc,
+      selectedBackend: vbCanonicalChc,
+      obligationVerdict: ObligationVerdictInfo(
+        kind: ogrNoApplicableObligation,
+        reason: "noPostconditions",
+        obligationCount: 0)))
+  PipelineStop(stopped: false)
+
+proc runBmcAndAssemble(entry: RuntimeAxiomEntry; funcDef: IRFuncDef;
+    fnComplexity: float; generatedCount: int; contract: ContractInfo;
+    smtScript: string; lowering: IrPipelineLoweringState): IrPipelineResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var obligationExec = lowering.obligationExec
+  let leanSource = irToLeanModule(funcDef)
+  let structurallyConsistent = checkStructuralConsistency(funcDef, smtScript, leanSource)
+  let cv = CrossValidationResult(
+    consistent: structurallyConsistent,
+    z3Result: smtScript,
+    leanResult: leanSource,
+    irDigest: computeDeterministicCasKey(computeIrDigest(funcDef))
+  )
+  var bmcCanonicalDigest, bmcTransportDigest: string
+  let bmcOutcome = runZ3CheckViaIR(smtScript, phase = spBmc, captureSatModel = true,
+    canonicalEnvelopeDigest = bmcCanonicalDigest, transportPayloadDigest = bmcTransportDigest)
+  # C20: the BMC route now discharges through a VerificationModel. The raw
+  # solver outcome becomes neutral CandidateEvidence (toCandidateEvidence)
+  # and the existing evidenceVerdict (EvidenceValidator over the non-loop
+  # model) produces the verdict - raw solver unsat must NOT set Proved by
+  # itself: the gate requires non-empty candidate evidence plus all three
+  # obligation families, and Z3 cannot mint a KAA, so the single verified-
+  # verdict authority (VDA) stays unreachable from solver output by
+  # construction (verification_decision_authority.nim:105-107). A loop body
+  # is not modelable here -> none -> honest fail-closed (unchanged path).
+  # WP4-j.3: provenance normalization below records the REAL solver
+  # invocation regardless of the verdict label.
+  # NOTE: solver_adapter.SolverStatus -> core/types SolverStatus conversion.
+  let bmcModel = lowerPostconditionModel(funcDef, contract)
+  let bmcCe = toCandidateEvidence(bmcOutcome)
+  var bmcResult = if bmcModel.isSome:
+    if bmcOutcome.status == sosSat and bmcCe.model.len > 0:
+      # BMC SAT on a loop-less contract model: the family validator has no
+      # initiation/consecution/safety families to discharge over a one-state
+      # contract model (its honest answer there is rkNotEncodable), so the
+      # designed authority for a concrete SAT model is the P4 witness
+      # admission - re-validate pre and notpost under the exact solver model and
+      # promote to vsDisproved ONLY on cvConfirmed (I3 binding). Every other
+      # outcome keeps the candidate inconclusive (fail-closed).
+      let cx = newCounterexampleValidator("z3", getBudgetFor(spBmc).timeoutMs)
+      let cv = validateCounterexample(cx, bmcModel.get, bmcCe, "z3",
+        getBudgetFor(spBmc).timeoutMs)
+      finalizeVerdict(makeCandidateCounterexample(bmcCe.model, smBMC, pkZ3Bmc), cv)
+    else:
+      evidenceVerdict(bmcModel.get, bmcCe, "z3", getBudgetFor(spBmc).timeoutMs)
+  else:
+    makeInconclusive(rkEvidenceRejected)
+  # psBounded discipline: this is the BMC backend - any proved verdict it
+  # issues is bounded by construction. The shared validator labels unbounded
+  # (Spacer scope); the BMC route must never forward that label.
+  if bmcResult.isUnboundedProved:
+    bmcResult.proofScope = psBounded
+  bmcResult.solverMethod = case bmcOutcome.status
+    of sosSat:    smBMC
+    of sosUnsat:  smBMC
+    else:         smNone
+  bmcResult.provenance = if bmcOutcome.status == sosUnsat: pkZ3Bmc else: pkNone
+  bmcResult.solverStatus = case bmcOutcome.status
+    of sosSat:    coreSolverTypes.solverSat
+    of sosUnsat:  coreSolverTypes.solverUnsat
+    else:         coreSolverTypes.solverUnknown
+
+  # -- P3 Ledger Population --------------------------
+  # Populate the obligation execution ledger with the golden
+  # obligation's attempt record and terminal outcome.
+  if lowering.goldenOblLowered:
+    let semOutcome = interpretQueryResult(bmcOutcome.status)
+    let attempt = AttemptRecord(
+      attemptNumber: 1,
+      solverInvocationId: "z3:" & $z3DeterministicBudget & ":" & bmcCanonicalDigest,
+      solverInputDigest: sha256Hex(smtScript),
+      canonicalEnvelopeDigest: bmcCanonicalDigest,
+      transportPayloadDigest: bmcTransportDigest,
+      rawSolverStatus: $bmcOutcome.status,
+      semanticAttemptOutcome: semOutcome,
+      derivationProvenance: "generated:" & funcDef.name & ":" & lowering.goldenOblDerivationRule)
+    var plan = PlanExecutionRecord(
+      planRevision: 1,
+      obligationId: lowering.goldenOblId,
+      attempts: @[attempt])
+    obligationExec.plans = @[plan]
+    obligationExec.terminalOutcome = some(semOutcome)
+    # All other generated ids are dropped outside scope.
+    for oid in obligationExec.generatedObligationIds:
+      if oid != lowering.goldenOblId:
+        obligationExec.droppedObligations.add(DroppedObligationRecord(
+          obligationId: oid,
+          dropReason: $osrDroppedOutsideScope,
+          planRevision: 1))
+  else:
+    # No obligation was executed (lowering empty or no proposition).
+    obligationExec.terminalOutcome = some(smOutcomeFailedClosed)
+    for oid in obligationExec.generatedObligationIds:
+      obligationExec.droppedObligations.add(DroppedObligationRecord(
+        obligationId: oid,
+        dropReason: $osrDroppedNoPlan,
+        planRevision: 1))
+
+  # W4-C: Set provenance to pkZ3Bmc when Z3 confirms property holds (unsat).
+  let coreSolverStatus = case bmcOutcome.status
+    of sosSat:    coreSolverTypes.solverSat
+    of sosUnsat:  coreSolverTypes.solverUnsat
+    else:         coreSolverTypes.solverUnknown
+  let pipelineClaim = derivePipelineClaim(funcDef, coreSolverStatus)
+  IrPipelineResult(
+    funcName: entry.name,
+    modulePath: entry.sourcePath,
+    irDigest: cv.irDigest,
+    smtScript: smtScript,
+    leanSource: leanSource,
+    crossValidation: cv,
+    z3Sat: bmcOutcome.status == sosUnsat,
+    verification: bmcResult,
+    provenance: if bmcOutcome.status == sosUnsat: vpZ3Bmc else: vpNone,
+    success: cv.consistent and bmcOutcome.status == sosUnsat,
+    complexity: fnComplexity,
+    verifiedClaim: some(pipelineClaim),
+    backend: vbCanonicalChc,
+    actualBackend: vbCanonicalChc,
+    fallbackOccurred: false,
+    fallbackReason: "",
+    requestedBackend: vbCanonicalChc,
+    selectedBackend: vbCanonicalChc,
+    obligationVerdict: ObligationVerdictInfo(
+      kind: ogrGenerated,
+      reason: "",
+      obligationCount: generatedCount),
+    obligationExecution: obligationExec
+  )
+
 proc runIrPipelineCore(ve: ValidatedIrEntry,
                        lspClient: LeanLspClient,
                        policy: BackendPolicy,
@@ -631,516 +1456,47 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
         fallbackOccurred: false, fallbackReason: "",
         requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc)
     let fnComplexity = computeCyclomaticComplexity(funcDef)
-
-    # ── Stage 0b: Contract Synthesis ────────────────────────────────────────
-    # Populate preConditions/postConditions from IR body analysis. Previously
-    # postConditions was ALWAYS empty (convertFuncDef never sets it), so
-    # irToSmtScript returned "" → vpBmcSkipped with no Z3 query and no Lean
-    # theorem. Synthesizing here (single point before SMT/Lean generation)
-    # lets int clamp kernels like clampTimeoutMs emit a real postcondition.
     synthesizeContracts(funcDef)
-
-    # ── P3: Obligation Generation ───────────────────────────────────
-    # Generate canonical obligations once per function at the pipeline
-    # entry point. The result drives downstream routing:
-    #   ogrGenerated       → continue to SMT/Lean/Z3 pipeline
-    #   ogrNoApplicableObligation → vsNoObligation (proven absence)
-    #   ogrUnsupported     → rkObligationUnsupported (backend cannot encode)
-    #   ogrIllFormed       → rkObligationIllFormed (semantic validation failure)
     let scopePolicy = defaultScopePolicy()
     let ogr = generateCanonicalObligations(funcDef, scopePolicy)
-    # DEBT#423: fix the obligation-attempted count at the generation boundary,
-    # BEFORE any exit is reachable. Every exit from here on (canonical success,
-    # BMC pre-check, CHC loops, tautology, admission, legacy encoder,
-    # type-level fast-path, TheaterGuard, defect/error guards) observes this
-    # same value; the public wrapper below stamps it on the returned verdict.
     generatedCount =
       if ogr.kind == ogrGenerated: len(ogr.obligations.value) else: 0
-    case ogr.kind
-    of ogrNoApplicableObligation:
-      # Proven absence of obligations — distinct from "not encodable".
-      # Reuse vsNoObligation (existing enum) with a new reason string
-      # so downstream telemetry can distinguish "no obligation exists"
-      # from "obligation exists but backend cannot encode it".
-      return IrPipelineResult(
-        funcName: entry.name, modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: vrt.deriveVerdict(vsNoObligation, rkNoObligation, tkCompleted, smNone, pkNone, psUnbounded),
-        provenance: vpNone,
-        success: true, skipped: true,
-        crossValidation: CrossValidationResult(consistent: false),
-        complexity: fnComplexity,
-        backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
-        fallbackOccurred: false, fallbackReason: "",
-        requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
-        obligationVerdict: ObligationVerdictInfo(
-          kind: ogrNoApplicableObligation,
-          reason: "semanticNoApplicable",
-          obligationCount: 0))
-    of ogrUnsupported:
-      return IrPipelineResult(
-        funcName: entry.name, modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: vrt.makeInconclusive(rkObligationUnsupported),
-        provenance: vpNone,
-        success: false, skipped: false,
-        crossValidation: CrossValidationResult(consistent: false),
-        complexity: fnComplexity,
-        backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
-        fallbackOccurred: false, fallbackReason: "",
-        requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
-        obligationVerdict: ObligationVerdictInfo(
-          kind: ogrUnsupported,
-          reason: $ogr.unsupportedReason,
-          obligationCount: 0))
-    of ogrIllFormed:
-      return IrPipelineResult(
-        funcName: entry.name, modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: vrt.makeInconclusive(rkObligationIllFormed),
-        provenance: vpNone,
-        success: false, skipped: false,
-        crossValidation: CrossValidationResult(consistent: false),
-        complexity: fnComplexity,
-        backend: vbCanonicalChc, actualBackend: vbCanonicalChc,
-        fallbackOccurred: false, fallbackReason: "",
-        requestedBackend: vbCanonicalChc, selectedBackend: vbCanonicalChc,
-        obligationVerdict: ObligationVerdictInfo(
-          kind: ogrIllFormed,
-          reason: $ogr.illFormedReason,
-          obligationCount: 0))
-    of ogrGenerated:
-      # Obligations generated — continue to SMT/Lean/Z3 pipeline.
-      # The obligation count is recorded for downstream telemetry.
-      # S1-A: Attempt canonical Lean-backed verification first.
-      # If the kernel accepts the obligation theorem, use that as the
-      # pipeline result (genuine verified). Otherwise, fall through
-      # to the existing SMT/Lean/Z3 pipeline.
-      let canonicalResult = executeCanonicalVerification(
-        funcDef, entry.sourcePath, entry.name, entry.sourceContent,
-        subjectRepoRoot = subjectRepoRoot,
-        # §2.1a completeness anchor: the materializer saves the CompletenessEvidence
-        # artifact against the PRE-synthesis funcDef (ve.funcDef — value-copied, the
-        # synthesizeContracts mutation at :439 touches only `funcDef`), while the
-        # canonical path sees the post-synthesis one. Same deterministic two-anchor
-        # evidence search the runner performs at :982-997 — never AST re-interpretation.
-        preSynthesisIrDigest = computeDeterministicCasKey(serializeIRFuncDef(ve.funcDef)),
-        parseBound = ve.parseBound
-      )
-      if canonicalResult.success:
-        # Genuine Lean kernel acceptance. Dual evidence is claimed ONLY when
-        # the Z3 leg actually ran in THIS execution on the SAME proposition
-        # the Lean theorem states: `okContractPost`. `obligations[0]` is the
-        # division-safety guard (kind ordinal order), so lowering it here
-        # would bind the certificate to a different proposition — theater,
-        # not dual verification. An absent/refused/non-unsat Z3 leg leaves
-        # the honest Lean-only result untouched (fail-closed).
-        var dualSmtScript = ""
-        var dualZ3Sat = false
-        var dualDetail = "no okContractPost obligation"
-        if ogr.kind == ogrGenerated:
-          let dualSmtLogic = classifySmtLogic(funcDef)
-          let completeness = resolvedCompletenessEvidence(ve, funcDef)
-          if not completeness.translationLossFree or
-              not completeness.bindingUniverseComplete:
-            dualDetail = "completeness evidence not measured for this subject"
-          else:
-            # DEBT#585: the dual SMT leg proves the SAME recorded obligation as
-            # the Lean theorem — its assumptions asserted, its conclusion
-            # negated — not a conjunction of unrelated postconditions. The
-            # classic SMT emitter is run over a single-obligation view of the
-            # funcDef so the query bytes and the selected proposition agree.
-            # `includeOverflowDefines=false` is deliberate: the Lean theorem is
-            # over Int and states no BV no-overflow goal. Conjoining one would
-            # make the Z3 query a strictly stronger proposition than the KAA
-            # proved (measured: the i+1 goal is SAT at i=2^63-1), so dual
-            # evidence would be claimed for a proposition Lean never accepted.
-            let selectionRes = selectRecordedObligation(funcDef, ogr.obligations.value)
-            if selectionRes.isErr:
-              dualDetail = "no single recorded obligation: " & selectionRes.error
-            else:
-              var dualFuncDef = funcDef
-              dualFuncDef.postConditions = @[selectionRes.get().obligation.proposition]
-              dualFuncDef.leanPostConditions = @[]
-              let dualScript = irToSmtScript(dualFuncDef,
-                includeOverflowDefines = false, logic = dualSmtLogic)
-              if dualScript.len == 0:
-                dualDetail = "classic SMT emitter refused the contract"
-              else:
-                var ceDigest, tpDigest: string
-                let outcome = runZ3CheckViaIR(dualScript,
-                  phase = spBmc, canonicalEnvelopeDigest = ceDigest,
-                  transportPayloadDigest = tpDigest)
-                if outcome.status == sosUnsat:
-                  dualSmtScript = dualScript
-                  dualZ3Sat = true
-                  dualDetail = "z3 unsat"
-                else:
-                  dualDetail = "z3 " & $outcome.status
-        if not dualZ3Sat:
-          logWarn("ir_pipeline_runner", "[dual-declined] " & entry.name &
-            " — " & dualDetail & " (Lean KAA remains lean-only)")
-        return IrPipelineResult(
-          funcName: entry.name,
-          modulePath: entry.sourcePath,
-          irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-          smtScript: dualSmtScript,
-          leanSource: canonicalResult.leanSourceHash,
-          crossValidation: CrossValidationResult(consistent: false),
-          z3Sat: dualZ3Sat,
-          verification: vrt.deriveVerdict(vsProved, rkNone, tkCompleted,
-            (if dualZ3Sat: smBMC else: smNone),
-            (if dualZ3Sat: pkDual else: pkLean), psBounded),
-          provenance: (if dualZ3Sat: vpDual else: vpTypeLevelEncoding),
-          success: true,
-          skipped: false,
-          complexity: fnComplexity,
-          backend: vbCanonicalChc,
-          actualBackend: vbCanonicalChc,
-          fallbackOccurred: false,
-          fallbackReason: "",
-          requestedBackend: vbCanonicalChc,
-          selectedBackend: vbCanonicalChc,
-          obligationVerdict: ObligationVerdictInfo(
-            kind: ogrGenerated,
-            reason: "canonicalVerified",
-            obligationCount: generatedCount),
-          verifiedClaim: some(deriveKernelClaim(funcDef)),
-          evidence: canonicalResult.canonicalEvidence)
-      # §0.9 (no silent discard): the canonical path DECLINED for this funcDef.
-      # The declined result carries the exact refusal point (sealError — the
-      # §2.1a binding component that was unmeasurable — or the kernel-check
-      # outcome). Dropping it here would leave the failure cause unattributable
-      # while the pipeline silently falls through to BMC, so the decline and its
-      # reason are surfaced before the fall-through (DEBT#465 attribution
-      # addendum: the canonical-I6 pre-kernel decline was previously discarded
-      # with no kernel-check dump or log record).
-      var decline = "[canonical-declined] " & entry.name & " — evidence=" &
-        canonicalResult.evidence
-      if canonicalResult.sealError.len > 0:
-        decline.add(" sealError=" & canonicalResult.sealError)
-      logWarn("ir_pipeline_runner", decline)
-
-    # Phase-2 Evidence Capture: capture the (already-synthesized) postconditions as
-    # an immutable SpecificationArtifact + DependencySnapshot + minimal SolverEvidence
-    # via a pure collector. This is a local, side-effect-free capture — it does NOT
-    # decide PROVED/assurance/cert/VKD (Claim Authority). The bundle is retained only
-    # in-memory (internal accumulator); it is NOT threaded as a pipeline DTO and is
-    # NOT serialized to certificates in this phase.
+    let precheck = obligationPrecheckOutcome(entry, funcDef, fnComplexity, ogr)
+    if precheck.stopped:
+      return precheck.result
+    let canonicalStop = runCanonicalGeneratedPath(ve, funcDef, ogr, fnComplexity,
+      generatedCount, subjectRepoRoot)
+    if canonicalStop.stopped:
+      return canonicalStop.result
     discard captureEvidence(funcDef, soCanonicalDerived, "v1")
-
-    # Contract must be captured AFTER Stage 0b so synthesized postconditions
-    # (populated by synthesizeContracts) are threaded into the CHC bridge.
     let contract = contractFromFuncDef(funcDef)
-
-    # ── Stage 0: BMC-Skip Pre-Check ────────────────────────────────────────
-    # Functions with string return types or IEEE-754 float operations cannot
-    # be verified via QF_BV (quantifier-free bitvector) BMC. The SMT-LIB2
-    # FloatingPoint theory requires QF_FP; the Strings theory requires
-    # QF_SLIA. Our pipeline uses QF_BV exclusively, so these types are
-    # unsupported. Return vpBmcSkipped → psSkip (not vpFail/psError).
-    #
-    # SSOT: use the compile-time `entry.bmcSkippable` field (computed by
-    # isBmcSkippable on the macro-time convertFuncDef IR) rather than
-    # re-evaluating on the deserialized funcDef — the two IR representations
-    # can disagree on string-literal detection, which would skip kernel-scope
-    # symbols that collectKernelSymbols already admitted (bmcSkippable=false).
-    if ve.entry.bmcSkippable:
-      logInfo("ir_pipeline_runner",
-        "[runIrPipeline] BMC skip: " & entry.name &
-        " — retType=" & $funcDef.retType.kind &
-        " (float/string not representable in QF_BV)")
-      return IrPipelineResult(
-        funcName: entry.name,
-        modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: vrt.makeInconclusive(vrt.rkNoProperty),
-        provenance: vpBmcSkipped,
-        success: true,
-        skipped: true,
-        crossValidation: CrossValidationResult(consistent: false),
-        complexity: fnComplexity,
-        backend: vbCanonicalChc,
-        actualBackend: vbCanonicalChc,
-        fallbackOccurred: false,
-        fallbackReason: "",
-        requestedBackend: vbCanonicalChc,
-        selectedBackend: vbCanonicalChc,
-        obligationVerdict: generatedObligationVerdict(generatedCount))
-
-    # ── T4: Tier Classification ──────────────────────────────────────────────────
+    let bmcSkip = maybeBmcSkip(ve, funcDef, fnComplexity, generatedCount)
+    if bmcSkip.stopped:
+      return bmcSkip.result
     let tierInfo = classifyFunction(funcDef)
-    logInfo("ir_pipeline_runner", "[classify] " & identityFields(entry.name, funcDef.name) & " → " & $tierInfo.tier & " (" & tierInfo.reason & ")")
-
-    # ── T4a: Loop BMC Soundness Gate ────────────────────────────────────
-    # Fixed-depth unroll (irLoopBmcBound=10, ir_to_smt.nim:28) is an
-    # under-approximation: UNSAT-at-depth-N proves nothing for loops that may
-    # exceed N iterations. Tier-2 loops reach SMT ONLY when a static upper bound
-    # is resolved AND <= 10; otherwise honest skip (docs/spec/loop_bmc_soundness.md).
+    logInfo("ir_pipeline_runner", "[classify] " & identityFields(entry.name, funcDef.name) & " \u{2192} " & $tierInfo.tier & " (" & tierInfo.reason & ")")
     if tierInfo.tier == vtStructural and bodyHasLoop(funcDef.body):
       let loopExpr = findLoopExpr(funcDef.body)
       if loopExpr != nil:
         if not loopTransitionFaithful(loopExpr):
           return chcUnfaithfulSkip(entry, funcDef, fnComplexity, generatedCount)
-        # C13: canonical backend is attempted first. `buildChcFromLoop` returns
-        # an explicit classification — a bare nothing must never drop into the
-        # legacy encoder silently (that is theater, §0.9).
-        let chcBuild = buildChcFromLoop(loopExpr, funcDef.symbolTable, contract)
-        if chcBuild.kind == cbSuccess:
-          let chcScript = chcBuild.program
-          var chcCanonicalDigest, chcTransportDigest: string
-          let chcOutcome = runZ3CheckViaIR(chcScript, phase = spBmc,
-            canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
-          let chcCe = toCandidateEvidence(chcOutcome)
-          let loopModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
-          let chcResult =
-            if loopModel.isNone:
-              makeInconclusive(rkEvidenceRejected)
-            elif chcOutcome.status == sosUnsat:
-              # CHC `unsat` is solver-safe, not an independent proof (#985).
-              chcCertificateVerdict(loopModel.get, chcOutcome, "z3",
-                getBudgetFor(spBmc).timeoutMs)
-            else:
-              evidenceVerdict(loopModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
-          if vrt.isUnboundedProved(chcResult):
-            logInfo("ir_pipeline_runner",
-              "[loop-chc-vm] " & entry.name & " — inductive loop verified via CHC/Spacer (VerificationModel route), backend=" & $vbCanonicalChc)
-            let (selBackend, fbOccurred, fbReason) = selectBackend(policy, true)
-            var r = IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              smtScript: chcScript,
-              leanSource: "",
-              crossValidation: CrossValidationResult(consistent: false),
-              z3Sat: true,
-              verification: chcResult,
-              provenance: vpInductiveLoop,
-              success: true,
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: selBackend,
-              actualBackend: selBackend,
-              fallbackOccurred: fbOccurred,
-              fallbackReason: fbReason,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount)
-            )
-            r.backend = vbCanonicalChc
-            return r
-          # Canonical CHC did not prove the loop.
-          logInfo("ir_pipeline_runner",
-            "[loop-chc-vm] " & entry.name & " — CHC/Spacer via VerificationModel did not prove loop (backend=" & $vbCanonicalChc & ")")
-          if policy == bpRequire:
-            # Fail-closed: no implicit legacy fallback.
-            logInfo("ir_pipeline_runner",
-              "[loop-chc-vm] " & entry.name & " — bpRequire: canonical CHC did not prove loop; refusing silent legacy fallback")
-            let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
-            return IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              verification: makeInconclusive(rkEvidenceRejected),
-              provenance: vpNone,
-              success: false,
-              crossValidation: CrossValidationResult(consistent: false),
-              backend: vbCanonicalChc,
-              actualBackend: vbCanonicalChc,
-              fallbackOccurred: fbOccurred,
-              fallbackReason: fbReason,
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: selBackend,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount)
-            )
-          # bpAllowFallback: fall through to legacy encoder.
-          # Admission gate: only route to legacy if the obligation is
-          # admitted for a runnable backend (bkChc is the sole executable
-          # backend; bkBmc has no executor wired — routing to it would
-          # be theater per §0.9).
-          let admission = admissionDecision(loopModel.get, policy)
-          if not admission.permitted:
-            logInfo("ir_pipeline_runner",
-              "[loop-chc-vm] " & entry.name & " — admission declined: " & admission.reason)
-            return IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              verification: makeInconclusive(rkEvidenceRejected),
-              provenance: vpNone,
-              success: false,
-              crossValidation: CrossValidationResult(consistent: false),
-              backend: vbCanonicalChc,
-              actualBackend: vbCanonicalChc,
-              fallbackOccurred: false,
-              fallbackReason: "",
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: vbCanonicalChc,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount))
-          logInfo("ir_pipeline_runner",
-            "[loop-chc-vm] " & entry.name & " — bpAllowFallback: routing to legacy CHC encoder")
-        else:
-          # Canonical CHC declined (not encodable/unsupported).
-          logInfo("ir_pipeline_runner",
-            "[loop-chc-vm] " & entry.name & " — canonical CHC declined: " & chcBuildMessage(chcBuild))
-          if policy == bpRequire:
-            # Fail-closed: no implicit legacy fallback.
-            logInfo("ir_pipeline_runner",
-              "[loop-chc-vm] " & entry.name & " — bpRequire: canonical CHC declined; refusing silent legacy fallback")
-            let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
-            # Distinguish a genuinely vacuous function (nothing to prove —
-            # cnaNoObligations) from one that HAS an obligation but the canonical
-            # CHC encoder could not encode/discharge it. Both short-circuit under
-            # bpRequire, but they carry different semantics (§0.9 Anti-Theater:
-            # "no obligations" must never be conflated with "cannot prove").
-            let reason = if chcBuild.kind == cbNotApplicable and
-                            chcBuild.notApplicableReason == cnaNoObligations:
-              makeNoObligation()
-            else:
-              makeNotEncodable()
-            return IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              verification: reason,
-              provenance: vpBmcSkipped,
-              success: true,
-              skipped: true,
-              crossValidation: CrossValidationResult(consistent: false),
-              backend: vbCanonicalChc,
-              actualBackend: vbCanonicalChc,
-              fallbackOccurred: fbOccurred,
-              fallbackReason: fbReason,
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: selBackend,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount)
-             )
-          # bpAllowFallback: fall through to legacy encoder.
-          # Admission gate: only route to legacy if the obligation is
-          # admitted for a runnable backend (bkChc is the sole executable
-          # backend; bkBmc has no executor wired — routing to it would
-          # be theater per §0.9).
-          let loopModel2 = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
-          let admission2 = if loopModel2.isSome:
-            admissionDecision(loopModel2.get, policy)
-          else:
-            (false, vbCanonicalChc, "not-admitted: cannot lower loop to transition model")
-          if not admission2.permitted:
-            logInfo("ir_pipeline_runner",
-              "[loop-chc-vm] " & entry.name & " — admission declined: " & admission2.reason)
-            return IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              verification: makeInconclusive(rkEvidenceRejected),
-              provenance: vpNone,
-              success: false,
-              crossValidation: CrossValidationResult(consistent: false),
-              backend: vbCanonicalChc,
-              actualBackend: vbCanonicalChc,
-              fallbackOccurred: false,
-              fallbackReason: "",
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: vbCanonicalChc,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount))
-          logInfo("ir_pipeline_runner",
-            "[loop-chc-vm] " & entry.name & " — bpAllowFallback: routing to legacy CHC encoder")
-        # === Legacy encoder path (only reached under bpAllowFallback) ===
-        let model = buildChcTransitionSystem(loopExpr, funcDef.symbolTable, useIntSort = true)
-        case model.kind
-        of cmBuilt:
-          let property = buildChcProperty(funcDef, loopExpr, model, funcDef.symbolTable)
-          case property.kind
-          of cpBuilt:
-            var lines: seq[string] = @[]
-            lines.add(model.prelude)
-            if property.postDeclarations.len > 0:
-              lines.add(property.postDeclarations)
-            lines.add(model.stateRel)
-            lines.add("(declare-rel error ())")
-            lines.add(model.initRule)
-            lines.add(model.transRule)
-            lines.add(property.propertyRule)
-            lines.add(property.queryCmd)
-            lines.add("(check-sat)")
-            let fullScript = lines.join("\n")
-            var chcCanonicalDigest, chcTransportDigest: string
-            let chcOutcome = runZ3CheckViaIR(fullScript, phase = spBmc,
-              canonicalEnvelopeDigest = chcCanonicalDigest, transportPayloadDigest = chcTransportDigest)
-            let chcCe = toCandidateEvidence(chcOutcome)
-            let legacyModel = lowerLoopToTransition(loopExpr, funcDef.symbolTable, contract)
-            let chcResult =
-              if legacyModel.isNone:
-                makeInconclusive(rkEvidenceRejected)
-              elif chcOutcome.status == sosUnsat:
-                # Same rule as the canonical branch (#985).
-                chcCertificateVerdict(legacyModel.get, chcOutcome, "z3",
-                  getBudgetFor(spBmc).timeoutMs)
-              else:
-                evidenceVerdict(legacyModel.get, chcCe, "z3", getBudgetFor(spBmc).timeoutMs)
-            if vrt.isUnboundedProved(chcResult):
-              logInfo("ir_pipeline_runner",
-                "[loop-chc] " & entry.name & " — inductive loop verified via CHC/Spacer (legacy backend)")
-              let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
-              var r = IrPipelineResult(
-                funcName: entry.name,
-                modulePath: entry.sourcePath,
-                irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-                smtScript: fullScript,
-                leanSource: "",
-                crossValidation: CrossValidationResult(consistent: false),
-                z3Sat: true,
-                verification: chcResult,
-                provenance: vpInductiveLoop,
-                success: true,
-                requestedBackend: vbCanonicalChc,
-                selectedBackend: selBackend,
-                actualBackend: selBackend,
-                fallbackOccurred: fbOccurred,
-                fallbackReason: fbReason,
-                complexity: fnComplexity,
-                obligationVerdict: generatedObligationVerdict(generatedCount)
-              )
-              r.backend = vbLegacy
-              return r
-            logInfo("ir_pipeline_runner",
-              "[loop-chc] " & entry.name & " — CHC/Spacer did not prove loop (or counterexample)")
-          of cpNoProperty:
-            logInfo("ir_pipeline_runner",
-              "[loop-chc] " & entry.name & " — no postcondition — CHC property not built")
-            let (selBackend, fbOccurred, fbReason) = selectBackend(policy, false)
-            return IrPipelineResult(
-              funcName: entry.name,
-              modulePath: entry.sourcePath,
-              irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-              verification: makeNoProperty(),
-              provenance: vpNone,
-              success: true,
-              skipped: true,
-              crossValidation: CrossValidationResult(consistent: false),
-              backend: vbLegacy,
-              actualBackend: vbLegacy,
-              fallbackOccurred: fbOccurred,
-              fallbackReason: fbReason,
-              requestedBackend: vbCanonicalChc,
-              selectedBackend: selBackend,
-              complexity: fnComplexity,
-              obligationVerdict: generatedObligationVerdict(generatedCount)
-            )
-        of cmNotEncodable:
-          logInfo("ir_pipeline_runner",
-            "[loop-chc] " & entry.name & " — loop not CHC-encodable (" & model.notEncodableReason & ")")
+        let loopStop = runCanonicalLoopAttempt(entry, funcDef, fnComplexity,
+          generatedCount, policy, contract, loopExpr)
+        if loopStop.stopped:
+          return loopStop.result
+        let legacyStop = runLegacyLoopEncoder(entry, funcDef, fnComplexity,
+          generatedCount, policy, contract, loopExpr)
+        if legacyStop.stopped:
+          return legacyStop.result
       else:
         logInfo("ir_pipeline_runner",
-          "[loop-chc] " & entry.name & " — no loop expression found")
+          "[loop-chc] " & entry.name & " \u{2014} no loop expression found")
       if tierInfo.loopBound.isSome:
         logInfo("ir_pipeline_runner",
-          "[loop-chc] " & entry.name & " — CHC failed, falling back to BMC (bound=" & $tierInfo.loopBound.get & ")")
+          "[loop-chc] " & entry.name & " \u{2014} CHC failed, falling back to BMC (bound=" & $tierInfo.loopBound.get & ")")
       else:
         logInfo("ir_pipeline_runner",
-          "[loop-bmc] " & entry.name & " — loop bound unresolved — honest skip (§loop_bmc_soundness)")
+          "[loop-bmc] " & entry.name & " \u{2014} loop bound unresolved \u{2014} honest skip (\u{00A7}loop_bmc_soundness)")
         return IrPipelineResult(
           funcName: entry.name,
           modulePath: entry.sourcePath,
@@ -1159,373 +1515,18 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
           selectedBackend: vbCanonicalChc,
           obligationVerdict: generatedObligationVerdict(generatedCount)
         )
-
-    # ── T3: Tautology Check ──────────────────────────────────────────────────────
-    if funcDef.preConditions.len > 0:
-      let tautResult = checkInvariantVacuity(funcDef.preConditions)
-      if tautResult == tcTautology:
-        logWarn("ir_pipeline_runner", "[tautology] " & entry.name & ": invariant is tautological — REJECT")
-        return IrPipelineResult(
-          funcName: entry.name,
-          modulePath: entry.sourcePath,
-          irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-          verification: vrt.makeInconclusive(vrt.rkNoProperty),
-          provenance: vpBmcSkipped,
-          success: false,
-          crossValidation: CrossValidationResult(consistent: false),  # no cross-validation ran
-          complexity: fnComplexity,
-          backend: vbCanonicalChc,
-          actualBackend: vbCanonicalChc,
-          fallbackOccurred: false,
-          fallbackReason: "",
-          requestedBackend: vbCanonicalChc,
-          selectedBackend: vbCanonicalChc,
-          obligationVerdict: generatedObligationVerdict(generatedCount))
-
-    # ── T5: Implication Check ─────────────────────────────────────────────────────
-    if funcDef.preConditions.len > 0 and funcDef.postConditions.len > 0:
-      let implResult = checkAllImplications(funcDef.preConditions, funcDef.postConditions)
-      if implResult == irNotImplied:
-        logWarn("ir_pipeline_runner", "[implication] " & entry.name & ": invariant does not imply postcondition")
-
-    # ── Stage 1.5: Type-Level Encoding Fast-Path ──────────────────────────────
-    if lspClient != nil:
-      {.push warning[BareExcept]: off.}
-      try:
-        let routerVerdict = routeToTypeLevel(funcDef, lspClient)
-        if routerVerdict.compiled:
-          logInfo("ir_pipeline_runner",
-            "[type-level] " & entry.name & " — type-level encoding compiled; awaiting VerificationModel for evidence validation")
-          return IrPipelineResult(
-            funcName: entry.name,
-            modulePath: entry.sourcePath,
-            irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-            leanSource: routerVerdict.leanSource,
-            crossValidation: CrossValidationResult(consistent: false),  # no SMT→structural cross-validation
-            z3Sat: false,
-            verification: makeInconclusive(rkEvidenceRejected),
-            provenance: vpTypeLevelEncoding,
-            success: true,
-            complexity: fnComplexity,
-            backend: vbCanonicalChc,
-            actualBackend: vbCanonicalChc,
-            fallbackOccurred: false,
-            fallbackReason: "",
-            requestedBackend: vbCanonicalChc,
-            selectedBackend: vbCanonicalChc,
-            obligationVerdict: generatedObligationVerdict(generatedCount))
-      except CatchableError as e:
-        logWarn("ir_pipeline_runner",
-          "LSP route failed (" & e.msg & ") — falling back to standard pipeline")
-      {.pop.}
-    else:
-      if classifyTypeLevel(funcDef):
-        logInfo("ir_pipeline_runner",
-          "type-level candidate '" & entry.name & "' but no LSP — routed to standard SMT pipeline")
-      # Fall through to Stage 2-4 (standard SMT+Lean+Z3 pipeline)
-
-    # ── Stage 2-4: Standard SMT + Lean + Cross-Validation Pipeline ───────────
-    # W4-A: Generate each representation exactly once. Build CrossValidationResult
-    # inline instead of calling crossValidate(funcDef) which would regenerate both.
-    # This eliminates 2x redundant irToSmtScript + irToLeanModule calls per entry.
-    let smtLogic = classifySmtLogic(funcDef)
-    # W4 overflow semantics are governed by the Semantic Profile (V1), not a hardcoded bool:
-    # same build → same IR → same SMT output across every path (pipeline, cross-validation, tests).
-    # The V1 VERIFIED profile (spOverflowObligationDischarged) and the nominal bounded
-    # profile (spOverflowBounded) both emit the no-overflow goal defines: the 2026-10-07
-    # declaration weakening (DEBT#494) is a declaration move only — SMT emission is
-    # byte-identical to the pre-weakening pipeline.
-    let includeOverflowDefines = GlobalSemanticProfileV1.overflowMode in
-      {spOverflowBounded, spOverflowObligationDischarged}
-    var smtScript = irToSmtScript(funcDef, includeOverflowDefines = includeOverflowDefines, logic = smtLogic)
-    # ── P3 Typed Obligation Lowering (primary path for ogrGenerated) ──
-    # When obligations were generated with typed propositions,
-    # lower the first obligation's proposition through the typed
-    # ProofIR → SMT path. This produces a semantically grounded
-    # SMT script from the obligation's typed IRExpr, rather than
-    # relying solely on the classic adapter's string-based output.
-    # The classic adapter output is kept as the fallback so that
-    # the TheaterGuard below correctly fires when typed lowering
-    # is unsupported (empty result → fail-closed).
-    # ── P3 Obligation Execution Ledger (v10) ──────────────────
-    # Capture all generated obligation ids and classify them:
-    # exactly ONE golden obligation (the one actually lowered/executed)
-    # goes into plans; all other generated ids are recorded as dropped
-    # with reason osrDroppedOutsideScope.
-    var obligationExec: ObligationExecutionRecord
-    var goldenOblId: string
-    var goldenOblDerivationRule: string
-    var goldenOblLowered: bool
-    var goldenOblSemanticOutcome: SemanticOutcome = smOutcomeNotExecuted
-    if ogr.kind == ogrGenerated:
-      obligationExec.generatedObligationIds = ogr.obligations.value.mapIt(it.id)
-      var firstObl = ogr.obligations.value[0]
-      # ── S6: synthesized-claim golden-obligation selection ───────────────────
-      # For a synthesized claim carrier (the overlay β-composite AND the
-      # single-origin carrier — base32 rem / base36 buffer pattern) the
-      # contract-post obligation IS the claim (the relational roundtrip or
-      # buffer-binding theorem); the div guards are literal tautologies
-      # (`179 ≠ 0` / `277 ≠ 0`) whose SMT check can never observe a mutation
-      # of the sizing bodies. When the kernel lane could not seal (a
-      # kernel-REJECTED subject — the PROPOSITION_DISPROVED direction), the BMC lane must
-      # check the CLAIM, so the golden obligation is the okContractPost entry
-      # and the overlay domain preconditions are asserted as semantic facts
-      # (in-domain counterexamples only — an out-of-domain SAT model would be
-      # a wrap artifact, not a bug). Kernel-sealed carriers return upstream
-      # before this lane, so the selection change is observable only for
-      # kernel-rejected synthesized claims. Single-symbol entries keep the
-      # existing selection (zero-diff).
-      var domainFacts: seq[SemanticFact] = @[]
-      if ve.parseBound.synthesizedComposite:
-        for obl in ogr.obligations.value:
-          if obl.kind == okContractPost and obl.proposition != nil:
-            firstObl = obl
-            break
-        for pre in funcDef.preConditions:
-          if pre == nil:
-            continue
-          domainFacts.add(SemanticFact(
-            id: "s6-composite-domain:" & sha256Hex(serializeIRExpr(pre)),
-            proposition: pre,
-            provenance: FactProvenance(
-              origin: foCompileTimeBinding,
-              occurrenceRef: "composite-domain-precondition",
-              sourceRef: "")))
-      if firstObl.proposition != nil:
-        let completeness = resolvedCompletenessEvidence(ve, funcDef)
-        var E_all = deriveSemanticFactsFromIR(funcDef)
-        if not captureMatchesEntry(ve):
-          E_all.boundaryRecords.add(BoundaryRecord(
-            symbol: funcDef.name, reason: "capture-generation-mismatch"))
-        if ve.sourceBindingInventory.isSome:
-          let inv = ve.sourceBindingInventory.get
-          for w in inv.instantiationWitnesses:
-            if w.calleeSymbol != funcDef.name:
-              continue
-            let witnessFacts = deriveInstantiationFacts(w, funcDef,
-              ve.sourceBindingInventory)
-            if witnessFacts.len == 0:
-              E_all.boundaryRecords.add(BoundaryRecord(
-                symbol: w.calleeSymbol, reason: "instantiation-fact-unobserved"))
-            else:
-              for f in witnessFacts:
-                E_all.facts.add(f)
-        else:
-          E_all.boundaryRecords.add(BoundaryRecord(
-            symbol: funcDef.name, reason: "source-inventory-unmeasured"))
-        let E_safe = filterResolvableFacts(completeness, funcDef,
-          firstObl.proposition, E_all, ve.sourceBindingInventory)
-        let loweringCtx = SmtLoweringContext(
-          # `SmtLoweringContext.logic` is caller authority and is decided HERE.
-          # `set-logic` states what the whole script is, and the pipeline is what
-          # composes the script; `classifySmtLogic` reads the function's own type
-          # profile, which never sees the uninterpreted symbol a binding's right-
-          # hand side introduces. `selectLoweringLogic` widens only when the
-          # obligation needs something the declared logic cannot carry, and the
-          # lowerer still refuses such a script if a caller gets this wrong.
-          logic: selectLoweringLogic(smtLogic, firstObl.proposition),
-          rlimit: z3DeterministicBudget,
-          obligationKind: $firstObl.kind,
-          # S6: for the β-composite the domain preconditions ride as asserted
-          # facts — the counterexample must be in-domain (an out-of-domain SAT
-          # model would be a bv-wrap artifact, not a bug).
-          semanticFacts: E_safe.facts & domainFacts,
-          # The bindings that define the proposition's free variables live here,
-          # not in the proposition; the lowerer decides which of them become
-          # nested SMT `let`s from their `lossFree` flag and the proposition.
-          sourceBindings: funcDef.recordedBindings,
-          # DEBT#465 body-binding restoration: the subject funcDef rides along so
-          # the proposition's `result` binds to the actual body via the typed
-          # define-fun impl form (classic emitter precedent) instead of an
-          # unconstrained 0-ary constant. A body outside the typed slice makes
-          # the lowering refuse (fail-closed) and the classic script below stays.
-          funcDef: some(funcDef))
-        let lowered = lowerObligationToSmt(firstObl.proposition, loweringCtx)
-        if not lowered.empty:
-          smtScript = lowered.smtScript
-          goldenOblId = firstObl.id
-          goldenOblDerivationRule = firstObl.derivationRule
-          goldenOblLowered = true
-    # ── P3 TheaterGuard: silent-skip protection ───────────────────────
-    ## If obligation generation reported ogrGenerated (obligations exist)
-    ## but the SMT adapter produced an empty script, this means the adapter
-    ## dropped obligations silently — a classic "theater" pattern (§0.9).
-    ## Even if the script is genuinely empty for some edge case, we must
-    ## NOT silently skip; instead flag it as ill-formed so downstream
-    ## stages cannot hide the inconsistency. C0/C7 protection.
-    if smtScript.len == 0 and ogr.kind == ogrGenerated:
-      logWarn("ir_pipeline_runner",
-        "[TheaterGuard] " & entry.name &
-        " — obligation generated but adapter produced empty SMT script")
-      return IrPipelineResult(
-        funcName: entry.name,
-        modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: vrt.makeInconclusive(rkObligationIllFormed),
-        provenance: vpNone,
-        success: false, skipped: false,
-        crossValidation: CrossValidationResult(consistent: false),
-        z3Sat: false,
-        complexity: fnComplexity,
-        backend: vbCanonicalChc,
-        actualBackend: vbCanonicalChc,
-        fallbackOccurred: false,
-        fallbackReason: "",
-        requestedBackend: vbCanonicalChc,
-        selectedBackend: vbCanonicalChc,
-        obligationVerdict: theaterDetectedVerdict(generatedCount))
-    if smtScript.len == 0:
-      # Vacuous proof — no postconditions to check.
-      # NOTE (DEBT#423): statically unreachable today — the case dispatch above
-      # returns for every non-generated ogr.kind, so this branch can only be
-      # entered with ogr.kind == ogrGenerated, which the TheaterGuard just
-      # returned for. Kept as defense-in-depth; its pre-generation (0) verdict
-      # is retained deliberately.
-      return IrPipelineResult(
-        funcName: entry.name,
-        modulePath: entry.sourcePath,
-        irDigest: computeDeterministicCasKey(computeIrDigest(funcDef)),
-        verification: makeNoProperty(),
-        provenance: vpBmcSkipped,
-        success: true,
-        skipped: true,
-        crossValidation: CrossValidationResult(consistent: false),
-        z3Sat: false,
-        complexity: fnComplexity,
-        backend: vbCanonicalChc,
-        actualBackend: vbCanonicalChc,
-        fallbackOccurred: false,
-        fallbackReason: "",
-        requestedBackend: vbCanonicalChc,
-        selectedBackend: vbCanonicalChc,
-        obligationVerdict: ObligationVerdictInfo(
-          kind: ogrNoApplicableObligation,
-          reason: "noPostconditions",
-          obligationCount: 0))
-    let leanSource = irToLeanModule(funcDef)
-    let structurallyConsistent = checkStructuralConsistency(funcDef, smtScript, leanSource)
-    let cv = CrossValidationResult(
-      consistent: structurallyConsistent,
-      z3Result: smtScript,
-      leanResult: leanSource,
-      irDigest: computeDeterministicCasKey(computeIrDigest(funcDef))
-    )
-    var bmcCanonicalDigest, bmcTransportDigest: string
-    let bmcOutcome = runZ3CheckViaIR(smtScript, phase = spBmc, captureSatModel = true,
-      canonicalEnvelopeDigest = bmcCanonicalDigest, transportPayloadDigest = bmcTransportDigest)
-    # C20: the BMC route now discharges through a VerificationModel. The raw
-    # solver outcome becomes neutral CandidateEvidence (toCandidateEvidence)
-    # and the existing evidenceVerdict (EvidenceValidator over the non-loop
-    # model) produces the verdict — raw solver unsat must NOT set Proved by
-    # itself: the gate requires non-empty candidate evidence plus all three
-    # obligation families, and Z3 cannot mint a KAA, so the single verified-
-    # verdict authority (VDA) stays unreachable from solver output by
-    # construction (verification_decision_authority.nim:105-107). A loop body
-    # is not modelable here → none → honest fail-closed (unchanged path).
-    # WP4-j.3: provenance normalization below records the REAL solver
-    # invocation regardless of the verdict label.
-    # NOTE: solver_adapter.SolverStatus → core/types SolverStatus conversion.
-    let bmcModel = lowerPostconditionModel(funcDef, contract)
-    let bmcCe = toCandidateEvidence(bmcOutcome)
-    var bmcResult = if bmcModel.isSome:
-      if bmcOutcome.status == sosSat and bmcCe.model.len > 0:
-        # BMC SAT on a loop-less contract model: the family validator has no
-        # initiation/consecution/safety families to discharge over a one-state
-        # contract model (its honest answer there is rkNotEncodable), so the
-        # designed authority for a concrete SAT model is the P4 witness
-        # admission — re-validate pre ∧ ¬post under the exact solver model and
-        # promote to vsDisproved ONLY on cvConfirmed (I3 binding). Every other
-        # outcome keeps the candidate inconclusive (fail-closed).
-        let cx = newCounterexampleValidator("z3", getBudgetFor(spBmc).timeoutMs)
-        let cv = validateCounterexample(cx, bmcModel.get, bmcCe, "z3",
-          getBudgetFor(spBmc).timeoutMs)
-        finalizeVerdict(makeCandidateCounterexample(bmcCe.model, smBMC, pkZ3Bmc), cv)
-      else:
-        evidenceVerdict(bmcModel.get, bmcCe, "z3", getBudgetFor(spBmc).timeoutMs)
-    else:
-      makeInconclusive(rkEvidenceRejected)
-    # psBounded discipline: this is the BMC backend — any proved verdict it
-    # issues is bounded by construction. The shared validator labels unbounded
-    # (Spacer scope); the BMC route must never forward that label.
-    if bmcResult.isUnboundedProved:
-      bmcResult.proofScope = psBounded
-    bmcResult.solverMethod = case bmcOutcome.status
-      of sosSat:    smBMC
-      of sosUnsat:  smBMC
-      else:         smNone
-    bmcResult.provenance = if bmcOutcome.status == sosUnsat: pkZ3Bmc else: pkNone
-    bmcResult.solverStatus = case bmcOutcome.status
-      of sosSat:    coreSolverTypes.solverSat
-      of sosUnsat:  coreSolverTypes.solverUnsat
-      else:         coreSolverTypes.solverUnknown
-
-    # ── P3 Ledger Population ──────────────────────────
-    # Populate the obligation execution ledger with the golden
-    # obligation's attempt record and terminal outcome.
-    if goldenOblLowered:
-      let semOutcome = interpretQueryResult(bmcOutcome.status)
-      let attempt = AttemptRecord(
-        attemptNumber: 1,
-        solverInvocationId: "z3:" & $z3DeterministicBudget & ":" & bmcCanonicalDigest,
-        solverInputDigest: sha256Hex(smtScript),
-        canonicalEnvelopeDigest: bmcCanonicalDigest,
-        transportPayloadDigest: bmcTransportDigest,
-        rawSolverStatus: $bmcOutcome.status,
-        semanticAttemptOutcome: semOutcome,
-        derivationProvenance: "generated:" & funcDef.name & ":" & goldenOblDerivationRule)
-      var plan = PlanExecutionRecord(
-        planRevision: 1,
-        obligationId: goldenOblId,
-        attempts: @[attempt])
-      obligationExec.plans = @[plan]
-      obligationExec.terminalOutcome = some(semOutcome)
-      # All other generated ids are dropped outside scope.
-      for oid in obligationExec.generatedObligationIds:
-        if oid != goldenOblId:
-          obligationExec.droppedObligations.add(DroppedObligationRecord(
-            obligationId: oid,
-            dropReason: $osrDroppedOutsideScope,
-            planRevision: 1))
-    else:
-      # No obligation was executed (lowering empty or no proposition).
-      obligationExec.terminalOutcome = some(smOutcomeFailedClosed)
-      for oid in obligationExec.generatedObligationIds:
-        obligationExec.droppedObligations.add(DroppedObligationRecord(
-          obligationId: oid,
-          dropReason: $osrDroppedNoPlan,
-          planRevision: 1))
-
-    # W4-C: Set provenance to pkZ3Bmc when Z3 confirms property holds (unsat).
-    let coreSolverStatus = case bmcOutcome.status
-      of sosSat:    coreSolverTypes.solverSat
-      of sosUnsat:  coreSolverTypes.solverUnsat
-      else:         coreSolverTypes.solverUnknown
-    let pipelineClaim = derivePipelineClaim(funcDef, coreSolverStatus)
-    IrPipelineResult(
-      funcName: entry.name,
-      modulePath: entry.sourcePath,
-      irDigest: cv.irDigest,
-      smtScript: smtScript,
-      leanSource: leanSource,
-      crossValidation: cv,
-      z3Sat: bmcOutcome.status == sosUnsat,
-      verification: bmcResult,
-      provenance: if bmcOutcome.status == sosUnsat: vpZ3Bmc else: vpNone,
-      success: cv.consistent and bmcOutcome.status == sosUnsat,
-      complexity: fnComplexity,
-      verifiedClaim: some(pipelineClaim),
-      backend: vbCanonicalChc,
-      actualBackend: vbCanonicalChc,
-      fallbackOccurred: false,
-      fallbackReason: "",
-      requestedBackend: vbCanonicalChc,
-      selectedBackend: vbCanonicalChc,
-      obligationVerdict: ObligationVerdictInfo(
-        kind: ogrGenerated,
-        reason: "",
-        obligationCount: generatedCount),
-      obligationExecution: obligationExec
-    )
+    let tautStop = runTautologyAndImplicationChecks(entry, funcDef, fnComplexity, generatedCount)
+    if tautStop.stopped:
+      return tautStop.result
+    let typeLevelStop = runTypeLevelFastPath(entry, funcDef, fnComplexity, generatedCount, lspClient)
+    if typeLevelStop.stopped:
+      return typeLevelStop.result
+    let lowering = prepareSmtScript(ve, funcDef, ogr)
+    let guardStop = checkEmptySmtGuards(entry, funcDef, fnComplexity, generatedCount, ogr, lowering.smtScript)
+    if guardStop.stopped:
+      return guardStop.result
+    return runBmcAndAssemble(entry, funcDef, fnComplexity, generatedCount, contract,
+      lowering.smtScript, lowering)
   except Defect:
     # Defense-in-depth: catch Defects that bypass {.raises: []}.
     # IndexDefect, NilAccessDefect, etc. can escape noRaise procs.
@@ -1565,7 +1566,6 @@ proc runIrPipelineCore(ve: ValidatedIrEntry,
         reason: "backendError",
         obligationCount: generatedCount)
     )
-
 func carrierBindingFor(ve: ValidatedIrEntry): Option[string] {.raises: [], axiomDecision.} =
   ## The explicit carrier-to-examined-symbol binding of a validated entry.
   ## The claim identity is `funcDef.name`; the wave-facing identity is

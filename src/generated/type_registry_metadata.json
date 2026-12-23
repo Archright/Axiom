@@ -116335,6 +116335,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "checkEmptySmtGuards",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SmtLogic",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "classifySmtLogic",
@@ -116546,6 +116560,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "maybeBmcSkip",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "CompletenessEvidence",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "measuredKernelCompletenessEvidence",
@@ -116554,6 +116582,20 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "CompletenessEvidence",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "obligationPrecheckOutcome",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -116572,6 +116614,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IrPipelineLoweringState",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "prepareSmtScript",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IrPipelineLoweringState",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -116634,6 +116690,76 @@
       "ignorable": false,
       "leanType": "IrPipelineResult",
       "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runBmcAndAssemble",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IrPipelineResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runCanonicalChcDeclined",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runCanonicalChcVerification",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runCanonicalGeneratedPath",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runCanonicalLoopAttempt",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IrPipelineResult",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
       "name": "runIrPipeline",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -116684,6 +116810,48 @@
       "returnType": "seq[IrPipelineResult]",
       "smtSort": "(Seq IrPipelineResult)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runLegacyLoopEncoder",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runTautologyAndImplicationChecks",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "runTypeLevelFastPath",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -116838,6 +117006,20 @@
       "returnType": "seq[ProofCertificate]",
       "smtSort": "(Seq ProofCertificate)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "PipelineStop",
+      "module": "src/verification/batch_uap/ir_pipeline_runner.nim",
+      "name": "wrapStop",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "PipelineStop",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
