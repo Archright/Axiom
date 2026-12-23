@@ -536,7 +536,7 @@ func rustBoolRangePred(paramName: string): IRExpr {.raises: [].} =
   irAnd(irLe(irLit(0), irVar(paramName, bv)),
         irLt(irVar(paramName, bv), irLit(2)))
 
-proc rustCanonicalToIrFuncDef*(canonical: RustCanonical; post: IRExpr;
+func rustCanonicalToIrFuncDef*(canonical: RustCanonical; post: IRExpr;
                                preExtra: seq[IRExpr] = @[]): IRFuncDef {.
     raises: [].} =
   ## The canonical as a source-level-name IRFuncDef for SMT counterexample
