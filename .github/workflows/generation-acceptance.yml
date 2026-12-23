@@ -554,11 +554,18 @@ jobs:
           # ruleset minus that single entry (RC == 0). Any other removal or
           # any internal policy/constants drift stays REJECTED.
           CONS_RC=1
+          # The expected assertion text is assembled from parts: a literal
+          # dollar-double-brace token in a run script is evaluated by the
+          # workflow engine, and this job has no needs context, so the token
+          # would expand to the empty string and the grep could never match.
+          ASSERT_PATTERN="a='\$"
+          ASSERT_PATTERN="$ASSERT_PATTERN{"
+          ASSERT_PATTERN="$ASSERT_PATTERN{ needs.axiom-operational-slice.result }}'"
           if [ -z "$ADDED" ] && [ -z "$BASE_DROPPED" ] \
              && [ "$REMOVED" = "axiom-operational-slice" ] \
              && grep -qE '^    needs: \[axiom-operational-slice, readiness-payload,' \
                   .github/workflows/axiom-operational-slice.yml \
-             && grep -qF "a='\${{ needs.axiom-operational-slice.result }}'" \
+             && grep -qF "$ASSERT_PATTERN" \
                   .github/workflows/axiom-operational-slice.yml \
              && jq '.rules |= map(if .type == "required_status_checks"
                     then .parameters.required_status_checks |= map(select(.context != "axiom-operational-slice"))
