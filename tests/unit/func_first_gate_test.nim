@@ -561,7 +561,7 @@ suite "func first gate — scoped claim and dependency scope":
     check "extra=1" in validateClaimedList(@["src/a.nim", "src/z.nim"],
                                            @["src/a.nim"])
 
-  test "import parser handles common forms and fails closed on bracket groups":
+  test "import parser handles common forms and expands bracket groups deterministically":
     check parseImportSpecs("import a, b").specs == @["a", "b"]
     let fromForm = parseImportSpecs("from ./foo/bar import baz")
     check fromForm.isImport and fromForm.ok and fromForm.specs == @["./foo/bar"]
@@ -569,7 +569,15 @@ suite "func first gate — scoped claim and dependency scope":
     check exceptForm.ok and exceptForm.specs == @["foo"]
     check parseImportSpecs("# import ignored").isImport == false
     let groupForm = parseImportSpecs("import std/[os, strutils]")
-    check groupForm.isImport and not groupForm.ok
+    check groupForm.isImport and groupForm.ok and
+          groupForm.specs == @["std/os", "std/strutils"]
+    let prefixGroup = parseImportSpecs("import core/[a, b as c]")
+    check prefixGroup.ok and prefixGroup.specs == @["core/a", "core/b"]
+    let mixed = parseImportSpecs("import std/[os, strutils], tables")
+    check mixed.ok and mixed.specs == @["std/os", "std/strutils", "tables"]
+    check not parseImportSpecs("import std/[os, strutils").ok
+    check not parseImportSpecs("import a/[]").ok
+    check not parseImportSpecs("import {a, b}").ok
 
   test "scope follows reverse import/include closure, deletions, and fallbacks":
     let base = createTempDir("axiom_ff_scope_b_", "")
@@ -632,11 +640,33 @@ suite "func first gate — scoped claim and dependency scope":
       let s6 = computeAffectedScope(base, cand, @["src"], d6.changed)
       check "non-module-change-under-scan-root" in s6.fallback
       removeFile(cand / "src" / "notes.txt")
-      # 6) unparseable local import shape falls back
-      writeTreeFile(cand, "src/a.nim", "import std/[os, strutils]\nproc a(): int = 1\n")
+      # 6) unparseable import shape falls back
+      writeTreeFile(cand, "src/a.nim", "import {os, strutils}\nproc a(): int = 1\n")
       let d7 = diffTrees(base, cand)
       let s7 = computeAffectedScope(base, cand, @["src"], d7.changed)
       check s7.fallback == "dependency-graph-unparsed"
+      # 7) a change to an unresolved import candidate outside the scan root falls back
+      writeTreeFile(base, "src/a.nim", "import helper\nimport extra\nproc a(): int = 1\n")
+      writeTreeFile(cand, "src/a.nim", "import helper\nimport extra\nproc a(): int = 1\n")
+      writeTreeFile(base, "src/helper.nim", "proc h(): int = 1\n")
+      writeTreeFile(cand, "src/helper.nim", "proc h(): int = 1\n")
+      writeTreeFile(base, "tools/extra.nim", "proc x(): int = 1\n")
+      writeTreeFile(cand, "tools/extra.nim", "proc x(): int = 2\n")
+      let d8 = diffTrees(base, cand)
+      check d8.changed == @["tools/extra.nim"]
+      let s8 = computeAffectedScope(base, cand, @["src"], d8.changed)
+      check "changed-outside-scope-dependency:tools/extra.nim" == s8.fallback
+      # 8) bracket group import resolves local modules
+      writeTreeFile(cand, "tools/extra.nim", "proc x(): int = 1\n")
+      writeTreeFile(base, "src/a.nim", "import helper\nimport extra\nproc a(): int = 1\n")
+      writeTreeFile(cand, "src/a.nim", "import core/[b]\nproc a(): int = 1\n")
+      writeTreeFile(base, "src/core/b.nim", "proc b(): int = 1\n")
+      writeTreeFile(cand, "src/core/b.nim", "# changed\nproc b(): int = 1\n")
+      let d9 = diffTrees(base, cand)
+      check d9.changed == @["src/a.nim", "src/core/b.nim"]
+      let s9 = computeAffectedScope(base, cand, @["src"], d9.changed)
+      check s9.error == "" and s9.fallback == ""
+      check "src/a.nim" in s9.affected and "src/core/b.nim" in s9.affected
     finally:
       removeDir(base)
       removeDir(cand)
