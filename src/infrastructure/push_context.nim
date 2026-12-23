@@ -3,13 +3,10 @@ axiomLayer "infrastructure"
 {.push raises: [].}
 import std/[strutils, json]
 
-type
-  PushRef* = object
-    localRef*: string      ## refs/heads/main
-    localSha*: string      ## 40-hex
-    remoteRef*: string     ## refs/heads/main
-    remoteSha*: string     ## 40-hex (or 0000...0000 for new)
+from gate/gate_contract import PushRef
+export PushRef
 
+type
   PushContext* = object
     refs*: seq[PushRef]
     commits*: seq[string]  ## local SHAs being pushed
@@ -56,7 +53,7 @@ func toJson*(ctx: PushContext): JsonNode {.raises: [].} =
   result["refs"] = refsArr
   result["commits"] = %ctx.commits
 
-func parsePushContext*(jsonStr: string): PushContext {.raises: [].} =
+proc parsePushContext*(jsonStr: string): PushContext {.raises: [].} =
   ## Deserialize PushContext from JSON string
   ## NOTE: proc (not func) because std/json.parseJson has side effects.
   try:
