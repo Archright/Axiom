@@ -418,6 +418,21 @@ proc main() =
 
   phaseMark("worktree+clean")
 
+  # --- exec-cmd + prebuilt guard token (AXIOM_AX_BIN) ----------------------
+  # The mutation harness accepts AXIOM_AX_BIN as its tests/config.nims guard
+  # token (tools/invariant_mutation_harness.sh). When exec-cmd is used and
+  # that binary exists (the caller passes a provenance-verified build of THIS
+  # tree), the isolated slot does not need a full `nimble build` of bin/ax:
+  # the harness copies the token into its own archive copy and compiles only
+  # the oracle closure. Absent/invalid => the cold-build path below is kept.
+  var prebuiltAx = ""
+  if execCmd.len > 0:
+    let axEnv = getEnv("AXIOM_AX_BIN")
+    if axEnv.len > 0 and axEnv.isAbsolute and fileExists(axEnv) and
+        fpUserExec in getFilePermissions(axEnv):
+      prebuiltAx = axEnv
+  let skipNimbleBuild = prebuiltAx.len > 0
+
   # --- Warm nimcache copy-in (O1) ----------------------------------------
   # Before nimble build, check whether a valid warm cache exists.
   # If so, restore its nimcache into the worktree so Nim skips
@@ -426,7 +441,7 @@ proc main() =
   # The slot was resolved (and locked) before this point, so `slotId` IS the
   # expected stamp — no second computation that could drift from the slot.
   let currentStamp = slotId
-  if warmCacheDir.len > 0 and dirExists(warmCacheDir):
+  if warmCacheDir.len > 0 and dirExists(warmCacheDir) and not skipNimbleBuild:
     let activeLink = warmCacheDir / "active"
     # `active` is a symlink to a UNIT DIRECTORY, so fileExists() (followSymlinks)
     # is false — the target is a dir, not a regular file. Detect the link itself.
@@ -474,27 +489,33 @@ proc main() =
   # is not in the bin/ax closure -- it is imported only by two tests -- so
   # `nimble build` succeeds here even before `bin/gate_self_check` exists. The
   # pool is built below, and only in the mode that actually runs gates.
-  let (buildOut, buildCode) = execCmdEx("nimble build", workingDir = wtPath)
-  if buildCode != 0:
-    echo "ERROR: 'nimble build' failed (exit=", buildCode, "):", buildOut
-    quit(4)
-
-  phaseMark("nimble build")
-
-  # Self-heal: a warm-nimcache copy-in from an interrupted prior run can leave
-  # nim's incremental state convinced `bin/ax` is up-to-date while the binary
-  # itself is absent (observed on CI reruns after a job timeout).
-  # One-shot cold recovery: wipe the copied-in nimcache and rebuild once.
-  if not fileExists(wtPath / "bin" / "ax"):
-    echo "WARN: bin/ax missing after 'nimble build' — warm nimcache poisoned; cold rebuild"
-    try:
-      removeDir(wtPath / "build" / "nimcache")
-    except CatchableError as e:
-      echo "WARN: nimcache removal failed (cold build proceeds anyway): ", e.msg
-    let (rebuildOut, rebuildCode) = execCmdEx("nimble build", workingDir = wtPath)
-    if rebuildCode != 0 or not fileExists(wtPath / "bin" / "ax"):
-      echo "ERROR: bin/ax still missing after cold rebuild (exit=", rebuildCode, "):", rebuildOut
+  if skipNimbleBuild:
+    echo "  prebuilt AXIOM_AX_BIN supplied — skipping nimble build in the isolation slot: ", prebuiltAx
+    createDir(wtPath / "bin")
+    copyFile(prebuiltAx, wtPath / "bin" / "ax")
+    phaseMark("nimble build (skipped: prebuilt AXIOM_AX_BIN)")
+  else:
+    let (buildOut, buildCode) = execCmdEx("nimble build", workingDir = wtPath)
+    if buildCode != 0:
+      echo "ERROR: 'nimble build' failed (exit=", buildCode, "):", buildOut
       quit(4)
+
+    phaseMark("nimble build")
+
+    # Self-heal: a warm-nimcache copy-in from an interrupted prior run can leave
+    # nim's incremental state convinced `bin/ax` is up-to-date while the binary
+    # itself is absent (observed on CI reruns after a job timeout).
+    # One-shot cold recovery: wipe the copied-in nimcache and rebuild once.
+    if not fileExists(wtPath / "bin" / "ax"):
+      echo "WARN: bin/ax missing after 'nimble build' — warm nimcache poisoned; cold rebuild"
+      try:
+        removeDir(wtPath / "build" / "nimcache")
+      except CatchableError as e:
+        echo "WARN: nimcache removal failed (cold build proceeds anyway): ", e.msg
+      let (rebuildOut, rebuildCode) = execCmdEx("nimble build", workingDir = wtPath)
+      if rebuildCode != 0 or not fileExists(wtPath / "bin" / "ax"):
+        echo "ERROR: bin/ax still missing after cold rebuild (exit=", rebuildCode, "):", rebuildOut
+        quit(4)
 
   # The gate pool (`bin/build_all_gates --release`) exists for the DEFAULT mode,
   # where the worktree runs `make local-verify-static-full` and the static gates
@@ -547,7 +568,7 @@ proc main() =
   # nimcache from a successful build — persisting it is what enables the NEXT run
   # to start warm. Gate copy-out only on build success (we are past the
   # `quit(4)` on canonical-builder failure above) and on the flag.
-  if warmCacheDir.len > 0:
+  if warmCacheDir.len > 0 and not skipNimbleBuild:
     try:
       # The unit is named by its CONTENT STAMP, so publishing is idempotent:
       # two runs that produced the same cache converge on the same directory

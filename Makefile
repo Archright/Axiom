@@ -1129,12 +1129,15 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 # parallel sibling of steps 2 — the producer has to finish before the consumer
 # starts, or the consumer degrades into a second prove (PRUNE #1 violation).
 # Contract fan-out membership — ONE list drives both the backgrounding and the
-# status-verification loop. G2 and G6/G4 share one serial lane (g2g6g4) because
-# their `nim c` invocations both trigger the config.nims hermetic prebuild, which
-# relinks shared bin/ tools; two concurrent lanes race that relink on a cold
-# checkout (measured merge-queue run 49563795946, g6g4 exit 2 "Permission
-# denied"). G1 is a separate lane: it runs in an isolated worktree.
-CONTRACT_FANOUT_TARGETS := g2g6g4 g1
+# status-verification loop. G2 (verify-contract-unit) and G6/G4
+# (verify-scenario-oracles) are separate lanes: the shared-binary relink race
+# that once forced them serial (merge-queue run 49563795946, g6g4 exit 2
+# "Permission denied") is closed by verify-contract-artifacts, which prewarms
+# hermetic_build/sync_topology/decision_binding_checker serially before the
+# fan-out; under AXIOM_VERIFY_CONTRACT_FANOUT=1 feature_manifest_generator and
+# sync_certs are frozen read-only. G1 is a separate lane: it runs in an isolated
+# worktree.
+CONTRACT_FANOUT_TARGETS := g2 g6g4 g1
 
 # verify-contract fan-out nimcache isolation (DEBT#481).
 # MUST NOT live under build/nimcache/: reason it was isolated in the first place
@@ -1185,7 +1188,8 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	@rm -rf .verify-contract-logs
 	@mkdir -p .verify-contract-logs
 	@echo "--- parallel fan-out: $(CONTRACT_FANOUT_TARGETS) ---"
-	$(call contract_fanout,g2g6g4,verify-contract-g2-g6g4,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
+	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
+	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	$(call contract_fanout,g1,verify-invariant-mutation,) \
 	wait; \
 	FAIL=0; \
@@ -1214,23 +1218,18 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
 	@echo "✅ verify-contract PASSED — Productization Contract Preservation ENFORCED (G1·G2·G6G4·G7)"
 
-# G2 and G6/G4 share ONE lane, run as a serial pair. They are NOT independent:
-# both compile with `nim c` in the same checkout, and every `nim c` evaluates
-# config.nims' hermeticPreBuild, which builds and then execs the shared
-# bin/sync_topology (and bin/decision_binding_checker) with an existence + mtime
-# freshness guard. On a cold CI checkout those binaries do not exist yet, so two
-# concurrent members race the relink+exec and one dies with
-# `${bin}: Permission denied` (measured: merge queue run 49563795946, g6g4
-# exit 2). Serializing the pair removes the race. When that comment was written
-# it was assumed to cost nothing on the critical path because G1 in its isolated
-# worktree dominated the lane (~315 s cold). That assumption no longer holds:
-# once the G1 warm nimcache landed (pull request 1297) the fan-out fell to
-# ~200-260 s, so the two members are now comparable and which one leads is an
-# open measurement, not a known ordering. The [LANE] elapsed lines emitted by
-# verify-contract exist to settle it from a real run; do not re-assert that G1
-# dominates without reading them.
-# AXIOM_VERIFY_CONTRACT_FANOUT still freezes feature_manifest_generator and
-# sync_certs so neither member relinks them.
+# verify-contract fans out g2, g6g4 and g1 as independent lanes. G2 and G6/G4
+# used to share one serial lane because every `nim c` evaluates config.nims'
+# hermeticPreBuild, which relinked bin/sync_topology and
+# bin/decision_binding_checker on a cold checkout; two concurrent members then
+# raced the relink (measured: merge queue run 49563795946, g6g4 exit 2).
+# verify-contract-artifacts now prewarms those tools serially before the
+# fan-out, and AXIOM_VERIFY_CONTRACT_FANOUT freezes feature_manifest_generator
+# and sync_certs read-only, so the race is closed and the two lanes can run
+# concurrently. The [LANE] elapsed lines emitted by verify-contract measure the
+# per-lane wall; read them before assuming which lane leads.
+# This target remains as the serial pair used by the serial baseline
+# (verify-contract-serial) and direct invocation.
 verify-contract-g2-g6g4:
 	@$(MAKE) --no-print-directory verify-contract-unit || exit 1
 	@$(MAKE) --no-print-directory verify-scenario-oracles || exit 1
@@ -1272,7 +1271,16 @@ verify-contract-unit: ## G2 — GO-critical contract invariant unit tests (단�
 # 임의 shell command 를 실행한다.
 verify-invariant-mutation: bin/purity_check ## G1 — invariant mutation harness (M1·M2·M3 die, isolated worktree)
 	@echo "=== [verify-invariant-mutation] invariant mutation harness (isolated worktree) ==="
-	@bin/purity_check --warm-nimcache --exec-cmd 'bash tools/invariant_mutation_harness.sh'
+	@# A provenance-verified bin/ax of THIS tree is the harness's documented
+	@# tests/config.nims guard token (AXIOM_AX_BIN); the harness copies it into
+	@# its throwaway archive copy. When present, purity_check skips the ~140s
+	@# in-slot `nimble build` (which it otherwise needs only to seed that
+	@# token). Absent/stale bin/ax keeps the self-contained slot build.
+	@if [ -x bin/ax ] && bin/ax --check-provenance >/dev/null 2>&1; then \
+	  AXIOM_AX_BIN="$(CURDIR)/bin/ax" bin/purity_check --warm-nimcache --exec-cmd 'bash tools/invariant_mutation_harness.sh'; \
+	else \
+	  bin/purity_check --warm-nimcache --exec-cmd 'bash tools/invariant_mutation_harness.sh'; \
+	fi
 	@echo "✅ verify-invariant-mutation PASSED — M1·M2·M3 died"
 
 # G4 checker: the fixture's compile must fail for the RIGHT reason. The old
