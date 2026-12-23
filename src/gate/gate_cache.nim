@@ -16,11 +16,14 @@ export GateResult, FailureCategory
 # ═══════════════════════════════════════════════════════════════
 
 proc `$`*(fc: FailureCategory): string =
-  case fc
-  of fcPermanent: "fcPermanent"
-  of fcTransient: "fcTransient"
-  of fcValidation: "fcValidation"
-  of fcUnknown: "fcUnknown"
+  if fc == fcPermanent:
+    "fcPermanent"
+  elif fc == fcTransient:
+    "fcTransient"
+  elif fc == fcValidation:
+    "fcValidation"
+  else:
+    "fcUnknown"
 
 proc `%`*(res: GateResult): JsonNode =
   ## Serialize GateResult to JSON node.
@@ -78,11 +81,14 @@ proc toGateResult*(node: JsonNode): GateResult =
     0
 
   func parseFailureCategory(s: string): FailureCategory =
-    case s
-    of "fcPermanent": fcPermanent
-    of "fcTransient": fcTransient
-    of "fcValidation": fcValidation
-    else: fcUnknown
+    if s == "fcPermanent":
+      fcPermanent
+    elif s == "fcTransient":
+      fcTransient
+    elif s == "fcValidation":
+      fcValidation
+    else:
+      fcUnknown
 
   result = GateResult(
     ok: tryGetBool(node, "ok"),
@@ -207,43 +213,3 @@ proc clearCache*() =
   let cacheDir = ".cache/gates"
   if dirExists(cacheDir):
     removeDir(cacheDir)
-
-# ---------------------------------------------------------------------------
-# Test Harness
-# ---------------------------------------------------------------------------
-
-when isMainModule:
-  let key = computeGateCacheKey("test-gate", "{}", "abc123")
-  echo "=== Cache Key ==="
-  echo "Cache key: " & key
-  echo "Cache path: " & getCachePath(key)
-  
-  # Test GateResult serialization round-trip
-  let original = GateResult(
-    ok: true,
-    name: "test-gate",
-    stdout: "gate passed successfully",
-    stderr: "",
-    duration: initDuration(milliseconds = 150),
-    failureCategory: fcValidation,
-    failureReason: "",
-    skipCiRequested: false
-  )
-  
-  echo "\n=== Serialization Test ==="
-  echo "Original: ok=" & $original.ok & " name=" & original.name & " durationMs=" & $inMilliseconds(original.duration)
-  
-  saveCacheResult(key, original)
-  echo "Saved to cache: " & $hasCachedResult(key)
-  
-  let loadedOpt = getCachedResult(key)
-  if loadedOpt.isSome():
-    let loaded = loadedOpt.get()
-    echo "Loaded: ok=" & $loaded.ok & " name=" & loaded.name & " durationMs=" & $inMilliseconds(loaded.duration)
-    echo "Round-trip match: " & $(loaded.ok == original.ok and loaded.name == original.name and loaded.stdout == original.stdout and loaded.failureCategory == original.failureCategory)
-  else:
-    echo "ERROR: Failed to load cached result"
-  
-  echo "\n=== Cache Stats ==="
-  let stats = getCacheStats()
-  echo "Stats: " & $stats.count & " files, " & $stats.size & " bytes"

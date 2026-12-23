@@ -57,13 +57,4 @@ func getSensitiveFiles*(stagedFiles: seq[string]): seq[string] =
     if f in BootstrapSensitivePaths:
       result.add(f)
 
-when isMainModule:
-  # Self-test: verify compile-time loading works
-  echo "Bootstrap sensitive paths loaded: ", BootstrapSensitivePaths.len, " files"
-  # Test with known paths
-  assert isSelfReferentialChange(@["src/core/gateway/gateway.nim"]) == true
-  assert isSelfReferentialChange(@["docs/README.md"]) == false
-  assert isSelfReferentialChange(@["src/gate/orchestrator/hook/executor.nim"]) == true
-  echo "All self-ref detection tests passed"
-
 {.pop.}

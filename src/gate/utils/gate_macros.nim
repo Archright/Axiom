@@ -4,8 +4,10 @@ axiomLayer "gate"
 
 import gate/utils/gate_safety_macro
 import gate/utils/inprocess_dispatch
+from core/gate/merkle_vfs import VfsHandle
 import std/macros
 import std/times
+export VfsHandle
 # ─── Type Declarations (forward — used by funcs below) ─────────────────────
 
 type
@@ -20,10 +22,6 @@ type
     sandboxed*: bool       # true if ran in sandbox
     cacheHit*: bool        # true if cache hit (no execution)
     epoch*: int            # gate epoch for cache invalidation
-
-  VfsHandle* = distinct pointer
-    ## Opaque VFS handle — same type as flat_vfs.VfsHandle.
-    ## Declared here to avoid circular import.
 
   GateRunOwner* = object
     ## ARC ownership tracking for VFS structural sharing.

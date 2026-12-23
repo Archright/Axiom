@@ -255,8 +255,4 @@ func describe*(loader: GateLoader): string =
 # Module Initialization
 # ---------------------------------------------------------------------------
 
-when isMainModule:
-  ## Test harness for gate_loader.nim
-  var loader = newGateLoader()
-  loader.fullLoad()
-  echo loader.describe()
+# Module initialization is import-only; standalone harnesses live outside src/.

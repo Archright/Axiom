@@ -278,15 +278,14 @@ proc main()  =
   var warningCount = 0
 
   for v in allViolations:
-    case v.severity
-    of sevError:
+    if v.severity == sevError:
       inc errorCount
       writeLine(stderr, "[" & GateId & "] ERROR " & v.ruleId & ": " & v.message &
                 " (" & v.filePath & ":" & $v.line & ")")
-    of sevWarning:
+    elif v.severity == sevWarning:
       inc warningCount
       writeLine(stderr, "[" & GateId & "] WARN " & v.ruleId & ": " & v.message)
-    of sevInfo:
+    elif v.severity == sevInfo:
       writeLine(stderr, "[" & GateId & "] INFO " & v.ruleId & ": " & v.message)
 
   let passed = errorCount == 0
@@ -343,15 +342,14 @@ proc mainWithVfs(ctx: GateContext) =
   var warningCount = 0
 
   for v in allViolations:
-    case v.severity
-    of sevError:
+    if v.severity == sevError:
       inc errorCount
       writeLine(stderr, "[" & GateId & "] ERROR " & v.ruleId & ": " & v.message &
                 " (" & v.filePath & ":" & $v.line & ")")
-    of sevWarning:
+    elif v.severity == sevWarning:
       inc warningCount
       writeLine(stderr, "[" & GateId & "] WARN " & v.ruleId & ": " & v.message)
-    of sevInfo:
+    elif v.severity == sevInfo:
       writeLine(stderr, "[" & GateId & "] INFO " & v.ruleId & ": " & v.message)
 
   let passed = errorCount == 0

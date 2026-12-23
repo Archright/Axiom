@@ -85776,6 +85776,17 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Int",
+      "module": "src/gate/lib/debt_scanner.nim",
+      "name": "collectPragmaBody",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/gate/lib/debt_scanner.nim",
       "name": "extractDeclName",
@@ -101372,20 +101383,6 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "String",
-      "module": "src/gate/runners/semantic_boundary_guard.nim",
-      "name": "layerForPath",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/gate/runners/semantic_boundary_guard.nim",
@@ -102266,6 +102263,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "buildFileCacheEntry",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "List ForbiddenTokenRule",
       "module": "src/gate/runners/unified_gate_runner.nim",
       "name": "buildTokenLookup",
@@ -102282,6 +102293,20 @@
       "ignorable": false,
       "leanType": "List Violation",
       "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "cachedViolationsFrom",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[Violation]",
+      "smtSort": "(Seq Violation)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List Violation",
+      "module": "src/gate/runners/unified_gate_runner.nim",
       "name": "calculateAstWeight",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
@@ -102290,6 +102315,22 @@
       "returnType": "seq[Violation]",
       "smtSort": "(Seq Violation)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "checkCallTokenNode",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -102312,7 +102353,23 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/gate/runners/unified_gate_runner.nim",
-      "name": "checkNode",
+      "name": "checkPragmaTokenNode",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "checkTokenNode",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -102454,20 +102511,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/gate/runners/unified_gate_runner.nim",
-      "name": "layerForPath",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "tuple[line, col: int]",
       "module": "src/gate/runners/unified_gate_runner.nim",
       "name": "lineInfoOf",
@@ -102492,6 +102535,20 @@
       "returnType": "JsonNode",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List ForbiddenTokenRule",
+      "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "loadTokenRules",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[ForbiddenTokenRule]",
+      "smtSort": "(Seq ForbiddenTokenRule)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,
@@ -102611,6 +102668,20 @@
       "ignorable": false,
       "leanType": "List Violation",
       "module": "src/gate/runners/unified_gate_runner.nim",
+      "name": "scanUnifiedAst",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[Violation]",
+      "smtSort": "(Seq Violation)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List Violation",
+      "module": "src/gate/runners/unified_gate_runner.nim",
       "name": "verifyLayerBoundaries",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
@@ -102635,6 +102706,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/gate/runners/unified_gate_runner_types.nim",
+      "name": "layerForPath",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

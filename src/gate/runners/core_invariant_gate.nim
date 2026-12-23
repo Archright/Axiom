@@ -46,6 +46,7 @@ const
   ]
 
   WhenMainModule = "when isMainModule"
+  CrossMark = "\u{274C}"
 
 type
   Violation = object
@@ -152,12 +153,11 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
   else:
     logError("core_invariant_gate", "[core-invariant-gate] BLOCKED — " & $(allViolations.len) & " violation(s) found:")
     for v in allViolations:
-      case v.kind
-      of "io_primitive":
-        logInfo("core_invariant_gate", fmt"  ❌ I/O primitive '{v.detail}' in {v.path}:{v.lineNo}")
+      if v.kind == "io_primitive":
+        logInfo("core_invariant_gate", fmt"  {CrossMark} I/O primitive '{v.detail}' in {v.path}:{v.lineNo}")
         logInfo("core_invariant_gate", "     Move to verification/ or use isolation wrapper.")
-      of "isMainModule":
-        logInfo("core_invariant_gate", fmt"  ❌ '{v.detail}' in {v.path}:{v.lineNo}")
+      elif v.kind == "isMainModule":
+        logInfo("core_invariant_gate", fmt"  {CrossMark} '{v.detail}' in {v.path}:{v.lineNo}")
         logInfo("core_invariant_gate", "     Use test files or I/O boundary modules instead.")
     logInfo("core_invariant_gate", "")
     logInfo("core_invariant_gate", "If this is intentional, use: AXIOM_EMERGENCY_NO_VERIFY=1 git commit")
@@ -218,12 +218,11 @@ proc mainWithVfs*(ctx: GateContext) =
   else:
     logError("core_invariant_gate", "[core-invariant-gate] BLOCKED — " & $(allViolations.len) & " violation(s) found:")
     for v in allViolations:
-      case v.kind
-      of "io_primitive":
-        logInfo("core_invariant_gate", fmt"  ❌ I/O primitive '{v.detail}' in {v.path}:{v.lineNo}")
+      if v.kind == "io_primitive":
+        logInfo("core_invariant_gate", fmt"  {CrossMark} I/O primitive '{v.detail}' in {v.path}:{v.lineNo}")
         logInfo("core_invariant_gate", "     Move to verification/ or use isolation wrapper.")
-      of "isMainModule":
-        logInfo("core_invariant_gate", fmt"  ❌ '{v.detail}' in {v.path}:{v.lineNo}")
+      elif v.kind == "isMainModule":
+        logInfo("core_invariant_gate", fmt"  {CrossMark} '{v.detail}' in {v.path}:{v.lineNo}")
         logInfo("core_invariant_gate", "     Use test files or I/O boundary modules instead.")
     logInfo("core_invariant_gate", "")
     logInfo("core_invariant_gate", "If this is intentional, use: AXIOM_EMERGENCY_NO_VERIFY=1 git commit")
