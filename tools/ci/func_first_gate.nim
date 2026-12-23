@@ -1539,7 +1539,8 @@ proc listTreeFiles(treeAbs: string): seq[string]
   for path in walkDirRec(treeAbs, yieldFilter = {pcFile, pcLinkToFile}, followFilter = {pcDir}):
     let p = path.replace('\\', '/')
     let rel = if p.startsWith(treeNorm & "/"): p[(treeNorm.len + 1) .. ^1] else: p
-    if rel == ".git" or rel.startsWith(".git/"):
+    if rel == ".git" or rel.startsWith(".git/") or rel.startsWith("build/") or
+       rel.startsWith("bin/") or rel.startsWith(".verify-contract-logs/"):
       continue
     result.add normalizeRel(rel)
   result.sort()
@@ -1644,6 +1645,92 @@ proc stripLineComment(s: string): string {.raises: [].} =
       return s[0 ..< i]
   s
 
+proc stripImportQualifiers(body: string): string {.raises: [].} =
+  ## Drop a top-level `except ...` / `as ...` suffix while leaving bracket
+  ## groups intact (`import std/[os, strutils] except ...`).
+  var depth = 0
+  var i = 0
+  while i < body.len:
+    case body[i]
+    of '[': inc depth
+    of ']': dec depth
+    else: discard
+    if depth == 0:
+      for marker in [" except ", " as "]:
+        if i + marker.len <= body.len and body[i ..< i + marker.len] == marker:
+          return body[0 ..< i].strip()
+    inc i
+  body.strip()
+
+proc expandImportBody(body: string): tuple[specs: seq[string], ok: bool] {.raises: [].} =
+  ## Expand bracket groups (`import core/[a, b]`) and comma lists into exact
+  ## module specifiers. Unbalanced, nested or otherwise ambiguous groups mark
+  ## the graph unparsed so scoped mode falls back to a full-tree scan.
+  result.ok = true
+  let cleaned = stripImportQualifiers(body)
+  if cleaned.len == 0:
+    result.ok = false
+    return
+  var parts: seq[string]
+  var depth = 0
+  var start = 0
+  for i, ch in cleaned:
+    if ch == '[':
+      inc depth
+    elif ch == ']':
+      dec depth
+      if depth < 0:
+        result.ok = false
+        return
+    elif ch == ',' and depth == 0:
+      parts.add cleaned[start ..< i].strip()
+      start = i + 1
+  if depth != 0:
+    result.ok = false
+    return
+  parts.add cleaned[start .. ^1].strip()
+  for part in parts:
+    if part.len == 0:
+      result.ok = false
+      result.specs = @[]
+      return
+    let lb = part.find('[')
+    if lb >= 0:
+      if not part.endsWith("]"):
+        result.ok = false
+        result.specs = @[]
+        return
+      let prefix = part[0 ..< lb].strip()
+      let inner = part[lb + 1 ..< part.len - 1]
+      if prefix.len == 0 or '[' in inner or ']' in inner or
+         '{' in inner or '}' in inner or '(' in inner or ')' in inner:
+        result.ok = false
+        result.specs = @[]
+        return
+      let sep = if prefix.endsWith("/"): "" else: "/"
+      for item in inner.split(','):
+        var it = item.strip()
+        let asIdx = it.find(" as ")
+        if asIdx >= 0:
+          it = it[0 ..< asIdx].strip()
+        if it.len == 0:
+          result.ok = false
+          result.specs = @[]
+          return
+        result.specs.add prefix & sep & it
+    else:
+      if '[' in part or ']' in part or '{' in part or '}' in part or
+         '(' in part or ')' in part:
+        result.ok = false
+        result.specs = @[]
+        return
+      let s = part.strip(chars = {'"', '\''})
+      if s.len == 0:
+        result.ok = false
+        result.specs = @[]
+        return
+      result.specs.add s
+
 proc parseImportSpecs*(line: string): ScopeParseResult {.raises: [].} =
   ## Conservative parser for Nim import/from statements. Any line that begins
   ## like an import but cannot be parsed deterministically marks the graph
@@ -1682,27 +1769,13 @@ proc parseImportSpecs*(line: string): ScopeParseResult {.raises: [].} =
     return
   if rest.startsWith("import ") or rest.startsWith("import\t"):
     result.isImport = true
-    var body = stripLineComment(rest[6 .. ^1]).strip()
+    let body = stripLineComment(rest[6 .. ^1]).strip()
     if body.len == 0:
       result.ok = false
       return
-    if '[' in body or ']' in body or '{' in body or '}' in body or '(' in body or ')' in body:
-      result.ok = false
-      return
-    for marker in [" except ", " as "]:
-      let idx = body.find(marker)
-      if idx >= 0: body = body[0 ..< idx].strip()
-    if body.len == 0:
-      result.ok = false
-      return
-    for part in body.split(','):
-      var s = part.strip()
-      s = s.strip(chars = {'"', '\''})
-      if s.len == 0:
-        result.ok = false
-        result.specs = @[]
-        return
-      result.specs.add s
+    let expanded = expandImportBody(body)
+    result.ok = expanded.ok
+    result.specs = expanded.specs
     return
 
 proc resolveImportPath(treeAbs, includerRel, rawSpec: string;
@@ -1727,6 +1800,29 @@ proc resolveImportPath(treeAbs, includerRel, rawSpec: string;
           return (rel, "local")
         return (rel, "outside")
   ("", "external")
+
+proc unresolvedCandidates(treeAbs, includerRel, spec: string): seq[string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Tree-relative candidate paths for an import that did not resolve to a
+  ## scanned module. Recording them means a change to a file the compiler could
+  ## have imported (even if it sits outside the scanned roots) forces the
+  ## full-tree fallback instead of being silently out of scope.
+  let bases = @[treeAbs / parentDir(includerRel), treeAbs / "src",
+                treeAbs / "tools", treeAbs]
+  for b in bases:
+    var names: seq[string]
+    if spec.endsWith(".nim"):
+      names.add spec
+    else:
+      names.add(spec & ".nim")
+      names.add spec
+    for nm in names:
+      let abs = normalizedPath(b / nm)
+      let rel = foldPath(treeAbs, abs)
+      if rel.len > 0:
+        result.add normalizeRel(rel)
+  result.sort()
+  result = result.deduplicate()
 
 proc directDependencies(treeAbs: string; files: Table[string, string]; rel: string;
                         outside: var HashSet[string]; malformed: var bool): seq[string]
@@ -1755,6 +1851,9 @@ proc directDependencies(treeAbs: string; files: Table[string, string]; rel: stri
         result.add r.rel
       elif r.kind == "outside":
         outside.incl r.rel
+      else:
+        for cand in unresolvedCandidates(treeAbs, rel, spec):
+          outside.incl cand
   result.sort()
   result = result.deduplicate()
 
@@ -1825,14 +1924,14 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   if malformedB or malformedC:
     result.fallback = "dependency-graph-unparsed"
     return
-  for p in changed:
-    if p in outsideB or p in outsideC:
-      result.fallback = "changed-outside-scope-dependency:" & p
-      return
   var modSetB = initTable[string, bool]()
   for rel in modulesB: modSetB[rel] = true
   var modSetC = initTable[string, bool]()
   for rel in modulesC: modSetC[rel] = true
+  for p in changed:
+    if (p in outsideB or p in outsideC) and p notin modSetB and p notin modSetC:
+      result.fallback = "changed-outside-scope-dependency:" & p
+      return
   var seedsB: seq[string]
   var seedsC: seq[string]
   for p in changed:
