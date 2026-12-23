@@ -1,5 +1,31 @@
-# nim-check: skip (include fragment — not an independent translation unit; verified via parent build)
+import core/trusted/layer_declaration
 axiomLayer "domain"
+{.push raises: [].}
+import core/trusted/axiom_ir
+import core/trusted/axiom_ir_helpers
+import core/trusted/axiom_pragmas
+import core/trusted/private/ir_to_smt_chunk1
+import core/logic/smt_logic
+import std/strutils
+import std/tables
+
+const irLoopBmcBound* = 10
+
+# Forward declarations for mutual recursion with irExprToSmt.
+func buildBmcMatrixFor(
+    loopVars: seq[string], loopInits: seq[IRExpr],
+    loopStep: IRExpr, loopBody: IRExpr,
+    k: int, maxBound: int, logic: SmtLogic = slQfBv,
+    u64Ctx: bool = false): string
+
+func buildBmcMatrixWhile(
+    loopVars: seq[string], loopInits: seq[IRExpr],
+    loopCond: IRExpr, loopBody: IRExpr,
+    k: int, maxBound: int, logic: SmtLogic = slQfBv,
+    u64Ctx: bool = false): string
+
+func irExprToSmt*(e: IRExpr, indent: int = 0, logic: SmtLogic = slQfBv,
+                  u64Ctx: bool = false): string
 # ---------------------------------------------------------------------------
 # Type → SMT-LIB2 sort
 # ---------------------------------------------------------------------------
@@ -452,4 +478,4 @@ func collectDomainConstraints*(f: IRFuncDef): seq[string] {.raises: [].} =
   result = @[]
   collectExprDomainConstraints(f.body, result)
 
-
+{.pop.}
