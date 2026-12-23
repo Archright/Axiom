@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "45bd547695107f1ea6181ad198b1d21a3f3dfb76"
+      "sha": "f83454f079f3953948673aa15fcb0c08d9a2ce26"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
