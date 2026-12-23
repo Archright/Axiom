@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-merge-admission-v1",
-  "description": "Merge-admission policy: 7 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series. Amendment (2026-12-08, #385 R3): verify-trusted-writer-set was promoted as the 7th required context in the live ruleset 27097366 (integration_id 15368); the policy expected set is aligned 6 -> 7, with no epoch change. Amendment (2026-12-09, ADR-0054): trustSurface is retained as a local advisory-observation list only; the GitHub App and ruleset are the admission authority, and a mismatch-only change needs no per-PR approval. Amendment (2026-12-09, ADR-0054 evidence): first mismatch-only merge_group auto-admit recorded in docs/evidence/no_wait_admission_v1_2026-12-09.md.",
+  "description": "Merge-admission policy: 6 required contexts behind the merge queue. The original Korean ledger was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change. Amendment (2026-12-03, ADR-0052 epoch cutover): the debt-registry-gate required context was removed (7 -> 6) by the coordinated break-glass epoch transition; the workflow/runner purge lands in the follow-up series. Amendment (2026-12-08, #385 R3): verify-trusted-writer-set was promoted as the 7th required context in the live ruleset 27097366 (integration_id 15368); the policy expected set is aligned 6 -> 7, with no epoch change. Amendment (2026-12-09, ADR-0054): trustSurface is retained as a local advisory-observation list only; the GitHub App and ruleset are the admission authority, and a mismatch-only change needs no per-PR approval. Amendment (2026-12-09, ADR-0054 evidence): first mismatch-only merge_group auto-admit recorded in docs/evidence/no_wait_admission_v1_2026-12-09.md. Amendment (2026-12-24, Phase F required-context consolidation): the duplicate axiom-operational-slice required context was removed (7 -> 6) after readiness-verdict gained a direct needs edge and positive-equality assertion on the axiom-operational-slice producer job; the surviving readiness-verdict context carries the operational-slice verdict through the same workflow path. Live ruleset 27097366 was updated by the coordinated operator PUT.",
   "requiredValidations": [
     {
       "workflowPath": ".github/workflows/bsec-integrity.yml",
@@ -18,15 +18,6 @@
       "acceptableConclusion": "success",
       "workflowIdObservation": {
         "value": 414023995,
-        "observedAt": "2026-11-11T01:01:50Z"
-      }
-    },
-    {
-      "workflowPath": ".github/workflows/axiom-operational-slice.yml",
-      "job": "axiom-operational-slice",
-      "acceptableConclusion": "success",
-      "workflowIdObservation": {
-        "value": 414023971,
         "observedAt": "2026-11-11T01:01:50Z"
       }
     },
@@ -117,5 +108,5 @@
   "reRegistrationNote": "Re-registration history note. The original Korean text was relocated verbatim to docs/history/merge_admission_ledger_ko.md during #362; no semantic change.",
   "certRequired": true,
   "vaultCertRequired": true,
-  "version": "1.28.2"
+  "version": "1.29.0"
 }
