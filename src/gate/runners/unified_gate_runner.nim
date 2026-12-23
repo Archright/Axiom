@@ -309,7 +309,7 @@ proc calculateAstWeight*(ast: PNode; filePath: string): seq[Violation] {.raises:
 
 # ─── SA-2.3: Forbidden Token Scan ─────────────────────────────────────────
 
-proc checkPragmaTokenNode(node: PNode; filePath, sourceLayer: string;
+func checkPragmaTokenNode(node: PNode; filePath, sourceLayer: string;
                           rules: seq[ForbiddenTokenRule];
                           violations: var seq[Violation]) {.raises: [CatchableError].} =
   ## FT-001: raises:CatchableError, FT-002: emit, FT-009: global.
@@ -387,7 +387,7 @@ proc checkPragmaTokenNode(node: PNode; filePath, sourceLayer: string;
               message: fmt"Global pragma: {rule.reason} {EmDash} {rule.replacement}",
             ))
 
-proc checkCallTokenNode(node: PNode; filePath, sourceLayer: string;
+func checkCallTokenNode(node: PNode; filePath, sourceLayer: string;
                         rules: seq[ForbiddenTokenRule];
                         violations: var seq[Violation]) {.raises: [CatchableError].} =
   ## FT-005: addr, FT-006: copyMem/moveMem/zeroMem, FT-007: alloc/dealloc/realloc.
@@ -440,7 +440,7 @@ proc checkCallTokenNode(node: PNode; filePath, sourceLayer: string;
                 message: fmt"Heap management ({calleeName}): {rule.reason} {EmDash} {rule.replacement}",
               ))
 
-proc checkTokenNode(node: PNode; depth: int; filePath, sourceLayer: string;
+func checkTokenNode(node: PNode; depth: int; filePath, sourceLayer: string;
                     rules: seq[ForbiddenTokenRule];
                     violations: var seq[Violation]) {.raises: [CatchableError].} =
   if node == nil or depth > 200:
@@ -617,7 +617,7 @@ proc loadTokenRules(tokenPath: string): seq[ForbiddenTokenRule] {.raises: [Catch
   except CatchableError:
     discard  # axiom:best-effort(ioboundary catch)
 
-proc cachedViolationsFrom(cached: JsonNode; filePath: string): seq[Violation] {.raises: [CatchableError].} =
+func cachedViolationsFrom(cached: JsonNode; filePath: string): seq[Violation] {.raises: [CatchableError].} =
   ## Rehydrate cached violations for one file.
   let cachedViolations = cached{"violations"}
   if cachedViolations != nil and cachedViolations.kind == JArray:
@@ -653,7 +653,7 @@ proc buildFileCacheEntry(fileViolations: seq[Violation]): JsonNode {.raises: [Ca
   result["violations"] = jFileViolations
   result["timestamp"] = %($int64(epochTime()))
 
-proc scanUnifiedAst(ast: PNode; filePath: string; layerDag: LayerDag;
+func scanUnifiedAst(ast: PNode; filePath: string; layerDag: LayerDag;
                     tokenRules: seq[ForbiddenTokenRule]): seq[Violation] {.raises: [CatchableError].} =
   ## Run all four check layers against a parsed AST.
   try:

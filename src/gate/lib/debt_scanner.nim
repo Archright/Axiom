@@ -73,7 +73,7 @@ func severityToImpact*(sev: SeverityLevel): string {.raises: [].} =
 
 # ── Core Scanner ─────────────────────────────────────────────────────────────
 
-proc collectPragmaBody(content: string; totalLen: int; pos: var int;
+func collectPragmaBody(content: string; totalLen: int; pos: var int;
                       lineNum: var int; pragmaBody: var string): int {.raises: [].} =
   ## Collect a {. ... .} pragma body with string-aware nesting.
   var depth = 1
