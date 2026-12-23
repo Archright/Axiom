@@ -2801,7 +2801,7 @@ type
     controlGroundingLines*: string
     ruleId*: string        ## the overlay spec's ruleId (carrier binding digest)
 
-proc validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
+func validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
     Result[NimLibp2pTicketWaitDomain, string] {.raises: [], axiomDecision.}
 
 proc loadNimLibp2pTicketWaitOverlayDomain*():
@@ -2824,7 +2824,7 @@ proc loadNimLibp2pTicketWaitOverlayDomain*():
       " (missing, unreadable, or not valid JSON)")
   validateNimLibp2pTicketWaitOverlayNode(nodeOpt.get)
 
-proc validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
+func validateNimLibp2pTicketWaitOverlayNode*(node: JsonNode):
     Result[NimLibp2pTicketWaitDomain, string] {.raises: [], axiomDecision.} =
   ## The pure validation core of the ticket-wait loader -- the document rules
   ## the I/O-bound loader enforces, exposed so the fail-closed rejections are
@@ -6319,7 +6319,7 @@ let jrpcErrclassCapabilityAdapter* = CapabilityAdapter(
   routeTarget: jrpcErrclassAdapterRouteTarget,
   synthesize: jrpcErrclassAdapterSynthesize)
 
-proc ticketWaitAdapterValidate(node: JsonNode): Result[CapabilityPayload, string] {.
+func ticketWaitAdapterValidate(node: JsonNode): Result[CapabilityPayload, string] {.
     raises: [].} =
   ## ticket-wait validate leg: the lane's pure validator, verbatim.
   let domainRes = validateNimLibp2pTicketWaitOverlayNode(node)
@@ -6333,7 +6333,7 @@ func ticketWaitAdapterDeclares(payload: CapabilityPayload; fnName,
   ## ticket-wait membership leg: the lane's predicate, verbatim.
   overlayDeclaresLibp2pTicketWaitSubject(payload.ticketWait, fnName, modulePath)
 
-proc ticketWaitAdapterRouteTarget(payload: CapabilityPayload; target: string):
+func ticketWaitAdapterRouteTarget(payload: CapabilityPayload; target: string):
     tuple[routed: bool; fnName, modulePath: string] {.raises: [].} =
   ## ticket-wait routing leg: the lane's canonical + bare routing, verbatim.
   libp2pTicketWaitCarrierTargetRouting(target, payload.ticketWait)
