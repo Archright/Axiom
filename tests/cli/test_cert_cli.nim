@@ -21,6 +21,8 @@ import core/trusted/fingerprint_generator
 import core/trusted/trust_commit
 import verification/certificate_identity
 import verification/certificate_verifier
+import verification/cert_export
+import core/crypto/hash_kernel
 
 type StdoutCapture = tuple[fd: cint, saved: cint, path: string]
 
@@ -233,5 +235,87 @@ suite "cert_cli / verify_cli — closure status preservation":
     finally:
       setCurrentDir(savedDir)
       removeWorkspace(ws)
+
+suite "cert_cli - capsule-verify (fresh-process capsule directory verification)":
+  proc capsuleSha(c: char): string = "sha256:" & repeat(c, 64)
+
+  proc writeValidCapsule(root: string) =
+    createDir(root / "obs")
+    let content = "0123456789ab"
+    let fileSha = "sha256:" & hash_kernel.sha256Hex(content)
+    var manifest = %*{
+      "schemaVersion": "axiom.evidence-capsule.v1",
+      "subject": {
+        "repository": "acme/subject",
+        "commit": repeat('a', 40),
+        "tree": repeat('b', 40),
+        "sourceSetDigest": capsuleSha('c')
+      },
+      "claims": [{
+        "kind": "direct_proof",
+        "proposition": {"digest": capsuleSha('d')},
+        "modelBinding": nil,
+        "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+        "evidenceRefs": ["obs/axioms.txt"]
+      }],
+      "certificateSet": [],
+      "certificateSetDigest": capsuleCertificateSetDigest(%*[]),
+      "inventory": [{
+        "path": "obs/axioms.txt",
+        "role": "observation",
+        "size": content.len,
+        "sha256": fileSha
+      }],
+      "policyScope": {"policySha256": capsuleSha('6'), "scopeSha256": capsuleSha('7')},
+      "toolchainIdentity": [{
+        "name": "lean",
+        "version": "4.33.0",
+        "binarySha256": capsuleSha('8'),
+        "publicSource": "https://example.invalid/lean"
+      }],
+      "replayInputs": {
+        "commands": ["leanchecker Module"],
+        "environment": {"workers": 1, "seed": 0},
+        "inputCorpusDigest": capsuleSha('a'),
+        "expectedOutputDigest": capsuleSha('b')
+      },
+      "modelBinding": nil,
+      "nonClaims": ["whole-repository correctness"],
+      "signature": nil
+    }
+    manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+    writeFile(root / "obs" / "axioms.txt", content)
+    writeFile(root / "manifest.json", $manifest)
+
+  test "valid capsule PASSes; tampered capsule FAILs; usage exits 2":
+    let root = getTempDir() / "ax_capsule_cli_" & $getCurrentProcessId()
+    removeDir(root)
+    try:
+      writeValidCapsule(root)
+      let ok = runCertVerifyCaptured(@["capsule-verify", "--capsule", root],
+        root & ".log")
+      check ok.code == 0
+      check "[cert] Capsule-verify: PASS" in ok.output
+      let js = runCertVerifyCaptured(@["capsule-verify", "--capsule", root,
+        "--json"], root & ".json.log")
+      check js.code == 0
+      let doc = parseJson(js.output)
+      check doc["schema"].getStr() == "axiom.cert-capsule-verify.v1"
+      check doc["verdict"].getStr() == "PASS"
+      writeFile(root / "obs" / "axioms.txt", "0123456789ac")
+      let bad = runCertVerifyCaptured(@["capsule-verify", "--capsule", root],
+        root & ".bad.log")
+      check bad.code == 1
+      check "[cert] Capsule-verify: FAIL" in bad.output
+      check "sha256" in bad.output
+      let missing = runCertVerifyCaptured(@["capsule-verify", "--capsule",
+        root & "_missing"], root & ".missing.log")
+      check missing.code == 1
+      check runCertCli(@["capsule-verify"]) == 2
+      check runCertCli(@["capsule-verify", "--bogus"]) == 2
+    finally:
+      removeDir(root)
+      for suffix in [".log", ".json.log", ".bad.log", ".missing.log"]:
+        if fileExists(root & suffix): removeFile(root & suffix)
 
 {.pop.}

@@ -1549,3 +1549,17 @@ is returned, so no partial capsule is left behind. To stay within the
 verification layer exported-function ceiling of 40, the internal-only
 `capsuleSignatureProblem` helper was unexported and the signature negative
 tests now exercise it through `capsuleManifestProblem`.
+
+### 12.22 Evidence-capsule fresh-process verification CLI
+
+`ax cert capsule-verify --capsule <dir> [--json]` exposes the existing
+`capsuleDirectoryProblem` verifier as a read-only CLI surface so a fresh
+process can re-verify one emitted evidence-capsule directory (manifest digest,
+exact regular-file inventory, per-file size and sha256, and certificate body
+identity binding) without any in-process state. Exit codes follow the `ax cert`
+convention: 0 PASS, 1 FAIL, 2 usage. `--json` prints
+`{"schema":"axiom.cert-capsule-verify.v1","verdict":"PASS|FAIL","detail":"<problem>"}`.
+The subcommand adds no verdict, gate, authority, digest rotation, or new
+verifier logic: it only calls `capsuleDirectoryProblem` and reports its
+problem string. It lives in `src/cli/cert_cli.nim` and is dispatched outside
+the case-branch OCP surface, beside `verify-export`.
