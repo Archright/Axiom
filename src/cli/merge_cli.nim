@@ -1115,7 +1115,22 @@ const
     # remaining companion is the guarded Merkle root record below.
     # Enumeration only -- no globs (A4 rule); non-member production src/ stays
     # outside (A2 (i)). Authority: ADR-0025 Amendment A37.
-    "data/expected_merkle_root.txt"]
+    "data/expected_merkle_root.txt",
+    # Amendment A38 (2026-12-23, Rust lane kernel-accepted verifiedClaim
+    # binding - #1174): the rotation subjects edit the trusted-closure members
+    # src/verification/rust_extraction_agreement.nim (pure helper),
+    # src/verification/rust_obligation_render.nim (rustKernelClaim derivation)
+    # and src/verification/rust_rust_pipeline.nim (verifiedClaim handoff).
+    # Already admitted: those closure members, the closure pin and this closure
+    # document, docs/adr/** (RotationAdrGlob), the A6 generated type registry,
+    # docs/spec/cert_lifecycle_contracts.md, tests/cli/test_merge_cli.nim and
+    # tests/gateway/rust_subject_three_cases_test.nim (A-allowlist/A2
+    # companions). The two paths below are the exact remaining test-suite
+    # companions for the slice. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A38.
+    "tests/gateway/rust_subject_u64_boundary_test.nim",
+    "tests/unit/test_rust_obligation_render.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
