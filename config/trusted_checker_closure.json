@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b1335e45714e084a97c09f8f05bc1009f35ad57d"
+      "sha": "41f7c5ff5856b7f0011a735df3048d98f5b4e2f3"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f4c5af53b55df9de8f3d493e0601955815d3db61"
+      "sha": "a0656b0663b5bdd4b17ea1724b761b1398abf283"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
