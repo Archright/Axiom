@@ -994,9 +994,10 @@ or authority and do not compute axis observations.
 
 `src/verification/cert_export.nim` implements the pure reproducibility
 comparison helpers from `docs/spec/observation_envelope_contract.md` sections
-5.2 and 6: `observationReproducibilityProjection`,
-`observationReproducibilityDigest`, and `reproducibilityAxisObservation`.
-Existing certificate and capsule wires are unchanged.
+5.2 and 6: `observationReproducibilityDigest` and
+`reproducibilityAxisObservation`, with the internal
+`observationReproducibilityProjection` helper. Existing certificate and
+capsule wires are unchanged.
 
 `observationReproducibilityProjection(envelope)` validates the envelope with
 `observationEnvelopeProblem` and returns the identity-bearing projection
@@ -1014,13 +1015,16 @@ the reproducibility axis observation shape `{status, evidence}`. It returns
 PASS with evidence `fresh-runs-equal` only when both envelopes are valid and
 observed, both producer modes are `fresh-process`, neither carries
 `skippedChecks`, both evidence references are non-empty and distinct, both
-observations bind the same claim triple, and their reproducibility projection
-digests are equal. A deterministic projection divergence with matching claim
-returns FAIL with evidence `deterministic-divergence`. Missing, invalid,
-unobserved, non-fresh, skipped, or indistinct evidence returns UNKNOWN and can
-never satisfy reproducibility; `PASS` never implies `proofValidity`. The
-helper is a pure library function and adds no CLI surface, verdict, gate, or
-authority.
+observations bind the same claim triple, the two sealed observation digests
+are distinct, and their reproducibility projection digests are equal. A
+deterministic projection divergence with matching claim returns FAIL with
+evidence `deterministic-divergence`. Two inputs with the same sealed
+`observationDigest` return UNKNOWN with evidence
+`observation-records-not-distinct`, so a single record copied twice cannot
+establish reproducibility. Missing, invalid, unobserved, non-fresh, skipped,
+copied-record, or indistinct evidence returns UNKNOWN and can never satisfy
+reproducibility; `PASS` never implies `proofValidity`. The helper is a pure
+library function and adds no CLI surface, verdict, gate, or authority.
 
 
 ### 12.7 Capsule projection from assessment records
@@ -1645,3 +1649,49 @@ gate, or authority:
   records a non-empty `replay.stdlibHash` in the GateEnvLock fingerprint and
   the PROPOSITION_DISPROVED payload validates without environment-specific
   exceptions.
+
+
+### 12.25 Fresh-process reproducibility record producer
+
+`src/verification/cert_export.nim` implements
+`reproducibilityRecordFrom(first, second, firstRef, secondRef)` and
+`reproducibilityRecordProblem(record)`, the pure producer and validator for
+the sealed `axiom.reproducibility-record.v1` record over two fresh-process
+`axiom.observation.v1` envelopes
+(`docs/spec/observation_envelope_contract.md` sections 5.2 and 6; ADR-0111).
+It runs no process and adds no gate, verdict, CLI surface, or authority.
+
+The record object has exactly `schemaVersion`, `recordDigest`, `claim`,
+`runs`, and `axis`. The `claim` object is the assessment-shaped triple
+(`specIdentity`, `propositionDigest`, `subjectBindingDigest`). `runs` is an
+array of exactly two entries, each with exactly `evidenceRef`, `observation`,
+and `projectionDigest`, where `observation` is the complete sealed
+`axiom.observation.v1` envelope and `projectionDigest` is the canonical
+reproducibility projection digest of that envelope. `axis` is the
+`reproducibilityAxisObservation` result derived from the two envelopes and
+their evidence references. `recordDigest` is `sha256:` plus the SHA-256 of
+`"axiom.reproducibility-record.v1\n"` followed by the canonical JSON of the
+record without `recordDigest`.
+
+The producer validates both envelopes with `observationEnvelopeProblem`,
+requires both producer modes to be `fresh-process`, requires capsule-relative
+evidence references that are valid, non-empty, and distinct, requires the
+same claim triple, and rejects a single observation record copied twice by
+requiring distinct `observationDigest` values. The derived axis carries PASS
+with `fresh-runs-equal` for two observed runs with equal identity-bearing
+projection, FAIL with `deterministic-divergence` for a deterministic
+projection divergence, and UNKNOWN for unobserved or skipped evidence. Any
+inadmissible pairing or any assembled record that fails the validator returns
+nil. The validator recomputes each run claim binding, projection digest,
+distinctness, the axis, and the record digest, returning the empty string only
+for a valid record.
+
+To stay within the verification layer exported-function ceiling of 40, the
+test-only `observationReproducibilityProjection` and
+`capsuleObservedAxesFromAssessment` helpers were unexported; both remain
+module-internal, and the reproducibility digest and capsule assessment
+projection stay available through the exported APIs. The existing
+`reproducibilityAxisObservation` helper now also returns UNKNOWN with
+`observation-records-not-distinct` when both inputs are the same sealed
+observation record, closing the copied-record case required by section 6 rule
+1 of the observation envelope contract.

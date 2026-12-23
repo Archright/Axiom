@@ -1995,15 +1995,6 @@ suite "Observation reproducibility projection and axis":
   test "reproducibility projection includes identity fields and excludes non-identity fields":
     let first = makeReproObservation("run-a")
     let second = makeReproObservation("run-b")
-    let projection = observationReproducibilityProjection(first)
-    check not projection.isNil
-    check projection.len == 8
-    for key in ["schemaVersion", "kind", "claim", "input", "toolchain",
-        "checker", "outcome", "skippedChecks"]:
-      check projection.hasKey(key)
-    for key in ["observationDigest", "producer", "outputDigest",
-        "unavailableReason", "nonClaims"]:
-      check not projection.hasKey(key)
     check first["observationDigest"].getStr() != second["observationDigest"].getStr()
     check observationReproducibilityDigest(first) ==
       observationReproducibilityDigest(second)
@@ -2012,14 +2003,23 @@ suite "Observation reproducibility projection and axis":
     discard resealRepro(prodChanged)
     check observationReproducibilityDigest(prodChanged) ==
       observationReproducibilityDigest(first)
+    var outputChanged = makeReproObservation("run-a")
+    outputChanged["outputDigest"] = %reproSha('8')
+    discard resealRepro(outputChanged)
+    check observationReproducibilityDigest(outputChanged) ==
+      observationReproducibilityDigest(first)
     var inputChanged = makeReproObservation("run-a")
     inputChanged["input"]["checkerInputDigest"] = %reproSha('4')
     discard resealRepro(inputChanged)
     check observationReproducibilityDigest(inputChanged) !=
       observationReproducibilityDigest(first)
+    var skippedChanged = makeReproObservation("run-a")
+    skippedChanged["skippedChecks"] = %*["leanchecker:unavailable"]
+    discard resealRepro(skippedChanged)
+    check observationReproducibilityDigest(skippedChanged) !=
+      observationReproducibilityDigest(first)
     var invalid = makeReproObservation("run-a")
     invalid["producer"]["mode"] = %"stale"
-    check observationReproducibilityProjection(invalid).isNil
     check observationReproducibilityDigest(invalid) == ""
 
   test "reproducibility axis requires distinct fresh runs and separates divergence from unknown":
@@ -2072,6 +2072,162 @@ suite "Observation reproducibility projection and axis":
     let missingAxis = reproducibilityAxisObservation(first, nil, "obs/a.json", "obs/b.json")
     check missingAxis["status"].getStr() == "UNKNOWN"
     check missingAxis["evidence"][0].getStr() == "observation-missing"
+    let copiedAxis = reproducibilityAxisObservation(first, first,
+      "obs/run-a.json", "obs/run-b.json")
+    check copiedAxis["status"].getStr() == "UNKNOWN"
+    check copiedAxis["evidence"][0].getStr() == "observation-records-not-distinct"
+
+  test "reproducibility record producer seals two distinct fresh-process runs":
+    let first = makeReproObservation("run-a")
+    let second = makeReproObservation("run-b")
+    let record = reproducibilityRecordFrom(first, second,
+      "obs/run-a.json", "obs/run-b.json")
+    check not record.isNil
+    check reproducibilityRecordProblem(record) == ""
+    check record["schemaVersion"].getStr() == "axiom.reproducibility-record.v1"
+    check record["recordDigest"].getStr().len == 71
+    check record["recordDigest"].getStr().startsWith("sha256:")
+    check record["claim"]["specIdentity"].getStr() == "claim-law-v1"
+    check record["runs"].len == 2
+    check record["runs"][0]["evidenceRef"].getStr() == "obs/run-a.json"
+    check record["runs"][1]["evidenceRef"].getStr() == "obs/run-b.json"
+    check record["runs"][0]["projectionDigest"].getStr() ==
+      observationReproducibilityDigest(first)
+    check record["runs"][0]["projectionDigest"].getStr() ==
+      record["runs"][1]["projectionDigest"].getStr()
+    check record["axis"] == %*{"status": "PASS",
+      "evidence": ["fresh-runs-equal"]}
+    check reproducibilityRecordFrom(first, second, "obs/run-a.json",
+      "obs/run-b.json") == record
+    var supporting = newJObject()
+    supporting["proofValidity"] = newJArray()
+    var reproDigests = newJArray()
+    reproDigests.add(%first["observationDigest"].getStr)
+    reproDigests.add(%second["observationDigest"].getStr)
+    supporting["reproducibility"] = reproDigests
+    supporting["provenanceAuthenticity"] = newJArray()
+    var observed = newJObject()
+    observed["proofValidity"] = %*{"status": "UNKNOWN", "evidence": []}
+    observed["reproducibility"] = record["axis"]
+    observed["provenanceAuthenticity"] = %*{"status": "UNKNOWN",
+      "evidence": []}
+    let assessment = assessmentRecordFromAxes(record["claim"], supporting,
+      observed)
+    check not assessment.isNil
+    check assessment["axes"]["reproducibility"]["status"].getStr() == "PASS"
+    var observations = newJArray()
+    observations.add(first)
+    observations.add(second)
+    check assessmentObservationBindingsProblem(assessment, observations) == ""
+
+  test "reproducibility record preserves divergence and incomplete evidence status":
+    let first = makeReproObservation("run-a")
+    let second = makeReproObservation("run-b")
+    var divergent = makeReproObservation("run-a")
+    divergent["outcome"]["theoremName"] = %"Theorem.other"
+    discard resealRepro(divergent)
+    let failed = reproducibilityRecordFrom(first, divergent,
+      "obs/run-a.json", "obs/run-2.json")
+    check not failed.isNil
+    check reproducibilityRecordProblem(failed) == ""
+    check failed["axis"] == %*{"status": "FAIL",
+      "evidence": ["deterministic-divergence"]}
+    var unobserved = makeReproObservation("run-a")
+    unobserved["outcome"]["observed"] = %false
+    unobserved["outcome"]["checkerReplay"] = %false
+    unobserved["unavailableReason"] = %"timeout"
+    unobserved["outputDigest"] = %""
+    discard resealRepro(unobserved)
+    let timedOut = reproducibilityRecordFrom(unobserved, second,
+      "obs/run-a.json", "obs/run-b.json")
+    check not timedOut.isNil
+    check reproducibilityRecordProblem(timedOut) == ""
+    check timedOut["axis"] == %*{"status": "UNKNOWN",
+      "evidence": ["observation-unobserved"]}
+    var skipped = makeReproObservation("run-a")
+    skipped["skippedChecks"] = %*["leanchecker:unavailable"]
+    discard resealRepro(skipped)
+    let skippedRecord = reproducibilityRecordFrom(skipped, second,
+      "obs/run-a.json", "obs/run-b.json")
+    check not skippedRecord.isNil
+    check reproducibilityRecordProblem(skippedRecord) == ""
+    check skippedRecord["axis"] == %*{"status": "UNKNOWN",
+      "evidence": ["mandatory-check-skipped"]}
+
+  test "reproducibility record producer rejects inadmissible pairs":
+    let first = makeReproObservation("run-a")
+    let second = makeReproObservation("run-b")
+    var invalid = makeReproObservation("run-a")
+    invalid["producer"]["mode"] = %"stale"
+    check reproducibilityRecordFrom(invalid, second, "obs/a.json",
+      "obs/b.json").isNil
+    var inProcess = makeReproObservation("run-a")
+    inProcess["producer"]["mode"] = %"in-process"
+    discard resealRepro(inProcess)
+    check reproducibilityRecordFrom(inProcess, second, "obs/a.json",
+      "obs/b.json").isNil
+    var claimMismatch = makeReproObservation("run-a")
+    claimMismatch["claim"]["subjectBindingDigest"] = %reproSha('9')
+    discard resealRepro(claimMismatch)
+    check reproducibilityRecordFrom(first, claimMismatch, "obs/a.json",
+      "obs/b.json").isNil
+    check reproducibilityRecordFrom(first, second, "", "obs/b.json").isNil
+    check reproducibilityRecordFrom(first, second, "obs/a.json",
+      "obs/a.json").isNil
+    check reproducibilityRecordFrom(first, second, "manifest.json",
+      "obs/b.json").isNil
+    check reproducibilityRecordFrom(first, second, "/abs/a.json",
+      "obs/b.json").isNil
+    check reproducibilityRecordFrom(first, second, "obs\\a.json",
+      "obs/b.json").isNil
+    check reproducibilityRecordFrom(first, first, "obs/a.json",
+      "obs/b.json").isNil
+
+  test "reproducibility record validator rejects malformed and tampered records":
+    let first = makeReproObservation("run-a")
+    let second = makeReproObservation("run-b")
+    let record = reproducibilityRecordFrom(first, second,
+      "obs/run-a.json", "obs/run-b.json")
+    check not record.isNil
+    check reproducibilityRecordProblem(nil).len > 0
+    check reproducibilityRecordProblem(%*[]).len > 0
+    var extra = record.copy()
+    extra["status"] = %"PASS"
+    check reproducibilityRecordProblem(extra).contains("exactly")
+    var badDigest = record.copy()
+    badDigest["recordDigest"] = %reproSha('0')
+    check reproducibilityRecordProblem(badDigest) ==
+      "recordDigest does not recompute"
+    var badAxis = record.copy()
+    badAxis["axis"] = %*{"status": "UNKNOWN",
+      "evidence": ["fresh-run-missing"]}
+    check reproducibilityRecordProblem(badAxis).contains("axis")
+    var badClaim = record.copy()
+    badClaim["claim"]["specIdentity"] = %"other-law"
+    check reproducibilityRecordProblem(badClaim).contains("does not bind")
+    var badObservation = record.copy()
+    badObservation["runs"][0]["observation"]["outcome"]["theoremName"] =
+      %"Theorem.z"
+    check reproducibilityRecordProblem(badObservation).contains(
+      "observation invalid")
+    var badProjection = record.copy()
+    badProjection["runs"][1]["projectionDigest"] = %reproSha('f')
+    check reproducibilityRecordProblem(badProjection).contains(
+      "projectionDigest")
+    var sameRef = record.copy()
+    sameRef["runs"][1]["evidenceRef"] = %"obs/run-a.json"
+    check reproducibilityRecordProblem(sameRef).contains(
+      "evidenceRef must be distinct")
+    var sameObservation = record.copy()
+    sameObservation["runs"][1]["observation"] = first
+    check reproducibilityRecordProblem(sameObservation).contains(
+      "observation records must be distinct")
+    var nonFresh = record.copy()
+    var stale = first.copy()
+    stale["producer"]["mode"] = %"in-process"
+    discard resealRepro(stale)
+    nonFresh["runs"][0]["observation"] = stale
+    check reproducibilityRecordProblem(nonFresh).contains("fresh-process")
 
 
 suite "Capsule projection from assessment records":
@@ -2156,7 +2312,7 @@ suite "Capsule projection from assessment records":
   test "assessment projects into capsule observedAxes and claim assessment":
     let observation = projObservation("run-a")
     let assessment = projAssessment(observation["observationDigest"].getStr)
-    let observedAxes = capsuleObservedAxesFromAssessment(assessment)
+    let observedAxes = assessment["axes"].copy()
     check observedAxes.len == 3
     for key in CapsuleRequiredAxisOrder:
       check observedAxes.hasKey(key)
@@ -2180,12 +2336,13 @@ suite "Capsule projection from assessment records":
     let assessment = projAssessment(observation["observationDigest"].getStr)
     var badAssessment = assessment.copy()
     badAssessment["axes"]["proofValidity"]["status"] = %"pass"
-    check capsuleObservedAxesFromAssessment(badAssessment).len == 0
     let fromBad = capsuleClaimAssessmentFromAssessment(directClaim(), badAssessment)
     check fromBad["status"].getStr() == "UNKNOWN"
     for axis in CapsuleRequiredAxisOrder:
       check fromBad["axes"][axis]["status"].getStr() == "UNKNOWN"
-    check capsuleObservedAxesFromAssessment(%*[]).len == 0
+    let fromNonObject = capsuleClaimAssessmentFromAssessment(directClaim(),
+      %*[])
+    check fromNonObject["status"].getStr() == "UNKNOWN"
     let mismatch = capsuleClaimAssessmentFromAssessment(
       directClaim(projSha('9')), assessment)
     check mismatch["status"].getStr() == "UNKNOWN"
