@@ -297,6 +297,30 @@ func capLowerHex64(s: string): bool {.raises: [].} =
 func capDigestBytes(content: string): string {.raises: [].} =
   "sha256:" & sha256Hex(content)
 
+func capLe64(n: uint64): string {.raises: [].} =
+  result = newString(8)
+  var v = n
+  for i in 0 ..< 8:
+    result[i] = chr(int(v and 0xff'u64))
+    v = v shr 8
+
+func capEncString(s: string): string {.raises: [].} =
+  "\x03" & capLe64(uint64(s.len)) & s
+
+func capModelBindingDigest(mb: JsonNode): string {.raises: [].} =
+  ## Contract section 8 model-binding digest wire: domain tag "model-binding"
+  ## over the length-framed encoding of the five identity fields.
+  let keys = ["proposalDigest", "propositionDigest", "adoptedModelDigest",
+    "specSubsetDigest", "adoptionRecordDigest"]
+  var payload = "\x06" & capLe64(uint64(keys.len))
+  for key in keys:
+    let value = capStr(mb, key)
+    if value.len == 0: return ""
+    payload.add(capLe64(uint64(key.len)))
+    payload.add(key)
+    payload.add(capEncString(value))
+  "sha256:" & sha256Hex(CapsuleDigestDomain & "\x00" & "model-binding" & "\x00" & payload)
+
 func capPayloadLines(text: string): seq[string] {.raises: [].} =
   if text.len == 0: return @[]
   result = text.splitLines()
@@ -474,7 +498,7 @@ func capModelBindingObject(proposalDigest, propositionDigest, adoptedModelDigest
     "specSubsetDigest": specSubsetDigest,
     "adoptionRecordDigest": adoptionRecordDigest
   }
-  result["modelBindingDigest"] = %capsuleModelBindingDigest(result)
+  result["modelBindingDigest"] = %capModelBindingDigest(result)
 
 func capEvidenceRefsFromFiles(
     files: openArray[tuple[path, role, content: string]]): seq[string] {.raises: [].} =
@@ -1059,7 +1083,7 @@ func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
   for key in mbKeys:
     if not capDigestStr(capStr(mb, key)):
       return (problem: "manifest modelBinding." & key & " is not a sha256 digest", propDigest: propDigest, sbDigest: sbDigest)
-  if capsuleModelBindingDigest(mb) != capStr(mb, "modelBindingDigest"):
+  if capModelBindingDigest(mb) != capStr(mb, "modelBindingDigest"):
     return (problem: "manifest modelBindingDigest does not recompute", propDigest: propDigest, sbDigest: sbDigest)
   if capStr(mb, "proposalDigest") != capDigestBytes(ctx.proposalContent):
     return (problem: "modelBinding.proposalDigest does not bind the proposal file", propDigest: propDigest, sbDigest: sbDigest)
