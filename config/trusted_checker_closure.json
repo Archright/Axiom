@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1baaea896b779987b830d2fbe6d869bf0c37d210"
+      "sha": "22cd7dd928d1daeec7436989e0810e270b920866"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
