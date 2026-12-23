@@ -105,6 +105,8 @@ const
   GateId* = "func_first"
   OraclePrefix* = "AXIOM_FUNC_FIRST\t"
   SkipPrefix* = "AXIOM_FUNC_FIRST_SKIP\t"
+  ScopeSummaryPrefix* = "AXIOM_FUNC_FIRST_SCOPE\t"
+  ScopeSummarySchema* = "axiom.func-first-scope.v1"
   CastPattern* = "cast(noSideEffect)"
   DefaultTimeoutMs* = 180_000
   NimPackages* = ["checksums", "ed25519", "fusion", "malebolgia", "nimcrypto"]
@@ -167,6 +169,18 @@ type
     violations*: seq[Violation]
     negativeContracts*: seq[NegativeContract]
     coverage*: CoverageMetric
+
+  ModuleProbeResult* = object
+    relPath*: string
+    violations*: seq[Violation]
+    negativeContracts*: seq[NegativeContract]
+    coverage*: CoverageMetric
+
+  DetailedProbeResult* = object
+    indeterminate*: bool
+    message*: string
+    aggregate*: ProbeResult
+    modules*: seq[ModuleProbeResult]
 
   BaselineData* = object
     anchors*: Table[string, int]
@@ -789,7 +803,7 @@ proc safeFindExe(name: string): string {.raises: [].} =
   except OSError:
     result = ""
 
-proc parseCompilerVersion(output: string): string {.raises: [].} =
+proc parseCompilerVersion*(output: string): string {.raises: [].} =
   for line in output.splitLines():
     let idx = line.find("Version")
     if idx >= 0:
@@ -910,12 +924,13 @@ proc readCompilerVersion(nimExe: string): string
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   compilerVersionOf(nimExe)
 
-proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
-                groupMap: Table[string, seq[string]];
-                jobsMax: int; timeoutMs: int): ProbeResult
+proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
+                        groupMap: Table[string, seq[string]];
+                        jobsMax: int; timeoutMs: int): DetailedProbeResult
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Run up to jobsMax compiler probes concurrently. Deterministic output comes
-  ## from sorting afterward, never from completion order.
+  ## Run up to jobsMax compiler probes concurrently and keep both the aggregate
+  ## result and per-root outcomes. Deterministic output comes from sorting
+  ## afterward, never from completion order.
   var results = newSeq[(int, string)](jobs.len)
   for i in 0 ..< results.len:
     results[i] = (-999, "")
@@ -967,20 +982,26 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     if not progressed and (nextJob < jobs.len or running.len > 0):
       sleep(5)
   if timedOut:
-    return ProbeResult(indeterminate: true,
-                       message: "compiler probe timed out after " & $timeoutMs &
-                                " ms: " & timedOutRel)
+    let msg = "compiler probe timed out after " & $timeoutMs & " ms: " & timedOutRel
+    return DetailedProbeResult(indeterminate: true, message: msg,
+                               aggregate: ProbeResult(indeterminate: true, message: msg))
   var violations: seq[Violation]
   var negativeContracts: seq[NegativeContract]
   var coverage = CoverageMetric()
+  var modules: seq[ModuleProbeResult]
   for i in 0 ..< jobs.len:
     let (code, outp) = results[i]
     let rel = jobs[i].relPath
+    var jobViolations: seq[Violation]
+    var jobNegs: seq[NegativeContract]
+    var jobCoverage = CoverageMetric()
     coverage.enumerated += jobs[i].candidateCount
+    jobCoverage.enumerated += jobs[i].candidateCount
     if code != 0:
       coverage.unjudged += jobs[i].candidateCount
+      jobCoverage.unjudged += jobs[i].candidateCount
       let first = firstErrorLine(outp)
-      violations.add Violation(
+      let v = Violation(
         rule: rUnjudgeable,
         file: rel,
         detailKey: "module",
@@ -988,31 +1009,38 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
         detail: "compiler probe failed (exit " & $code & ")" &
                 (if first.len > 0: ": " & first.replace(treeAbs, "").replace(jobs[i].probeDir, "<probe>") else: "")
       )
+      violations.add v
+      jobViolations.add v
     else:
       let validation = validateProbeOutput(outp, toSeq(jobs[i].owners.keys()))
       if validation.len > 0:
-        return ProbeResult(indeterminate: true,
-                           message: "probe output integrity failure in " & rel & ": " &
-                                    validation)
+        let msg = "probe output integrity failure in " & rel & ": " & validation
+        return DetailedProbeResult(indeterminate: true, message: msg,
+                                   aggregate: ProbeResult(indeterminate: true, message: msg))
       let rows = parseOracleOutput(outp, treeAbs)
       var judgedNames = initHashSet[string]()
       for row in rows:
         judgedNames.incl row.name
       coverage.judged += judgedNames.len
+      jobCoverage.judged += judgedNames.len
       var skippedCount = 0
       for name in parseSkipNames(outp):
         inc skippedCount
         if jobs[i].errorStubs.hasKey(name):
           inc coverage.poisonContracts
+          inc jobCoverage.poisonContracts
           let stubFile = jobs[i].errorStubs[name]
-          negativeContracts.add NegativeContract(
+          let neg = NegativeContract(
             fingerprint: negativeFingerprint(stubFile, name),
             file: stubFile, name: name, line: 1
           )
+          negativeContracts.add neg
+          jobNegs.add neg
         else:
           inc coverage.unjudged
+          inc jobCoverage.unjudged
           let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
-          violations.add Violation(
+          let v = Violation(
             rule: rUnjudgeable,
             file: owner,
             detailKey: "symbol:" & name,
@@ -1020,29 +1048,54 @@ proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
             detail: "compiler cannot type candidate '" & name &
                     "' (not an {.error.} poison stub); oracle cannot judge it"
           )
+          violations.add v
+          jobViolations.add v
       # Candidates enumerated from source but absent from both oracle rows and
       # skip rows (for example declarations inside an inactive `when` branch)
       # are still unjudged coverage gaps; never silently count them as covered.
       if judgedNames.len + skippedCount < jobs[i].candidateCount:
-        coverage.unjudged += jobs[i].candidateCount - judgedNames.len - skippedCount
-      violations.add rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
+        let gap = jobs[i].candidateCount - judgedNames.len - skippedCount
+        coverage.unjudged += gap
+        jobCoverage.unjudged += gap
+      let rowViolations = rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
+      for v in rowViolations:
+        violations.add v
+        jobViolations.add v
+    jobViolations.sortViolations()
+    jobNegs.sort(proc (a, b: NegativeContract): int {.raises: [].} =
+      result = cmp(a.file, b.file)
+      if result == 0: result = cmp(a.name, b.name)
+      if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+    modules.add ModuleProbeResult(relPath: rel, violations: jobViolations,
+      negativeContracts: jobNegs, coverage: finalizeCoverage(jobCoverage))
   violations.sortViolations()
   negativeContracts.sort(proc (a, b: NegativeContract): int {.raises: [].} =
     result = cmp(a.file, b.file)
     if result == 0: result = cmp(a.name, b.name)
     if result == 0: result = cmp(a.fingerprint, b.fingerprint))
-  ProbeResult(indeterminate: false, violations: violations,
-              negativeContracts: negativeContracts,
-              coverage: finalizeCoverage(coverage))
+  DetailedProbeResult(
+    indeterminate: false,
+    aggregate: ProbeResult(indeterminate: false, violations: violations,
+      negativeContracts: negativeContracts, coverage: finalizeCoverage(coverage)),
+    modules: modules)
 
-proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
+proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
+                groupMap: Table[string, seq[string]];
+                jobsMax: int; timeoutMs: int): ProbeResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  runProbesDetailed(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs).aggregate
+
+proc planProbesForRoots*(treeAbs: string; modules, rootFilter: seq[string];
+                         probeRoot: string; restrictRoots: bool = false):
                 (seq[ProbeJob], Table[string, seq[string]])
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Build the include graph across the scanned modules, exclude fragments from
   ## root probing, and emit one probe per root module — including roots whose
   ## include closure has zero candidate `proc` names, so module-level compile
   ## soundness is still checked. `include` fragments are audited inside their
-  ## including module's probe.
+  ## including module's probe. A non-empty rootFilter restricts the emitted
+  ## roots to that exact set (used by scoped mode); include resolution still
+  ## sees every module in `modules`.
   var files = initTable[string, string]()
   for rel in modules:
     files[rel] = readFile(treeAbs / rel)
@@ -1050,11 +1103,15 @@ proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
   for rel in modules:
     for inc in directIncludes(treeAbs, files, rel):
       included[inc] = true
+  var filterSet = initTable[string, bool]()
+  for rel in rootFilter:
+    filterSet[rel] = true
   var groupMap = initTable[string, seq[string]]()
   var jobs: seq[ProbeJob]
   var idx = 0
   for rel in modules:
     if rel in included: continue
+    if restrictRoots and rel notin filterSet: continue
     let group = includeClosure(treeAbs, files, rel)
     groupMap[rel] = group
     var names: seq[string]
@@ -1087,6 +1144,11 @@ proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
     inc idx
   (jobs, groupMap)
 
+proc planProbes*(treeAbs: string; modules: seq[string]; probeRoot: string):
+                (seq[ProbeJob], Table[string, seq[string]])
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  planProbesForRoots(treeAbs, modules, @[], probeRoot, false)
+
 func computeTreeDigestFromSources*(modules: seq[string];
                                    sources: Table[string, string]): string {.raises: [].} =
   ## Deterministic content digest over the exact scanned module set (path +
@@ -1112,7 +1174,7 @@ proc computeTreeDigest*(treeAbs: string; modules: seq[string]): string
   ## content, sorted). Binds a baseline to what was actually measured.
   computeTreeDigestFromSources(modules, readModuleSources(treeAbs, modules))
 
-func sha256Hex(data: string): string {.raises: [].} =
+func sha256Hex*(data: string): string {.raises: [].} =
   var hasher = initSha_256()
   hasher.update(data)
   $hasher.digest()
@@ -1393,9 +1455,628 @@ proc writeBaseline*(path, compilerVersion, head, treeDigest: string;
     createDir(parent)
   writeFile(path, pretty(root, indent = 2) & "\n")
 
+# ── Scoped judgment core (B/G paired comparison) ─────────────────────────────
+
+type
+  TreeHash = object
+    files: seq[string]
+    hashes: Table[string, string]
+    treeDigest: string
+    error: string
+
+  DiffResult* = object
+    changed*: seq[string]
+    diffDigest*: string
+    baseTreeDigest*: string
+    candTreeDigest*: string
+    error*: string
+
+  ScopeParseResult* = object
+    specs*: seq[string]
+    isImport*: bool
+    ok*: bool
+
+func jStrArray(xs: seq[string]): JsonNode {.raises: [].} =
+  result = newJArray()
+  for x in xs:
+    result.add(%x)
+
+func jCoverage(c: CoverageMetric): JsonNode {.raises: [].} =
+  result = newJObject()
+  result["enumerated"] = %c.enumerated
+  result["judged"] = %c.judged
+  result["poison_contracts"] = %c.poisonContracts
+  result["unjudged"] = %c.unjudged
+  result["coverage_permille"] = %c.coveragePermille
+
+func validateClaimedList*(claimed, computed: seq[string]): string {.raises: [].} =
+  ## The B-built judge must never trust a workflow-supplied changed-file list.
+  ## The claim is bound to the judge's own full-tree diff: every entry must be
+  ## already canonical (relative, forward slashes, no '.'/'..'/empty segments,
+  ## no duplicates), and the normalized claim must equal the computed diff set.
+  var seen = initTable[string, bool]()
+  for raw in claimed:
+    if raw.len == 0:
+      return "claimed changed list contains an empty path"
+    if raw != raw.strip():
+      return "claimed changed list contains an unnormalized path: " & raw
+    if '\\' in raw:
+      return "claimed changed list contains a backslash path: " & raw
+    if raw.startsWith("./") or raw.startsWith("/") or ':' in raw:
+      return "claimed changed list contains a non-relative or unnormalized path: " & raw
+    var badPart = false
+    for part in raw.split('/'):
+      if part.len == 0 or part == "." or part == "..":
+        badPart = true
+        break
+    if badPart:
+      return "claimed changed list contains a non-normalized path: " & raw
+    if raw in seen:
+      return "claimed changed list contains a duplicate path: " & raw
+    seen[raw] = true
+  var sortedClaim = claimed
+  sortedClaim.sort()
+  if sortedClaim != computed:
+    var missing: seq[string]
+    var extra: seq[string]
+    var computedSet = initTable[string, bool]()
+    for x in computed: computedSet[x] = true
+    var claimSet = initTable[string, bool]()
+    for x in sortedClaim: claimSet[x] = true
+    for x in computed:
+      if x notin claimSet: missing.add x
+    for x in sortedClaim:
+      if x notin computedSet: extra.add x
+    result = "claimed changed list does not match the independently computed diff" &
+      " (claimed=" & $sortedClaim.len & ", computed=" & $computed.len &
+      ", missing=" & $missing.len & ", extra=" & $extra.len & ")"
+    if missing.len > 0: result.add("; first missing=" & missing[0])
+    if extra.len > 0: result.add("; first extra=" & extra[0])
+
+proc listTreeFiles(treeAbs: string): seq[string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let treeNorm = treeAbs.replace('\\', '/').strip(leading = false, trailing = true, chars = {'/'})
+  for path in walkDirRec(treeAbs, yieldFilter = {pcFile, pcLinkToFile}, followFilter = {pcDir}):
+    let p = path.replace('\\', '/')
+    let rel = if p.startsWith(treeNorm & "/"): p[(treeNorm.len + 1) .. ^1] else: p
+    if rel == ".git" or rel.startsWith(".git/"):
+      continue
+    result.add normalizeRel(rel)
+  result.sort()
+  result = result.deduplicate()
+
+proc hashTree(treeAbs: string): TreeHash
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.hashes = initTable[string, string]()
+  try:
+    result.files = listTreeFiles(treeAbs)
+    var hasher = initSha_256()
+    hasher.update("axiom.func-first-tree.v1\n")
+    for rel in result.files:
+      let h = sha256Hex(readFile(treeAbs / rel))
+      result.hashes[rel] = h
+      hasher.update(rel & "\t" & h & "\n")
+    result.treeDigest = $hasher.digest()
+  except CatchableError as e:
+    result.error = e.msg
+
+proc diffTrees*(baseAbs, candAbs: string): DiffResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Independent full-tree diff computed by the judge itself. Both trees are
+  ## pristine archives of the B and G commits; no workflow-supplied file list is
+  ## consulted here.
+  let b = hashTree(baseAbs)
+  if b.error.len > 0:
+    result.error = "base tree hash failed: " & b.error
+    return
+  let c = hashTree(candAbs)
+  if c.error.len > 0:
+    result.error = "candidate tree hash failed: " & c.error
+    return
+  result.baseTreeDigest = b.treeDigest
+  result.candTreeDigest = c.treeDigest
+  var keys = initTable[string, bool]()
+  for k in b.hashes.keys(): keys[k] = true
+  for k in c.hashes.keys(): keys[k] = true
+  var ordered: seq[string]
+  for k in keys.keys(): ordered.add k
+  ordered.sort()
+  var hasher = initSha_256()
+  hasher.update("axiom.func-first-diff.v1\n")
+  for rel in ordered:
+    let bh = b.hashes.getOrDefault(rel)
+    let ch = c.hashes.getOrDefault(rel)
+    if bh == ch:
+      continue
+    result.changed.add rel
+    let kind = if bh.len == 0: "A" elif ch.len == 0: "D" else: "M"
+    hasher.update(kind & "\t" & rel & "\t" & bh & "\t" & ch & "\n")
+  result.diffDigest = $hasher.digest()
+
+proc loadClaimedChanged*(path: string): tuple[files: seq[string], error: string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if path.len == 0:
+    return (@[], "claimed changed list path is empty")
+  if not fileExists(path):
+    return (@[], "claimed changed list not found: " & path)
+  var files: seq[string]
+  for line in readFile(path).splitLines():
+    var s = line
+    if s.endsWith("\r"):
+      s = s[0 ..< ^1]
+    if s.len == 0:
+      continue
+    files.add s
+  (files, "")
+
+const ScopedFallbackExact = [
+  "tools/ci/func_first_gate.nim",
+  "tools/ci/core_purity_gate.nim",
+  "data/func_first_baseline.json",
+  "data/func_first_unjudgeable_allowlist.json",
+  "nimble.lock",
+  "config.nims",
+  "nim.cfg",
+  "config/effects.nims",
+  "config/paths.nims",
+  ".github/workflows/axiom-operational-slice.yml",
+  ".github/actions/setup-axiom-toolchain/action.yml",
+]
+
+func scopedFallbackReason*(path: string): string {.raises: [].} =
+  let p = normalizeRel(path)
+  for exact in ScopedFallbackExact:
+    if p == exact:
+      return "global-config-or-gate-change:" & p
+  if p.endsWith(".nims") or p == "nim.cfg" or p.endsWith("/nim.cfg"):
+    return "global-config-or-gate-change:" & p
+  ""
+
+proc stripLineComment(s: string): string {.raises: [].} =
+  var quote = '\0'
+  for i, ch in s:
+    if quote != '\0':
+      if ch == quote:
+        quote = '\0'
+    elif ch == '"' or ch == '\'':
+      quote = ch
+    elif ch == '#':
+      return s[0 ..< i]
+  s
+
+proc parseImportSpecs*(line: string): ScopeParseResult {.raises: [].} =
+  ## Conservative parser for Nim import/from statements. Any line that begins
+  ## like an import but cannot be parsed deterministically marks the graph
+  ## unresolved so scoped mode falls back to a full-tree scan.
+  result = ScopeParseResult(isImport: false, ok: true)
+  var i = 0
+  while i < line.len and line[i] in {' ', '\t'}: inc i
+  if i >= line.len: return
+  let rest = line[i .. ^1]
+  if rest.startsWith("from ") or rest.startsWith("from\t"):
+    result.isImport = true
+    let body = stripLineComment(rest[5 .. ^1]).strip()
+    if body.len == 0:
+      result.ok = false
+      return
+    var spec = body
+    let idx = body.find(" import ")
+    let tabIdx = body.find("\timport")
+    if idx >= 0:
+      spec = body[0 ..< idx].strip()
+    elif tabIdx >= 0:
+      spec = body[0 ..< tabIdx].strip()
+    elif body.endsWith(" import"):
+      spec = body[0 ..< body.len - 7].strip()
+    else:
+      result.ok = false
+      return
+    if '[' in spec or ']' in spec or '{' in spec or '}' in spec or '(' in spec or ')' in spec:
+      result.ok = false
+      return
+    spec = spec.strip(chars = {'"', '\''})
+    if spec.len == 0:
+      result.ok = false
+      return
+    result.specs.add spec
+    return
+  if rest.startsWith("import ") or rest.startsWith("import\t"):
+    result.isImport = true
+    var body = stripLineComment(rest[6 .. ^1]).strip()
+    if body.len == 0:
+      result.ok = false
+      return
+    if '[' in body or ']' in body or '{' in body or '}' in body or '(' in body or ')' in body:
+      result.ok = false
+      return
+    for marker in [" except ", " as "]:
+      let idx = body.find(marker)
+      if idx >= 0: body = body[0 ..< idx].strip()
+    if body.len == 0:
+      result.ok = false
+      return
+    for part in body.split(','):
+      var s = part.strip()
+      s = s.strip(chars = {'"', '\''})
+      if s.len == 0:
+        result.ok = false
+        result.specs = @[]
+        return
+      result.specs.add s
+    return
+
+proc resolveImportPath(treeAbs, includerRel, rawSpec: string;
+                       files: Table[string, string]): tuple[rel: string, kind: string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var spec = rawSpec.strip().strip(chars = {'"', '\''})
+  if spec.len == 0:
+    return ("", "external")
+  let bases = @[treeAbs / parentDir(includerRel), treeAbs / "src", treeAbs / "tools", treeAbs]
+  for b in bases:
+    var candidates: seq[string]
+    if spec.endsWith(".nim"):
+      candidates.add b / spec
+    else:
+      candidates.add b / (spec & ".nim")
+      candidates.add b / spec
+    for cand in candidates:
+      let abs = normalizedPath(cand)
+      if fileExists(abs):
+        let rel = foldPath(treeAbs, abs)
+        if rel in files:
+          return (rel, "local")
+        return (rel, "outside")
+  ("", "external")
+
+proc directDependencies(treeAbs: string; files: Table[string, string]; rel: string;
+                        outside: var HashSet[string]; malformed: var bool): seq[string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  for inc in directIncludes(treeAbs, files, rel):
+    result.add inc
+  let src = files.getOrDefault(rel)
+  for line in src.splitLines():
+    let stripped = line.strip()
+    if stripped.startsWith("include") and
+       (stripped.len == 7 or stripped[7] in {' ', '\t'}):
+      for spec in parseIncludeSpecs(line):
+        let res = resolveInclude(treeAbs, rel, spec)
+        if res.len > 0 and res notin files:
+          outside.incl res
+  for line in src.splitLines():
+    let parsed = parseImportSpecs(line)
+    if not parsed.isImport:
+      continue
+    if not parsed.ok:
+      malformed = true
+      continue
+    for spec in parsed.specs:
+      let r = resolveImportPath(treeAbs, rel, spec, files)
+      if r.kind == "local":
+        result.add r.rel
+      elif r.kind == "outside":
+        outside.incl r.rel
+  result.sort()
+  result = result.deduplicate()
+
+func reverseDependencyClosure(modules: seq[string];
+                              edges: Table[string, seq[string]];
+                              seeds: seq[string]): seq[string] {.raises: [].} =
+  var reverse = initTable[string, seq[string]]()
+  for consumer in modules:
+    for dep in edges.getOrDefault(consumer):
+      reverse[dep] = reverse.getOrDefault(dep) & @[consumer]
+  var seen = initHashSet[string]()
+  var stack = seeds
+  while stack.len > 0:
+    let cur = stack.pop()
+    if cur in seen:
+      continue
+    seen.incl cur
+    for consumer in reverse.getOrDefault(cur):
+      if consumer notin seen:
+        stack.add consumer
+  for k in seen:
+    result.add k
+  result.sort()
+
+proc scopedIncludeTargets(treeAbs: string; modules: seq[string];
+                          files: Table[string, string]): HashSet[string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = initHashSet[string]()
+  for rel in modules:
+    for inc in directIncludes(treeAbs, files, rel):
+      result.incl inc
+
+proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[string]):
+    tuple[affected: seq[string], baseRoots: seq[string], candRoots: seq[string],
+          fallback: string, error: string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Scope(G) = Changed(G) ∪ ReverseDependencyClosure(B ∪ G) over both the
+  ## include and import graphs of B and G. Any global configuration, toolchain,
+  ## baseline or scanner change (and any non-.nim change under a scan root, or a
+  ## dependency graph that cannot be parsed deterministically) falls back to the
+  ## full-tree scan instead of narrowing the judgment.
+  for p in changed:
+    let r = scopedFallbackReason(p)
+    if r.len > 0:
+      result.fallback = r
+      return
+    for root in scanRoots:
+      if p.startsWith(root & "/") and not p.endsWith(".nim"):
+        result.fallback = "non-module-change-under-scan-root:" & p
+        return
+  let modulesB = collectModules(baseAbs, scanRoots)
+  let modulesC = collectModules(candAbs, scanRoots)
+  if modulesB.len == 0 or modulesC.len == 0:
+    result.error = "scan universe is empty in base or candidate tree"
+    return
+  let filesB = readModuleSources(baseAbs, modulesB)
+  let filesC = readModuleSources(candAbs, modulesC)
+  var outsideB = initHashSet[string]()
+  var outsideC = initHashSet[string]()
+  var malformedB = false
+  var malformedC = false
+  var edgesB = initTable[string, seq[string]]()
+  var edgesC = initTable[string, seq[string]]()
+  for rel in modulesB:
+    edgesB[rel] = directDependencies(baseAbs, filesB, rel, outsideB, malformedB)
+  for rel in modulesC:
+    edgesC[rel] = directDependencies(candAbs, filesC, rel, outsideC, malformedC)
+  if malformedB or malformedC:
+    result.fallback = "dependency-graph-unparsed"
+    return
+  for p in changed:
+    if p in outsideB or p in outsideC:
+      result.fallback = "changed-outside-scope-dependency:" & p
+      return
+  var modSetB = initTable[string, bool]()
+  for rel in modulesB: modSetB[rel] = true
+  var modSetC = initTable[string, bool]()
+  for rel in modulesC: modSetC[rel] = true
+  var seedsB: seq[string]
+  var seedsC: seq[string]
+  for p in changed:
+    if p in modSetB: seedsB.add p
+    if p in modSetC: seedsC.add p
+  let accB = reverseDependencyClosure(modulesB, edgesB, seedsB)
+  let accC = reverseDependencyClosure(modulesC, edgesC, seedsC)
+  var affectedSet = initHashSet[string]()
+  for x in accB: affectedSet.incl x
+  for x in accC: affectedSet.incl x
+  for k in affectedSet: result.affected.add k
+  result.affected.sort()
+  let incB = scopedIncludeTargets(baseAbs, modulesB, filesB)
+  let incC = scopedIncludeTargets(candAbs, modulesC, filesC)
+  for rel in modulesB:
+    if rel in affectedSet and rel notin incB:
+      result.baseRoots.add rel
+  for rel in modulesC:
+    if rel in affectedSet and rel notin incC:
+      result.candRoots.add rel
+  result.baseRoots.sort()
+  result.candRoots.sort()
+
+func judgeScopedModules*(base, cand: seq[ModuleProbeResult]):
+    tuple[regressed: seq[Regressed], coverageRegressions: seq[string]] {.raises: [].} =
+  ## Paired B/G judgment over the same affected root set: compare per-root
+  ## violation fingerprints/counts, declaration coverage, and negative
+  ## compilation contracts. B is the approved base; G may not increase debt or
+  ## lose a contract.
+  var bMap = initTable[string, ModuleProbeResult]()
+  for m in base: bMap[m.relPath] = m
+  var cMap = initTable[string, ModuleProbeResult]()
+  for m in cand: cMap[m.relPath] = m
+  var keySet = initTable[string, bool]()
+  for k in bMap.keys(): keySet[k] = true
+  for k in cMap.keys(): keySet[k] = true
+  var ordered: seq[string]
+  for k in keySet.keys(): ordered.add k
+  ordered.sort()
+  for rel in ordered:
+    let bOut = bMap.getOrDefault(rel)
+    let cOut = cMap.getOrDefault(rel)
+    for r in judge(cOut.violations, anchorCounts(bOut.violations)):
+      result.regressed.add r
+    let covMsg = judgeCoverage(cOut.coverage, bOut.coverage)
+    if covMsg.len > 0:
+      result.coverageRegressions.add rel & ": " & covMsg
+    let negAnc = negativeCounts(bOut.negativeContracts)
+    let negObs = negativeCounts(cOut.negativeContracts)
+    var info = initTable[string, NegativeContract]()
+    for n in bOut.negativeContracts: info[n.fingerprint] = n
+    for n in cOut.negativeContracts: info[n.fingerprint] = n
+    for r in judgeNegativeContracts(negObs, negAnc, info):
+      result.regressed.add r
+  result.regressed.sort(proc (a, b: Regressed): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+  result.coverageRegressions.sort()
+
+func judgeScopedR4*(baseViolations, candViolations: seq[Violation]): seq[Regressed] {.raises: [].} =
+  judge(candViolations, anchorCounts(baseViolations))
+
+func scopeClosureDigest*(scanRoots, affected: seq[string]): string {.raises: [].} =
+  var hasher = initSha_256()
+  hasher.update("axiom.func-first-scope.v1\n")
+  hasher.update("roots=" & scanRoots.join(",") & "\n")
+  for rel in affected:
+    hasher.update(rel & "\n")
+  $hasher.digest()
+
+proc buildScopeSummary(mode, fallbackReason, baseCommit, candidateCommit: string;
+                       scanRoots, changedFiles, affected, baseRoots, candRoots: seq[string];
+                       baseTreeDigest, candTreeDigest, diffDigest, baselineDigest,
+                       compilerVersion, verdict: string;
+                       baseCoverage, candCoverage: CoverageMetric;
+                       moduleCounts: JsonNode;
+                       regressed: seq[Regressed];
+                       coverageRegressions: seq[string]): JsonNode
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result = newJObject()
+  result["schema"] = %ScopeSummarySchema
+  result["mode"] = %mode
+  result["fallback_reason"] = %fallbackReason
+  result["base_commit"] = %baseCommit
+  result["candidate_commit"] = %candidateCommit
+  result["base_tree_digest"] = %baseTreeDigest
+  result["candidate_tree_digest"] = %candTreeDigest
+  result["diff_digest"] = %diffDigest
+  result["changed_files"] = jStrArray(changedFiles)
+  result["affected_closure_digest"] = %scopeClosureDigest(scanRoots, affected)
+  result["affected_modules"] = jStrArray(affected)
+  result["base_roots_probed"] = jStrArray(baseRoots)
+  result["candidate_roots_probed"] = jStrArray(candRoots)
+  result["base_coverage"] = jCoverage(baseCoverage)
+  result["candidate_coverage"] = jCoverage(candCoverage)
+  result["module_counts"] = moduleCounts
+  result["compiler_version"] = %compilerVersion
+  result["baseline_sha256"] = %baselineDigest
+  result["verdict"] = %verdict
+  var regArr = newJArray()
+  for r in regressed:
+    var o = newJObject()
+    o["rule"] = %ruleId(r.rule)
+    o["file"] = %r.file
+    o["fingerprint"] = %r.fingerprint
+    o["observed"] = %r.observed
+    o["anchored"] = %r.anchored
+    o["detail"] = %r.detail
+    regArr.add o
+  result["regressions"] = regArr
+  result["coverage_regressions"] = jStrArray(coverageRegressions)
+
+proc emitScopeSummary(summary: JsonNode)
+    {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  log(ScopeSummaryPrefix & $summary)
+
+proc moduleCountsJson(baseMods, candMods: seq[ModuleProbeResult]): JsonNode {.raises: [].} =
+  var bMap = initTable[string, ModuleProbeResult]()
+  for m in baseMods: bMap[m.relPath] = m
+  var cMap = initTable[string, ModuleProbeResult]()
+  for m in candMods: cMap[m.relPath] = m
+  var keys = initTable[string, bool]()
+  for k in bMap.keys(): keys[k] = true
+  for k in cMap.keys(): keys[k] = true
+  var ordered: seq[string]
+  for k in keys.keys(): ordered.add k
+  ordered.sort()
+  result = newJArray()
+  for rel in ordered:
+    let bOut = bMap.getOrDefault(rel)
+    let cOut = cMap.getOrDefault(rel)
+    var entry = newJObject()
+    entry["module"] = %rel
+    entry["base_coverage"] = jCoverage(bOut.coverage)
+    entry["candidate_coverage"] = jCoverage(cOut.coverage)
+    entry["base_violations"] = %bOut.violations.len
+    entry["candidate_violations"] = %cOut.violations.len
+    entry["base_negative_contracts"] = %bOut.negativeContracts.len
+    entry["candidate_negative_contracts"] = %cOut.negativeContracts.len
+    result.add entry
+
+proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
+                    scanRoots: seq[string]; loaded: BaselineData;
+                    scopeChanged, scopeAffected, baseRoots, candRoots: seq[string];
+                    baseTreeDigest, candTreeDigest, diffDigest, baselineHashBefore: string;
+                    jobsMax, timeoutMs: int;
+                    baseCommit, candidateCommit: string): int
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let modulesB = collectModules(baseTreeAbs, scanRoots)
+  let modulesC = collectModules(treeAbs, scanRoots)
+  let filesB = readModuleSources(baseTreeAbs, modulesB)
+  let filesC = readModuleSources(treeAbs, modulesC)
+  let probeRoot = getTempDir() / ("axiom_func_first_gate_scoped_" & $getCurrentProcessId())
+  if dirExists(probeRoot):
+    removeDir(probeRoot)
+  createDir(probeRoot)
+  var resB: DetailedProbeResult
+  var resC: DetailedProbeResult
+  try:
+    createDir(probeRoot / "b")
+    createDir(probeRoot / "c")
+    let (jobsB, groupMapB) = planProbesForRoots(baseTreeAbs, modulesB, baseRoots, probeRoot / "b", true)
+    resB = runProbesDetailed(baseTreeAbs, nimExe, jobsB, groupMapB, jobsMax, timeoutMs)
+    if resB.indeterminate:
+      warn("[" & GateId & "] INDETERMINATE: base scoped probe: " & resB.message)
+      return 2
+    let (jobsC, groupMapC) = planProbesForRoots(treeAbs, modulesC, candRoots, probeRoot / "c", true)
+    resC = runProbesDetailed(treeAbs, nimExe, jobsC, groupMapC, jobsMax, timeoutMs)
+    if resC.indeterminate:
+      warn("[" & GateId & "] INDETERMINATE: candidate scoped probe: " & resC.message)
+      return 2
+  finally:
+    try:
+      removeDir(probeRoot)
+    except CatchableError:
+      discard  # axiom:best-effort(scoped probe scratch cleanup — judgment already complete)
+  let after = diffTrees(baseTreeAbs, treeAbs)
+  if after.error.len > 0 or after.diffDigest != diffDigest or after.changed != scopeChanged:
+    warn("[" & GateId & "] INDETERMINATE: scoped tree changed during compiler probes")
+    return 2
+  let baselineHashAfter = sha256Hex(readFile(baselinePath))
+  if baselineHashAfter != baselineHashBefore:
+    warn("[" & GateId & "] INDETERMINATE: baseline changed during compiler probes")
+    return 2
+  var affectedB = initTable[string, bool]()
+  for rel in scopeAffected: affectedB[rel] = true
+  var baseR4: seq[Violation]
+  var candR4: seq[Violation]
+  for rel in scopeAffected:
+    let bSrc = filesB.getOrDefault(rel)
+    if bSrc.len > 0:
+      for v in findUnapprovedCasts(rel, bSrc): baseR4.add v
+    let cSrc = filesC.getOrDefault(rel)
+    if cSrc.len > 0:
+      for v in findUnapprovedCasts(rel, cSrc): candR4.add v
+  baseR4.sortViolations()
+  candR4.sortViolations()
+  var cmp = judgeScopedModules(resB.modules, resC.modules)
+  for r in judgeScopedR4(baseR4, candR4):
+    cmp.regressed.add r
+  cmp.regressed.sort(proc (a, b: Regressed): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(ruleId(a.rule), ruleId(b.rule))
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+  let candViolationCount = resC.aggregate.violations.len + candR4.len
+  let baseViolationCount = resB.aggregate.violations.len + baseR4.len
+  log("[" & GateId & "] Compiler: nim " & loaded.compilerVersion)
+  log("[" & GateId & "] Scanned roots: " & scanRoots.join(", "))
+  log("[" & GateId & "] Scope mode: scoped")
+  log("[" & GateId & "] Changed files: " & $scopeChanged.len & " (diff digest " & diffDigest & ")")
+  log("[" & GateId & "] Affected modules: " & $scopeAffected.len & " (closure digest " &
+      scopeClosureDigest(scanRoots, scopeAffected) & ")")
+  log("[" & GateId & "] Base roots probed: " & $resB.modules.len &
+      " (scope roots: " & $baseRoots.len & "); candidate roots probed: " &
+      $resC.modules.len & " (scope roots: " & $candRoots.len & ")")
+  log("[" & GateId & "] Base violations in scope: " & $baseViolationCount &
+      "; candidate violations in scope: " & $candViolationCount)
+  let verdict = if cmp.regressed.len == 0 and cmp.coverageRegressions.len == 0: "PASS" else: "FAIL"
+  let summary = buildScopeSummary("scoped", "", baseCommit, candidateCommit, scanRoots,
+    scopeChanged, scopeAffected, baseRoots, candRoots, baseTreeDigest, candTreeDigest,
+    diffDigest, baselineHashBefore, loaded.compilerVersion, verdict,
+    resB.aggregate.coverage, resC.aggregate.coverage,
+    moduleCountsJson(resB.modules, resC.modules), cmp.regressed, cmp.coverageRegressions)
+  emitScopeSummary(summary)
+  if verdict == "PASS":
+    log("[" & GateId & "] PASS: no func-first regression in the affected scope; B/G coverage and negative contracts non-regressing.")
+    return 0
+  log("[" & GateId & "] FAIL: " & $cmp.regressed.len &
+      " func-first regression(s) in scoped judgment, coverage regression: " &
+      (if cmp.coverageRegressions.len > 0: "yes" else: "no") & ".")
+  for r in cmp.regressed:
+    let lines = r.extraLines.mapIt($it).join(", ")
+    log("  " & r.file & ":" & lines & ": " & ruleId(r.rule) & " - " & r.detail &
+        " (observed " & $r.observed & ", anchored " & $r.anchored & ")")
+  for c in cmp.coverageRegressions:
+    log("  coverage: " & c)
+  1
+
 proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
          nimExe: string; jobsMax, timeoutMs: int;
-         updateBaseline, verbose: bool): int
+         updateBaseline, verbose: bool; scoped: bool = false;
+         baseTreeAbs: string = ""; claimedChangedPath: string = "";
+         baseCommit: string = ""; candidateCommit: string = ""): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if nimExe.len == 0:
     warn("[" & GateId & "] INDETERMINATE: no Nim compiler found")
@@ -1418,6 +2099,57 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
       warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
       return 2
     baselineHashBefore = sha256Hex(readFile(baselinePath))
+  var scopeFallback = ""
+  var scopeMode = "full"
+  var scopeChanged: seq[string]
+  var scopeAffected: seq[string]
+  var scopeBaseRoots: seq[string]
+  var scopeCandRoots: seq[string]
+  var scopeBaseTreeDigest = ""
+  var scopeCandTreeDigest = ""
+  var scopeDiffDigest = ""
+  if scoped:
+    if updateBaseline:
+      warn("[" & GateId & "] INDETERMINATE: --scoped cannot be combined with --update-baseline")
+      return 2
+    if baseTreeAbs.len == 0:
+      warn("[" & GateId & "] INDETERMINATE: --scoped requires --base-tree")
+      return 2
+    if claimedChangedPath.len == 0:
+      warn("[" & GateId & "] INDETERMINATE: --scoped requires --claimed-changed")
+      return 2
+    let diff = diffTrees(baseTreeAbs, treeAbs)
+    if diff.error.len > 0:
+      warn("[" & GateId & "] INDETERMINATE: " & diff.error)
+      return 2
+    scopeChanged = diff.changed
+    scopeDiffDigest = diff.diffDigest
+    scopeBaseTreeDigest = diff.baseTreeDigest
+    scopeCandTreeDigest = diff.candTreeDigest
+    let (claimed, claimErr) = loadClaimedChanged(claimedChangedPath)
+    if claimErr.len > 0:
+      warn("[" & GateId & "] INDETERMINATE: " & claimErr)
+      return 2
+    let claimProblem = validateClaimedList(claimed, diff.changed)
+    if claimProblem.len > 0:
+      warn("[" & GateId & "] INDETERMINATE: " & claimProblem)
+      return 2
+    let scope = computeAffectedScope(baseTreeAbs, treeAbs, scanRoots, diff.changed)
+    if scope.error.len > 0:
+      warn("[" & GateId & "] INDETERMINATE: " & scope.error)
+      return 2
+    scopeAffected = scope.affected
+    scopeBaseRoots = scope.baseRoots
+    scopeCandRoots = scope.candRoots
+    scopeFallback = scope.fallback
+    if scopeFallback.len > 0:
+      scopeMode = "full-fallback"
+      warn("[" & GateId & "] scoped mode falling back to full-tree scan: " & scopeFallback)
+    else:
+      return runScopedCheck(treeAbs, baseTreeAbs, baselinePath, nimExe, scanRoots,
+        loaded, scopeChanged, scopeAffected, scopeBaseRoots, scopeCandRoots,
+        scopeBaseTreeDigest, scopeCandTreeDigest, scopeDiffDigest, baselineHashBefore,
+        jobsMax, timeoutMs, baseCommit, candidateCommit)
   let sources = readModuleSources(treeAbs, modules)
   let treeDigest = computeTreeDigestFromSources(modules, sources)
   let head = sourceHead(treeAbs)
@@ -1550,6 +2282,13 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
   log("[" & GateId & "] Baseline anchors: " & $loaded.anchors.len & " fingerprints")
 
   if regressed.len == 0 and coverageRegression.len == 0:
+    if scoped:
+      let summary = buildScopeSummary(scopeMode, scopeFallback, baseCommit,
+        candidateCommit, scanRoots, scopeChanged, scopeAffected, scopeBaseRoots,
+        scopeCandRoots, scopeBaseTreeDigest, scopeCandTreeDigest, scopeDiffDigest,
+        baselineHashBefore, compilerVersion, "PASS", loaded.coverage, coverage,
+        newJArray(), regressed, @[])
+      emitScopeSummary(summary)
     log("[" & GateId & "] PASS: no new compiler-proven pure proc, raises/escape violation, or broken contract; declaration coverage and debt do not increase.")
     return 0
 
@@ -1562,13 +2301,28 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
         " (observed " & $r.observed & ", anchored " & $r.anchored & ")")
   if coverageRegression.len > 0:
     log("  coverage: " & coverageRegression)
+  if scoped:
+    var covMsgs: seq[string]
+    if coverageRegression.len > 0:
+      covMsgs.add coverageRegression
+    let summary = buildScopeSummary(scopeMode, scopeFallback, baseCommit,
+      candidateCommit, scanRoots, scopeChanged, scopeAffected, scopeBaseRoots,
+      scopeCandRoots, scopeBaseTreeDigest, scopeCandTreeDigest, scopeDiffDigest,
+      baselineHashBefore, compilerVersion, "FAIL", loaded.coverage, coverage,
+      newJArray(), regressed, covMsgs)
+    emitScopeSummary(summary)
   return 1
 
 proc main(): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   var updateBaseline = false
   var verbose = false
+  var scoped = false
   var tree = ""
+  var baseTree = ""
+  var claimedChanged = ""
+  var baseCommit = ""
+  var candidateCommit = ""
   var baselinePath = ""
   var allowlistPath = ""
   var scanRoots: seq[string] = @[]
@@ -1581,6 +2335,14 @@ proc main(): int
     let arg = params[i]
     if arg.startsWith("--tree="):
       tree = arg["--tree=".len .. ^1]
+    elif arg.startsWith("--base-tree="):
+      baseTree = arg["--base-tree=".len .. ^1]
+    elif arg.startsWith("--claimed-changed="):
+      claimedChanged = arg["--claimed-changed=".len .. ^1]
+    elif arg.startsWith("--base-commit="):
+      baseCommit = arg["--base-commit=".len .. ^1]
+    elif arg.startsWith("--candidate-commit="):
+      candidateCommit = arg["--candidate-commit=".len .. ^1]
     elif arg.startsWith("--baseline="):
       baselinePath = arg["--baseline=".len .. ^1]
     elif arg.startsWith("--scan-root="):
@@ -1604,12 +2366,37 @@ proc main(): int
       of "--check": discard
       of "--update-baseline": updateBaseline = true
       of "--verbose": verbose = true
+      of "--scoped": scoped = true
       of "--tree":
         if i + 1 >= params.len:
           warn("[" & GateId & "] --tree requires a path argument")
           return 2
         inc i
         tree = params[i]
+      of "--base-tree":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --base-tree requires a path argument")
+          return 2
+        inc i
+        baseTree = params[i]
+      of "--claimed-changed":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --claimed-changed requires a path argument")
+          return 2
+        inc i
+        claimedChanged = params[i]
+      of "--base-commit":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --base-commit requires a value")
+          return 2
+        inc i
+        baseCommit = params[i]
+      of "--candidate-commit":
+        if i + 1 >= params.len:
+          warn("[" & GateId & "] --candidate-commit requires a value")
+          return 2
+        inc i
+        candidateCommit = params[i]
       of "--baseline":
         if i + 1 >= params.len:
           warn("[" & GateId & "] --baseline requires a path argument")
@@ -1645,7 +2432,7 @@ proc main(): int
           return 2
       else:
         warn("[" & GateId & "] Unknown argument: " & arg)
-        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--scan-root <path>]... [--baseline <path>] [--unjudgeable-allowlist <path>] [--nim <exe>] [--jobs <n>] [--timeout <ms>]")
+        warn("Usage: func_first_gate [--check | --update-baseline] [--tree <path>] [--scan-root <path>]... [--baseline <path>] [--unjudgeable-allowlist <path>] [--nim <exe>] [--jobs <n>] [--timeout <ms>] [--scoped --base-tree <path> --claimed-changed <path> [--base-commit <sha>] [--candidate-commit <sha>]]")
         return 2
     inc i
 
@@ -1679,8 +2466,21 @@ proc main(): int
     baselinePath = cwd / baselinePath
   if allowlistPath.len > 0 and not allowlistPath.isAbsolute:
     allowlistPath = cwd / allowlistPath
+  var baseTreeAbs = ""
+  if scoped:
+    if baseTree.len == 0:
+      warn("[" & GateId & "] INDETERMINATE: --scoped requires --base-tree")
+      return 2
+    baseTreeAbs = if baseTree.isAbsolute: normalizedPath(baseTree)
+                  else: normalizedPath(cwd / baseTree)
+    if not dirExists(baseTreeAbs):
+      warn("[" & GateId & "] INDETERMINATE: base tree does not exist or is not a directory: " & baseTree)
+      return 2
+    if claimedChanged.len > 0 and not claimedChanged.isAbsolute:
+      claimedChanged = cwd / claimedChanged
   run(treeAbs, canonicalRoots, baselinePath, allowlistPath, nimExe, jobsMax,
-      timeoutMs, updateBaseline, verbose)
+      timeoutMs, updateBaseline, verbose, scoped, baseTreeAbs, claimedChanged,
+      baseCommit, candidateCommit)
 
 when isMainModule:
   quit(main())

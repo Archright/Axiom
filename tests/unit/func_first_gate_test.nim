@@ -525,3 +525,209 @@ suite "func first gate — end-to-end compiler probe tree":
       check findUnapprovedCasts("src/core/cast_module.nim", castSrc).len == 1
     finally:
       removeDir(tree)
+
+func scopedCov(enumerated, judged, poison, unjudged: int): CoverageMetric =
+  finalizeCoverage(CoverageMetric(enumerated: enumerated, judged: judged,
+                                   poisonContracts: poison, unjudged: unjudged))
+
+func modRes(rel: string; viols: seq[Violation]; cov: CoverageMetric;
+            negs: seq[NegativeContract] = @[]): ModuleProbeResult =
+  ModuleProbeResult(relPath: rel, violations: viols, negativeContracts: negs,
+                    coverage: cov)
+
+proc currentCompilerVersion(): string =
+  let res = execCmdEx(quoteShellCommand(@[getCurrentCompilerExe(), "--version"]))
+  parseCompilerVersion(res.output)
+
+proc writeTreeFile(root, rel, content: string) =
+  let p = root / rel
+  createDir(parentDir(p))
+  writeFile(p, content)
+
+suite "func first gate — scoped claim and dependency scope":
+  test "claimed changed list is canonical, duplicate-free, and equals computed diff":
+    check validateClaimedList(@["src/a.nim", "src/b.nim"],
+                              @["src/a.nim", "src/b.nim"]) == ""
+    check validateClaimedList(@["src/b.nim", "src/a.nim"],
+                              @["src/a.nim", "src/b.nim"]) == ""
+    check "duplicate" in validateClaimedList(@["src/a.nim", "src/a.nim"], @["src/a.nim"])
+    check validateClaimedList(@["./src/a.nim"], @["src/a.nim"]).len > 0
+    check validateClaimedList(@["src\\a.nim"], @["src/a.nim"]).len > 0
+    check validateClaimedList(@["../a.nim"], @["a.nim"]).len > 0
+    check validateClaimedList(@["/abs.nim"], @["abs.nim"]).len > 0
+    check validateClaimedList(@["src/a.nim "], @["src/a.nim"]).len > 0
+    check "missing=1" in validateClaimedList(@["src/a.nim"],
+                                             @["src/a.nim", "src/b.nim"])
+    check "extra=1" in validateClaimedList(@["src/a.nim", "src/z.nim"],
+                                           @["src/a.nim"])
+
+  test "import parser handles common forms and fails closed on bracket groups":
+    check parseImportSpecs("import a, b").specs == @["a", "b"]
+    let fromForm = parseImportSpecs("from ./foo/bar import baz")
+    check fromForm.isImport and fromForm.ok and fromForm.specs == @["./foo/bar"]
+    let exceptForm = parseImportSpecs("import foo except nil")
+    check exceptForm.ok and exceptForm.specs == @["foo"]
+    check parseImportSpecs("# import ignored").isImport == false
+    let groupForm = parseImportSpecs("import std/[os, strutils]")
+    check groupForm.isImport and not groupForm.ok
+
+  test "scope follows reverse import/include closure, deletions, and fallbacks":
+    let base = createTempDir("axiom_ff_scope_b_", "")
+    let cand = createTempDir("axiom_ff_scope_g_", "")
+    try:
+      for t in [base, cand]:
+        writeTreeFile(t, "src/a.nim", "import b\nproc a(): int = 1\n")
+        writeTreeFile(t, "src/b.nim", "proc b(): int = 1\n")
+        writeTreeFile(t, "src/c.nim", "include frag\nproc c(): int = 1\n")
+        writeTreeFile(t, "src/frag.nim", "proc fragProc(): int = 1\n")
+        writeTreeFile(t, "src/d.nim", "proc d(): int = 1\n")
+        writeTreeFile(t, "docs/readme.md", "hello\n")
+        writeTreeFile(t, "nimble.lock", "{\"packages\":{}}\n")
+      # 1) change an imported leaf -> leaf + its reverse-import consumer
+      writeTreeFile(cand, "src/b.nim", "# changed\nproc b(): int = 1\n")
+      let d1 = diffTrees(base, cand)
+      check d1.error == ""
+      check d1.changed == @["src/b.nim"]
+      let s1 = computeAffectedScope(base, cand, @["src"], d1.changed)
+      check s1.error == "" and s1.fallback == ""
+      check s1.affected == @["src/a.nim", "src/b.nim"]
+      check s1.baseRoots == @["src/a.nim", "src/b.nim"]
+      check s1.candRoots == @["src/a.nim", "src/b.nim"]
+      # 2) change an included fragment -> fragment + reverse-include root
+      writeTreeFile(cand, "src/b.nim", "proc b(): int = 1\n")
+      writeTreeFile(cand, "src/frag.nim", "# changed\nproc fragProc(): int = 1\n")
+      let d2 = diffTrees(base, cand)
+      check d2.changed == @["src/frag.nim"]
+      let s2 = computeAffectedScope(base, cand, @["src"], d2.changed)
+      check s2.error == "" and s2.fallback == ""
+      check s2.affected == @["src/c.nim", "src/frag.nim"]
+      check s2.baseRoots == @["src/c.nim"]
+      check s2.candRoots == @["src/c.nim"]
+      # 3) delete imported leaf in G -> B-side consumers stay in scope
+      writeTreeFile(cand, "src/frag.nim", "proc fragProc(): int = 1\n")
+      removeFile(cand / "src" / "b.nim")
+      let d3 = diffTrees(base, cand)
+      check d3.changed == @["src/b.nim"]
+      let s3 = computeAffectedScope(base, cand, @["src"], d3.changed)
+      check s3.error == "" and s3.fallback == ""
+      check s3.affected == @["src/a.nim", "src/b.nim"]
+      check s3.baseRoots == @["src/a.nim", "src/b.nim"]
+      check s3.candRoots == @["src/a.nim"]
+      # 4) non-src change outside dependency scope -> empty scope, no fallback
+      writeTreeFile(cand, "docs/readme.md", "changed\n")
+      writeFile(cand / "src" / "b.nim", "proc b(): int = 1\n")
+      let d4 = diffTrees(base, cand)
+      check d4.changed == @["docs/readme.md"]
+      let s4 = computeAffectedScope(base, cand, @["src"], d4.changed)
+      check s4.error == "" and s4.fallback == "" and s4.affected.len == 0
+      # 5) global/config/toolchain changes fall back to full scan
+      writeTreeFile(cand, "docs/readme.md", "hello\n")
+      writeTreeFile(cand, "nimble.lock", "{\"packages\":{\"x\":1}}\n")
+      let d5 = diffTrees(base, cand)
+      let s5 = computeAffectedScope(base, cand, @["src"], d5.changed)
+      check "global-config-or-gate-change" in s5.fallback
+      writeTreeFile(cand, "nimble.lock", "{\"packages\":{}}\n")
+      writeTreeFile(cand, "src/notes.txt", "note\n")
+      let d6 = diffTrees(base, cand)
+      let s6 = computeAffectedScope(base, cand, @["src"], d6.changed)
+      check "non-module-change-under-scan-root" in s6.fallback
+      removeFile(cand / "src" / "notes.txt")
+      # 6) unparseable local import shape falls back
+      writeTreeFile(cand, "src/a.nim", "import std/[os, strutils]\nproc a(): int = 1\n")
+      let d7 = diffTrees(base, cand)
+      let s7 = computeAffectedScope(base, cand, @["src"], d7.changed)
+      check s7.fallback == "dependency-graph-unparsed"
+    finally:
+      removeDir(base)
+      removeDir(cand)
+
+suite "func first gate — scoped paired judgment":
+  test "B/G paired comparison rejects new violation, unjudgeable growth and contract loss":
+    let clean = scopedCov(1, 1, 0, 0)
+    let bOk = @[modRes("src/a.nim", @[v(rPureProc, "src/a.nim", "f")], clean)]
+    let cSame = @[modRes("src/a.nim", @[v(rPureProc, "src/a.nim", "f")], clean)]
+    let same = judgeScopedModules(bOk, cSame)
+    check same.regressed.len == 0 and same.coverageRegressions.len == 0
+    let cNew = @[modRes("src/a.nim",
+      @[v(rPureProc, "src/a.nim", "f"), v(rPureProc, "src/a.nim", "g")], clean)]
+    let added = judgeScopedModules(bOk, cNew)
+    check added.regressed.len == 1
+    let cFixed = @[modRes("src/a.nim", @[], clean)]
+    check judgeScopedModules(bOk, cFixed).regressed.len == 0
+    let gap = scopedCov(2, 1, 0, 1)
+    let covReg = judgeScopedModules(@[modRes("src/a.nim", @[], scopedCov(2, 2, 0, 0))],
+                                    @[modRes("src/a.nim", @[], gap)])
+    check covReg.coverageRegressions.len == 1
+    let newMod = judgeScopedModules(@[],
+      @[modRes("src/new.nim", @[v(rPureProc, "src/new.nim", "h")], scopedCov(1, 0, 0, 1))])
+    check newMod.regressed.len == 1
+    check newMod.coverageRegressions.len == 1
+    let cleanNew = judgeScopedModules(@[], @[modRes("src/new.nim", @[], clean)])
+    check cleanNew.regressed.len == 0 and cleanNew.coverageRegressions.len == 0
+    let negFp = negativeFingerprint("src/a.nim", "poison")
+    let neg = NegativeContract(fingerprint: negFp, file: "src/a.nim",
+                               name: "poison", line: 1)
+    let contractLost = judgeScopedModules(
+      @[modRes("src/a.nim", @[], clean, @[neg])],
+      @[modRes("src/a.nim", @[], clean)])
+    check contractLost.regressed.len == 1
+    let contractNew = judgeScopedModules(
+      @[modRes("src/a.nim", @[], clean)],
+      @[modRes("src/a.nim", @[], clean, @[neg])])
+    check contractNew.regressed.len == 1
+
+  test "scoped R4 comparison is a count ratchet against B":
+    let baseCast = findUnapprovedCasts("src/a.nim",
+      "proc f(x: int): int =\n  {.cast(noSideEffect).}:\n    result = x\n")
+    let none: seq[Violation] = @[]
+    check judgeScopedR4(baseCast, baseCast).len == 0
+    check judgeScopedR4(none, baseCast).len == 1
+    check judgeScopedR4(baseCast, none).len == 0
+
+suite "func first gate — scoped end-to-end":
+  test "scoped run rejects a new pure proc in a changed module and passes empty scope":
+    let base = createTempDir("axiom_ff_e2e_b_", "")
+    let cand = createTempDir("axiom_ff_e2e_g_", "")
+    let work = createTempDir("axiom_ff_e2e_w_", "")
+    try:
+      let linter = "# stand-in for the isolated fixture tree\n"
+      writeTreeFile(base, "src/core/lint/discard_result_linter.nim", linter)
+      writeTreeFile(cand, "src/core/lint/discard_result_linter.nim", linter)
+      writeTreeFile(base, "src/app.nim",
+        "proc pureOne(): int = 1\nproc impureOne(): int =\n  echo \"x\"\n  1\n")
+      writeTreeFile(cand, "src/app.nim",
+        "proc pureOne(): int = 1\nproc pureTwo(): int = 2\n")
+      let nimExe = getCurrentCompilerExe()
+      let compilerVersion = currentCompilerVersion()
+      let baselinePath = work / "baseline.json"
+      writeBaseline(baselinePath, compilerVersion, "base", "digest", @[], @[],
+                    2, 1, 1, @["src"], scopedCov(0, 0, 0, 0))
+      let loaded = loadAnchors(baselinePath, compilerVersion, @["src"])
+      check loaded.error == ""
+      let d = diffTrees(base, cand)
+      check d.error == "" and d.changed == @["src/app.nim"]
+      let scope = computeAffectedScope(base, cand, @["src"], d.changed)
+      check scope.error == "" and scope.fallback == ""
+      check scope.affected == @["src/app.nim"]
+      let claimedPath = work / "claimed.txt"
+      writeFile(claimedPath, "src/app.nim\n")
+      let (claimedFiles, claimErr) = loadClaimedChanged(claimedPath)
+      check claimErr == ""
+      check validateClaimedList(claimedFiles, d.changed) == ""
+      let baseHash = sha256Hex(readFile(baselinePath))
+      let code = runScopedCheck(cand, base, baselinePath, nimExe, @["src"],
+        loaded, d.changed, scope.affected, scope.baseRoots, scope.candRoots,
+        d.baseTreeDigest, d.candTreeDigest, d.diffDigest, baseHash, 4, 120_000,
+        "base-sha", "cand-sha")
+      check code == 1
+      let d0 = diffTrees(cand, cand)
+      check d0.error == "" and d0.changed.len == 0
+      let code0 = runScopedCheck(cand, cand, baselinePath, nimExe, @["src"],
+        loaded, @[], @[], @[], @[], d0.baseTreeDigest, d0.candTreeDigest,
+        d0.diffDigest, sha256Hex(readFile(baselinePath)), 4, 120_000,
+        "cand-sha", "cand-sha")
+      check code0 == 0
+    finally:
+      removeDir(base)
+      removeDir(cand)
+      removeDir(work)
