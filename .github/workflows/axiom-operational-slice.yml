@@ -1390,14 +1390,15 @@ jobs:
       - name: "Build the readiness test prerequisites (collector, gate, evaluator)"
         # Same compile commands the payload job runs (collector at its "Collect
         # R1-R8" step, gate at its "Run the readiness gate" step); the evaluator
-        # is built the way the gate's compileEvaluator does it, so the suite's
-        # own `check fileExists` holds before any case runs. Fail-closed: a
-        # compile failure is red here, and readiness-verdict asserts this job.
+        # is built with the same AXIOM_HERMETIC_BUILDING=1 environment the gate's
+        # compileEvaluator now inherits, so the suite's own `check fileExists`
+        # holds before any case runs. Fail-closed: a compile failure is red
+        # here, and readiness-verdict asserts this job.
         run: |
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --path:src -d:release --hints:off --nimcache:build/nimcache/readiness_collect -o:bin/readiness_collect_ci tools/ci/readiness_collect_ci.nim
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_gate -o:bin/readiness_start_gate src/gate/runners/readiness_start_gate.nim
-          nim c --hints:off -o:bin/readiness_evaluator tools/readiness_evaluator.nim
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off -o:bin/readiness_evaluator tools/readiness_evaluator.nim
       - name: "Readiness decision test suite (3^8 property + golden + verdict mapping + collector independence)"
         # Each test compiled and run separately (the DEBT#508 / L4 step
         # pattern — unique nimcache, -o:build/…): the 3^8 property
@@ -1812,6 +1813,15 @@ jobs:
             *) echo "COLLECT: FAIL — collector exit $rc (outside the 0|2 contract); fail-closed" >&2; exit 1 ;;
           esac
       - name: "Run the readiness gate (verdict → exit)"
+        # The gate's child nim compiles (compileEvaluator, compileMetricsMaterializer)
+        # inherit this env. Without it, the evaluator compile re-enters
+        # config.nims' hermeticPreBuild, builds bin/hermetic_build from scratch
+        # and runs the full pre-build suite (measured 21.8s in merge_group run
+        # 51413115666: 19:04:00.641 -> 19:04:22.456); with it the evaluator
+        # compile is ~3s. The E2E compile already passes -d:AXIOM_GATE_BOND=1,
+        # which skips the same pre-build block.
+        env:
+          AXIOM_HERMETIC_BUILDING: '1'
         # The gate is the decision authority's projection: productization E2E
         # leg + evaluator over the collected evidence, `READINESS_VERDICT
         # <GO|CONDITIONAL GO|NO-GO|UNKNOWN> CONDITIONS <...>` on stdout, exit
