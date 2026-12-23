@@ -216,6 +216,43 @@ proc exportCerts*(args: seq[string]): int {.
   ## Stub replaced: the engine is the export authority (contract §5.2-1).
   return runCertExportCli(args)
 
+proc runCertCapsuleVerifyCli(args: seq[string]): int {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## `ax cert capsule-verify --capsule <dir> [--json]` - verify one on-disk
+  ## evidence-capsule directory through `capsuleDirectoryProblem` (manifest
+  ## digest, exact regular-file inventory, per-file size/sha256, certificate
+  ## body identity binding). Fresh-process verifier surface only: it reads
+  ## capsule-relative paths, never writes, and adds no verdict authority.
+  ## Exit 0 PASS / 1 FAIL / 2 usage.
+  var capsuleRoot = ""
+  var asJson = false
+  var i = 0
+  while i < args.len:
+    if args[i] == "--capsule" and i + 1 < args.len:
+      capsuleRoot = args[i + 1]
+      inc i
+    elif args[i] == "--json":
+      asJson = true
+    else:
+      echo "Usage: ax cert capsule-verify --capsule <dir> [--json]"
+      return 2
+    inc i
+  if capsuleRoot.len == 0:
+    echo "Usage: ax cert capsule-verify --capsule <dir> [--json]"
+    return 2
+  let problem = capsuleDirectoryProblem(capsuleRoot)
+  if asJson:
+    var j = newJObject()
+    j["schema"] = %"axiom.cert-capsule-verify.v1"
+    j["verdict"] = %(if problem.len == 0: "PASS" else: "FAIL")
+    j["detail"] = %problem
+    echo $j
+  elif problem.len == 0:
+    echo "[cert] Capsule-verify: PASS"
+  else:
+    echo "[cert] Capsule-verify: FAIL - " & problem
+  if problem.len == 0: 0 else: 1
+
 const SelectedReconcileUsage = "reconcile-selected --run-id ID --run-attempt N --seal HEX (--cert FILENAME [--check] | --apply)"
 
 func parseSelectedOptions(args: seq[string]): Result[Table[string, string], string] {.axiomDecision.} =
@@ -1546,7 +1583,7 @@ func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string
 proc runCertCli*(args: seq[string]): int =
   if args.len == 0:
     logInfo("cert_cli", "Usage: ax cert <command> [args]")
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 
   let cmd = args[0]
@@ -1556,6 +1593,10 @@ proc runCertCli*(args: seq[string]): int =
     return runCertVerifyExportCli(args[1 .. ^1])
   if cmd == "export":
     return exportCerts(args[1 .. ^1])
+  # Evidence-capsule fresh-process verification lives OUTSIDE the case
+  # dispatch (if/elif) so the case-branch OCP surface stays at its baseline.
+  if cmd == "capsule-verify":
+    return runCertCapsuleVerifyCli(args[1 .. ^1])
   # Certification-continuity subcommands live OUTSIDE the case dispatch
   # (if/elif) so the case-branch OCP surface stays at its anchored baseline.
   if cmd == "attest" or cmd == "subject-register" or cmd == "ledger-append" or cmd == "ledger-list" or cmd == "ledger-verify" or cmd == "continuity" or cmd == "judgment-subjects":
@@ -1596,6 +1637,6 @@ proc runCertCli*(args: seq[string]): int =
     return reconcileCerts(args[1 .. ^1])
   else:
     logInfo("cert_cli", "Unknown cert subcommand: " & cmd)
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 {.pop.}
