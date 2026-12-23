@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T18:23:45+09:00",
-  "total_violations": 39,
-  "unique_identities": 36,
+  "created": "2026-12-23T19:34:58+09:00",
+  "total_violations": 38,
+  "unique_identities": 35,
   "by_severity": {
-    "warning": 29,
+    "warning": 28,
     "error": 10
   },
   "violations": [
@@ -218,23 +218,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner.nim:349 function scanForbiddenTokens spans 198 effective SLOC (max 150)"
-    },
-    {
-      "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/core/gates/gate_types.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 7.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/core/gates/gate_types.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
     },
     {
       "id": "e751b521ef7057bb4e139f64781f8f357fca2e6ff5e7040e5b17d152e40a2a68",
