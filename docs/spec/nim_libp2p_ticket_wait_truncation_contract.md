@@ -54,9 +54,11 @@ The lane is registered as the first-flipped member of a new external-subject cap
 | Subject pin | `verifyLibp2pTicketWaitSubjectPin()` | REAL check: the governed module's bytes under the run's subject root must hash to `subject.blobSha256`; an absent module is inert |
 | Presence | optional | an ABSENT overlay logs an explicit inert-binding line; a PRESENT-but-malformed overlay (or a pin mismatch) blocks the run |
 | Eligibility | `overlayDeclaresLibp2pTicketWaitSubject()` | pinned module path plus subject symbol `toBytes` or either constructed carrier name; inert for every other tree |
-| Target routing | `libp2pTicketWaitCarrierTargetRouting()` | canonical `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated` or the bare carrier name reaches the synthesizer |
+| Target routing | `libp2pTicketWaitCarrierTargetRouting()` | canonical `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated` or the bare carrier name reaches the synthesizer and projects the routed carrier into the selection (`module::carrier` synthetic node, dependency-free) |
 | Carriers | `synthesizeNimLibp2pTicketWaitCandidate()` | one parameter `w`; body = overlay model; preconditions = `4294967296 <= w` and `w <= 4294967297`; the claim `model == law` is beta-spliced onto the `result` slot exactly once with a fail-closed free-variable guard; the stamped template is attached |
 | Adapter | `ticketWaitCapabilityAdapter` (`capTicketWait`) | `capabilityAdapterFor` returns it; `laneDispatchEquipped` is therefore true for the entry |
+
+A routed carrier target is projected into the run's selection: `projectRoutedCarrierIntoSelection()` adds the routed `module::carrier` node to the prepared frontier and topology state as a dependency-free synthetic node, so the targeted wave carries one request and one required IR key. The carrier-name target `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated` therefore yields the same `DISPROVED` claim observation as the governed-symbol target `toBytes`, and its claim-bound `certRed` certificate and capsule target the carrier identity (#1491).
 
 The lane ships flipped from birth: the registry entry carries the explicit v2 envelope (`capability: "ticket-wait"`, `presencePolicy: "optional"`, `precedence: 80`, `constructedIrTargets`, `replay`).
 

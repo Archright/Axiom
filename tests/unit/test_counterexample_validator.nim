@@ -857,6 +857,8 @@ suite "Call-sequence witness extension and ticket-shaped adapter":
 
 import cli/axiom_engine
 import cli/external_subject_registry
+import core/sorter/sorter_core
+import core/topology/topology_engine
 import core/results as axResults
 import core/utils/repo_root
 import core/trusted/specification_artifact
@@ -1232,3 +1234,44 @@ suite "ticket-wait lane -- constructed carriers, differential, replay":
     check replay.diagnostics.len == 0
     check replay.payload.anyIt(it == "input.w=4294967296")
     check replay.payload.anyIt(it == "replay.verdict=rvAgree")
+
+suite "ticket-wait lane -- routed carrier target projection (#1491)":
+
+  test "projectRoutedCarrierIntoSelection projects the wave-facing carrier key once":
+    let loaded = loadNimLibp2pTicketWaitOverlayDomain()
+    check axResults.isOk(loaded)
+    let domain = loaded.get
+    let target = domain.modulePath & "::" & TicketWaitDefectCarrierName
+    let routing = libp2pTicketWaitCarrierTargetRouting(target, domain)
+    check routing.routed
+    check routing.fnName == TicketWaitDefectCarrierName
+    check routing.modulePath == domain.modulePath
+    let root = getTempDir() / "ax_ticket_wait_projection_root"
+    removeDir(root)
+    createDir(root / "libp2p" / "protocols" / "kademlia")
+    writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+      TicketWaitSubjectBytes)
+    var census = ExternalCandidateCensus()
+    let synth = synthesizeNimLibp2pTicketWaitCandidate(
+      routing.fnName, routing.modulePath, ticketWaitFixtureResolver(root),
+      domain, census)
+    check axResults.isOk(synth)
+    check synth.get()
+    check census.eligible.len == 2
+    var prepared: PreparedRun
+    prepared.analysis = TopologyAnalysis()
+    prepared.frontier = @[]
+    let unitKey = routing.modulePath & "::" & routing.fnName
+    projectRoutedCarrierIntoSelection(prepared, routing.modulePath, routing.fnName)
+    projectRoutedCarrierIntoSelection(prepared, routing.modulePath, routing.fnName)
+    check prepared.frontier.len == 1
+    check sorterNodeIdString(prepared.frontier[0]) == unitKey
+    check prepared.analysis.state.nodes.len == 1
+    let node = prepared.analysis.state.nodes[0]
+    check sorterNodeIdString(node.id) == unitKey
+    check node.modulePath == routing.modulePath
+    check node.functionName == routing.fnName
+    check node.dependencyIds.len == 0
+    check census.eligible.anyIt(it.entry.sourcePath & "::" & it.entry.name == unitKey)
+    let plan = buildSorterPlan(prepared.analysis.state)
+    check plan.workItems.anyIt(sorterNodeIdString(it.nodeId) == unitKey)

@@ -32,8 +32,11 @@ Write the lane-form proposals document with `schema_version: 2`, subject `Archri
 at commit `583f2c2e0bb005a82af40eed73d1dbb6ea798227`, agent `ticket-wait-probe/0.1.0`, and one
 proposition `tw-1` whose `target` is the governed symbol `libp2p/protocols/kademlia/protobuf.nim::toBytes`
 and whose `specId` is `SPEC-LIBP2P-TICKET-WAIT`. The carrier `ticketWaitSigningTruncated` is
-selected by the overlay routing; naming the carrier as the proposition target is a seeded
-negative control (section 5).
+selected by the overlay routing. The constructed carrier target
+`libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated` is also a valid proposition
+target: routing synthesizes the carriers and projects the routed carrier into the run selection
+(contract section 3), yielding the same `DISPROVED` observation and claim-bound `certRed`
+certificate; section 5 item 5 records the ungoverned-symbol wrong-target control instead.
 
 ## 3. Positive control: two fresh runs and capsule verification
 
@@ -112,12 +115,12 @@ Each control below was executed against the capsule emitted in section 3 and fai
 3. Missing capsule directory: `capsule-verify` exits 1 with `verdict=FAIL` and detail
    `capsule root does not exist`.
 4. Usage error: `ax cert capsule-verify --capsule` prints the usage line and exits 2.
-5. Wrong target proposal: use a propositions document whose proposition target is the carrier
-   name `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated` instead of the
-   governed symbol `toBytes`. The run excludes the non-matching frontier node (`eligible=0`),
-   `ax prove` exits 2, and stderr records the capsule refusal `no replay-confirmed disproof claim
-   in the run state (capsule-out requires one)`; no capsule directory is created and
-   `capsule-verify` reports the missing root.
+5. Wrong target proposal: use a propositions document whose proposition target is the ungoverned
+   symbol `libp2p/protocols/kademlia/protobuf.nim::ticketWaitUnknown` instead of the governed
+   symbol `toBytes` or the constructed carrier `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated`.
+   The run excludes the non-matching frontier node (`eligible=0`), `ax prove` exits 2, and stderr
+   records the capsule refusal `no replay-confirmed disproof claim in the run state (capsule-out
+   requires one)`; no capsule directory is created and `capsule-verify` reports the missing root.
 6. Unit-level consistent-rehash tamper: the suite in `tests/cli/test_cert_cli.nim` rehashes the
    manifest after tampering the assessment and pins the consumer recomputation refusal
    `does not match consumer-recomputed`, plus the missing-stage fail-closed message.
