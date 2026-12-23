@@ -1890,7 +1890,7 @@ jobs:
   # instead of being added to them. None of those lanes publishes a separate
   # required context.
   readiness-verdict:
-    needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle]
+    needs: [axiom-operational-slice, readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
@@ -1905,12 +1905,17 @@ jobs:
         # conclusions that mean "never ran" read as green.
         run: |
           set -euo pipefail
+          a='${{ needs.axiom-operational-slice.result }}'
           r='${{ needs.readiness-payload.result }}'
           g='${{ needs.static-gates.result }}'
           k='${{ needs.kani-c3-refutation.result }}'
           t='${{ needs.readiness-tests.result }}'
           f='${{ needs.func-first-oracle.result }}'
-          echo "dependency verdicts: readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t func-first-oracle=$f"
+          echo "dependency verdicts: axiom-operational-slice=$a readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t func-first-oracle=$f"
+          if [ "$a" != "success" ]; then
+            echo "BLOCKED: axiom-operational-slice result is '$a' (required: success) - the operational-slice producer did not run or did not pass"
+            exit 1
+          fi
           if [ "$r" != "success" ]; then
             echo "BLOCKED: readiness-payload result is '$r' (required: success) - the readiness evidence chain did not run or did not pass"
             exit 1
