@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0f81ca2da227d56b785612a045f36c16a9a66d3a"
+      "sha": "1f0fad2b1d0f2b62652da5db005e2c85d459e6b9"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -924,7 +924,7 @@
     "src/core/gate/merkle_vfs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "34d6487525bc35a073449acbfcae91ca45972e9d"
+      "sha": "b6cbd4fb434fcef24e9e35f72ad9a58926e42019"
     },
     "src/core/gate/resource_limits.nim": {
       "mode": "100644",
@@ -2849,7 +2849,7 @@
     "src/gate/gate_run_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5ba4ca2badd9c5eca16219353afd6a3e86514869"
+      "sha": "084c65a6e34b52eea00a48e8a06f40296fa7fa4f"
     },
     "src/gate/gate_types.nim": {
       "mode": "100644",
@@ -4154,7 +4154,7 @@
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "02b18c2fb31bb962ad3af60c6c82b2542204a7bd"
+      "sha": "83e99fca95c9b1eed96f81c2f160870fb7515c69"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8f68d9821f295f2594f71eebaffa8ab31e644bcb"
+      "sha": "8b762e15f891280001f898cac5ff247fb5984075"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
@@ -4174,7 +4174,7 @@
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d7044e7b988f56d6641d3d058d0db03f11efe1b2"
+      "sha": "fce8c97c35008b32acec55b1e1a48b6876625b09"
     },
     "src/verification/rust_symbolic_test_synth.nim": {
       "mode": "100644",
