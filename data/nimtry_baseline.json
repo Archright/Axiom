@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T09:11:07+09:00",
-  "total_violations": 54,
-  "unique_identities": 50,
+  "created": "2026-12-23T10:40:33+09:00",
+  "total_violations": 52,
+  "unique_identities": 48,
   "by_severity": {
-    "warning": 39,
+    "warning": 37,
     "error": 15
   },
   "violations": [
@@ -376,42 +376,6 @@
         "occurrences": 1
       },
       "detail": "[soc-surface-area] src/gate/runners/unified_gate_runner.nim:349 function scanForbiddenTokens spans 198 effective SLOC (max 150)"
-    },
-    {
-      "id": "6eb171533711ac3f541d1a9164792f89fde4a3590e1192386c4b95754e381217",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "subject": "function:runIrPipelineCore@1",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "effective_sloc",
-        "observed": 839.0,
-        "threshold": 150.0,
-        "direction": "higher_is_worse",
-        "unit": "SLOC",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim:610 function runIrPipelineCore spans 839 effective SLOC (max 150)"
-    },
-    {
-      "id": "2d6f10a2284b0dc14c202a5b455968febb69944cac6dc46f6df9e7e24d43a899",
-      "rule": "SoC",
-      "family": "soc-surface-area",
-      "file": "src/verification/batch_uap/ir_pipeline_runner.nim",
-      "subject": "module:imports",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "import_count",
-        "observed": 62.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/verification/batch_uap/ir_pipeline_runner.nim has 62 imports (layer verification max 40)"
     },
     {
       "id": "86295f1fde551b65d17da739d11d9cbb36496866f19afc4b31e307263f0abccc",
