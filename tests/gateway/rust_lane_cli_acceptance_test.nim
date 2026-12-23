@@ -636,11 +636,15 @@ proc vaultCertSetDigest(vaultDir: string): string =
   ##   attestation.journalRef, attestation.signature (signs the journalRef),
   ##   canonicalKaa (embeds the run's executionIdentity),
   ##   evidenceId, executionContractDigest, identityDigest, kaaDigest,
-  ##   provenance (certificateDigest + journalCommitId), trustCommitId.
+  ##   provenance (certificateDigest + journalCommitId), trustCommitId,
+  ##   counterExample (the replay-confirmed PROPOSITION_DISPROVED payload
+  ##   embeds replay.commandDigest / replay.envDigest, which fold the run's
+  ##   AXIOM_STATE_DIR-bound harness path -- per-run local scratch identity,
+  ##   not verification identity).
   ## The vault's data/trusted/journal subtree is not certs and is excluded.
   const RunBoundCertKeys = [
-    "canonicalKaa", "evidenceId", "executionContractDigest", "identityDigest",
-    "kaaDigest", "provenance", "trustCommitId"]
+    "canonicalKaa", "counterExample", "evidenceId", "executionContractDigest",
+    "identityDigest", "kaaDigest", "provenance", "trustCommitId"]
 
   proc replayProjection(n: JsonNode): string =
     var doc = copy(n)
@@ -748,7 +752,8 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
         check r.stdErr.contains("[AXIOM][rust-lane] charon pinned='" &
           PinnedCharonIdentity & "'")
 
-    test "vault cert-set digest identical across N=3; exactly one cert per run":
+    test "vault cert-set digest identical across N=3; exactly two certs per " &
+        "run (one positive + one claim-bound negative)":
       ## The digest is the canonical REPLAY projection (journal-chain binding
       ## fields excluded — see vaultCertSetDigest and the module header): raw
       ## cert bytes bind the run's local TrustCommit journal commit and are
@@ -756,9 +761,9 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       let d1 = vaultCertSetDigest(r1.vaultDir)
       check vaultCertSetDigest(r2.vaultDir) == d1
       check vaultCertSetDigest(r3.vaultDir) == d1
-      check vaultCertCount(r1.vaultDir) == 1
-      check vaultCertCount(r2.vaultDir) == 1
-      check vaultCertCount(r3.vaultDir) == 1
+      check vaultCertCount(r1.vaultDir) == 2
+      check vaultCertCount(r2.vaultDir) == 2
+      check vaultCertCount(r3.vaultDir) == 2
       # the extraction identity (irHash-keyed filename) is identical across runs
       let names1: seq[string] =
         block:
@@ -841,6 +846,26 @@ suite "rust lane product-CLI — positive: add_u8 verified, cert minted (N=3 det
       check mutant{"reason"}.getStr().startsWith(KernelConfirmedPrefix)
       check mutant{"reason"}.getStr().contains("counterexample CONFIRMED")
       check mutant{"irHash"}.getStr().len == 64
+      # #1174 replay/disproof claim binding: the confirmed disproof persists a
+      # claim-bound negative (certRed) certificate; the row names its path.
+      check mutant{"disproofCertProblem"}.isNil
+      let dp = mutant{"disproofCertPath"}.getStr()
+      check dp.len > 0
+      check fileExists(dp)
+      let dc = parseFile(dp)
+      check dc{"schemaVersion"}.getStr() == "axiom.certificate.v3"
+      check dc{"status"}.getStr() == "certRed"
+      check dc{"reason"}.getStr() == "claim-derived"
+      check dc{"solverStatus"}.getStr() == "sat"
+      check dc{"claimBindingContract"}.getStr() == "claim-v1"
+      check dc{"claimId"}.getStr().len == 64
+      check dc{"specificationId"}.getStr().len == 64
+      check dc{"policyId"}.getStr() == "apV1"
+      check dc{"functionName"}.getStr() == "add_u8_mutant"
+      check dc{"subjectCommit"}.getStr().len == 40
+      check r1.stdErr.contains(
+        "[AXIOM][rust-lane] DISPROVED certificate persisted: " &
+        "axiom_rust_probe::add_u8_mutant -> ")
 
       # Declared symbols the extracted document does not carry are NOT
       # silently dropped: each is a fail-closed not-found row (visible, with
@@ -1392,10 +1417,10 @@ suite "rust lane product-CLI — u64 boundary: echo verified, mutant " &
       check rep{"summary"}{"verified"}.getInt() == 1
       check rep{"summary"}{"statusCounts"}{"verified"}.getInt() == 1
 
-    test "(B) u64_seven_mutant (declared) → kernel decline CONFIRMED — the " &
+    test "(B) u64_seven_mutant (declared) -> kernel decline CONFIRMED - the " &
         "refuting model replays on the real toolchain (failed, exit 1) in " &
         "a materialized crate AND in a dirty tracked checkout (predicate " &
-        "v2 seals only run-made drift). Zero certificates either way":
+        "v2 seals only run-made drift). ONE claim-bound negative certificate":
       let rep = mutantRun.report
       check not rep.isNil
       check rep{"targets"}.elems.len == 1
@@ -1414,7 +1439,33 @@ suite "rust lane product-CLI — u64 boundary: echo verified, mutant " &
       check entry{"reason"}.getStr().contains("counterexample CONFIRMED")
       check rep{"summary"}{"failedCount"}.getInt() == 1
       check rep{"summary"}{"statusCounts"}{"failed"}.getInt() == 1
-      check vaultCertCount(mutantRun.vaultDir) == 0
+      # #1174 replay/disproof claim binding: the confirmed disproof persists
+      # a claim-bound negative (certRed) certificate; no positive cert.
+      check entry{"disproofCertProblem"}.isNil
+      let dp = entry{"disproofCertPath"}.getStr()
+      check dp.len > 0
+      check fileExists(dp)
+      check vaultCertCount(mutantRun.vaultDir) == 1
+      let dc = parseFile(dp)
+      check dc{"schemaVersion"}.getStr() == "axiom.certificate.v3"
+      check dc{"status"}.getStr() == "certRed"
+      check dc{"reason"}.getStr() == "claim-derived"
+      check dc{"solverStatus"}.getStr() == "sat"
+      check dc{"claimBindingContract"}.getStr() == "claim-v1"
+      check dc{"functionName"}.getStr() == "u64_seven_mutant"
+      check dc{"subjectCommit"}.getStr().len == 40
+      var sawTarget = false
+      var sawAgree = false
+      if dc{"counterExample"}.kind == JArray:
+        for item in dc{"counterExample"}.items:
+          let witnessLine = item.getStr()
+          if witnessLine.startsWith("witness.target=") and
+              witnessLine.endsWith("::u64_seven_mutant"):
+            sawTarget = true
+          if witnessLine == "replay.verdict=rvAgree":
+            sawAgree = true
+      check sawTarget
+      check sawAgree
       check mutantRun.stdOut.len == 0
 
     test "(C) u64_add (declared, v1.2) → exit 0; verified with ONE " &
@@ -1541,7 +1592,7 @@ suite "rust lane product-CLI — §10.8 batch: declared rows, per-target sidecar
         "status + identity, `reused: true`; the failed target re-proves":
       check b2.exitCode == 1
       check not b2.report.isNil
-      check vaultCertCount(env.vaultDir) == 1
+      check vaultCertCount(env.vaultDir) == 2
       let add2 = targetEntry(b2.report, "add_u8")
       check not add2.isNil
       check add2{"status"}.getStr() == "verified"
@@ -1552,7 +1603,10 @@ suite "rust lane product-CLI — §10.8 batch: declared rows, per-target sidecar
       let mutant2 = targetEntry(b2.report, "add_u8_mutant")
       check not mutant2.isNil
       check mutant2{"status"}.getStr() == "failed"
-      check mutant2{"reused"}.isNil # no certificate → a fresh proof
+      check mutant2{"reused"}.isNil # no positive certificate -> a fresh proof
+      check mutant2{"disproofCertPath"}.getStr() ==
+        targetEntry(b1.report, "add_u8_mutant"){"disproofCertPath"}.getStr()
+      check fileExists(mutant2{"disproofCertPath"}.getStr())
       # a resumed run differs only in the `reused` flags: the identity
       # section is byte-identical to the first production-time measurement.
       check fileExists(addSidecarPath)

@@ -56,6 +56,7 @@ import core/results
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/rust_canonical          ## RustCanonical + rce*/rsk*/rrv*
+import verification/certificate_verifier    ## verifyCertificateClosure (negative cert closure)
 import verification/counterexample_replay   ## rv* vocabulary + markers (shared)
 import verification/evidence_ledger
 import verification/extraction_agreement    ## ea* vocabulary
@@ -402,8 +403,8 @@ if z3Present:
   suite "rust_subject u64 boundary — declared-lane counterexample " &
       "confirmation (real probe, z3-gated)":
 
-    test "P7: u64_seven_mutant + armed provenance → kernel decline CONFIRMED " &
-        "by the replayed refuting model; NO certificate":
+    test "P7: u64_seven_mutant + armed provenance -> kernel decline CONFIRMED " &
+        "by the replayed refuting model; claim-bound negative certificate":
       let repo = materializeProbeSubject("axiom_u64_subject_confirmed")
       let certDir = issuanceCertDir("confirmed")
       let backend = FakeBackend(tip: "", entries: @[], counter: 0)
@@ -430,8 +431,46 @@ if z3Present:
       check rec.confirmedPayload.len > 0
       check rec.confirmedPayload.anyIt(it.startsWith("input._x="))
       check rec.confirmedPayload.anyIt(it == "replay.verdict=rvAgree")
-      # NOTHING was written — a confirmed violation mints no certificate.
-      check countCertFiles(certDir) == 0
+      # the confirmed disproof persists ONE claim-bound negative (certRed)
+      # certificate through the existing v3 writer; no positive cert exists.
+      check rec.disproofCertProblem == ""
+      check rec.disproofCertPath.len > 0
+      check fileExists(rec.disproofCertPath)
+      check fileExists(certDir / (rec.irHash & ".json")) == false
+      check countCertFiles(certDir) == 1
+      let cert = parseFile(rec.disproofCertPath)
+      check cert{"schemaVersion"}.getStr() == "axiom.certificate.v3"
+      check cert{"status"}.getStr() == "certRed"
+      check cert{"reason"}.getStr() == "claim-derived"
+      check cert{"solverStatus"}.getStr() == "sat"
+      check cert{"claimBindingContract"}.getStr() == "claim-v1"
+      check cert{"claimId"}.getStr().len == 64
+      check cert{"specificationId"}.getStr().len == 64
+      check cert{"policyId"}.getStr() == "apV1"
+      check cert{"modulePath"}.getStr() == "lib.rs"
+      check cert{"functionName"}.getStr() == "u64_seven_mutant"
+      let witness = cert{"counterExample"}
+      check witness.kind == JArray
+      var witnessLines: seq[string] = @[]
+      for item in witness.items:
+        witnessLines.add(item.getStr())
+      check witnessLines == rec.confirmedPayload
+      check witnessLines.anyIt(it ==
+        "witness.target=lib.rs::u64_seven_mutant")
+      var subjectCommit = ""
+      for line in witnessLines:
+        if line.startsWith("replay.subjectGitRef="):
+          subjectCommit = line["replay.subjectGitRef=".len .. ^1]
+      check subjectCommit.len == 40
+      check cert{"subjectCommit"}.getStr() == subjectCommit
+      check cert{"smtlib2"}.getStr().len > 0
+      check cert{"identityDigest"}.getStr().len == 64
+      check cert.hasKey("attestation")
+      # independent closure verification passes (journal-free mode; the
+      # witness module identity is the basename lib.rs, so the source root is
+      # the subject's src directory)
+      check verifyCertificateClosure(rec.disproofCertPath, repo / "src",
+        requireJournal = false).status == ccsPass
       removeDir(certDir)
 
     test "P7 control: u64_echo stays ISSUED with nothing to confirm " &
