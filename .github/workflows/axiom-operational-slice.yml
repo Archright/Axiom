@@ -18,6 +18,11 @@
 # this file contributes and the single join over the whole graph: it asserts all
 # dependencies by positive equality and republishes the decision. It computes
 # nothing, so it costs seconds rather than the payload's 120-175 s.
+# `slice-tail-checks` also joins the producer (needs: [axiom-operational-slice])
+# and runs in parallel with `readiness-payload`: the producer's post-prove tail
+# checks (determinism ratchet, fresh-prove assertion, PR-E2 recovery) live there
+# so they no longer extend the evidence->verdict path; readiness-verdict asserts
+# its result by positive equality alongside every other dependency.
 # `readiness-tests` carries the readiness decision suite AND the four
 # independent contract checks (VS-0, L4 reader, G2, VKD unit) that were steps
 # of the producer until 2026-12-15: none of them consumes a producer artifact,
@@ -279,6 +284,150 @@ jobs:
           [ "$(sha256sum build/ci_run_manifest.json | cut -d' ' -f1)" = "$(cat logs/run-manifest.sha256)" ] || fail "CI manifest digest != sealed logs/run-manifest.sha256"
           [ "$(jq -r '.sourceTree.gitHead' logs/run-manifest.json)" = "$EXPECTED_GIT_HEAD" ] || fail "manifest gitHead != $EXPECTED_GIT_HEAD"
           echo "PROVENANCE ASSERTION: OK — gitHead/binary.sha256/engineBuild/buildSourceHash expected==actual==state (tree=$ACTUAL_BUILD_SOURCE_HASH engine=$ENGINE_BUILD)"
+      - name: "Expose the TrustCommit journal entry to the evidence artifact (#1252 P3)"
+        # The launch-evidence manifest measures P3 (RuntimePersistencePass) over the
+        # TrustCommit journal entry the certificate names, at a path derived from the
+        # certificate's trustCommitId — so the upload list cannot name it statically.
+        # Copy it to one fixed alias under logs/, the same way the certificate alias
+        # above is fixed. The release consumer resolves the alias back to the
+        # trustCommitId path and re-verifies the content binding; absence stays
+        # honest (no journal -> P3 measured FAIL, not a silent pass).
+        if: always()
+        run: |
+          set -eu
+          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
+          if [ -s "$CERT_PATH" ]; then
+            CERT="$(cat "$CERT_PATH")"
+            if [ -n "$CERT" ] && [ -f "$CERT" ]; then
+              TC="$(jq -r '.trustCommitId // empty' "$CERT")"
+              JOURNAL="data/trusted/journal/$TC.json"
+              if [ -n "$TC" ] && [ -f "$JOURNAL" ]; then
+                cp "$JOURNAL" logs/e2e_trust_journal.json
+                printf '%s\n' "$JOURNAL" > logs/e2e_trust_journal_path.txt
+                echo "journal alias: logs/e2e_trust_journal.json <- $JOURNAL"
+              else
+                echo "declared TrustCommit journal '$JOURNAL' not on disk — honest absence (P3 measured FAIL)"
+              fi
+            fi
+          fi
+      - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
+        # The certificate lives in this workspace at the vault path recorded in
+        # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
+        # below carried only logs/* files — the readiness job's collector never
+        # saw the cert and measured R2/R3/R4 fail-closed (null/false) even
+        # though this E2E had produced and kernel-replayed it (PR #121 run
+        # 43870500798). Fix: copy the declared certificate to the fixed alias
+        # logs/e2e_certificate.json so it rides the SAME artifact — the layout
+        # stays single-rooted (no flip when the cert is absent) and the
+        # collector resolves the alias as its 4th candidate. Content binding is
+        # enforced by the R4 joins (manifest.certificate.identityDigest and
+        # manifest.certificate.sha256 vs the resolved file) — a foreign file
+        # fails R4, never a silent pass. Absence stays honest: no cert -> no
+        # alias file -> the upload warns for the missing listed path and the
+        # collector measures null (fail-closed verdict, not an infra failure).
+        if: always()
+        run: |
+          set -eu
+          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
+          if [ -s "$CERT_PATH" ]; then
+            CERT="$(cat "$CERT_PATH")"
+            if [ -n "$CERT" ] && [ -f "$CERT" ]; then
+              cp "$CERT" logs/e2e_certificate.json
+              echo "certificate alias: logs/e2e_certificate.json <- $CERT"
+            else
+              echo "declared certificate '$CERT' not on disk — honest absence (collector measures null, fail-closed)"
+            fi
+          else
+            echo "no $CERT_PATH (E2E did not reach certificate emission) — honest absence (collector measures null, fail-closed)"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: axiom-operational-slice-evidence
+          path: |
+            logs/verify_contract_e2e_report.json
+            logs/verify_contract_e2e_report_exit.txt
+            logs/verify_contract_e2e_cert_path.txt
+            logs/verify_contract_e2e_kernel.out
+            logs/verify_contract_e2e_binary.sha256
+            logs/verify_contract_e2e_cert.sha256
+            logs/verify_contract_e2e_complete.sha256
+            logs/e2e_trust_journal.json
+            logs/e2e_trust_journal_path.txt
+            logs/run-manifest.json
+            logs/run-manifest.sha256
+            logs/ax_proof_state.json
+            logs/e2e_certificate.json
+            bin/ax
+            build/tmp/r5_failure/logs/ax_proof_state.json
+            build/tmp/r5_failure/report.json
+            logs/verify_contract_e2e_failure_observation.json
+          # upload-artifact v4+ artifacts are immutable and name-unique per run;
+          # a re-run re-uploads this fixed name — overwrite replaces it
+          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
+          overwrite: true
+      - name: Upload R3 relocation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: axiom-operational-slice-r3
+          path: |
+            logs/r3_relocation.json
+            logs/r3_relocation.sha256
+          retention-days: 30
+          # upload-artifact v4+ artifacts are immutable and name-unique per run;
+          # a re-run re-uploads this fixed name — overwrite replaces it
+          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
+          overwrite: true
+
+  # slice-tail-checks - the producer's post-prove tail checks (determinism
+  # ratchet, fresh full-scope prove assertion, PR-E2 vkd recovery) moved off
+  # the evidence->verdict path onto a lane of their own. They consume only
+  # the producer's uploaded evidence artifact and sealed bin/ax, so
+  # readiness-payload starts the moment the producer's uploads exist and this
+  # lane runs in parallel with it (AGENTS.md 2.6: a check on a lane costs the
+  # max of the DAG, never the sum). The lane publishes no required context:
+  # its result reaches the required surface through readiness-verdict's
+  # positive-equality assertion. No step-level if may gate it; the job header
+  # is needs + !cancelled() (skip-reported-as-success defense), and only the
+  # artifact upload carries a conditional if: always().
+  slice-tail-checks:
+    needs: [axiom-operational-slice]
+    if: ${{ !cancelled() }}
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          cache-build-source: ${{ github.sha }}
+      - name: Restore the operational-slice evidence artifact (same run, needs-scoped)
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: axiom-operational-slice-evidence
+          path: .
+      - name: "Tail preflight: producer artifact inputs + bin/ax provenance"
+        run: |
+          set -euo pipefail
+          fail() { echo "TAIL PREFLIGHT FAIL: $1" >&2; exit 1; }
+          for f in \
+            logs/verify_contract_e2e_failure_observation.json \
+            logs/ax_proof_state.json \
+            build/tmp/r5_failure/report.json \
+            build/tmp/r5_failure/logs/ax_proof_state.json \
+            bin/ax; do
+            [ -f "$f" ] || fail "producer artifact missing $f"
+          done
+          chmod +x bin/ax 2>/dev/null || true
+          AXIOM_ROOT= bin/ax --check-provenance \
+            || fail "restored bin/ax --check-provenance rejected (SourceCoherence)"
+          echo "TAIL PREFLIGHT: OK - producer artifact restored; bin/ax provenance verified"
       - name: Determinism ratchet — cold serial↔parallel prove equality (DEBT#508)
         # The end-to-end determinism ratchet (DEBT#508 closure). Two COLD
         # `ax prove --limit 20` legs (workers=1 / workers=2, sibling vaults
@@ -292,15 +441,16 @@ jobs:
         # the live required surface that runs the real prove path on every
         # PR/merge_group/main push; the gateway landing lane that would carry
         # it via the LG policy is SL-09 (not yet promoted — epoch N+7).
-        # Coherent generation (AGENTS.md §2.5): single atomic step addition to
-        # this workflow's existing job — the check identity is unchanged and
-        # this PR's own run of this check self-validates the new step.
+        # Placement: moved out of the producer into slice-tail-checks (2026-12-24).
+        # It consumes only the producer's evidence artifact and sealed bin/ax, so it
+        # sits on a lane parallel to readiness-payload instead of extending the
+        # evidence->verdict path (file header placement rule).
         run: |
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/debt508_ratchet -o:build/debt508_ratchet tests/gateway/deterministic_parallel_proof_test.nim
           ./build/debt508_ratchet
       - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
-        # The make step above runs a fresh full-scope `ax prove --fresh` under
+        # The producer's make verify-contract step runs a fresh full-scope `ax prove --fresh` under
         # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
         # non-PASS outcome. This step turns that observation into an EXACT
         # admission assertion so a required-check green cannot coexist with a
@@ -409,62 +559,6 @@ jobs:
           ' logs/fresh-prove-verdict.json >/dev/null ||
             fail "fresh_prove_verdict fields deviate from the pinned DEBT#547 outcome (UPDATE-CONDITION #696 / DEBT#547)"
           echo "FRESH PROVE ASSERTION: OK - proof_ratchet MATCH; projector UNKNOWN (exit 3, neutral); prove/report exit 1; coverage 14/30; closure 4/18"
-      - name: "Expose the TrustCommit journal entry to the evidence artifact (#1252 P3)"
-        # The launch-evidence manifest measures P3 (RuntimePersistencePass) over the
-        # TrustCommit journal entry the certificate names, at a path derived from the
-        # certificate's trustCommitId — so the upload list cannot name it statically.
-        # Copy it to one fixed alias under logs/, the same way the certificate alias
-        # above is fixed. The release consumer resolves the alias back to the
-        # trustCommitId path and re-verifies the content binding; absence stays
-        # honest (no journal -> P3 measured FAIL, not a silent pass).
-        if: always()
-        run: |
-          set -eu
-          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
-          if [ -s "$CERT_PATH" ]; then
-            CERT="$(cat "$CERT_PATH")"
-            if [ -n "$CERT" ] && [ -f "$CERT" ]; then
-              TC="$(jq -r '.trustCommitId // empty' "$CERT")"
-              JOURNAL="data/trusted/journal/$TC.json"
-              if [ -n "$TC" ] && [ -f "$JOURNAL" ]; then
-                cp "$JOURNAL" logs/e2e_trust_journal.json
-                printf '%s\n' "$JOURNAL" > logs/e2e_trust_journal_path.txt
-                echo "journal alias: logs/e2e_trust_journal.json <- $JOURNAL"
-              else
-                echo "declared TrustCommit journal '$JOURNAL' not on disk — honest absence (P3 measured FAIL)"
-              fi
-            fi
-          fi
-      - name: "Expose this run's certificate to the evidence artifact (fixed alias)"
-        # The certificate lives in this workspace at the vault path recorded in
-        # logs/verify_contract_e2e_cert_path.txt, but the evidence artifact
-        # below carried only logs/* files — the readiness job's collector never
-        # saw the cert and measured R2/R3/R4 fail-closed (null/false) even
-        # though this E2E had produced and kernel-replayed it (PR #121 run
-        # 43870500798). Fix: copy the declared certificate to the fixed alias
-        # logs/e2e_certificate.json so it rides the SAME artifact — the layout
-        # stays single-rooted (no flip when the cert is absent) and the
-        # collector resolves the alias as its 4th candidate. Content binding is
-        # enforced by the R4 joins (manifest.certificate.identityDigest and
-        # manifest.certificate.sha256 vs the resolved file) — a foreign file
-        # fails R4, never a silent pass. Absence stays honest: no cert -> no
-        # alias file -> the upload warns for the missing listed path and the
-        # collector measures null (fail-closed verdict, not an infra failure).
-        if: always()
-        run: |
-          set -eu
-          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
-          if [ -s "$CERT_PATH" ]; then
-            CERT="$(cat "$CERT_PATH")"
-            if [ -n "$CERT" ] && [ -f "$CERT" ]; then
-              cp "$CERT" logs/e2e_certificate.json
-              echo "certificate alias: logs/e2e_certificate.json <- $CERT"
-            else
-              echo "declared certificate '$CERT' not on disk — honest absence (collector measures null, fail-closed)"
-            fi
-          else
-            echo "no $CERT_PATH (E2E did not reach certificate emission) — honest absence (collector measures null, fail-closed)"
-          fi
       - name: "PR-E2 stale -> recovered: scoped vkd recovery across two byte-identical cycles (#697 AC6/AC8)"
         # AC6/AC8 of docs/spec/697_cache_recovery_design.md: the recovery surface
         # (`ax vkd recover`) must restore a STALE scoped unit to RECOVERED/exit 0
@@ -682,25 +776,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: axiom-operational-slice-evidence
+          name: axiom-operational-slice-tail-evidence
           path: |
-            logs/verify_contract_e2e_report.json
-            logs/verify_contract_e2e_report_exit.txt
-            logs/verify_contract_e2e_cert_path.txt
-            logs/verify_contract_e2e_kernel.out
-            logs/verify_contract_e2e_binary.sha256
-            logs/verify_contract_e2e_cert.sha256
-            logs/verify_contract_e2e_complete.sha256
-            logs/e2e_trust_journal.json
-            logs/e2e_trust_journal_path.txt
-            logs/run-manifest.json
-            logs/run-manifest.sha256
-            logs/ax_proof_state.json
-            logs/e2e_certificate.json
-            bin/ax
-            build/tmp/r5_failure/logs/ax_proof_state.json
-            build/tmp/r5_failure/report.json
-            logs/verify_contract_e2e_failure_observation.json
             logs/fresh-prove-ratchet.json
             logs/fresh-prove-verdict.json
             logs/pr-e2-scope.lock
@@ -711,18 +788,6 @@ jobs:
             logs/pr-e2-recovery/cycle2.log
             logs/pr-e2-recovery/cycle1-kernel.out
             logs/pr-e2-recovery/cycle1-certificate.json
-          # upload-artifact v4+ artifacts are immutable and name-unique per run;
-          # a re-run re-uploads this fixed name — overwrite replaces it
-          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
-          overwrite: true
-      - name: Upload R3 relocation evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: axiom-operational-slice-r3
-          path: |
-            logs/r3_relocation.json
-            logs/r3_relocation.sha256
           retention-days: 30
           # upload-artifact v4+ artifacts are immutable and name-unique per run;
           # a re-run re-uploads this fixed name — overwrite replaces it
@@ -1880,7 +1945,8 @@ jobs:
   # below always executes and names the reason, and it can never turn a failed
   # lane into a green verdict. The assertion is a `run:` guard, not an `if:`.
   #
-  # static-gates, kani-c3-refutation, readiness-tests, and func-first-oracle are
+  # static-gates, kani-c3-refutation, readiness-tests, func-first-oracle, and
+  # the producer-artifact tail lane (slice-tail-checks) are
   # dependencies because the DAG has to carry each lane's verdict into a
   # REQUIRED context,
   # and this job is that context. That is no longer a serialization of those
@@ -1890,7 +1956,7 @@ jobs:
   # instead of being added to them. None of those lanes publishes a separate
   # required context.
   readiness-verdict:
-    needs: [axiom-operational-slice, readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle]
+    needs: [axiom-operational-slice, readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle, slice-tail-checks]
     if: ${{ !cancelled() }}
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 10
@@ -1911,7 +1977,8 @@ jobs:
           k='${{ needs.kani-c3-refutation.result }}'
           t='${{ needs.readiness-tests.result }}'
           f='${{ needs.func-first-oracle.result }}'
-          echo "dependency verdicts: axiom-operational-slice=$a readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t func-first-oracle=$f"
+          x='${{ needs.slice-tail-checks.result }}'
+          echo "dependency verdicts: axiom-operational-slice=$a readiness-payload=$r static-gates=$g kani-c3-refutation=$k readiness-tests=$t func-first-oracle=$f slice-tail-checks=$x"
           if [ "$a" != "success" ]; then
             echo "BLOCKED: axiom-operational-slice result is '$a' (required: success) - the operational-slice producer did not run or did not pass"
             exit 1
@@ -1934,6 +2001,10 @@ jobs:
           fi
           if [ "$f" != "success" ]; then
             echo "BLOCKED: func-first-oracle result is '$f' (required: success) - the B-owned isolated func-first oracle did not run or did not pass"
+            exit 1
+          fi
+          if [ "$x" != "success" ]; then
+            echo "BLOCKED: slice-tail-checks result is '$x' (required: success) - the operational-slice tail checks did not run or did not pass"
             exit 1
           fi
       - name: Restore the readiness decision artifact (same run, needs-scoped)
