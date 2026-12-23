@@ -318,4 +318,192 @@ suite "cert_cli - capsule-verify (fresh-process capsule directory verification)"
       for suffix in [".log", ".json.log", ".bad.log", ".missing.log"]:
         if fileExists(root & suffix): removeFile(root & suffix)
 
+suite "cert_cli - replay capsule emission + extended fresh-process recomputation":
+  const replayCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  const replayTree = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+  proc replayPayload(): seq[string] =
+    let moduleSha = hash_kernel.sha256Hex("module")
+    let inputsSha = hash_kernel.sha256Hex("subject-inputs")
+    let footSha = hash_kernel.sha256Hex("repo-footprint")
+    let commandDigest = hash_kernel.sha256Hex("nim c -r harness.nim")
+    let outputDigest = hash_kernel.sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let nimVersion = "Nim Compiler Version 2.2.10 [Linux: amd64]"
+    let nimHash = repeat('d', 64)
+    let stdlibHash = repeat('e', 64)
+    let host = "linux-amd64"
+    let envDigest = hash_kernel.sha256Hex(join(["nimVersion", nimVersion,
+      "nimHash", nimHash, "stdlibHash", stdlibHash, "hostPlatform", host,
+      "commandDigest", commandDigest], "\n"))
+    @[
+      "witness.schema=axiom.proposition-disproved.v1",
+      "witness.adapter=nim-replay-v1",
+      "witness.target=mod.nim::fn",
+      "witness.call=fn(x=3)",
+      "witness.fixture=none",
+      "input.x=3",
+      "propertyViolated=(>= result 4)",
+      "replay.verdict=rvAgree",
+      "replay.exitCode=0",
+      "replay.subjectGitRef=" & replayCommit,
+      "replay.treeMerkle=" & replayTree,
+      "replay.moduleSha256=" & moduleSha,
+      "replay.moduleSha256AfterRun=" & moduleSha,
+      "replay.worktreeStable=true",
+      "replay.subjectInputsPre=" & inputsSha,
+      "replay.subjectInputsPost=" & inputsSha,
+      "replay.repoFootprintPre=" & footSha,
+      "replay.repoFootprintPost=" & footSha,
+      "replay.nimVersion=" & nimVersion,
+      "replay.nimHash=" & nimHash,
+      "replay.stdlibHash=" & stdlibHash,
+      "replay.hostPlatform=" & host,
+      "replay.commandDigest=" & commandDigest,
+      "replay.outputDigest=" & outputDigest,
+      "replay.envDigest=" & envDigest,
+      "replay.stubStatus=none",
+      "replay.assumptionStatus=none"
+    ]
+
+  proc writeReplayFixture(root: string; payload: seq[string]): tuple[
+      stateRoot, stageDir, capsuleOut, proposalPath: string] =
+    let stateRoot = root / "state"
+    let stageDir = root / "stage"
+    let capsuleOut = root / "capsule"
+    let proposalPath = root / "proposal.json"
+    createDir(stateRoot / "logs")
+    createDir(stateRoot / "build" / "certificates")
+    createDir(stateRoot / "specs")
+    createDir(stageDir)
+    let specId = hash_kernel.sha256Hex("ok|0|1.0.0")
+    let claimId = repeat('c', 64)
+    let specNode = %*{
+      "specId": "SPEC-TEST",
+      "specOrigin": "soExplicit",
+      "ruleId": "r",
+      "ruleVersion": "1.0.0",
+      "canonicalSpecIR": ["ok"],
+      "carriers": [],
+      "replay": {},
+      "claimOwnership": {"owner": "test-owner"},
+      "subject": {
+        "repository": "acme/subject",
+        "commit": replayCommit,
+        "module": "mod.nim",
+        "symbols": ["fn"],
+        "sourceLines": "1-2",
+        "blobSha256": hash_kernel.sha256Hex("module")
+      }
+    }
+    writeFile(stateRoot / "specs" / "test_spec.json", $specNode)
+    let proposalNode = %*{
+      "schema_version": 2,
+      "subject": {"repository": "acme/subject", "commit": replayCommit},
+      "propositions": []
+    }
+    writeFile(proposalPath, $proposalNode)
+    var payloadNode = newJArray()
+    for line in payload: payloadNode.add(%line)
+    var cert = %*{
+      "schemaVersion": "axiom.certificate.v3",
+      "modulePath": "mod.nim",
+      "functionName": "fn",
+      "sourceHash": repeat('1', 64),
+      "irHash": repeat('2', 64),
+      "leanProposition": "",
+      "solverStatus": "sat",
+      "status": "certRed",
+      "winningStrategy": "none",
+      "inputHash": "sha256:" & repeat('3', 64),
+      "solverInputDigest": "sha256:" & repeat('4', 64),
+      "solverResultDigest": "sha256:" & repeat('5', 64),
+      "evidenceId": "",
+      "claimBindingContract": "claim-v1",
+      "claimId": claimId,
+      "specificationId": specId,
+      "policyId": "apV1",
+      "subjectCommit": replayCommit,
+      "counterExample": payloadNode,
+      "toolchainIdentity": {"nim": "2.2.10"},
+      "semanticProfileId": repeat('6', 64),
+      "attestation": nil
+    }
+    let identity = v3IdentityFromJson(cert)
+    cert["identityDigest"] = %identity
+    writeFile(stateRoot / "build" / "certificates" / (identity & ".json"), $cert)
+    let state = %*{
+      "runSubject": {"commit": replayCommit, "tree": replayTree},
+      "unitEvidenceRefs": {
+        "mod.nim::fn": {
+          "claimId": claimId,
+          "claimOutcome": "clDisproved",
+          "specificationId": specId,
+          "counterExample": payloadNode
+        }
+      },
+      "display": {
+        "units": [{
+          "targetSymbol": "mod.nim::fn",
+          "adoptedSpecRef": {"specId": "SPEC-TEST", "specRelPath": "test_spec.json"}
+        }]
+      }
+    }
+    writeFile(stateRoot / "logs" / "ax_proof_state.json", $state)
+    writeFile(stageDir / "staged.replay-1.witness", payload.join("\n"))
+    writeFile(stageDir / "staged.replay-2.witness", payload.join("\n"))
+    (stateRoot, stageDir, capsuleOut, proposalPath)
+
+  proc rehashManifest(capsuleRoot: string) =
+    let manifestPath = capsuleRoot / "manifest.json"
+    var manifest = parseJson(readFile(manifestPath))
+    for entry in manifest["inventory"].items:
+      let path = entry["path"].getStr()
+      let content = readFile(capsuleRoot / path)
+      entry["size"] = %content.len
+      entry["sha256"] = %("sha256:" & hash_kernel.sha256Hex(content))
+    manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
+    writeFile(manifestPath, $manifest)
+
+  test "emitted replay capsule PASSes recomputation; tamper FAILs; missing stage fails closed":
+    let root = getTempDir() / "ax_capsule_replay_" & $getCurrentProcessId()
+    removeDir(root)
+    createDir(root)
+    try:
+      let payload = replayPayload()
+      let fixture = writeReplayFixture(root, payload)
+      let missingProblem = emitProveCapsule(fixture.capsuleOut,
+        fixture.stateRoot, root / "no-stage", repeat('f', 64),
+        fixture.proposalPath)
+      check "staging directory is missing" in missingProblem
+      let problem = emitProveCapsule(fixture.capsuleOut, fixture.stateRoot,
+        fixture.stageDir, repeat('f', 64), fixture.proposalPath)
+      check problem == ""
+      let ok = runCertVerifyCaptured(@["capsule-verify", "--capsule",
+        fixture.capsuleOut, "--json"], root / ".ok.log")
+      check ok.code == 0
+      let doc = parseJson(ok.output)
+      check doc["verdict"].getStr() == "PASS"
+      check doc["assessments"].len == 1
+      check doc["assessments"][0]["schemaVersion"].getStr() == "axiom.assessment.v1"
+      check doc["claims"].len == 1
+      check doc["claims"][0]["status"].getStr() == "UNKNOWN"
+      check doc["claims"][0]["axes"]["reproducibility"]["status"].getStr() == "PASS"
+      check doc["claims"][0]["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+      check doc["claims"][0]["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+      let assessmentPath = fixture.capsuleOut / "assessments" / "assessment.json"
+      var assessment = parseJson(readFile(assessmentPath))
+      assessment["axes"]["reproducibility"]["evidence"] = %*["tampered"]
+      writeFile(assessmentPath, $assessment)
+      rehashManifest(fixture.capsuleOut)
+      let tampered = runCertVerifyCaptured(@["capsule-verify", "--capsule",
+        fixture.capsuleOut, "--json"], root / ".tampered.log")
+      check tampered.code == 1
+      let badDoc = parseJson(tampered.output)
+      check badDoc["verdict"].getStr() == "FAIL"
+      check "does not match consumer-recomputed" in badDoc["detail"].getStr()
+    finally:
+      removeDir(root)
+      for suffix in [".ok.log", ".tampered.log"]:
+        if fileExists(root & suffix): removeFile(root & suffix)
+
 {.pop.}

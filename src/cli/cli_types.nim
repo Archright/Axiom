@@ -169,6 +169,7 @@ type
     apRunAttempt = "--run-attempt"
     apBackend = "--backend"
     apFeatures = "--features"
+    apCapsuleOut = "--capsule-out"
 
   AxProveFlags* = object
     ## ax prove — scan the subject source, prove frontier targets in waves
@@ -183,6 +184,7 @@ type
     backend*: string = ""             ## --backend <charon|kani> — explicit Rust backend; empty = default Charon lane
     features*: string = ""            ## --features <csv> — cargo features for the explicit Kani backend only
     proposals*: string = ""           ## --proposals <path> — BYO-Agent propositions intake JSON (fail-closed: schema/reason exit 3)
+    capsuleOut*: string = ""          ## --capsule-out <dir> - opt-in portable evidence capsule emission (fresh replay pair + claim-v1 cert)
     fresh*: bool = false               ## --fresh — no prior verification result may satisfy a unit: vault verified-set hydration, vault spec priming, certificate hydration and the summary cache are all bypassed; every frontier candidate is executed in this invocation
     runId*: string = ""
     runAttempt*: string = ""

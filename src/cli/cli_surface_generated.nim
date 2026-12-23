@@ -36,60 +36,64 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
     if not flagRes.ok:
       return Result[AxProveFlags, string](ok: false, err: flagRes.err)
     let flag = flagRes.value
-    # case-converted: flag
-    if flag == apLimit:
+    case flag
+    of apLimit:
       let value = takeIntFlag(args, i, "limit")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.limit = value.get
       i += 2
-    elif flag == apLegacyUap:
+    of apLegacyUap:
       result.value.legacyUap = true
       inc i
-    elif flag == apWorkers:
+    of apWorkers:
       let value = takeIntFlag(args, i, "workers")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.workers = value.get
       i += 2
-    elif flag == apSmtTimeout:
+    of apSmtTimeout:
       let value = takeIntFlag(args, i, "smt-timeout")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.smtTimeout = value.get
       i += 2
-    elif flag == apUpdateLock:
+    of apUpdateLock:
       result.value.updateLock = true
       inc i
-    elif flag == apTarget:
+    of apTarget:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --target")
       result.value.target = args[i + 1]
       i += 2
-    elif flag == apProject:
+    of apProject:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --project")
       result.value.project = args[i + 1]
       i += 2
-    elif flag == apPlan:
+    of apPlan:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --plan")
       result.value.plan = args[i + 1]
       i += 2
-    elif flag == apBackend:
+    of apBackend:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --backend")
       result.value.backend = args[i + 1]
       i += 2
-    elif flag == apFeatures:
+    of apFeatures:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --features")
       result.value.features = args[i + 1]
       i += 2
-    elif flag == apProposals:
+    of apProposals:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --proposals")
       result.value.proposals = args[i + 1]
       i += 2
-    elif flag == apFresh:
+    of apCapsuleOut:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --capsule-out")
+      result.value.capsuleOut = args[i + 1]
+      i += 2
+    of apFresh:
       result.value.fresh = true
       inc i
-    elif flag == apRunId:
+    of apRunId:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-id")
       result.value.runId = args[i + 1]
       i += 2
-    elif flag == apRunAttempt:
+    of apRunAttempt:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-attempt")
       result.value.runAttempt = args[i + 1]
       i += 2
@@ -112,6 +116,7 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --backend                string parameter\n"
   result &= "  --features               string parameter\n"
   result &= "  --proposals              string parameter\n"
+  result &= "  --capsule-out            string parameter\n"
   result &= "  --fresh                  bool parameter\n"
   result &= "  --run-id                 string parameter\n"
   result &= "  --run-attempt            string parameter\n"
@@ -135,8 +140,8 @@ proc parseAxReportFlags*(args: seq[string]): Result[AxReportFlags, string] {.rai
     if not flagRes.ok:
       return Result[AxReportFlags, string](ok: false, err: flagRes.err)
     let flag = flagRes.value
-    # case-converted: flag
-    if flag == arJson:
+    case flag
+    of arJson:
       result.value.json = true
       inc i
     # No else — Nim compiler enforces exhaustiveness for enum case

@@ -44,6 +44,10 @@ import verification/subject_continuity_writer
 import verification/verification_subject
 import core/trusted/trust_commit
 import core/trusted/trust_authority_spec
+import core/trusted/specification_artifact
+import core/utils/canonical_projection
+import verification/certificate_identity
+import verification/counterexample_replay
 
 when fileExists("src/generated/build_env.nim"):
   import generated/build_env
@@ -216,6 +220,1002 @@ proc exportCerts*(args: seq[string]): int {.
   ## Stub replaced: the engine is the export authority (contract §5.2-1).
   return runCertExportCli(args)
 
+# ---------------------------------------------------------------------------
+# Evidence capsule emission + fresh-process extended recomputation (Slice 2-4)
+# ---------------------------------------------------------------------------
+const
+  CapReplayClaimKind = "replay_observation"
+  CapReplayPropositionSchema = "axiom.replay-proposition.v1"
+  CapAdoptedModelSchema = "axiom.adopted-model.v1"
+  CapAdoptionRecordSchema = "axiom.adoption-record.v1"
+  CapSubjectBindingSchema = "axiom.subject-binding.v1"
+  CapSubjectBindingDomain = "axiom.subject-binding.v1"
+
+type
+  CapEmitCtx = object
+    certBytes: string
+    certPathName: string
+    cert: JsonNode
+    specRelPath: string
+    specContent: string
+    overlay: JsonNode
+    proposalContent: string
+    proposalNode: JsonNode
+    payload1: seq[string]
+    payload2: seq[string]
+    runSubject: JsonNode
+    sourceFingerprint: string
+
+  CapEmitRecords = object
+    proposalDigest, propositionDigest, adoptedModelDigest: string
+    specSubsetDigest, adoptionRecordDigest, subjectBindingDigest: string
+    propositionContent, subjectBindingContent: string
+    modelContent, adoptionContent: string
+    modelBinding, obs1, obs2, assessment: JsonNode
+    toolchain, replayInputs, claimTriple: JsonNode
+
+  CapCapsuleCtx = object
+    manifest: JsonNode
+    files: Table[string, tuple[role: string; content: string]]
+    certPath, certContent: string
+    cert: JsonNode
+    specPath, specContent: string
+    spec: JsonNode
+    proposalPath, proposalContent: string
+    proposal: JsonNode
+    subjectBindingPath, subjectBindingContent: string
+    subjectBinding: JsonNode
+    modelPath, modelContent: string
+    model: JsonNode
+    adoptionPath, adoptionContent: string
+    adoption: JsonNode
+    propositionPath, propositionContent: string
+    proposition: JsonNode
+    assessmentPath, assessmentContent: string
+    assessment: JsonNode
+    observations: seq[tuple[path: string; content: string; env: JsonNode]]
+    witnesses: seq[tuple[path: string; content: string; lines: seq[string]]]
+
+func capStr(node: JsonNode; key: string): string {.raises: [].} =
+  if node.isNil or node.kind != JObject: return ""
+  let value = node.getOrDefault(key)
+  if value.isNil or value.kind != JString: return ""
+  value.getStr("")
+
+func capFieldOrNull(node: JsonNode; key: string): JsonNode {.raises: [].} =
+  if node.isNil or node.kind != JObject or not node.hasKey(key):
+    return newJNull()
+  let value = node.getOrDefault(key)
+  if value.isNil: newJNull() else: value
+
+func capLowerHex64(s: string): bool {.raises: [].} =
+  if s.len != 64: return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}: return false
+  true
+
+func capDigestBytes(content: string): string {.raises: [].} =
+  "sha256:" & sha256Hex(content)
+
+func capPayloadLines(text: string): seq[string] {.raises: [].} =
+  if text.len == 0: return @[]
+  result = text.splitLines()
+  while result.len > 0 and result[^1].len == 0:
+    result.setLen(result.len - 1)
+
+func capWitnessValue(payload: seq[string]; key: string): string {.raises: [].} =
+  var found = false
+  for line in payload:
+    let eq = line.find('=')
+    if eq <= 0: continue
+    if line[0 ..< eq] != key: continue
+    if found: return ""
+    found = true
+    result = line[eq + 1 .. ^1]
+
+func capSortStrings(values: seq[string]): seq[string] {.raises: [].} =
+  result = values
+  var i = 1
+  while i < result.len:
+    let cur = result[i]
+    var j = i - 1
+    while j >= 0 and result[j] > cur:
+      result[j + 1] = result[j]
+      dec j
+    result[j + 1] = cur
+    inc i
+
+func capRolePaths(files: Table[string, tuple[role: string; content: string]];
+    role: string): seq[string] {.raises: [].} =
+  for path, entry in files.pairs:
+    if entry.role == role:
+      result.add(path)
+  result = capSortStrings(result)
+
+func capUniqueRolePath(files: Table[string, tuple[role: string; content: string]];
+    role: string): string {.raises: [].} =
+  let paths = capRolePaths(files, role)
+  if paths.len == 1: paths[0] else: ""
+
+func capStoredEntry(files: Table[string, tuple[role: string; content: string]];
+    path: string): tuple[role: string; content: string] {.raises: [].} =
+  files.getOrDefault(path, (role: "", content: ""))
+
+func capReplayToolchain(payload: seq[string]): JsonNode {.raises: [].} =
+  let version = capWitnessValue(payload, "replay.nimVersion")
+  let nimHash = capWitnessValue(payload, "replay.nimHash")
+  if version.len == 0 or not capLowerHex64(nimHash):
+    return nil
+  result = newJArray()
+  result.add(%*{
+    "name": "nim",
+    "version": version,
+    "binarySha256": "sha256:" & nimHash,
+    "publicSource": "https://github.com/nim-lang/Nim"
+  })
+
+func capReplayInputsFromPayload(payload: seq[string];
+    propositionDigest: string): JsonNode {.raises: [].} =
+  let cmdDigest = capWitnessValue(payload, "replay.commandDigest")
+  let outDigest = capWitnessValue(payload, "replay.outputDigest")
+  let envDigest = capWitnessValue(payload, "replay.envDigest")
+  let hostPlatform = capWitnessValue(payload, "replay.hostPlatform")
+  if not capLowerHex64(cmdDigest) or not capLowerHex64(outDigest) or
+      not capLowerHex64(envDigest) or hostPlatform.len == 0:
+    return nil
+  result = %*{
+    "commands": ["replay-command-digest:" & cmdDigest],
+    "environment": {
+      "hostPlatform": hostPlatform,
+      "replayEnvDigest": "sha256:" & envDigest
+    },
+    "inputCorpusDigest": propositionDigest,
+    "expectedOutputDigest": "sha256:" & outDigest
+  }
+
+func capReplayInput(propositionDigest, subjectBindingDigest: string): JsonNode {.raises: [].} =
+  %*{
+    "inputKind": "replay_fixture",
+    "checkerInputDigest": propositionDigest,
+    "probeInputDigest": subjectBindingDigest
+  }
+
+func capSubjectBindingRecord(overlay, runSubject, cert: JsonNode): JsonNode {.raises: [].} =
+  let specSubject = overlay.getOrDefault("subject")
+  if specSubject.isNil or specSubject.kind != JObject:
+    return nil
+  let moduleName = capStr(specSubject, "module")
+  let blobSha = capStr(specSubject, "blobSha256")
+  if moduleName.len == 0 or not capLowerHex64(blobSha):
+    return nil
+  var names: seq[string] = @[]
+  let symbolsNode = specSubject.getOrDefault("symbols")
+  if not symbolsNode.isNil and symbolsNode.kind == JArray:
+    for item in symbolsNode.items:
+      if item.isNil or item.kind != JString or item.getStr("").len == 0:
+        return nil
+      names.add(item.getStr(""))
+  if names.len == 0: return nil
+  names = capSortStrings(names)
+  var symbolNodes = newJArray()
+  for name in names:
+    symbolNodes.add(%*{"name": name, "sourceLines": capStr(specSubject, "sourceLines")})
+  let moduleNode = %*{"module": moduleName, "symbols": symbolNodes, "blobSha256": blobSha}
+  var modules = newJArray()
+  modules.add(moduleNode)
+  let certToolchain = cert.getOrDefault("toolchainIdentity")
+  result = %*{
+    "schemaVersion": CapSubjectBindingSchema,
+    "repository": capStr(specSubject, "repository"),
+    "commit": capStr(runSubject, "commit"),
+    "tree": capStr(runSubject, "tree"),
+    "language": "nim",
+    "version": capStr(certToolchain, "nim"),
+    "target": "",
+    "features": newJArray(),
+    "modules": modules
+  }
+
+func capSubjectBindingDigest(binding: JsonNode): string {.raises: [].} =
+  capDigestBytes(CapSubjectBindingDomain & "|" & sortedCanonicalJson(binding))
+
+func capPropositionRecord(cert: JsonNode; witnessDigest: string): JsonNode {.raises: [].} =
+  %*{
+    "schemaVersion": CapReplayPropositionSchema,
+    "claimId": capStr(cert, "claimId"),
+    "specificationId": capStr(cert, "specificationId"),
+    "policyId": capStr(cert, "policyId"),
+    "subjectCommit": capStr(cert, "subjectCommit"),
+    "modulePath": capStr(cert, "modulePath"),
+    "functionName": capStr(cert, "functionName"),
+    "witnessDigest": witnessDigest
+  }
+
+func capAdoptedModelRecord(cert, overlay: JsonNode): JsonNode {.raises: [].} =
+  %*{
+    "schemaVersion": CapAdoptedModelSchema,
+    "specId": capStr(overlay, "specId"),
+    "specIdentity": capStr(cert, "specificationId"),
+    "semanticProfileId": capStr(cert, "semanticProfileId"),
+    "canonicalSpecIR": capFieldOrNull(overlay, "canonicalSpecIR"),
+    "carriers": capFieldOrNull(overlay, "carriers"),
+    "replay": capFieldOrNull(overlay, "replay")
+  }
+
+func capAdoptionRecord(overlay: JsonNode): JsonNode {.raises: [].} =
+  %*{
+    "schemaVersion": CapAdoptionRecordSchema,
+    "specId": capStr(overlay, "specId"),
+    "claimOwnership": capFieldOrNull(overlay, "claimOwnership")
+  }
+
+func capModelBindingObject(proposalDigest, propositionDigest, adoptedModelDigest,
+    specSubsetDigest, adoptionRecordDigest: string): JsonNode {.raises: [].} =
+  result = %*{
+    "proposalDigest": proposalDigest,
+    "propositionDigest": propositionDigest,
+    "adoptedModelDigest": adoptedModelDigest,
+    "specSubsetDigest": specSubsetDigest,
+    "adoptionRecordDigest": adoptionRecordDigest
+  }
+  result["modelBindingDigest"] = %capsuleModelBindingDigest(result)
+
+func capEvidenceRefsFromFiles(
+    files: openArray[tuple[path, role, content: string]]): seq[string] {.raises: [].} =
+  for entry in files:
+    if entry.path.startsWith("assessments/"): continue
+    result.add(entry.path)
+
+func capReplayClaim(propositionDigest, mbDigest: string;
+    evidenceRefs: seq[string]): JsonNode {.raises: [].} =
+  var refs = newJArray()
+  for path in evidenceRefs:
+    refs.add(%path)
+  result = %*{
+    "kind": CapReplayClaimKind,
+    "proposition": {"digest": propositionDigest},
+    "modelBinding": {"modelBindingDigest": mbDigest},
+    "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+    "evidenceRefs": refs
+  }
+
+func capInventoryFromFiles(
+    files: openArray[tuple[path, role, content: string]]): JsonNode {.raises: [].} =
+  result = newJArray()
+  for entry in files:
+    result.add(%*{
+      "path": entry.path,
+      "role": entry.role,
+      "size": entry.content.len,
+      "sha256": capDigestBytes(entry.content)
+    })
+
+proc capParseObjectText(content, label: string):
+    tuple[ok: bool; node: JsonNode; problem: string] {.raises: [].} =
+  var parsed: JsonNode
+  try:
+    parsed = parseJson(content)
+  except CatchableError as e:
+    return (false, nil, label & " is not valid JSON: " & e.msg)
+  if parsed.isNil or parsed.kind != JObject:
+    return (false, nil, label & " is not a JSON object")
+  (true, parsed, "")
+
+proc capFindDisproofCert(stateRoot: string; disproofRow: JsonNode):
+    tuple[ok: bool; problem: string; certBytes: string; cert: JsonNode;
+          certPathName: string] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let wantedClaimId = capStr(disproofRow, "claimId")
+  let wantedSpecId = capStr(disproofRow, "specificationId")
+  if wantedClaimId.len == 0 or wantedSpecId.len == 0:
+    return (false, "disproof row lacks claimId or specificationId", "", nil, "")
+  let certDir = stateRoot / "build" / "certificates"
+  if not dirExists(certDir):
+    return (false, "certificate directory missing: " & certDir, "", nil, "")
+  var certPaths: seq[string] = @[]
+  try:
+    for kind, path in walkDir(certDir):
+      if kind == pcFile: certPaths.add(path)
+  except CatchableError as e:
+    return (false, "certificate directory unreadable: " & e.msg, "", nil, "")
+  certPaths = capSortStrings(certPaths)
+  var matches = 0
+  for path in certPaths:
+    if not path.endsWith(".json") or path.endsWith("manifest.json"): continue
+    var body = ""
+    try: body = readFile(path)
+    except CatchableError: continue
+    let parsed = capParseObjectText(body, path)
+    if not parsed.ok: continue
+    let candidate = parsed.node
+    if capStr(candidate, "claimBindingContract") != "claim-v1": continue
+    if capStr(candidate, "claimId") != wantedClaimId: continue
+    if capStr(candidate, "specificationId") != wantedSpecId: continue
+    if capStr(candidate, "identityDigest").len == 0: continue
+    inc matches
+    result.certBytes = body
+    result.cert = candidate
+  if matches == 0:
+    return (false, "no claim-v1 certificate matches the disproved row", "", nil, "")
+  if matches > 1:
+    return (false, "multiple claim-v1 certificates match the disproved row", "", nil, "")
+  let identity = v3IdentityFromJson(result.cert)
+  if identity.len == 0 or capStr(result.cert, "identityDigest") != identity:
+    return (false, "matched certificate identityDigest does not recompute", "", nil, "")
+  result.certPathName = "certs/" & identity & ".json"
+  result.ok = true
+
+proc capFindStagedReplayPair(stageDir: string; certPayload: seq[string]):
+    tuple[ok: bool; problem: string; payload2: seq[string]] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var entries: seq[string] = @[]
+  try:
+    for kind, path in walkDir(stageDir, relative = true):
+      if kind == pcFile: entries.add(path)
+  except CatchableError as e:
+    return (false, "capsule replay staging directory unreadable: " & e.msg, @[])
+  entries = capSortStrings(entries)
+  var matches = 0
+  for rel in entries:
+    if not rel.endsWith(".replay-1.witness"): continue
+    var text1 = ""
+    try: text1 = readFile(stageDir / rel)
+    except CatchableError: continue
+    if capPayloadLines(text1) != certPayload: continue
+    inc matches
+    let prefix = rel[0 ..< rel.len - ".replay-1.witness".len]
+    let errPath = stageDir / (prefix & ".replay-2.error")
+    if fileExists(errPath):
+      var emsg = ""
+      try: emsg = readFile(errPath)
+      except CatchableError: discard
+      return (false, "second fresh replay failed: " & emsg, @[])
+    let p2 = stageDir / (prefix & ".replay-2.witness")
+    if not fileExists(p2):
+      return (false, "second fresh replay witness is missing for staged prefix " & prefix, @[])
+    var text2 = ""
+    try: text2 = readFile(p2)
+    except CatchableError as e:
+      return (false, "second fresh replay witness unreadable: " & e.msg, @[])
+    result.payload2 = capPayloadLines(text2)
+  if matches == 0:
+    return (false, "no staged fresh replay pair matches the certificate witness payload", @[])
+  if matches > 1:
+    return (false, "multiple staged replay pairs match the certificate witness payload", @[])
+  if result.payload2.len == 0 or propositionDisprovedPayloadProblem(result.payload2).len > 0:
+    return (false, "second fresh replay witness payload is invalid", @[])
+  result.ok = true
+
+proc capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint: string):
+    tuple[ok: bool; problem: string; ctx: CapEmitCtx] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if stateRoot.len == 0 or not dirExists(stateRoot):
+    return (false, "state root is unavailable: " & stateRoot, CapEmitCtx())
+  if stageDir.len == 0 or not dirExists(stageDir):
+    return (false, "capsule replay staging directory is missing (no fresh replay pair was produced)", CapEmitCtx())
+  if not capLowerHex64(subjectFingerprint):
+    return (false, "subject source fingerprint is unavailable or not a sha256 hex", CapEmitCtx())
+  var stateText = ""
+  try: stateText = readFile(stateRoot / "logs" / "ax_proof_state.json")
+  except CatchableError as e: return (false, "proof state unreadable: " & e.msg, CapEmitCtx())
+  let stateParsed = capParseObjectText(stateText, "ax_proof_state.json")
+  if not stateParsed.ok: return (false, stateParsed.problem, CapEmitCtx())
+  let state = stateParsed.node
+  let runSubject = state.getOrDefault("runSubject")
+  if runSubject.isNil or runSubject.kind != JObject:
+    return (false, "proof state carries no runSubject", CapEmitCtx())
+  let rows = state.getOrDefault("unitEvidenceRefs")
+  if rows.isNil or rows.kind != JObject:
+    return (false, "proof state carries no unitEvidenceRefs", CapEmitCtx())
+  var disproofKey = ""
+  var disproofRow: JsonNode = nil
+  var disproofCount = 0
+  for key, row in rows.pairs:
+    if row.isNil or row.kind != JObject: continue
+    if capStr(row, "claimOutcome") != "clDisproved": continue
+    let ce = row.getOrDefault("counterExample")
+    if ce.isNil or ce.kind != JArray or ce.len == 0: continue
+    inc disproofCount
+    disproofKey = key
+    disproofRow = row
+  if disproofCount == 0:
+    return (false, "no replay-confirmed disproof claim in the run state (capsule-out requires one)", CapEmitCtx())
+  if disproofCount > 1:
+    return (false, "multiple disproof claims in the run state; this emitter packages exactly one", CapEmitCtx())
+  var specRelPath = ""
+  let display = state.getOrDefault("display")
+  if not display.isNil and display.kind == JObject:
+    let units = display.getOrDefault("units")
+    if not units.isNil and units.kind == JArray:
+      for unit in units.items:
+        if capStr(unit, "targetSymbol") != disproofKey: continue
+        specRelPath = capStr(unit.getOrDefault("adoptedSpecRef"), "specRelPath")
+        if specRelPath.len > 0: break
+  if specRelPath.len == 0:
+    return (false, "disproved unit has no adoptedSpecRef.specRelPath in the run display", CapEmitCtx())
+  let specPath = stateRoot / "specs" / specRelPath
+  var specContent = ""
+  try: specContent = readFile(specPath)
+  except CatchableError as e: return (false, "spec overlay unreadable: " & e.msg, CapEmitCtx())
+  let specParsed = capParseObjectText(specContent, "spec overlay")
+  if not specParsed.ok: return (false, specParsed.problem, CapEmitCtx())
+  let overlay = specParsed.node
+  let certRes = capFindDisproofCert(stateRoot, disproofRow)
+  if not certRes.ok: return (false, certRes.problem, CapEmitCtx())
+  let cert = certRes.cert
+  let certCe = cert.getOrDefault("counterExample")
+  if certCe.isNil or certCe.kind != JArray or certCe.len == 0:
+    return (false, "matched certificate carries no counterExample witness payload", CapEmitCtx())
+  var certPayload: seq[string] = @[]
+  for item in certCe.items:
+    if item.isNil or item.kind != JString:
+      return (false, "matched certificate counterExample is not a string array", CapEmitCtx())
+    certPayload.add(item.getStr(""))
+  let stateCe = disproofRow.getOrDefault("counterExample")
+  var statePayload: seq[string] = @[]
+  if not stateCe.isNil and stateCe.kind == JArray:
+    for item in stateCe.items:
+      if not item.isNil and item.kind == JString: statePayload.add(item.getStr(""))
+  if statePayload != certPayload:
+    return (false, "certificate counterExample disagrees with the state replay payload", CapEmitCtx())
+  let pairRes = capFindStagedReplayPair(stageDir, certPayload)
+  if not pairRes.ok: return (false, pairRes.problem, CapEmitCtx())
+  var proposalContent = ""
+  if proposalPath.len > 0:
+    if not fileExists(proposalPath):
+      return (false, "proposal file not found: " & proposalPath, CapEmitCtx())
+    try: proposalContent = readFile(proposalPath)
+    except CatchableError as e: return (false, "proposal file unreadable: " & e.msg, CapEmitCtx())
+  else:
+    proposalContent = sortedCanonicalJson(%*{
+      "schemaVersion": "axiom.claim-proposal.v1",
+      "claimId": capStr(disproofRow, "claimId"),
+      "specificationId": capStr(disproofRow, "specificationId"),
+      "unitKey": disproofKey
+    })
+  let proposalParsed = capParseObjectText(proposalContent, "proposal")
+  if not proposalParsed.ok: return (false, proposalParsed.problem, CapEmitCtx())
+  result = (true, "", CapEmitCtx(
+    certBytes: certRes.certBytes, certPathName: certRes.certPathName, cert: cert,
+    specRelPath: specRelPath, specContent: specContent, overlay: overlay,
+    proposalContent: proposalContent, proposalNode: proposalParsed.node,
+    payload1: certPayload, payload2: pairRes.payload2, runSubject: runSubject,
+    sourceFingerprint: subjectFingerprint))
+
+func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords] {.raises: [].} =
+  let overlay = ctx.overlay
+  let specSubject = overlay.getOrDefault("subject")
+  if specSubject.isNil or specSubject.kind != JObject:
+    return (problem: "spec overlay has no subject object", rec: CapEmitRecords())
+  let specRes = explicitSpecFromOverlay(overlay)
+  if specRes.isErr():
+    return (problem: "spec overlay invalid: " & specRes.error, rec: CapEmitRecords())
+  let cert = ctx.cert
+  let repository = capStr(specSubject, "repository")
+  let commit = capStr(ctx.runSubject, "commit")
+  let tree = capStr(ctx.runSubject, "tree")
+  if repository.len == 0 or commit.len == 0 or tree.len == 0:
+    return (problem: "subject identity incomplete (repository/commit/tree)", rec: CapEmitRecords())
+  let specCommit = capStr(specSubject, "commit")
+  if specCommit.len > 0 and specCommit != commit:
+    return (problem: "spec overlay subject.commit disagrees with runSubject.commit", rec: CapEmitRecords())
+  if capStr(cert, "subjectCommit") != commit:
+    return (problem: "certificate subjectCommit disagrees with runSubject.commit", rec: CapEmitRecords())
+  let proposalSubject = ctx.proposalNode.getOrDefault("subject")
+  if not proposalSubject.isNil and proposalSubject.kind == JObject:
+    let psCommit = capStr(proposalSubject, "commit")
+    if psCommit.len > 0 and psCommit != commit:
+      return (problem: "proposal subject.commit disagrees with runSubject.commit", rec: CapEmitRecords())
+    let psRepo = capStr(proposalSubject, "repository")
+    if psRepo.len > 0 and psRepo != repository:
+      return (problem: "proposal subject.repository disagrees with spec overlay", rec: CapEmitRecords())
+  if propositionDisprovedPayloadProblem(ctx.payload1).len > 0:
+    return (problem: "certificate witness payload is not a valid proposition-disproved payload", rec: CapEmitRecords())
+  let witnessDigest = "sha256:" & sha256Hex(ctx.payload1.join("\n"))
+  let propositionContent = sortedCanonicalJson(capPropositionRecord(cert, witnessDigest))
+  let propositionDigest = capDigestBytes(propositionContent)
+  let binding = capSubjectBindingRecord(overlay, ctx.runSubject, cert)
+  if binding.isNil:
+    return (problem: "subject-binding record cannot be derived from spec overlay/certificate", rec: CapEmitRecords())
+  if capStr(binding, "repository") != repository or capStr(binding, "version").len == 0:
+    return (problem: "subject-binding record is incomplete", rec: CapEmitRecords())
+  let subjectBindingDigest = capSubjectBindingDigest(binding)
+  let modelContent = sortedCanonicalJson(capAdoptedModelRecord(cert, overlay))
+  let adoptionContent = sortedCanonicalJson(capAdoptionRecord(overlay))
+  let proposalDigest = capDigestBytes(ctx.proposalContent)
+  let adoptedModelDigest = capDigestBytes(modelContent)
+  let specSubsetDigest = capDigestBytes(ctx.specContent)
+  let adoptionRecordDigest = capDigestBytes(adoptionContent)
+  let modelBinding = capModelBindingObject(proposalDigest, propositionDigest,
+    adoptedModelDigest, specSubsetDigest, adoptionRecordDigest)
+  let toolchain = capReplayToolchain(ctx.payload1)
+  let toolchain2 = capReplayToolchain(ctx.payload2)
+  if toolchain.isNil or toolchain2.isNil or
+      sortedCanonicalJson(toolchain) != sortedCanonicalJson(toolchain2):
+    return (problem: "fresh replay pair toolchain identity is missing or differs", rec: CapEmitRecords())
+  let replayInputs = capReplayInputsFromPayload(ctx.payload1, propositionDigest)
+  if replayInputs.isNil:
+    return (problem: "replayInputs cannot be derived from the witness payload", rec: CapEmitRecords())
+  let claimId = capStr(cert, "claimId")
+  let policyId = capStr(cert, "policyId")
+  if claimId.len == 0 or policyId.len == 0:
+    return (problem: "certificate lacks claimId or policyId", rec: CapEmitRecords())
+  let claimTriple = %*{
+    "specIdentity": capStr(cert, "specificationId"),
+    "propositionDigest": propositionDigest,
+    "subjectBindingDigest": subjectBindingDigest
+  }
+  let obsClaim = %*{
+    "specIdentity": capStr(cert, "specificationId"),
+    "propositionDigest": propositionDigest,
+    "subjectBindingDigest": subjectBindingDigest,
+    "claimId": claimId,
+    "policyId": policyId
+  }
+  let input = capReplayInput(propositionDigest, subjectBindingDigest)
+  let obs1 = replayWitnessObservation(obsClaim, input, toolchain, ctx.payload1)
+  let obs2 = replayWitnessObservation(obsClaim, input, toolchain, ctx.payload2)
+  if obs1.isNil or obs2.isNil or observationEnvelopeProblem(obs1).len > 0 or
+      observationEnvelopeProblem(obs2).len > 0:
+    return (problem: "replay observation envelope assembly failed", rec: CapEmitRecords())
+  var supporting = newJObject()
+  supporting["proofValidity"] = newJArray()
+  var reproDigests = newJArray()
+  reproDigests.add(%capStr(obs1, "observationDigest"))
+  reproDigests.add(%capStr(obs2, "observationDigest"))
+  supporting["reproducibility"] = reproDigests
+  supporting["provenanceAuthenticity"] = newJArray()
+  var observedAxes = newJObject()
+  observedAxes["proofValidity"] = proofValidityAxisObservation(obs1, nil)
+  observedAxes["reproducibility"] = reproducibilityAxisObservation(obs1, obs2,
+    "observations/replay-1.json", "observations/replay-2.json")
+  observedAxes["provenanceAuthenticity"] = provenanceAnchorAxisObservation(nil, nil)
+  let reproAxis = observedAxes.getOrDefault("reproducibility")
+  if capStr(reproAxis, "status") != "PASS":
+    return (problem: "fresh replay pair did not reproduce: " & sortedCanonicalJson(reproAxis), rec: CapEmitRecords())
+  let assessment = assessmentRecordFromAxes(claimTriple, supporting, observedAxes)
+  if assessment.isNil or assessmentRecordProblem(assessment).len > 0:
+    return (problem: "consumer assessment record assembly failed", rec: CapEmitRecords())
+  result.rec = CapEmitRecords(
+    proposalDigest: proposalDigest, propositionDigest: propositionDigest,
+    adoptedModelDigest: adoptedModelDigest, specSubsetDigest: specSubsetDigest,
+    adoptionRecordDigest: adoptionRecordDigest,
+    subjectBindingDigest: subjectBindingDigest,
+    propositionContent: propositionContent,
+    subjectBindingContent: sortedCanonicalJson(binding),
+    modelContent: modelContent, adoptionContent: adoptionContent,
+    modelBinding: modelBinding, obs1: obs1, obs2: obs2, assessment: assessment,
+    toolchain: toolchain, replayInputs: replayInputs, claimTriple: claimTriple)
+
+proc capEmitBuildAndWrite(capsuleOut: string; ctx: CapEmitCtx): string {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  let built = capEmitRecords(ctx)
+  if built.problem.len > 0: return built.problem
+  let rec = built.rec
+  let files: seq[tuple[path, role, content: string]] = @[
+    (path: "assessments/assessment.json", role: "assessment",
+      content: sortedCanonicalJson(rec.assessment)),
+    (path: ctx.certPathName, role: "certificate", content: ctx.certBytes),
+    (path: "claims/adopted-model.json", role: "model", content: rec.modelContent),
+    (path: "claims/adoption-record.json", role: "adoption-record", content: rec.adoptionContent),
+    (path: "claims/proposition.json", role: "proposition", content: rec.propositionContent),
+    (path: "claims/subject-binding.json", role: "subject-binding", content: rec.subjectBindingContent),
+    (path: "inputs/proposal.json", role: "proposal", content: ctx.proposalContent),
+    (path: "observations/replay-1.json", role: "observation", content: sortedCanonicalJson(rec.obs1)),
+    (path: "observations/replay-1.witness", role: "witness", content: ctx.payload1.join("\n")),
+    (path: "observations/replay-2.json", role: "observation", content: sortedCanonicalJson(rec.obs2)),
+    (path: "observations/replay-2.witness", role: "witness", content: ctx.payload2.join("\n")),
+    (path: "spec/" & ctx.specRelPath, role: "spec", content: ctx.specContent)
+  ]
+  let evidenceRefs = capEvidenceRefsFromFiles(files)
+  let claim = capReplayClaim(rec.propositionDigest,
+    capStr(rec.modelBinding, "modelBindingDigest"), evidenceRefs)
+  var claims = newJArray()
+  claims.add(claim)
+  let specSubject = ctx.overlay.getOrDefault("subject")
+  let subject = %*{
+    "repository": capStr(specSubject, "repository"),
+    "commit": capStr(ctx.runSubject, "commit"),
+    "tree": capStr(ctx.runSubject, "tree"),
+    "sourceSetDigest": "sha256:" & ctx.sourceFingerprint
+  }
+  var certSet = newJArray()
+  certSet.add(%*{
+    "identityDigest": "sha256:" & capStr(ctx.cert, "identityDigest"),
+    "bodySha256": capDigestBytes(ctx.certBytes)
+  })
+  let inventory = capInventoryFromFiles(files)
+  let policyScope = %*{
+    "policySha256": rec.proposalDigest,
+    "scopeSha256": rec.specSubsetDigest
+  }
+  let nonClaims = %*["capsule-is-not-a-verdict",
+    "producer-identity-is-not-authority", "observation-is-not-assessment",
+    "missing-external-anchor-leaves-provenance-unknown"]
+  let manifest = capsuleManifestFrom(subject, claims, certSet, inventory,
+    policyScope, rec.toolchain, rec.replayInputs, rec.modelBinding, nonClaims)
+  if manifest.isNil:
+    return "capsule manifest assembly failed structural validation"
+  capsuleEmitDirectory(capsuleOut, manifest, files)
+
+proc emitProveCapsule*(capsuleOut, stateRoot, stageDir, subjectFingerprint,
+    proposalPath: string): string {.raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Emit one portable evidence capsule for the single replay-confirmed disproof
+  ## claim of the just-completed prove run. Evidence only: consumes the
+  ## persisted negative claim-v1 certificate, the two staged fresh replay
+  ## witness payloads, the adopted spec overlay and the BYO proposal; emits two
+  ## replay_witness observation envelopes, the consumer assessment record, and
+  ## the manifest through `capsuleEmitDirectory`. Returns "" on success.
+  if capsuleOut.len == 0: return "capsule output path is empty"
+  let prepared = capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint)
+  if not prepared.ok: return prepared.problem
+  var problem = ""
+  try:
+    problem = capEmitBuildAndWrite(capsuleOut, prepared.ctx)
+  except CatchableError as e:
+    return "capsule emission raised: " & e.msg
+  if problem.len == 0:
+    try:
+      removeDir(stageDir)
+    except CatchableError: # axiom:best-effort(staged replay sidecar cleanup)
+      discard
+  problem
+
+func capDigestStr(s: string): bool {.raises: [].} =
+  s.len == 71 and s.startsWith("sha256:") and capLowerHex64(s[7 .. ^1])
+
+func capStringSeq(node: JsonNode): seq[string] {.raises: [].} =
+  if node.isNil or node.kind != JArray: return @[]
+  for item in node.items:
+    if item.isNil or item.kind != JString: return @[]
+    result.add(item.getStr(""))
+
+func capRefsInclude(claim: JsonNode; path: string): bool {.raises: [].} =
+  let refs = claim.getOrDefault("evidenceRefs")
+  if refs.isNil or refs.kind != JArray: return false
+  for item in refs.items:
+    if item.isNil or item.kind != JString: continue
+    if item.getStr("") == path: return true
+  false
+
+func capExtendedDetect(files: Table[string, tuple[role: string; content: string]];
+    manifest: JsonNode): bool {.raises: [].} =
+  let claims = manifest.getOrDefault("claims")
+  if not claims.isNil and claims.kind == JArray:
+    for claim in claims.items:
+      let kind = capStr(claim, "kind")
+      if kind == "replay_observation" or kind == "adopted_model":
+        return true
+  for path, entry in files.pairs:
+    if entry.role == "assessment": return true
+    if entry.role == "observation" and path.endsWith(".json"): return true
+  false
+
+proc capRoleObject(files: Table[string, tuple[role: string; content: string]];
+    role: string): tuple[ok: bool; problem: string; path: string;
+    content: string; node: JsonNode] {.raises: [].} =
+  let path = capUniqueRolePath(files, role)
+  if path.len == 0:
+    return (false, "extended capsule requires exactly one " & role & " file", "", "", nil)
+  let content = capStoredEntry(files, path).content
+  let parsed = capParseObjectText(content, role & " file " & path)
+  if not parsed.ok:
+    return (false, parsed.problem, path, content, nil)
+  (true, "", path, content, parsed.node)
+
+proc capReadCapsuleFiles(capsuleRoot: string; manifest: JsonNode):
+    tuple[ok: bool; problem: string;
+          files: Table[string, tuple[role: string; content: string]]] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.files = initTable[string, tuple[role: string; content: string]]()
+  let inventory = manifest.getOrDefault("inventory")
+  if inventory.isNil or inventory.kind != JArray:
+    return (false, "manifest inventory is not an array", result.files)
+  for entry in inventory.items:
+    let path = capStr(entry, "path")
+    let role = capStr(entry, "role")
+    if path.len == 0 or role.len == 0:
+      return (false, "manifest inventory entry malformed", result.files)
+    var content = ""
+    try: content = readFile(capsuleRoot / path)
+    except CatchableError as e:
+      return (false, "cannot read capsule file " & path & ": " & e.msg, result.files)
+    result.files[path] = (role: role, content: content)
+  result.ok = true
+
+proc capLoadCapsuleCtx(manifest: JsonNode;
+    files: Table[string, tuple[role: string; content: string]]):
+    tuple[ok: bool; problem: string; ctx: CapCapsuleCtx] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  var ctx = CapCapsuleCtx(manifest: manifest, files: files)
+  let certObj = capRoleObject(files, "certificate")
+  if not certObj.ok: return (false, certObj.problem, ctx)
+  ctx.certPath = certObj.path; ctx.certContent = certObj.content; ctx.cert = certObj.node
+  let specObj = capRoleObject(files, "spec")
+  if not specObj.ok: return (false, specObj.problem, ctx)
+  ctx.specPath = specObj.path; ctx.specContent = specObj.content; ctx.spec = specObj.node
+  let proposalObj = capRoleObject(files, "proposal")
+  if not proposalObj.ok: return (false, proposalObj.problem, ctx)
+  ctx.proposalPath = proposalObj.path; ctx.proposalContent = proposalObj.content
+  ctx.proposal = proposalObj.node
+  let bindingObj = capRoleObject(files, "subject-binding")
+  if not bindingObj.ok: return (false, bindingObj.problem, ctx)
+  ctx.subjectBindingPath = bindingObj.path; ctx.subjectBindingContent = bindingObj.content
+  ctx.subjectBinding = bindingObj.node
+  let modelObj = capRoleObject(files, "model")
+  if not modelObj.ok: return (false, modelObj.problem, ctx)
+  ctx.modelPath = modelObj.path; ctx.modelContent = modelObj.content; ctx.model = modelObj.node
+  let adoptionObj = capRoleObject(files, "adoption-record")
+  if not adoptionObj.ok: return (false, adoptionObj.problem, ctx)
+  ctx.adoptionPath = adoptionObj.path; ctx.adoptionContent = adoptionObj.content
+  ctx.adoption = adoptionObj.node
+  let propObj = capRoleObject(files, "proposition")
+  if not propObj.ok: return (false, propObj.problem, ctx)
+  ctx.propositionPath = propObj.path; ctx.propositionContent = propObj.content
+  ctx.proposition = propObj.node
+  let assessmentObj = capRoleObject(files, "assessment")
+  if not assessmentObj.ok: return (false, assessmentObj.problem, ctx)
+  ctx.assessmentPath = assessmentObj.path; ctx.assessmentContent = assessmentObj.content
+  ctx.assessment = assessmentObj.node
+  for path in capRolePaths(files, "observation"):
+    let content = capStoredEntry(files, path).content
+    let parsed = capParseObjectText(content, "observation " & path)
+    if not parsed.ok: return (false, parsed.problem, ctx)
+    ctx.observations.add((path: path, content: content, env: parsed.node))
+  for path in capRolePaths(files, "witness"):
+    let content = capStoredEntry(files, path).content
+    ctx.witnesses.add((path: path, content: content, lines: capPayloadLines(content)))
+  result = (true, "", ctx)
+
+func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
+    tuple[problem: string; propDigest: string; sbDigest: string] {.raises: [].} =
+  let cert = ctx.cert
+  if capStr(cert, "claimBindingContract") != "claim-v1":
+    return (problem: "certificate is not claim-v1 bound", propDigest: "", sbDigest: "")
+  if capStr(cert, "status") != "certRed":
+    return (problem: "certificate status is not certRed", propDigest: "", sbDigest: "")
+  let claimId = capStr(cert, "claimId")
+  let policyId = capStr(cert, "policyId")
+  let specId = capStr(cert, "specificationId")
+  let commit = capStr(cert, "subjectCommit")
+  if claimId.len == 0 or policyId.len == 0 or specId.len == 0 or commit.len == 0:
+    return (problem: "certificate lacks claimId/policyId/specificationId/subjectCommit", propDigest: "", sbDigest: "")
+  let recomputedIdentity = v3IdentityFromJson(cert)
+  if recomputedIdentity.len == 0 or capStr(cert, "identityDigest") != recomputedIdentity:
+    return (problem: "certificate identityDigest does not recompute", propDigest: "", sbDigest: "")
+  let certSet = ctx.manifest.getOrDefault("certificateSet")
+  if certSet.isNil or certSet.kind != JArray or certSet.len != 1:
+    return (problem: "extended capsule requires exactly one certificateSet entry", propDigest: "", sbDigest: "")
+  let certEntry = certSet[0]
+  if capStr(certEntry, "identityDigest") != "sha256:" & capStr(cert, "identityDigest"):
+    return (problem: "manifest certificateSet identityDigest does not bind the certificate", propDigest: "", sbDigest: "")
+  if capStr(certEntry, "bodySha256") != capDigestBytes(ctx.certContent):
+    return (problem: "manifest certificateSet bodySha256 does not bind the certificate bytes", propDigest: "", sbDigest: "")
+  let specRes = explicitSpecFromOverlay(ctx.spec)
+  if specRes.isErr():
+    return (problem: "spec overlay invalid: " & specRes.error, propDigest: "", sbDigest: "")
+  let manifestSubject = ctx.manifest.getOrDefault("subject")
+  let specSubject = ctx.spec.getOrDefault("subject")
+  let repository = capStr(specSubject, "repository")
+  if repository.len == 0 or capStr(manifestSubject, "repository") != repository:
+    return (problem: "manifest subject.repository does not match spec overlay subject", propDigest: "", sbDigest: "")
+  if capStr(manifestSubject, "commit") != commit:
+    return (problem: "manifest subject.commit does not match certificate subjectCommit", propDigest: "", sbDigest: "")
+  let specCommit = capStr(specSubject, "commit")
+  if specCommit.len > 0 and specCommit != commit:
+    return (problem: "spec overlay subject.commit does not match certificate subjectCommit", propDigest: "", sbDigest: "")
+  let proposalSubject = ctx.proposal.getOrDefault("subject")
+  if not proposalSubject.isNil and proposalSubject.kind == JObject:
+    if capStr(proposalSubject, "commit") != commit:
+      return (problem: "proposal subject.commit does not match certificate subjectCommit", propDigest: "", sbDigest: "")
+    let prRepo = capStr(proposalSubject, "repository")
+    if prRepo.len > 0 and prRepo != repository:
+      return (problem: "proposal subject.repository does not match spec overlay subject", propDigest: "", sbDigest: "")
+  let expectedBinding = capSubjectBindingRecord(ctx.spec, manifestSubject, cert)
+  if expectedBinding.isNil or
+      sortedCanonicalJson(expectedBinding) != sortedCanonicalJson(ctx.subjectBinding):
+    return (problem: "subject-binding record does not bind spec/manifest/certificate identity", propDigest: "", sbDigest: "")
+  let sbDigest = capSubjectBindingDigest(ctx.subjectBinding)
+  let witnessPayload = capStringSeq(cert.getOrDefault("counterExample"))
+  if witnessPayload.len == 0 or propositionDisprovedPayloadProblem(witnessPayload).len > 0:
+    return (problem: "certificate witness payload is missing or invalid", propDigest: "", sbDigest: "")
+  let propDigest = capDigestBytes(ctx.propositionContent)
+  let claimPropDigest = capStr(claim.getOrDefault("proposition"), "digest")
+  if claimPropDigest.len == 0 or claimPropDigest != propDigest:
+    return (problem: "claim proposition digest does not match the proposition file", propDigest: propDigest, sbDigest: sbDigest)
+  let expectedProp = capPropositionRecord(cert, "sha256:" & sha256Hex(witnessPayload.join("\n")))
+  if sortedCanonicalJson(ctx.proposition) != sortedCanonicalJson(expectedProp):
+    return (problem: "proposition record does not bind the certificate and witness digest", propDigest: propDigest, sbDigest: sbDigest)
+  let mb = ctx.manifest.getOrDefault("modelBinding")
+  if mb.isNil or mb.kind != JObject or not mb.hasKey("proposalDigest"):
+    return (problem: "manifest modelBinding must be a full binding object", propDigest: propDigest, sbDigest: sbDigest)
+  let mbKeys = ["proposalDigest", "propositionDigest", "adoptedModelDigest",
+    "specSubsetDigest", "adoptionRecordDigest", "modelBindingDigest"]
+  if mb.len != mbKeys.len:
+    return (problem: "manifest modelBinding has unexpected fields", propDigest: propDigest, sbDigest: sbDigest)
+  for key in mbKeys:
+    if not capDigestStr(capStr(mb, key)):
+      return (problem: "manifest modelBinding." & key & " is not a sha256 digest", propDigest: propDigest, sbDigest: sbDigest)
+  if capsuleModelBindingDigest(mb) != capStr(mb, "modelBindingDigest"):
+    return (problem: "manifest modelBindingDigest does not recompute", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(mb, "proposalDigest") != capDigestBytes(ctx.proposalContent):
+    return (problem: "modelBinding.proposalDigest does not bind the proposal file", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(mb, "propositionDigest") != propDigest:
+    return (problem: "modelBinding.propositionDigest does not bind the proposition file", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(mb, "adoptedModelDigest") != capDigestBytes(ctx.modelContent):
+    return (problem: "modelBinding.adoptedModelDigest does not bind the adopted model file", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(mb, "specSubsetDigest") != capDigestBytes(ctx.specContent):
+    return (problem: "modelBinding.specSubsetDigest does not bind the spec file", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(mb, "adoptionRecordDigest") != capDigestBytes(ctx.adoptionContent):
+    return (problem: "modelBinding.adoptionRecordDigest does not bind the adoption record file", propDigest: propDigest, sbDigest: sbDigest)
+  let resolved = capsuleResolveModelBinding(claim.getOrDefault("modelBinding"), mb)
+  if capStr(resolved, "state") != "resolved":
+    return (problem: "claim modelBinding does not resolve against the manifest modelBinding", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(resolved.getOrDefault("binding"), "propositionDigest") != propDigest:
+    return (problem: "resolved modelBinding propositionDigest does not match the claim proposition", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(ctx.model, "schemaVersion") != CapAdoptedModelSchema or
+      capStr(ctx.model, "specId") != capStr(ctx.spec, "specId") or
+      capStr(ctx.model, "specIdentity") != specId:
+    return (problem: "adopted model record does not bind the spec identity", propDigest: propDigest, sbDigest: sbDigest)
+  if sortedCanonicalJson(ctx.model.getOrDefault("canonicalSpecIR")) !=
+      sortedCanonicalJson(ctx.spec.getOrDefault("canonicalSpecIR")):
+    return (problem: "adopted model record does not carry the spec canonicalSpecIR", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(ctx.adoption, "schemaVersion") != CapAdoptionRecordSchema or
+      capStr(ctx.adoption, "specId") != capStr(ctx.spec, "specId"):
+    return (problem: "adoption record does not bind the spec", propDigest: propDigest, sbDigest: sbDigest)
+  if sortedCanonicalJson(ctx.adoption.getOrDefault("claimOwnership")) !=
+      sortedCanonicalJson(ctx.spec.getOrDefault("claimOwnership")):
+    return (problem: "adoption record claimOwnership does not match the spec overlay", propDigest: propDigest, sbDigest: sbDigest)
+  let policyScope = ctx.manifest.getOrDefault("policyScope")
+  if capStr(policyScope, "policySha256") != capDigestBytes(ctx.proposalContent) or
+      capStr(policyScope, "scopeSha256") != capDigestBytes(ctx.specContent):
+    return (problem: "policyScope digests do not bind the proposal and spec files", propDigest: propDigest, sbDigest: sbDigest)
+  (problem: "", propDigest: propDigest, sbDigest: sbDigest)
+
+func capVerifyCapsuleReplays(ctx: CapCapsuleCtx; claim: JsonNode;
+    propDigest, sbDigest: string):
+    tuple[problem: string; obs1, obs2: JsonNode; ref1, ref2: string] {.raises: [].} =
+  if ctx.observations.len != 2:
+    return (problem: "extended replay capsule requires exactly two observation envelopes", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if ctx.witnesses.len != 2:
+    return (problem: "extended replay capsule requires exactly two witness payload files", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let ref1 = ctx.observations[0].path
+  let ref2 = ctx.observations[1].path
+  if ref1.len == 0 or ref2.len == 0 or ref1 == ref2:
+    return (problem: "observation refs are not distinct", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let obs1 = ctx.observations[0].env
+  let obs2 = ctx.observations[1].env
+  var obsIndex = 0
+  for env in [obs1, obs2]:
+    let envProblem = observationEnvelopeProblem(env)
+    if envProblem.len > 0:
+      return (problem: "observations[" & $obsIndex & "]: " & envProblem, obs1: nil, obs2: nil, ref1: "", ref2: "")
+    if capStr(env, "kind") != "replay_witness":
+      return (problem: "observation kind must be replay_witness", obs1: nil, obs2: nil, ref1: "", ref2: "")
+    let eClaim = env.getOrDefault("claim")
+    if capStr(eClaim, "specIdentity") != capStr(ctx.cert, "specificationId") or
+        capStr(eClaim, "propositionDigest") != propDigest or
+        capStr(eClaim, "subjectBindingDigest") != sbDigest:
+      return (problem: "observation claim triple does not bind the certificate/spec/proposition/subject", obs1: nil, obs2: nil, ref1: "", ref2: "")
+    if capStr(eClaim, "claimId") != capStr(ctx.cert, "claimId") or
+        capStr(eClaim, "policyId") != capStr(ctx.cert, "policyId"):
+      return (problem: "observation claimId/policyId does not bind the certificate", obs1: nil, obs2: nil, ref1: "", ref2: "")
+    inc obsIndex
+  let payload = capStringSeq(ctx.cert.getOrDefault("counterExample"))
+  if payload.len == 0:
+    return (problem: "certificate witness payload is missing", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if ctx.witnesses[0].lines != payload or ctx.witnesses[1].lines != payload:
+    return (problem: "witness payload files do not match the certificate witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if replayWitnessBindingProblem(obs1, payload).len > 0 or replayWitnessBindingProblem(obs2, payload).len > 0:
+    return (problem: "replay observation does not bind the certificate witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if disprovedReplayObservationProblem(obs1, payload).len > 0 or disprovedReplayObservationProblem(obs2, payload).len > 0:
+    return (problem: "disproved result lacks valid replay_witness evidence", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let toolchain = capReplayToolchain(payload)
+  if toolchain.isNil:
+    return (problem: "witness payload lacks toolchain identity", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if sortedCanonicalJson(obs1.getOrDefault("toolchain")) != sortedCanonicalJson(toolchain) or
+      sortedCanonicalJson(obs2.getOrDefault("toolchain")) != sortedCanonicalJson(toolchain):
+    return (problem: "observation toolchain does not match the replay witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if sortedCanonicalJson(ctx.manifest.getOrDefault("toolchainIdentity")) != sortedCanonicalJson(toolchain):
+    return (problem: "manifest toolchainIdentity does not match the replay toolchain", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let replayInputs = capReplayInputsFromPayload(payload, propDigest)
+  if replayInputs.isNil or
+      sortedCanonicalJson(ctx.manifest.getOrDefault("replayInputs")) != sortedCanonicalJson(replayInputs):
+    return (problem: "manifest replayInputs does not match the replay witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if capStr(ctx.manifest.getOrDefault("replayInputs"), "inputCorpusDigest") != propDigest:
+    return (problem: "manifest replayInputs.inputCorpusDigest does not bind the proposition", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if capStr(obs1, "outputDigest") != capStr(replayInputs, "expectedOutputDigest") or
+      capStr(obs2, "outputDigest") != capStr(replayInputs, "expectedOutputDigest"):
+    return (problem: "observation outputDigest does not match replayInputs.expectedOutputDigest", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  for path, entry in ctx.files.pairs:
+    if entry.role == "assessment" or path.startsWith("assessments/"): continue
+    if not capRefsInclude(claim, path):
+      return (problem: "claim evidenceRefs omits capsule evidence file " & path, obs1: nil, obs2: nil, ref1: "", ref2: "")
+  (problem: "", obs1: obs1, obs2: obs2, ref1: ref1, ref2: ref2)
+
+func capVerifyCapsuleAssessment(ctx: CapCapsuleCtx; claim: JsonNode):
+    tuple[problem: string; assessment: JsonNode; claimAssessment: JsonNode] {.raises: [].} =
+  let binding = capVerifyCapsuleBinding(ctx, claim)
+  if binding.problem.len > 0:
+    return (problem: binding.problem, assessment: nil, claimAssessment: nil)
+  let replays = capVerifyCapsuleReplays(ctx, claim, binding.propDigest, binding.sbDigest)
+  if replays.problem.len > 0:
+    return (problem: replays.problem, assessment: nil, claimAssessment: nil)
+  let cert = ctx.cert
+  let specId = capStr(cert, "specificationId")
+  let claimTriple = %*{
+    "specIdentity": specId,
+    "propositionDigest": binding.propDigest,
+    "subjectBindingDigest": binding.sbDigest
+  }
+  var obsArray = newJArray()
+  obsArray.add(replays.obs1)
+  obsArray.add(replays.obs2)
+  var supporting = newJObject()
+  supporting["proofValidity"] = newJArray()
+  var reproDigests = newJArray()
+  reproDigests.add(%capStr(replays.obs1, "observationDigest"))
+  reproDigests.add(%capStr(replays.obs2, "observationDigest"))
+  supporting["reproducibility"] = reproDigests
+  supporting["provenanceAuthenticity"] = newJArray()
+  var observedAxes = newJObject()
+  observedAxes["proofValidity"] = proofValidityAxisObservation(replays.obs1, ctx.manifest)
+  observedAxes["reproducibility"] = reproducibilityAxisObservation(replays.obs1, replays.obs2, replays.ref1, replays.ref2)
+  observedAxes["provenanceAuthenticity"] = provenanceAnchorAxisObservation(ctx.manifest, nil)
+  let reproAxis = observedAxes.getOrDefault("reproducibility")
+  if capStr(reproAxis, "status") != "PASS":
+    return (problem: "reproducibility axis is not PASS: " & sortedCanonicalJson(reproAxis), assessment: nil, claimAssessment: nil)
+  let recomputed = assessmentRecordFromAxes(claimTriple, supporting, observedAxes)
+  if recomputed.isNil or assessmentRecordProblem(recomputed).len > 0:
+    return (problem: "recomputed consumer assessment record is invalid", assessment: nil, claimAssessment: nil)
+  let storedProblem = assessmentRecordProblem(ctx.assessment)
+  if storedProblem.len > 0:
+    return (problem: "stored assessment record is structurally invalid: " & storedProblem, assessment: nil, claimAssessment: nil)
+  let bindingProblem = assessmentObservationBindingsProblem(ctx.assessment, obsArray)
+  if bindingProblem.len > 0:
+    return (problem: "stored assessment does not bind the observation evidence: " & bindingProblem, assessment: nil, claimAssessment: nil)
+  if sortedCanonicalJson(recomputed) != sortedCanonicalJson(ctx.assessment):
+    return (problem: "stored assessment does not match consumer-recomputed assessment", assessment: nil, claimAssessment: nil)
+  let claimAssessment = capsuleClaimAssessmentFromAssessment(claim, recomputed,
+    ctx.manifest.getOrDefault("modelBinding"), obsArray)
+  if claimAssessment.isNil or claimAssessment.kind != JObject:
+    return (problem: "claim assessment projection failed", assessment: nil, claimAssessment: nil)
+  if capStr(claimAssessment, "status") == "FAIL":
+    return (problem: "claim assessment status is FAIL", assessment: nil, claimAssessment: nil)
+  let claimAxes = claimAssessment.getOrDefault("axes")
+  if capStr(claimAxes.getOrDefault("reproducibility"), "status") != "PASS":
+    return (problem: "claim reproducibility axis is not PASS", assessment: nil, claimAssessment: nil)
+  (problem: "", assessment: recomputed, claimAssessment: claimAssessment)
+
+proc capEvaluateExtendedCapsule(capsuleRoot: string; manifest: JsonNode):
+    tuple[extended: bool; problem: string; assessments: JsonNode;
+          claims: JsonNode] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  result.assessments = newJArray()
+  result.claims = newJArray()
+  let readRes = capReadCapsuleFiles(capsuleRoot, manifest)
+  if not readRes.ok:
+    return (true, readRes.problem, result.assessments, result.claims)
+  if not capExtendedDetect(readRes.files, manifest):
+    return (false, "", result.assessments, result.claims)
+  result.extended = true
+  let loaded = capLoadCapsuleCtx(manifest, readRes.files)
+  if not loaded.ok:
+    result.problem = loaded.problem
+    return
+  let claims = manifest.getOrDefault("claims")
+  if claims.isNil or claims.kind != JArray or claims.len != 1:
+    result.problem = "extended capsule verification supports exactly one claim declaration"
+    return
+  let verified = capVerifyCapsuleAssessment(loaded.ctx, claims[0])
+  if verified.problem.len > 0:
+    result.problem = verified.problem
+    return
+  result.assessments.add(verified.assessment)
+  result.claims.add(verified.claimAssessment)
+
 proc runCertCapsuleVerifyCli(args: seq[string]): int {.
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## `ax cert capsule-verify --capsule <dir> [--json]` - verify one on-disk
@@ -240,15 +1240,43 @@ proc runCertCapsuleVerifyCli(args: seq[string]): int {.
   if capsuleRoot.len == 0:
     echo "Usage: ax cert capsule-verify --capsule <dir> [--json]"
     return 2
-  let problem = capsuleDirectoryProblem(capsuleRoot)
+  let structuralProblem = capsuleDirectoryProblem(capsuleRoot)
+  var problem = structuralProblem
+  var extended = false
+  var assessments = newJArray()
+  var claims = newJArray()
+  if problem.len == 0:
+    var manifest: JsonNode = nil
+    try:
+      manifest = parseJson(readFile(capsuleRoot / "manifest.json"))
+    except CatchableError as e:
+      problem = "manifest.json unreadable: " & e.msg
+    if problem.len == 0 and not manifest.isNil:
+      let evaluated = capEvaluateExtendedCapsule(capsuleRoot, manifest)
+      extended = evaluated.extended
+      if extended:
+        problem = evaluated.problem
+        if problem.len == 0:
+          assessments = evaluated.assessments
+          claims = evaluated.claims
   if asJson:
     var j = newJObject()
     j["schema"] = %"axiom.cert-capsule-verify.v1"
     j["verdict"] = %(if problem.len == 0: "PASS" else: "FAIL")
     j["detail"] = %problem
+    if extended:
+      j["assessments"] = assessments
+      j["claims"] = claims
     echo $j
   elif problem.len == 0:
     echo "[cert] Capsule-verify: PASS"
+    if extended:
+      for item in claims.items:
+        let axes = item.getOrDefault("axes")
+        echo "[cert] Capsule-claim: status=" & capStr(item, "status") &
+          " reproducibility=" & capStr(axes.getOrDefault("reproducibility"), "status") &
+          " proofValidity=" & capStr(axes.getOrDefault("proofValidity"), "status") &
+          " provenanceAuthenticity=" & capStr(axes.getOrDefault("provenanceAuthenticity"), "status")
   else:
     echo "[cert] Capsule-verify: FAIL - " & problem
   if problem.len == 0: 0 else: 1

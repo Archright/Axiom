@@ -22,6 +22,7 @@ import verification/batch_uap/refactor_executor
 import verification/batch_uap/refactor_vfs
 import verification/cross_validation
 from core/trusted/trust_commit import activeJournalRoot, repoRootForPath
+from cli/cert_cli import emitProveCapsule
 
 # Re-exports of moved external-subject overlay and jrpc-errclass lane symbols.
 export external_subject_registry.SidecarSubjectPin, external_subject_registry.SidecarAdoptionRecord, external_subject_registry.ExternalCandidateCensus, external_subject_registry.Base36OverlayDomain, external_subject_registry.Base32RemOverlayDomain, external_subject_registry.Base36CoutOverlayDomain, external_subject_registry.TomlD2AgentOverlayDomain, external_subject_registry.NimLibp2pBytesviewSliceDomain, external_subject_registry.SidecarProposition, external_subject_registry.SidecarDomain, external_subject_registry.SidecarParseResult, external_subject_registry.isRegistryEligible, external_subject_registry.runtimeSpecOverlayPath, external_subject_registry.Base36SizingOverlayFile, external_subject_registry.Base36SizingCompositeName, external_subject_registry.loadBase36OverlayDomain, external_subject_registry.overlayDeclaresSubject, external_subject_registry.Base32RemOverlayFile, external_subject_registry.Base32RemCandidateName, external_subject_registry.loadBase32RemOverlayDomain, external_subject_registry.overlayDeclaresRemSubject, external_subject_registry.coutRegistryEntryRelPath, external_subject_registry.Base36CoutCandidateName, external_subject_registry.validateCoutOverlayNode, external_subject_registry.loadBase36CoutOverlayDomain, external_subject_registry.overlayDeclaresCoutSubject, external_subject_registry.TomlD2AgentOverlayFile, external_subject_registry.D2AgentDefectCarrierName, external_subject_registry.D2AgentControlCarrierName, external_subject_registry.D2AgentReplayTemplateId, external_subject_registry.d2AgentReplayHarnessBody, external_subject_registry.validateTomlD2AgentOverlayNode, external_subject_registry.loadTomlD2AgentOverlayDomain, external_subject_registry.overlayDeclaresD2AgentSubject, external_subject_registry.d2AgentCarrierTargetRouting, external_subject_registry.nimLibp2pBytesviewSliceOverlayPath, external_subject_registry.BvSliceLenDefectCarrierName, external_subject_registry.BvSliceLenControlCarrierName, external_subject_registry.BvSliceLenDefectLawName, external_subject_registry.BvSliceLenControlLawName, external_subject_registry.BvSliceLenReplayTemplateId, external_subject_registry.validateNimLibp2pBytesviewSliceOverlayNode, external_subject_registry.loadNimLibp2pBytesviewSliceOverlayDomain, external_subject_registry.overlayDeclaresLibp2pBytesviewSubject, external_subject_registry.libp2pBytesviewCarrierTargetRouting, external_subject_registry.verifyLibp2pBytesviewSubjectPin, external_subject_registry.verifyTomlD2AgentSubjectPin, external_subject_registry.NimSidecarOverlayFile, external_subject_registry.SidecarGrammarV1, external_subject_registry.sidecarCarrierName, external_subject_registry.overlayDeclaresSidecarSubject, external_subject_registry.parseSidecarClosedExpr, external_subject_registry.validateSidecarOverlayNode, external_subject_registry.loadNimSidecarOverlayDomain, external_subject_registry.verifySidecarSubjectPin, external_subject_registry.NimLibp2pTicketWaitDomain, external_subject_registry.TicketWaitDefectCarrierName, external_subject_registry.TicketWaitControlCarrierName, external_subject_registry.TicketWaitDefectLawName, external_subject_registry.TicketWaitControlLawName, external_subject_registry.TicketWaitReplayTemplateId, external_subject_registry.nimLibp2pTicketWaitOverlayPath, external_subject_registry.validateNimLibp2pTicketWaitOverlayNode, external_subject_registry.loadNimLibp2pTicketWaitOverlayDomain
@@ -5546,6 +5547,23 @@ proc runAxiomEngineCli*(
   var task = taskRes.get()
   task.attemptCapture = capture
   task.propositionIntake = propositionIntake
+  if flags.capsuleOut.len > 0:
+    let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
+      stateRootForRuntimeMeta
+    else:
+      getEnv("AXIOM_STATE_DIR", "").strip()
+    if capsuleStateRoot.len == 0:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "[AXIOM] --capsule-out requires a resolvable state root (use --project with AXIOM_STATE_DIR)"))
+    let capsuleStage = capsuleStateRoot / "capsule-stage" / $getCurrentProcessId()
+    try:
+      if dirExists(capsuleStage):
+        removeDir(capsuleStage)
+      createDir(capsuleStage)
+    except CatchableError as e:
+      return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
+        msg: "[AXIOM] capsule staging setup failed: " & e.msg))
+    putEnv("AXIOM_CAPSULE_STAGE", capsuleStage)
 
   # §10 source-root precedence: --project-abs-path > cwdOverride > getCurrentDir()
   let effectiveCwdOverride = if projectAbs.len > 0: projectAbs else: cwdOverride
@@ -5610,6 +5628,27 @@ proc runAxiomEngineCli*(
       }
     }
     proofReport.outputJson = renderJsonMultiline(reportJson)
+
+  if flags.capsuleOut.len > 0:
+    let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
+      stateRootForRuntimeMeta
+    else:
+      getEnv("AXIOM_STATE_DIR", "").strip()
+    let capsuleStage = getEnv("AXIOM_CAPSULE_STAGE", "").strip()
+    var capsuleFingerprint = subjectForRuntimeMeta.sourceFingerprint
+    if capsuleFingerprint.len == 0:
+      let subjectRes = buildVerificationSubject(cwd)
+      if subjectRes.isErr():
+        return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
+          msg: "[AXIOM] capsule subject fingerprint unavailable: " & subjectRes.error))
+      capsuleFingerprint = subjectRes.get().sourceFingerprint
+    let capsuleProblem = emitProveCapsule(flags.capsuleOut, capsuleStateRoot,
+      capsuleStage, capsuleFingerprint, flags.proposals)
+    if capsuleProblem.len > 0:
+      return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
+        msg: "[AXIOM] capsule emission failed: " & capsuleProblem))
+    proofReport.logLines.add("[AXIOM] evidence capsule emitted: " & flags.capsuleOut)
+    delEnv("AXIOM_CAPSULE_STAGE")
 
   ok(proofReport)
 {.pop.}
