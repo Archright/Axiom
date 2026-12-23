@@ -862,11 +862,18 @@ jobs:
   #   2. archive committed G and B trees from git objects,
   #   3. switch the workspace to B before executing the local toolchain action,
   #   4. build the judge and run its selftest from B,
-  #   5. run the judge inside a fresh non-root container with --network none,
-  #      read-only rootfs, read-only B/candidate/toolchain mounts, dropped
-  #      capabilities, no-new-privileges and only a tmpfs /tmp writable.
+  #   5. enumerate B..G changed files into a read-only claim file,
+  #   6. run the judge in scoped B/G paired mode inside a fresh non-root
+  #      container with --network none, read-only rootfs, read-only
+  #      B/candidate/claim/toolchain mounts, dropped capabilities,
+  #      no-new-privileges and only a tmpfs /tmp writable. The B-built judge
+  #      independently recomputes the B/G tree diff and requires exact equality
+  #      with the claim; global/compile-input changes and empty diffs fall back
+  #      to the full-tree scan, and the AXIOM_FUNC_FIRST_SCOPE verdict is
+  #      validated before PASS.
   # Evidence (identity tuple, binary/baseline/toolchain digests, exit codes,
-  # verdict) is printed, summarized, and uploaded under if: always().
+  # verdict, scope summary) is printed, summarized, and uploaded under
+  # if: always().
   func-first-oracle:
     runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
     timeout-minutes: 35
@@ -1016,6 +1023,15 @@ jobs:
             exit 1
           fi
           B_SHA="$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)"
+          G_SHA="$(jq -r '.candidate_sha' "$RUNNER_TEMP/identity.json")"
+          grep -Eq '^[0-9a-f]{40}$' <<< "$G_SHA" || { echo "[func-first-oracle] identity candidate_sha invalid: $G_SHA" >&2; exit 1; }
+          git -C "$GITHUB_WORKSPACE" cat-file -e "${G_SHA}^{commit}" || { echo "[func-first-oracle] candidate commit missing: $G_SHA" >&2; exit 1; }
+          # Claimed changed-file list: the workflow's independent enumeration of
+          # B..G. The B-built judge recomputes the diff from the two archives and
+          # requires exact equality (missing/extra/non-canonical => INDETERMINATE).
+          CLAIMED="$WORK/claimed-changed.txt"
+          git -C "$GITHUB_WORKSPACE" -c core.quotePath=false diff --no-renames --name-only "$B_SHA" "$G_SHA" | LC_ALL=C sort > "$CLAIMED"
+          echo "[func-first-oracle] claimed changed files: $(wc -l < "$CLAIMED") (B=$B_SHA G=$G_SHA)"
           JUDGE="$B_DIR/bin/func_first_gate"
           JUDGE_SRC_BLOB="$(git -C "$GITHUB_WORKSPACE" rev-parse "$B_SHA:tools/ci/func_first_gate.nim")"
           JUDGE_SHA="$(sha256sum "$JUDGE" | cut -d' ' -f1)"
@@ -1049,13 +1065,16 @@ jobs:
             --mount "type=bind,source=$B_DIR,target=/b,readonly" \
             --mount "type=bind,source=$CAND_DIR,target=/candidate,readonly" \
             --mount "type=bind,source=$JUDGE,target=/judge,readonly" \
+            --mount "type=bind,source=$CLAIMED,target=/work/claimed-changed.txt,readonly" \
             --mount "type=bind,source=$TC_ROOT,target=/opt/nim,readonly" \
             --mount "type=bind,source=$PKGS2,target=/pkgs,readonly" \
             --env HOME=/tmp/home \
             --env TMPDIR=/tmp \
             --env NIM_TOOLCHAIN_ROOT=/opt/nim \
             --env AXIOM_NIM=/opt/nim/bin/nim \
-            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --tree /candidate --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=180000' \
+            --env AXIOM_SCOPE_BASE_COMMIT="$B_SHA" \
+            --env AXIOM_SCOPE_CANDIDATE_COMMIT="$G_SHA" \
+            "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --scoped --tree /candidate --base-tree /b --claimed-changed /work/claimed-changed.txt --base-commit "$AXIOM_SCOPE_BASE_COMMIT" --candidate-commit "$AXIOM_SCOPE_CANDIDATE_COMMIT" --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=180000' \
             > "$WORK/oracle.log" 2>&1
           ORACLE_RC=$?
           set -e
@@ -1063,13 +1082,36 @@ jobs:
           test "$CAND_DIGEST_AFTER" = "$CAND_DIGEST_BEFORE" || { echo "[func-first-oracle] candidate archive changed during oracle" >&2; exit 1; }
           test "$(sha256sum "$BASELINE" | cut -d' ' -f1)" = "$BASELINE_SHA" || { echo "[func-first-oracle] B baseline changed during oracle" >&2; exit 1; }
           test "$(sha256sum "$JUDGE" | cut -d' ' -f1)" = "$JUDGE_SHA" || { echo "[func-first-oracle] B judge binary changed during oracle" >&2; exit 1; }
+          SCOPE_JSON="$(sed -n 's/^AXIOM_FUNC_FIRST_SCOPE\t//p' "$WORK/oracle.log" | tail -n 1 || true)"
+          SCOPE_MODE=""
+          SCOPE_VERDICT=""
+          SCOPE_VALID="false"
+          if [ -n "$SCOPE_JSON" ] && printf '%s' "$SCOPE_JSON" | jq -e --arg b "$B_SHA" --arg g "$G_SHA" '
+              .schema == "axiom.func-first-scope.v1" and
+              (.mode == "scoped" or .mode == "full-fallback") and
+              (.verdict == "PASS" or .verdict == "FAIL") and
+              .base_commit == $b and .candidate_commit == $g and
+              ((.mode == "scoped") == (.fallback_reason == "")) and
+              (.changed_files | type == "array") and
+              (.affected_modules | type == "array") and
+              (.base_tree_digest | test("^[0-9a-f]{64}$")) and
+              (.candidate_tree_digest | test("^[0-9a-f]{64}$")) and
+              (.diff_digest | test("^[0-9a-f]{64}$"))
+            ' > /dev/null 2>&1; then
+            SCOPE_VALID="true"
+            SCOPE_MODE="$(printf '%s' "$SCOPE_JSON" | jq -r '.mode')"
+            SCOPE_VERDICT="$(printf '%s' "$SCOPE_JSON" | jq -r '.verdict')"
+          fi
+          if [ "$SCOPE_VALID" = "true" ]; then printf '%s' "$SCOPE_JSON" > "$WORK/scope.json"; else printf 'null' > "$WORK/scope.json"; fi
           TREE_DIGEST="$(sed -n 's/^\[func_first\] Tree digest: \([0-9a-f]\{64\}\).*$/\1/p' "$WORK/oracle.log" | head -n 1 || true)"
           COMPILER_LINE="$(sed -n 's/^\[func_first\] Compiler: nim \(.*\)$/\1/p' "$WORK/oracle.log" | head -n 1 || true)"
           VIOLATIONS_LINE="$(grep -m1 '^\[func_first\] Violations found:' "$WORK/oracle.log" || true)"
           VERDICT="INDETERMINATE"
-          if [ "$ORACLE_RC" -eq 0 ] && grep -q '^\[func_first\] PASS:' "$WORK/oracle.log" && [[ "$TREE_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
-            VERDICT="PASS"
-          elif [ "$ORACLE_RC" -eq 1 ]; then
+          if [ "$SCOPE_VALID" = "true" ] && [ "$SCOPE_VERDICT" = "PASS" ] && [ "$ORACLE_RC" -eq 0 ] && grep -q '^\[func_first\] PASS:' "$WORK/oracle.log"; then
+            if [ "$SCOPE_MODE" = "scoped" ] || [[ "$TREE_DIGEST" =~ ^[0-9a-f]{64}$ ]]; then
+              VERDICT="PASS"
+            fi
+          elif [ "$SCOPE_VALID" = "true" ] && [ "$SCOPE_VERDICT" = "FAIL" ] && [ "$ORACLE_RC" -eq 1 ]; then
             VERDICT="FAIL"
           fi
           jq -n \
@@ -1094,6 +1136,9 @@ jobs:
             --arg selftest_rc "$SELFTEST_RC" \
             --arg oracle_rc "$ORACLE_RC" \
             --arg verdict "$VERDICT" \
+            --arg scope_mode "$SCOPE_MODE" \
+            --arg scope_verdict "$SCOPE_VERDICT" \
+            --slurpfile scope "$WORK/scope.json" \
             --arg tree_digest "$TREE_DIGEST" \
             --arg compiler_line "$COMPILER_LINE" \
             --arg violations_line "$VIOLATIONS_LINE" \
@@ -1101,7 +1146,7 @@ jobs:
             --arg cand_after "$CAND_DIGEST_AFTER" \
             --arg image "$IMAGE" \
             --arg container_uid "$HOST_UID" \
-            '($id[0]) + {schema:"axiom.func-first-oracle-evidence.v1", judge_src_blob_B:$judge_src_blob, judge_binary_sha256:$judge_binary_sha256, baseline_git_blob:$baseline_git_blob, baseline_sha256:$baseline_sha256, nim_version_full:$nim_version_full, nim_binary_path_host:$nim_binary_path_host, nim_binary_sha256:$nim_binary_sha256, nim_toolchain_root:$nim_toolchain_root, nimble_lock_git_blob:$nimble_lock_git_blob, nimble_lock_sha256:$nimble_lock_sha256, nimble_pkgs2_digest:$nimble_pkgs2_digest, gcc_fp:$gcc_fp, glibc_fp:$glibc_fp, runner_environment:$runner_environment, image_os:$image_os, image_version:$image_version, runner_arch:$runner_arch, selftest_exit_code:($selftest_rc|tonumber), oracle_exit_code:($oracle_rc|tonumber), verdict:$verdict, tree_digest:$tree_digest, compiler_log_line:$compiler_line, violations_log_line:$violations_line, candidate_tree_digest_before:$cand_before, candidate_tree_digest_after:$cand_after, sandbox:{image:$image, network:"none", rootfs:"read-only", user:$container_uid, cap_drop:"ALL", no_new_privileges:true, writable_paths:["/tmp tmpfs"], mounts:["B read-only","candidate read-only","judge binary read-only","Nim toolchain read-only","nimble pkgs2 read-only"]}}' \
+            '($id[0]) + {schema:"axiom.func-first-oracle-evidence.v1", judge_src_blob_B:$judge_src_blob, judge_binary_sha256:$judge_binary_sha256, baseline_git_blob:$baseline_git_blob, baseline_sha256:$baseline_sha256, nim_version_full:$nim_version_full, nim_binary_path_host:$nim_binary_path_host, nim_binary_sha256:$nim_binary_sha256, nim_toolchain_root:$nim_toolchain_root, nimble_lock_git_blob:$nimble_lock_git_blob, nimble_lock_sha256:$nimble_lock_sha256, nimble_pkgs2_digest:$nimble_pkgs2_digest, gcc_fp:$gcc_fp, glibc_fp:$glibc_fp, runner_environment:$runner_environment, image_os:$image_os, image_version:$image_version, runner_arch:$runner_arch, selftest_exit_code:($selftest_rc|tonumber), oracle_exit_code:($oracle_rc|tonumber), verdict:$verdict, scope_mode:$scope_mode, scope_verdict:$scope_verdict, scope:($scope[0]), tree_digest:$tree_digest, compiler_log_line:$compiler_line, violations_log_line:$violations_line, candidate_tree_digest_before:$cand_before, candidate_tree_digest_after:$cand_after, sandbox:{image:$image, network:"none", rootfs:"read-only", user:$container_uid, cap_drop:"ALL", no_new_privileges:true, writable_paths:["/tmp tmpfs"], mounts:["B read-only","candidate read-only","scope claim read-only","judge binary read-only","Nim toolchain read-only","nimble pkgs2 read-only"]}}' \
             > "$WORK/evidence.json"
           mkdir -p "$GITHUB_WORKSPACE/build"
           cp "$WORK/evidence.json" "$GITHUB_WORKSPACE/build/func-first-oracle-evidence.json"
@@ -1119,7 +1164,7 @@ jobs:
             tail -80 "$WORK/oracle.log" >&2 || true
             exit 1
           fi
-          echo "[func-first-oracle] PASS selftest_rc=0 oracle_rc=0 tree_digest=$TREE_DIGEST"
+          echo "[func-first-oracle] PASS selftest_rc=0 oracle_rc=0 scope_mode=$SCOPE_MODE tree_digest=$TREE_DIGEST"
       - name: "Upload func-first oracle evidence (always)"
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
