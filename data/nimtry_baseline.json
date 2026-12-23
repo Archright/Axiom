@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T10:40:33+09:00",
-  "total_violations": 52,
-  "unique_identities": 48,
+  "created": "2026-12-23T13:53:50+09:00",
+  "total_violations": 50,
+  "unique_identities": 46,
   "by_severity": {
-    "warning": 37,
+    "warning": 35,
     "error": 15
   },
   "violations": [
@@ -214,42 +214,6 @@
         "occurrences": 1
       },
       "detail": "[safety-forbidden-patterns] src/gate/self_ref_detect.nim:60 'when isMainModule' in non-I/O boundary module. Only src/cli/, src/mcp/, src/gate/runners/, and src/bin/ may use isMainModule, or a guard that dispatches to a main procedure."
-    },
-    {
-      "id": "8b598f804fb457f62a29989fb359fae5e8bc918eb92a45c427e498b122db0658",
-      "rule": "SOLID",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "module:exported_functions",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "exported_function_count",
-        "observed": 80.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "functions",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 80 exported functions (layer cli max 40)"
-    },
-    {
-      "id": "ec764b4fa11122eed4beb3c22e279209fe7ea785ae865ad3622d6c24582693cc",
-      "rule": "SoC",
-      "family": "soc-surface-area",
-      "file": "src/cli/axiom_engine.nim",
-      "subject": "module:imports",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "import_count",
-        "observed": 111.0,
-        "threshold": 40.0,
-        "direction": "higher_is_worse",
-        "unit": "imports",
-        "occurrences": 1
-      },
-      "detail": "[soc-surface-area] src/cli/axiom_engine.nim has 111 imports (layer cli max 40)"
     },
     {
       "id": "34a7e5cc021ff749709a65f2f28b5a1ca01be0becdb8e79e7895da737d9204c3",
