@@ -5442,6 +5442,58 @@ proc loadAxiomEngineVaultConfig(projectAbs: string): string
     if key.len > 0:
       putEnv("AXIOM_LLM_API_KEY", key)
 
+proc setupCapsuleStage(flags: AxProveFlags; stateRootForRuntimeMeta: string):
+    tuple[ok: bool; kind: CliOutcome; msg: string] {.raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve the persistent state root and create the per-process replay staging
+  ## directory for --capsule-out. Returns msg == "" on success.
+  if flags.capsuleOut.len == 0:
+    return (true, CliOutcome.INVALID_INPUT, "")
+  let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
+    stateRootForRuntimeMeta
+  else:
+    getEnv("AXIOM_STATE_DIR", "").strip()
+  if capsuleStateRoot.len == 0:
+    return (false, CliOutcome.INVALID_INPUT,
+      "[AXIOM] --capsule-out requires a resolvable state root (use --project with AXIOM_STATE_DIR)")
+  let capsuleStage = capsuleStateRoot / "capsule-stage" / $getCurrentProcessId()
+  try:
+    if dirExists(capsuleStage):
+      removeDir(capsuleStage)
+    createDir(capsuleStage)
+    putEnv("AXIOM_CAPSULE_STAGE", capsuleStage)
+  except CatchableError as e:
+    return (false, CliOutcome.INTERNAL_ERROR,
+      "[AXIOM] capsule staging setup failed: " & e.msg)
+  (true, CliOutcome.INVALID_INPUT, "")
+
+proc emitCapsuleAfterProve(flags: AxProveFlags; proofReport: var ProofReport;
+    stateRootForRuntimeMeta, subjectFingerprint, cwd: string): string {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Emit the opt-in evidence capsule after the prove run has persisted its
+  ## canonical state. Returns "" on success, or the fail-closed refusal text.
+  if flags.capsuleOut.len == 0:
+    return ""
+  let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
+    stateRootForRuntimeMeta
+  else:
+    getEnv("AXIOM_STATE_DIR", "").strip()
+  let capsuleStage = getEnv("AXIOM_CAPSULE_STAGE", "").strip()
+  var capsuleFingerprint = subjectFingerprint
+  if capsuleFingerprint.len == 0:
+    let subjectRes = buildVerificationSubject(cwd)
+    if subjectRes.isErr():
+      return "[AXIOM] capsule subject fingerprint unavailable: " & subjectRes.error
+    capsuleFingerprint = subjectRes.get().sourceFingerprint
+  let capsuleProblem = emitProveCapsule(flags.capsuleOut, capsuleStateRoot,
+    capsuleStage, capsuleFingerprint, flags.proposals)
+  if capsuleProblem.len > 0:
+    return "[AXIOM] capsule emission failed: " & capsuleProblem
+  proofReport.logLines.add("[AXIOM] evidence capsule emitted: " & flags.capsuleOut)
+  delEnv("AXIOM_CAPSULE_STAGE")
+  ""
+
 proc runAxiomEngineCli*(
   args: seq[string];
   cwdOverride: string  = "";
@@ -5548,22 +5600,9 @@ proc runAxiomEngineCli*(
   task.attemptCapture = capture
   task.propositionIntake = propositionIntake
   if flags.capsuleOut.len > 0:
-    let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
-      stateRootForRuntimeMeta
-    else:
-      getEnv("AXIOM_STATE_DIR", "").strip()
-    if capsuleStateRoot.len == 0:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT,
-        msg: "[AXIOM] --capsule-out requires a resolvable state root (use --project with AXIOM_STATE_DIR)"))
-    let capsuleStage = capsuleStateRoot / "capsule-stage" / $getCurrentProcessId()
-    try:
-      if dirExists(capsuleStage):
-        removeDir(capsuleStage)
-      createDir(capsuleStage)
-    except CatchableError as e:
-      return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
-        msg: "[AXIOM] capsule staging setup failed: " & e.msg))
-    putEnv("AXIOM_CAPSULE_STAGE", capsuleStage)
+    let stageSetup = setupCapsuleStage(flags, stateRootForRuntimeMeta)
+    if not stageSetup.ok:
+      return err(CliError(kind: stageSetup.kind, msg: stageSetup.msg))
 
   # §10 source-root precedence: --project-abs-path > cwdOverride > getCurrentDir()
   let effectiveCwdOverride = if projectAbs.len > 0: projectAbs else: cwdOverride
@@ -5630,25 +5669,10 @@ proc runAxiomEngineCli*(
     proofReport.outputJson = renderJsonMultiline(reportJson)
 
   if flags.capsuleOut.len > 0:
-    let capsuleStateRoot = if stateRootForRuntimeMeta.len > 0:
-      stateRootForRuntimeMeta
-    else:
-      getEnv("AXIOM_STATE_DIR", "").strip()
-    let capsuleStage = getEnv("AXIOM_CAPSULE_STAGE", "").strip()
-    var capsuleFingerprint = subjectForRuntimeMeta.sourceFingerprint
-    if capsuleFingerprint.len == 0:
-      let subjectRes = buildVerificationSubject(cwd)
-      if subjectRes.isErr():
-        return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
-          msg: "[AXIOM] capsule subject fingerprint unavailable: " & subjectRes.error))
-      capsuleFingerprint = subjectRes.get().sourceFingerprint
-    let capsuleProblem = emitProveCapsule(flags.capsuleOut, capsuleStateRoot,
-      capsuleStage, capsuleFingerprint, flags.proposals)
-    if capsuleProblem.len > 0:
-      return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
-        msg: "[AXIOM] capsule emission failed: " & capsuleProblem))
-    proofReport.logLines.add("[AXIOM] evidence capsule emitted: " & flags.capsuleOut)
-    delEnv("AXIOM_CAPSULE_STAGE")
+    let capsuleError = emitCapsuleAfterProve(flags, proofReport,
+      stateRootForRuntimeMeta, subjectForRuntimeMeta.sourceFingerprint, cwd)
+    if capsuleError.len > 0:
+      return err(CliError(kind: CliOutcome.INTERNAL_ERROR, msg: capsuleError))
 
   ok(proofReport)
 {.pop.}

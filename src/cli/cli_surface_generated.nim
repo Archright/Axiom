@@ -36,64 +36,64 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
     if not flagRes.ok:
       return Result[AxProveFlags, string](ok: false, err: flagRes.err)
     let flag = flagRes.value
-    case flag
-    of apLimit:
+    # case-converted: flag
+    if flag == apLimit:
       let value = takeIntFlag(args, i, "limit")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.limit = value.get
       i += 2
-    of apLegacyUap:
+    elif flag == apLegacyUap:
       result.value.legacyUap = true
       inc i
-    of apWorkers:
+    elif flag == apWorkers:
       let value = takeIntFlag(args, i, "workers")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.workers = value.get
       i += 2
-    of apSmtTimeout:
+    elif flag == apSmtTimeout:
       let value = takeIntFlag(args, i, "smt-timeout")
       if value.isErr: return Result[AxProveFlags, string](ok: false, err: value.err)
       result.value.smtTimeout = value.get
       i += 2
-    of apUpdateLock:
+    elif flag == apUpdateLock:
       result.value.updateLock = true
       inc i
-    of apTarget:
+    elif flag == apTarget:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --target")
       result.value.target = args[i + 1]
       i += 2
-    of apProject:
+    elif flag == apProject:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --project")
       result.value.project = args[i + 1]
       i += 2
-    of apPlan:
+    elif flag == apPlan:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --plan")
       result.value.plan = args[i + 1]
       i += 2
-    of apBackend:
+    elif flag == apBackend:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --backend")
       result.value.backend = args[i + 1]
       i += 2
-    of apFeatures:
+    elif flag == apFeatures:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --features")
       result.value.features = args[i + 1]
       i += 2
-    of apProposals:
+    elif flag == apProposals:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --proposals")
       result.value.proposals = args[i + 1]
       i += 2
-    of apCapsuleOut:
+    elif flag == apCapsuleOut:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --capsule-out")
       result.value.capsuleOut = args[i + 1]
       i += 2
-    of apFresh:
+    elif flag == apFresh:
       result.value.fresh = true
       inc i
-    of apRunId:
+    elif flag == apRunId:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-id")
       result.value.runId = args[i + 1]
       i += 2
-    of apRunAttempt:
+    elif flag == apRunAttempt:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-attempt")
       result.value.runAttempt = args[i + 1]
       i += 2
@@ -140,8 +140,8 @@ proc parseAxReportFlags*(args: seq[string]): Result[AxReportFlags, string] {.rai
     if not flagRes.ok:
       return Result[AxReportFlags, string](ok: false, err: flagRes.err)
     let flag = flagRes.value
-    case flag
-    of arJson:
+    # case-converted: flag
+    if flag == arJson:
       result.value.json = true
       inc i
     # No else — Nim compiler enforces exhaustiveness for enum case
