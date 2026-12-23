@@ -1549,3 +1549,41 @@ is returned, so no partial capsule is left behind. To stay within the
 verification layer exported-function ceiling of 40, the internal-only
 `capsuleSignatureProblem` helper was unexported and the signature negative
 tests now exercise it through `capsuleManifestProblem`.
+
+### 12.22 Claim-bound certificate binding on the sequential batch UAP path
+
+The batch UAP sequential loop now carries the IR pipeline's `VerifiedClaim`
+from the proof stage into the persisted certificate (ADR-0110).
+`FinalReportCertInput` and `BudgetedPayload` gain a `verifiedClaim` field
+defaulting to `none(VerifiedClaim)`. `stage2Budget` fills it only through the
+private pure guard `attachableCertificateClaim(claim, evidence)`: the claim is
+attached when `evidence` is present and the claim has outcome `clProved`, a
+`kernelChecking` assurance profile, and non-empty `claimId`,
+`specificationId`, and `policyId`. Solver-only pipeline claims (for example a
+`clProved` claim whose assurance is not kernel-checked and that carries no
+canonical evidence), `clUnknown` claims, and non-proved claims are withheld
+and keep the legacy unbound certificate, so the writer's S2 consistency gate
+is never handed a claim it would refuse. `stage3Proof` passes the carried claim
+to `buildFinalNodeReport`, and `persistProvenCertificate` forwards it to
+`writeCertificateFromUapResult` together with the claim's `semanticProfileId`.
+`writeParallelCertificate` in `loop_depth_scheduler.nim` also forwards its
+`FinalReportCertInput.verifiedClaim` and `semanticProfileId`, but the parallel
+depth scheduler does not consume IR pipeline evidence today and constructs its
+report with no claim, so parallel certificates remain unbound; parallel
+claim binding is follow-up work.
+
+For a bound proven claim the writer emits the existing claim-v1 fields:
+`claimBindingContract=claim-v1`, `claimId`, `specificationId`, `policyId`, an
+empty `subjectCommit` for non-disproof claims, `schemaVersion` promoted to
+`axiom.certificate.v3`, and the claim's semantics hash in
+`semanticProfileId`. Because the claim-derived status is written before the
+canonical kernel and solver meta fields are populated, the P0 consistency
+correction runs and records `reason=claim-derived-evidence-corrected`; the
+final status and tier match the legacy projection for the same evidence
+(`certGreen` with `dual-verified` when Z3 and Lean both passed). The
+`identityDigest` is recomputed by `v3IdentityFromJson` over the extended
+identity field set, and the closure verifier's `claimBindingProblem` and
+identity recomputation accept the emitted certificate. Negative claim binding
+(claim-v1 emission for a disproved claim) and parallel claim binding are not
+part of this step; no verdict vocabulary, gate, authority, or claim rule
+changes.
