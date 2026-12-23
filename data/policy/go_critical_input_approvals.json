@@ -23,7 +23,8 @@
     {
       "path": "tests/unit/test_d2_persist.nim",
       "approvedBlobs": [
-        "6eba34131d910d052a08b76bc2bd738ce510a9f1"
+        "6eba34131d910d052a08b76bc2bd738ce510a9f1",
+        "441552c52048c8a307fe9ca1825823f427bc03dd"
       ]
     },
     {

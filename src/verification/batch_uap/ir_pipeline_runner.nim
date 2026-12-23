@@ -1709,6 +1709,35 @@ proc ensureKernelCompleteness(ve: ValidatedIrEntry) {.raises: [].} =
     " correspondence=" & $evidence.bindingUniverseComplete &
     " opaque=" & evidence.opaqueExpansionStatus)
 
+proc stageCapsuleReplayPair(unitKey: string; firstPayload: seq[string];
+                            subjectRepoRoot, sourcePath: string;
+                            funcDef: IRFuncDef; modelRaw: string;
+                            parseBound: SubjectParseBoundComponents) {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Slice 2 capsule opt-in: when AXIOM_CAPSULE_STAGE is set, execute a SECOND
+  ## fresh replay (a new `nim c -r` subprocess through replayConfirmedDisproof)
+  ## and stage both witness payloads as raw `.witness` sidecars. The sidecar
+  ## files never enter the report schema or any verdict; the capsule emitter
+  ## reads them to build two independent replay_witness observation envelopes.
+  ## Failures are recorded as sidecar error markers so the emitter fails closed.
+  let stageDir = getEnv("AXIOM_CAPSULE_STAGE", "").strip()
+  if stageDir.len == 0:
+    return
+  let prefix = sha256Hex(unitKey)
+  try:
+    createDir(stageDir)
+    writeFile(stageDir / (prefix & ".replay-1.witness"), firstPayload.join("\n"))
+    let second = replayConfirmedDisproof(subjectRepoRoot, sourcePath, funcDef,
+                                         modelRaw, parseBound)
+    if second.agreed:
+      writeFile(stageDir / (prefix & ".replay-2.witness"), second.payload.join("\n"))
+    else:
+      writeFile(stageDir / (prefix & ".replay-2.error"), second.diagnostics)
+  except CatchableError as e:
+    try:
+      writeFile(stageDir / (prefix & ".stage.error"), e.msg)
+    except CatchableError: # axiom:best-effort(stage error marker write)
+      discard
+
 proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
                              lspClient: LeanLspClient = nil,
                              memoCache: var Table[string, IrPipelineResult],
@@ -1746,6 +1775,9 @@ proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
                                          ve.parseBound)
     if replay.agreed:
       result.counterExample = replay.payload
+      stageCapsuleReplayPair(ve.entry.sourcePath & "::" & ve.entry.name,
+        replay.payload, subjectRepoRoot, ve.entry.sourcePath, ve.funcDef,
+        result.verification.model, ve.parseBound)
       logInfo("ir_pipeline_runner", "[ce-replay] " & ve.funcDef.name &
         " — replay agreed; PROPOSITION_DISPROVED payload assembled (" &
         $replay.payload.len & " records)")

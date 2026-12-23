@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c0b09798cd50b23a8633cd286f60626934c5c9bc"
+      "sha": "057a292e5c2e57fb938c3451420255880fe3b960"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6768b473dc3fcf1e7fb83b15c82611967fff58e5"
+      "sha": "f83454f079f3953948673aa15fcb0c08d9a2ce26"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6f8ec4b326690e36149803158f7ce98f26018048"
+      "sha": "c7dd67b7e333e11a4ba185a2797261633d925e2c"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "eceaa50e167725b910aec9ff90c70c49078c62b0"
+      "sha": "b7c0d0aa9be0f4eff9b80408a89520c9470d0af8"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "86279e2baf2db77a7c54105d4ea09dd9daeba106"
+      "sha": "0f81ca2da227d56b785612a045f36c16a9a66d3a"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "be9e5e27fe5746d5755b16ad75a1640125dc9c33"
+      "sha": "a0656b0663b5bdd4b17ea1724b761b1398abf283"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
