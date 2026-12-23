@@ -3,11 +3,11 @@
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
   "state": "active",
-  "created": "2026-12-23T19:34:58+09:00",
-  "total_violations": 38,
-  "unique_identities": 35,
+  "created": "2026-12-23T20:25:34+09:00",
+  "total_violations": 37,
+  "unique_identities": 34,
   "by_severity": {
-    "warning": 28,
+    "warning": 27,
     "error": 10
   },
   "violations": [
@@ -525,24 +525,6 @@
         "occurrences": 1
       },
       "detail": "[ssot-type-duplication] Type 'VfsHandle' defined with identical structure in 3 files: src/core/gate/flat_vfs.nim, src/gate/gate_run_context.nim, src/gate/utils/gate_macros.nim"
-    },
-    {
-      "id": "c892e15e02270cec2700256dd6c0a930c4e65b8b5a3c1f62e29c03357e17a026",
-      "rule": "SSOT-type-duplication",
-      "family": "ssot-type-duplication",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "type:PushRef",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "definition_files",
-        "observed": 0.0,
-        "threshold": 1.0,
-        "direction": "higher_is_worse",
-        "unit": "files",
-        "occurrences": 1
-      },
-      "detail": "[ssot-type-duplication] Type 'PushRef' defined with identical structure in 2 files: src/gate/gate_contract.nim, src/infrastructure/push_context.nim"
     },
     {
       "id": "be144ee7c16b737121c568927165b6205c200cb50327c23ae171e4f37203c763",
