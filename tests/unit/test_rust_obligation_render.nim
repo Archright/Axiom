@@ -354,3 +354,41 @@ suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
     var truncated = offsetCanonical
     truncated.body = truncated.body[0 ..< truncated.body.len - 1]
     check rustKernelClaim(truncated, offsetSpec).isNone
+
+  test "replay-confirmed disproof derives one deterministic clDisproved claim " &
+      "on the same specification as the kernel claim":
+    let kernelOpt = rustKernelClaim(offsetCanonical, offsetSpec)
+    check kernelOpt.isSome
+    let claimOpt = rustDisproofClaim(offsetCanonical, offsetSpec)
+    check claimOpt.isSome
+    let claim = claimOpt.get()
+    check claim.subjectId == "offset"
+    check claim.outcome == clDisproved
+    check claim.assurance.solverEvidence
+    check claim.assurance.translationTrust
+    check claim.assurance.specificationAuthority
+    check not claim.assurance.kernelChecking
+    check not claim.assurance.replayability
+    check claim.claimId.len == 64
+    check claim.specificationId.len == 64
+    check claim.policyId == "apV1"
+    check claim.obligationId == "obl:" & SemanticProfileV1Hash
+    # one obligation, two outcomes: same specification artifact, distinct claim
+    check claim.specificationId == kernelOpt.get().specificationId
+    check claim.claimId != kernelOpt.get().claimId
+    let again = rustDisproofClaim(offsetCanonical, offsetSpec)
+    check again.isSome
+    check again.get().claimId == claim.claimId
+
+  test "disproof claim: nil postcondition, malformed canonical, or zero " &
+      "params returns none":
+    check rustDisproofClaim(offsetCanonical, nil).isNone
+    var unnamed = offsetCanonical
+    unnamed.funcName = ""
+    check rustDisproofClaim(unnamed, offsetSpec).isNone
+    var noParams = offsetCanonical
+    noParams.params = @[]
+    check rustDisproofClaim(noParams, offsetSpec).isNone
+    var truncated = offsetCanonical
+    truncated.body = truncated.body[0 ..< truncated.body.len - 1]
+    check rustDisproofClaim(truncated, offsetSpec).isNone

@@ -64,6 +64,7 @@ import core/crypto/hash_kernel
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/rust_canonical
+import core/trusted/assurance_profile
 import core/trusted/claim_authority
 import core/trusted/evidence_calculus
 import core/trusted/evidence_capture
@@ -727,21 +728,19 @@ proc rustExtractorIdentityRefusal*(recorded: string): string {.
   ""
 
 # ---------------------------------------------------------------------------
-# Kernel-accepted claim derivation (#1174 verifiedClaim binding)
+# Claim derivation (#1174 verifiedClaim binding: kernel-accepted + disproof)
 # ---------------------------------------------------------------------------
 
-func rustKernelClaim*(canonical: RustCanonical; specPost: IRExpr):
-    Option[VerifiedClaim] {.raises: [].} =
-  ## Derive the VerifiedClaim behind a kernel-accepted Rust bounded-template
-  ## obligation (#1174 verifiedClaim binding in engine callers). The
-  ## specification artifact is captured from the SAME precondition set the
-  ## renderer emits (buildWidthPreconditions over the inlined body) plus the
-  ## caller's spec postcondition; the proof signal is psKernelAccepted
-  ## (assurance.kernelChecking=true, never psUnsat -- no SMT solver produced
-  ## this acceptance). The claim is derived through the single claim authority
-  ## (deriveClaim); downstream is projection-only. Returns none when the
-  ## canonical cannot be derived, the function name is empty, or the
-  ## postcondition is nil.
+func rustClaimForSignal(canonical: RustCanonical; specPost: IRExpr;
+                        signal: ClaimSignal): Option[VerifiedClaim] {.raises: [].} =
+  ## Shared derivation for the Rust lane claim signals. The specification
+  ## artifact is captured from the SAME precondition set the renderer emits
+  ## (buildWidthPreconditions over the inlined body) plus the caller's spec
+  ## postcondition, so every Rust lane claim over one obligation shares one
+  ## specificationId and differs only in outcome/assurance/claimId. The claim
+  ## is derived through the single claim authority (deriveClaim); downstream
+  ## is projection-only. Returns none when the canonical cannot be derived, the
+  ## function name is empty, or the postcondition is nil.
   if specPost.isNil or validateRustCanonical(canonical) != rceNone:
     return none(VerifiedClaim)
   let derivation = rustCanonicalToIr(canonical)
@@ -762,9 +761,36 @@ func rustKernelClaim*(canonical: RustCanonical; specPost: IRExpr):
     obligationGenerated: true,
     supported: true,
     dependenciesSatisfied: true,
-    proofSignal: psKernelAccepted,
+    proofSignal: signal,
     evidenceBundle: bundle,
     policyId: "apV1")
   some(deriveClaim(ctx, apV1))
+
+func rustKernelClaim*(canonical: RustCanonical; specPost: IRExpr):
+    Option[VerifiedClaim] {.raises: [].} =
+  ## Derive the VerifiedClaim behind a kernel-accepted Rust bounded-template
+  ## obligation (#1174 verifiedClaim binding in engine callers). The proof
+  ## signal is psKernelAccepted (assurance.kernelChecking=true, never psUnsat
+  ## -- no SMT solver produced this acceptance). Returns none when the canonical
+  ## cannot be derived, the function name is empty, or the postcondition is
+  ## nil.
+  rustClaimForSignal(canonical, specPost, psKernelAccepted)
+
+func rustDisproofClaim*(canonical: RustCanonical; specPost: IRExpr):
+    Option[VerifiedClaim] {.raises: [].} =
+  ## Derive the VerifiedClaim behind a replay-confirmed Rust disproof (#1174
+  ## replay/disproof claim binding). Same specification artifact as
+  ## rustKernelClaim (one obligation, two possible outcomes), with proof
+  ## signal psCounterexample (assurance.solverEvidence=true, kernelChecking=
+  ## false, replayability=false -- the replay confirmation itself is carried by
+  ## the writer's PROPOSITION_DISPROVED witness gate, not by the claim). The
+  ## derived outcome MUST be clDisproved; anything else fails closed to none
+  ## so no non-disproved claim can reach the negative certificate writer.
+  let derived = rustClaimForSignal(canonical, specPost, psCounterexample)
+  if derived.isNone:
+    return none(VerifiedClaim)
+  if derived.get().outcome != clDisproved:
+    return none(VerifiedClaim)
+  derived
 
 {.pop.}
