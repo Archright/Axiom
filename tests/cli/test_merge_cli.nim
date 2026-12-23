@@ -4626,3 +4626,66 @@ suite "adjudicateRotation -- Amendment A36 rotation companions (ticket wait-trun
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A37 rotation companions (nimtry repayment Merkle anchor)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/core/trusted/axiom_pragmas.nim",
+    "100644 blob b02\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/core/trusted/axiom_pragmas.nim",
+    "100644 blob a02\tsrc/cli/merge_cli.nim")
+  let a37Companions = @[
+    "data/expected_merkle_root.txt"]
+  let a37Delta = @[
+    "config/trusted_checker_closure.json",
+    "src/cli/merge_cli.nim",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "tests/cli/test_merge_cli.nim",
+    "data/expected_merkle_root.txt"]
+
+  test "the measured A37 Merkle anchor delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a37Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A37 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "data/expected_merkle_root_v2.txt",
+      "data/expected_merkle_root.txt.bak",
+      "data/expected_merkle_root_extra.txt",
+      "data/other_merkle_root.txt"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a37Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A37 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a37Companions & @["data/expected_merkle_root_v2.txt"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A37 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a37Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

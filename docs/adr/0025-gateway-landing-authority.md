@@ -1919,3 +1919,22 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A36 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A35 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Amendment A37 (2026-12-23)
+
+**Scope**: finite amendment of A2 (i) for the nimtry repayment closure Merkle anchor. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure member `src/core/trusted/axiom_pragmas.nim` (four text includes become in-place module imports/reexports) and regenerates the guarded Merkle root `data/expected_merkle_root.txt`. Already allowed: that closure member, the closure pin and closure document, `docs/adr/**` (`RotationAdrGlob`), the A6 generated type registry, and `tests/cli/test_merge_cli.nim` (A2 companions). The path below is the exact remaining companion.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following path:
+
+   - `data/expected_merkle_root.txt`
+
+2. **Scope bound**: this authorizes one exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A37 suite in `tests/cli/test_merge_cli.nim` exercises the measured Merkle anchor delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A37 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A36 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level explicit approval on 2026-12-23 to approve all remaining 37 nimtry anchors and the required policy and approval steps to reach zero active violations. This approval covers this finite registration only and is not manual-merge authorization.
