@@ -1,4 +1,8 @@
+import core/trusted/layer_declaration
 axiomLayer "domain"
+import std/[macros, sets, strutils]
+import core/trusted/axiom_pragmas_types
+import core/utils/debt_params
 func refinesTypeNodeToString(node: NimNode): string {.used, raises: [ValueError].} =
   case node.kind
   of nnkIdent:
@@ -32,7 +36,7 @@ func getDomainPrefix*(importPath: string): string =
   else:
     result = ""
 
-func findContractSuggestion(prefix: string): string {.raises: [].} =
+func findContractSuggestion*(prefix: string): string {.raises: [].} =
   for entry in domainContractMap:
     if entry.prefix == prefix:
       return entry.contract
@@ -89,7 +93,7 @@ func findRefinesPragma(pragmaNode: NimNode): string {.used, raises: [ValueError]
       result = child[1].strVal
       return
 
-func validateRefinesProc(
+func validateRefinesProc*(
     procDef: NimNode
 ) {.used, raises: [ValueError].} =
   let shadowPath = findRefinesPragma(procDef.pragma)
@@ -268,7 +272,7 @@ func countNestingDepth*(node: NimNode, currentDepth: int = 0): int {.raises: [].
     for i in 0 ..< node.len:
       result = max(result, countNestingDepth(node[i], currentDepth))
 
-func extractDebtParams(args: NimNode): DebtParams {.raises: [].} =
+func extractDebtParams*(args: NimNode): DebtParams {.raises: [].} =
   if args.len == 0: return DebtParams(severity: sevMedium, valid: false)
   if args[0].kind != nnkStrLit:
     error("Axiom Pragma Error: first argument must be a static string debt ID.", args[0])
@@ -290,7 +294,7 @@ func extractDebtParams(args: NimNode): DebtParams {.raises: [].} =
   if result.valid and result.severity notin {sevLow, sevMedium, sevHigh, sevCritical}:
     error("Invalid severity level '" & $result.severity & "'.", args[0])
 
-func hasPureEffect(pragmaNode: NimNode): bool {.raises: [].} =
+func hasPureEffect*(pragmaNode: NimNode): bool {.raises: [].} =
   if pragmaNode.kind == nnkEmpty: return false
   for pragma in pragmaNode:
     if pragma.kind == nnkExprColonExpr:

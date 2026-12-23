@@ -60,23 +60,38 @@ proc validateRunnerSymlinks*() {.raises: [CatchableError], axiomEffect: IOEffect
 # Signal name helper
 # ---------------------------------------------------------------------------
 func signalName*(sig: int): string {.raises: [].} =
-  case sig
-  of 1: "SIGHUP"
-  of 2: "SIGINT"
-  of 3: "SIGQUIT"
-  of 4: "SIGILL"
-  of 5: "SIGTRAP"
-  of 6: "SIGABRT"
-  of 7: "SIGBUS"
-  of 8: "SIGFPE"
-  of 9: "SIGKILL"
-  of 10: "SIGUSR1"
-  of 11: "SIGSEGV"
-  of 12: "SIGUSR2"
-  of 13: "SIGPIPE"
-  of 14: "SIGALRM"
-  of 15: "SIGTERM"
-  else: "SIG(" & $sig & ")"
+  if sig == 1:
+    result = "SIGHUP"
+  elif sig == 2:
+    result = "SIGINT"
+  elif sig == 3:
+    result = "SIGQUIT"
+  elif sig == 4:
+    result = "SIGILL"
+  elif sig == 5:
+    result = "SIGTRAP"
+  elif sig == 6:
+    result = "SIGABRT"
+  elif sig == 7:
+    result = "SIGBUS"
+  elif sig == 8:
+    result = "SIGFPE"
+  elif sig == 9:
+    result = "SIGKILL"
+  elif sig == 10:
+    result = "SIGUSR1"
+  elif sig == 11:
+    result = "SIGSEGV"
+  elif sig == 12:
+    result = "SIGUSR2"
+  elif sig == 13:
+    result = "SIGPIPE"
+  elif sig == 14:
+    result = "SIGALRM"
+  elif sig == 15:
+    result = "SIGTERM"
+  else:
+    result = "SIG(" & $sig & ")"
 
 # ---------------------------------------------------------------------------
 # Grace Period Resolution — Advisory→Strict migration with shock absorber

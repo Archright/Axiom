@@ -1964,7 +1964,7 @@
     "src/core/trusted/axiom_pragmas.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0a9113f426f86f60bbcad94905d3800950df0267"
+      "sha": "4d4e21c446b0e6551b6fd7fb58bc00eb701d70b6"
     },
     "src/core/trusted/axiom_pragmas_lite.nim": {
       "mode": "100644",
@@ -1974,22 +1974,22 @@
     "src/core/trusted/axiom_pragmas_macros.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "638277047f40a2c1752819e221df41726433ab8e"
+      "sha": "6a08f8e58e157e7cec0f8882fcf3450db32e747d"
     },
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d9a2bb2921ae65003aeb56fbfedaddf711323f2e"
+      "sha": "ea6cb8ec5bccc2683a09dd2dcc96a83d6a89625b"
     },
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6776bc8833faad3c602069142e3a5abdeb5f586e"
+      "sha": "6d5e93e2a684a6b44e8c7fd78e460ef922f47b26"
     },
     "src/core/trusted/axiom_pragmas_vm_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1eeeaf63d7ed4923040fdd73d738b80b2ac2437e"
+      "sha": "d4a65eed6bf78d3de8f3ec425c0f794d23d50bd9"
     },
     "src/core/trusted/backend_capability.nim": {
       "mode": "100644",
@@ -2794,7 +2794,7 @@
     "src/gate/daemon/content_hash.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2b61ad4bce8194a3ad5f0b0da44951ecfc9aa8bf"
+      "sha": "1dcc806cf2999e0315f0f0b17738522f84b1e36c"
     },
     "src/gate/daemon/gate_daemon_client.nim": {
       "mode": "100644",
@@ -2834,7 +2834,7 @@
     "src/gate/gate_contract.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1e8b6b81ce699e217079063f01132f30e85c755f"
+      "sha": "2f5642d833b11a73d761777475c899d4255bcc12"
     },
     "src/gate/gate_dag.nim": {
       "mode": "100644",
@@ -3009,7 +3009,7 @@
     "src/gate/orchestrator/hook/analyzer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2d5a090183abe533edc28b16cea10b4974b40005"
+      "sha": "a8ea121a26b4cfe24326335bea6eb01a72ac0f29"
     },
     "src/gate/orchestrator/hook/context.nim": {
       "mode": "100644",
@@ -3119,12 +3119,12 @@
     "src/gate/utils/command_policy_gate.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d5b09d741e429059419d61d567343b136c19921b"
+      "sha": "84ddb20e659c7fdad7efe24975c7871ad4eadd1c"
     },
     "src/gate/utils/gate_run_logger.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "88ac1ad9cd76a58910fa339a7f74d8e2817ec3b4"
+      "sha": "51368cc5b9913ba967dacb8a89761f63c00a1d99"
     },
     "src/gate/utils/gate_safety_macro.nim": {
       "mode": "100644",
@@ -3134,12 +3134,12 @@
     "src/gate/utils/git_state.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3175f204d1f6507d68adc586f463f9fba9d55f36"
+      "sha": "b7772991620f2644673a01490df85b07acf13a05"
     },
     "src/gate/utils/git_wrapper.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "26a1d171d684d3bc60bf2917b58a6170b1196f54"
+      "sha": "11b416153c4815f740d4e34f5002a428d21158b6"
     },
     "src/gate/utils/inprocess_dispatch.nim": {
       "mode": "100644",

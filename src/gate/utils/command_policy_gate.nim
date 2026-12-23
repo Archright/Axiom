@@ -185,34 +185,32 @@ proc validate(command: string): (bool, string) {.axiomEffect: IOEffect, tags: [A
         continue
 
       # State-aware policy evaluation
-      case ctx.state
-      of gsContextFree:
+      if ctx.state == gsContextFree:
         if subcmd in BlockedSubcommands:
           let alts = Alternatives.join("; ")
           return (false, &"BLOCKED: git {subcmd} — use {alts}")
-      of gsRebasing, gsRebasingConflict:
+      elif ctx.state == gsRebasing or ctx.state == gsRebasingConflict:
         if subcmd == "rebase" and isRebaseResolutionCommand(tokens[argStart .. ^1]):
           continue  # allowed resolution command
         return (false, "BLOCKED: git " & subcmd & " during rebase — use --continue|--abort|--skip")
-      of gsMerging:
+      elif ctx.state == gsMerging:
         if subcmd == "merge" and tokens[argStart .. ^1].anyIt(it in ["--continue", "--abort", "--quit"]):
           continue
         return (false, "BLOCKED: git " & subcmd & " during merge — use --continue|--abort|--quit")
-      of gsCherryPick, gsReverting, gsBisecting:
+      elif ctx.state == gsCherryPick or ctx.state == gsReverting or ctx.state == gsBisecting:
         # During other operations, only the specific resolution command is allowed
         if subcmd in BlockedSubcommands:
           return (false, "BLOCKED: git " & subcmd & " during " & $ctx.state)
     else:
       # Managed interpreter validation (4-Layer Zero-Trust)
       let policy = isManagedInterpreter(tool)
-      case policy
-      of ipBlock:
+      if policy == ipBlock:
         return (false, "BLOCKED: Shell interpreter in pipeline: " & tool)
-      of ipStateless:
+      elif policy == ipStateless:
         let r = analyzeInterpreterArgs(tool, tokens[argStart .. ^1])
         if r.status != asSafe:
           return (false, r.reason)
-      of ipAllow:
+      elif policy == ipAllow:
         discard
 
   return (true, "allowed")

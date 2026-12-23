@@ -192,30 +192,29 @@ proc main() {.axiomEffect: IOEffect.} =
   let subcmd = resolveGitAlias(rawSubcmd, realGit)
 
   # --- State-based policy evaluation ---
-  case ctx.state
-  of gsContextFree:
+  if ctx.state == gsContextFree:
     if subcmd in BlockedSubcommands:
       logError("git_wrapper", fmt"{WrapperTag} BLOCKED: 'git {subcmd}' is prohibited by command policy")
       quit(2)
-  of gsRebasing, gsRebasingConflict:
+  elif ctx.state == gsRebasing or ctx.state == gsRebasingConflict:
     if not isRebaseResolutionCommand(argv):
       logError("git_wrapper", fmt"{WrapperTag} BLOCKED: 'git {subcmd}' during rebase state")
       logInfo("git_wrapper", fmt"{WrapperTag}   Allowed: git rebase --continue|--abort|--skip|--quit")
       quit(2)
-  of gsMerging:
+  elif ctx.state == gsMerging:
     if not isMergeResolutionCommand(argv):
       logError("git_wrapper", fmt"{WrapperTag} BLOCKED: 'git {subcmd}' during merge state")
       logInfo("git_wrapper", fmt"{WrapperTag}   Allowed: git merge --continue|--abort|--quit")
       quit(2)
-  of gsCherryPick:
+  elif ctx.state == gsCherryPick:
     if not isResolutionCommand(argv, gsCherryPick):
       logError("git_wrapper", fmt"{WrapperTag} BLOCKED: 'git {subcmd}' during cherry-pick state")
       quit(2)
-  of gsReverting:
+  elif ctx.state == gsReverting:
     if not isResolutionCommand(argv, gsReverting):
       logError("git_wrapper", fmt"{WrapperTag} BLOCKED: 'git {subcmd}' during revert state")
       quit(2)
-  of gsBisecting:
+  elif ctx.state == gsBisecting:
     # Bisect has no resolution commands — allow all
     discard
 
