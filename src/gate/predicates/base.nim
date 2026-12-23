@@ -64,7 +64,7 @@ func checkAstHasEffectPragma*(content: string, procName: string): bool =
       return false
   result = foundProc
 
-func checkAstNoSideEffect*(content: string, procName: string): bool =
+func checkAstNoSideEffect(content: string, procName: string): bool =
   ## Returns true when `procName` is declared with {.noSideEffect.}.
   var foundProc = false
   for line in content.splitLines():
@@ -94,15 +94,15 @@ proc checkFileWritable*(path: string): bool =
   except CatchableError:
     result = false
 
-proc checkDirExists*(path: string): bool =
+proc checkDirExists(path: string): bool =
   ## Returns true when directory exists.
   result = dirExists(path)
 
-func checkFileExtension*(path: string, ext: string): bool =
+func checkFileExtension(path: string, ext: string): bool =
   ## Returns true when path ends with the given extension.
   result = path.endsWith(ext)
 
-proc checkFilePermissionOctal*(path: string, requiredMode: int): bool =
+proc checkFilePermissionOctal(path: string, requiredMode: int): bool =
   ## Returns true when file permission matches or is stricter than required mode.
   ## Simple heuristic: check that file exists (full stat not available in pure func).
   try:
@@ -115,18 +115,18 @@ proc checkFilePermissionOctal*(path: string, requiredMode: int): bool =
 ## §Content Predicates — Text Pattern Matching
 # ============================================================================
 
-func containsPattern*(content: string, pattern: string): bool =
+func containsPattern(content: string, pattern: string): bool =
   ## Returns true when content contains the substring pattern.
   result = pattern in content
 
-func containsAnyPattern*(content: string, patterns: openArray[string]): bool =
+func containsAnyPattern(content: string, patterns: openArray[string]): bool =
   ## Returns true when content contains ANY of the patterns.
   for p in patterns:
     if p in content:
       return true
   result = false
 
-func containsAllPatterns*(content: string, patterns: openArray[string]): bool =
+func containsAllPatterns(content: string, patterns: openArray[string]): bool =
   ## Returns true when content contains ALL of the patterns.
   for p in patterns:
     if p notin content:
@@ -159,19 +159,19 @@ func hasImport*(content: string, modulePath: string): bool =
 ## §Process Predicates — External Process Result Checks
 # ============================================================================
 
-func checkProcessSuccess*(exitCode: int): bool =
+func checkProcessSuccess(exitCode: int): bool =
   ## Returns true when process exited successfully.
   result = exitCode == 0
 
-func checkProcessOutputNotEmpty*(stdout: string): bool =
+func checkProcessOutputNotEmpty(stdout: string): bool =
   ## Returns true when process produced non-empty stdout.
   result = stdout.strip().len > 0
 
-func checkProcessTimeout*(durationSec: float, timeoutSec: float): bool =
+func checkProcessTimeout(durationSec: float, timeoutSec: float): bool =
   ## Returns true when process did NOT exceed timeout.
   result = durationSec <= timeoutSec
 
-func checkProcessExitCodeIn*(exitCode: int, codes: openArray[int]): bool =
+func checkProcessExitCodeIn(exitCode: int, codes: openArray[int]): bool =
   ## Returns true when exit code is in the allowed set.
   result = exitCode in codes
 
@@ -201,7 +201,7 @@ func verifyMerkleRoot*(rootHash: string, leafCount: int): bool =
   if leafCount <= 0: return false
   result = verifyHashFormat(rootHash) and leafCount <= 1_000_000
 
-func verifyMerkleProof*(rootHash: string, targetHash: string, proofLen: int): bool =
+func verifyMerkleProof(rootHash: string, targetHash: string, proofLen: int): bool =
   ## Returns true when merkle proof parameters are structurally valid.
   result = verifyHashFormat(rootHash) and verifyHashFormat(targetHash) and proofLen >= 1
 
@@ -217,15 +217,15 @@ func computeStateHash*(data: string): string =
 ## §Policy Predicates — Allowlist and Compliance
 # ============================================================================
 
-func isInAllowlist*(itemName: string, allowlist: openArray[string]): bool =
+func isInAllowlist(itemName: string, allowlist: openArray[string]): bool =
   ## Returns true when itemName is in the allowlist array.
   result = itemName in allowlist
 
-func isNotInBlocklist*(itemName: string, blocklist: openArray[string]): bool =
+func isNotInBlocklist(itemName: string, blocklist: openArray[string]): bool =
   ## Returns true when itemName is NOT in the blocklist array.
   result = itemName notin blocklist
 
-func isMonotonicAddition*(oldSet: seq[string], newSet: seq[string]): bool =
+func isMonotonicAddition(oldSet: seq[string], newSet: seq[string]): bool =
   ## Returns true when newSet is a superset of oldSet (only additions).
   for item in oldSet:
     if item notin newSet:
@@ -253,7 +253,7 @@ func verifyLedgerIntegrity*(ledgerData: string): bool =
   ## Returns true when ledger data appears well-formed.
   result = isNonEmpty(ledgerData) and verifyHashFormat(ledgerData[0..63])
 
-func verifyGitClean*(gitStatusOutput: string): bool =
+func verifyGitClean(gitStatusOutput: string): bool =
   ## Returns true when git status output shows clean working tree.
   result = "nothing to commit" in gitStatusOutput.toLowerAscii or
            "working tree clean" in gitStatusOutput.toLowerAscii
@@ -333,24 +333,24 @@ func checkEffectInference*(procContent: string): bool =
   let hasEffectPragma = containsPattern(procContent, "{.axiomEffect")
   result = not hasIoOps or hasEffectPragma
 
-func checkLeanZ3Consensus*(leanResult: string, z3Result: string): bool =
+func checkLeanZ3Consensus(leanResult: string, z3Result: string): bool =
   ## Composite: checks Lean proof result matches Z3 solver result.
   let leanLower = leanResult.toLowerAscii.strip()
   let z3Lower = z3Result.toLowerAscii.strip()
   result = leanLower == z3Lower or leanLower == "" or z3Lower == ""
 
-func checkImmunityProtected*(stagedFile: string, protectedFiles: openArray[string]): bool =
+func checkImmunityProtected(stagedFile: string, protectedFiles: openArray[string]): bool =
   ## Composite: checks staged file is not a protected immutable file.
   for pf in protectedFiles:
     if stagedFile.endsWith(pf):
       return false
   result = true
 
-func checkDelegationYield*(yieldContent: string): bool =
+func checkDelegationYield(yieldContent: string): bool =
   ## Composite: checks sub-agent yield protocol has artifact provenance.
   result = containsPattern(yieldContent, "artifact") and containsPattern(yieldContent, "sha256")
 
-func checkLoggingPolicy*(content: string): bool =
+func checkLoggingPolicy(content: string): bool =
   ## Composite: checks logging doesn't leak sensitive data.
   let sensitivePatterns = ["API_KEY", "secret", "password", "token"]
   let hasSensitive = containsAnyPattern(content, sensitivePatterns)
@@ -359,11 +359,11 @@ func checkLoggingPolicy*(content: string): bool =
   let hasLogCall = containsPattern(content, "log") or containsPattern(content, "echo")
   result = not hasLogCall
 
-func checkIntentAlignment*(commitMsg: string, fileCategory: string): bool =
+func checkIntentAlignment(commitMsg: string, fileCategory: string): bool =
   ## Composite: checks commit message aligns with changed file category.
   result = isNonEmpty(commitMsg) and isNonEmpty(fileCategory)
 
-func checkLanguageCompliance*(filePath: string): bool =
+func checkLanguageCompliance(filePath: string): bool =
   ## Composite: checks file uses approved language (Nim only).
   let bannedExts = [".py", ".sh", ".bash", ".js", ".rb"]
   for ext in bannedExts:
@@ -371,32 +371,32 @@ func checkLanguageCompliance*(filePath: string): bool =
       return false
   result = true
 
-func checkLayerBoundary*(sourceLayer: string, targetLayer: string): bool =
+func checkLayerBoundary(sourceLayer: string, targetLayer: string): bool =
   ## Composite: checks L1→L0 dependency direction is correct.
   result = sourceLayer != "L0" or targetLayer == "L1"
 
-func checkMonotonicWhitelist*(oldEntries: seq[string], newEntries: seq[string]): bool =
+func checkMonotonicWhitelist(oldEntries: seq[string], newEntries: seq[string]): bool =
   ## Composite: checks whitelist changes are purely additive.
   result = isMonotonicAddition(oldEntries, newEntries)
 
-func checkPolicyConsistency*(policyDoc: string, implContent: string): bool =
+func checkPolicyConsistency(policyDoc: string, implContent: string): bool =
   ## Composite: checks implementation aligns with policy document.
   result = isNonEmpty(policyDoc) and isNonEmpty(implContent)
 
-func checkProofImmutability*(proofCert: string): bool =
+func checkProofImmutability(proofCert: string): bool =
   ## Composite: checks proof certificate has immutability markers.
   result = containsPattern(proofCert, "signature") or containsPattern(proofCert, "hash")
 
-func checkSorryCount*(sorryCount: int, threshold: int): bool =
+func checkSorryCount(sorryCount: int, threshold: int): bool =
   ## Composite: checks sorry count is within acceptable threshold.
   result = sorryCount <= threshold
 
-func checkTcbCoverage*(coveredFuncs: int, totalFuncs: int): bool =
+func checkTcbCoverage(coveredFuncs: int, totalFuncs: int): bool =
   ## Composite: checks TCB covers sufficient fraction of functions.
   if totalFuncs == 0: return true
   result = (coveredFuncs.float / totalFuncs.float) >= 0.8
 
-func checkVerificationAudit*(previousGatesPassed: bool): bool =
+func checkVerificationAudit(previousGatesPassed: bool): bool =
   ## Composite: final verification auditor — all previous gates must pass.
   result = previousGatesPassed
 
@@ -407,47 +407,47 @@ func checkAntiTheater*(content: string): bool =
   let hasDisguisedStub = containsPattern(content, "check true")
   result = not (hasAlwaysPass or hasSwallowedFailure or hasDisguisedStub)
 
-func checkCoreInvariant*(content: string): bool =
+func checkCoreInvariant(content: string): bool =
   ## Composite: checks func/raises constraints on core logic.
   let hasIoOps = containsAnyPattern(content, ["readFile", "writeFile", "gorge", "startProcess"])
   let hasProperEffects = containsPattern(content, "{.axiomEffect") or containsPattern(content, "func")
   result = not hasIoOps or hasProperEffects
 
-proc checkBinaryArtifact*(binaryPath: string): bool =
+proc checkBinaryArtifact(binaryPath: string): bool =
   ## Composite: checks compiled binary is valid Nim executable.
   result = checkFileReadable(binaryPath) and checkFileExtension(binaryPath, "")
 
-func checkHermeticTest*(testContent: string): bool =
+func checkHermeticTest(testContent: string): bool =
   ## Composite: checks test isolation markers and ledger usage.
   result = containsPattern(testContent, "panics:on") or containsPattern(testContent, "isolated") or
            containsPattern(testContent, "state_ledger")
 
-func checkIntegrityTest*(featureContent: string): bool =
+func checkIntegrityTest(featureContent: string): bool =
   ## Composite: checks feature tests cover business scenarios.
   result = containsPattern(featureContent, "Scenario") or containsPattern(featureContent, "Given ")
 
-func checkIntegrityWorkflow*(pipelineContent: string): bool =
+func checkIntegrityWorkflow(pipelineContent: string): bool =
   ## Composite: checks pipeline wiring completeness.
   result = containsAllPatterns(pipelineContent, ["Scout", "Detective", "Scribe", "Judge"]) or
            containsPattern(pipelineContent, "tier")
 
-func checkNimCheck*(compileOutput: string): bool =
+func checkNimCheck(compileOutput: string): bool =
   ## Composite: checks nim check output for compilation errors.
   result = not containsPattern(compileOutput, "Error:") and not containsPattern(compileOutput, "Warning:")
 
-proc checkSpecPresence*(specPath: string): bool =
+proc checkSpecPresence(specPath: string): bool =
   ## Composite: checks specification document exists and is non-empty.
   result = checkFileReadable(specPath)
 
-func checkStaticAnalysis*(analysisOutput: string): bool =
+func checkStaticAnalysis(analysisOutput: string): bool =
   ## Composite: checks static analysis results for critical issues.
   result = not containsPattern(analysisOutput, "critical") and not containsPattern(analysisOutput, "fatal")
 
-func checkTestCoverage*(coveragePercent: float, minThreshold: float): bool =
+func checkTestCoverage(coveragePercent: float, minThreshold: float): bool =
   ## Composite: checks test coverage meets minimum threshold.
   result = coveragePercent >= minThreshold
 
-func checkUnstagedGuard*(workingTreeClean: bool): bool =
+func checkUnstagedGuard(workingTreeClean: bool): bool =
   ## Composite: checks working directory state.
   result = workingTreeClean
 

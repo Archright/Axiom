@@ -114,19 +114,13 @@ proc parseCommitArgs(args: seq[string]): tuple[message: string, files: seq[strin
   var positional: seq[string] = @[]
 
   for cmdKind, cmdKey, cmdVal in getopt(args):
-    case cmdKind
-    of cmdArgument:
+    if cmdKind == cmdArgument:
       positional.add(cmdKey)
-    of cmdLongOption, cmdShortOption:
-      case cmdKey
-      of "message", "m":
+    elif cmdKind == cmdLongOption or cmdKind == cmdShortOption:
+      if cmdKey == "message" or cmdKey == "m":
         result.message = cmdVal
-      of "skip-ci":
+      elif cmdKey == "skip-ci":
         result.skipCi = true
-      else:
-        discard
-    of cmdEnd:
-      discard
 
   if result.message.len == 0 and positional.len > 0:
     result.message = positional[0]
@@ -970,23 +964,21 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, ExecIOEffec
     stdout.writeLine("axiom-gate " & GatewayVersion)
     quit(0)
 
-  case args[0]
-  of "commit":
+  if args[0] == "commit":
     if isL2CommitMode():
       logInfo("gateway", "[AXIOM-GATE-L2] L2 commit pipeline enabled via AXIOM_GATE_L2=1")
     quit(runCommitCommand(args[1 .. ^1]))
-  of "hook":
+  elif args[0] == "hook":
     if args.len < 2:
       logError("gateway", "Usage: axiom-gate hook <pre-commit|prepare-commit-msg|commit-msg|pre-push> [args...]")
       quit(1)
-    case args[1]
-    of "pre-commit":
+    if args[1] == "pre-commit":
       runHookPreCommit(args[2 .. ^1])
-    of "prepare-commit-msg":
+    elif args[1] == "prepare-commit-msg":
       runHookPrepareCommitMsg(args[2 .. ^1])
-    of "commit-msg":
+    elif args[1] == "commit-msg":
       runHookCommitMsg(args[2 .. ^1])
-    of "pre-push":
+    elif args[1] == "pre-push":
       runHookPrePush(args[2 .. ^1])
     else:
       logError("gateway", "Unknown hook: " & args[1])

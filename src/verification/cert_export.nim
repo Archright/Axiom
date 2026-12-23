@@ -1799,7 +1799,7 @@ func observationClaimTripleEqual(a, b: JsonNode): bool {.raises: [].} =
     safeStr(ca, "propositionDigest") == safeStr(cb, "propositionDigest") and
     safeStr(ca, "subjectBindingDigest") == safeStr(cb, "subjectBindingDigest")
 
-func observationReproducibilityProjection*(envelope: JsonNode): JsonNode {.raises: [].} =
+func observationReproducibilityProjection(envelope: JsonNode): JsonNode {.raises: [].} =
   ## Identity-bearing projection for reproducibility comparison (contract
   ## section 6): schemaVersion, kind, claim, input, toolchain, checker, raw
   ## kind-specific outcome, and skippedChecks. Excludes observationDigest,
@@ -1825,10 +1825,11 @@ func reproducibilityAxisObservation*(first, second: JsonNode;
     firstRef, secondRef: string): JsonNode {.raises: [].} =
   ## Derive the reproducibility axis observation from two axiom.observation.v1
   ## records (contract sections 5.2 and 6). PASS requires two distinct
-  ## fresh-process observed runs of the same claim with equal identity-bearing
-  ## projection. Deterministic divergence is FAIL. Missing, invalid,
-  ## unobserved, non-fresh, skipped, or indistinct evidence is UNKNOWN and can
-  ## never satisfy reproducibility; PASS never implies proofValidity.
+  ## fresh-process observed runs of the same claim with distinct sealed
+  ## observation records and equal identity-bearing projection. Deterministic
+  ## divergence is FAIL. Missing, invalid, unobserved, non-fresh, skipped,
+  ## copied-record, or indistinct evidence is UNKNOWN and can never satisfy
+  ## reproducibility; PASS never implies proofValidity.
   if first.isNil or second.isNil:
     return capsuleAxisEvidence("UNKNOWN", ["observation-missing"])
   if observationEnvelopeProblem(first).len > 0 or
@@ -1851,6 +1852,9 @@ func reproducibilityAxisObservation*(first, second: JsonNode;
     return capsuleAxisEvidence("UNKNOWN", ["observation-refs-not-distinct"])
   if not observationClaimTripleEqual(first, second):
     return capsuleAxisEvidence("UNKNOWN", ["claim-mismatch"])
+  if safeStr(first, "observationDigest") ==
+      safeStr(second, "observationDigest"):
+    return capsuleAxisEvidence("UNKNOWN", ["observation-records-not-distinct"])
   let firstProjection = observationReproducibilityDigest(first)
   let secondProjection = observationReproducibilityDigest(second)
   if firstProjection.len == 0 or secondProjection.len == 0:
@@ -1860,11 +1864,167 @@ func reproducibilityAxisObservation*(first, second: JsonNode;
   else:
     capsuleAxisEvidence("FAIL", ["deterministic-divergence"])
 
+# --- Fresh-process reproducibility record producer ---
+# Pure data-model producer and validator for axiom.reproducibility-record.v1
+# (observation envelope contract section 6). It binds two sealed fresh-process
+# observation envelopes with distinct capsule-relative evidence references and
+# the derived reproducibility axis. No process execution, gate, verdict, CLI
+# surface, or authority is added.
+
+const
+  ReproducibilityRecordSchema* = "axiom.reproducibility-record.v1"
+  ReproducibilityRecordDomain = "axiom.reproducibility-record.v1"
+
+func reproducibilityRecordDigest(record: JsonNode): string {.raises: [].} =
+  ## Record digest: "sha256:" plus SHA-256 of
+  ## "axiom.reproducibility-record.v1\n" followed by the canonical JSON of the
+  ## record without recordDigest. Returns "" for a non-object.
+  if record.isNil or record.kind != JObject:
+    return ""
+  var body = newJObject()
+  for key, value in record.pairs:
+    if key != "recordDigest":
+      body[key] = value
+  "sha256:" & sha256Hex(ReproducibilityRecordDomain & "\n" &
+    canonicalJsonString(body))
+
+func reproducibilityRunProblem(run: JsonNode; claim: JsonNode): string {.raises: [].} =
+  if not capsuleExactKeys(run, ["evidenceRef", "observation",
+      "projectionDigest"]):
+    return "run must contain exactly evidenceRef, observation, projectionDigest"
+  let refProblem = capsulePathProblem(safeStr(run, "evidenceRef"))
+  if refProblem.len > 0:
+    return "evidenceRef invalid: " & refProblem
+  let observation = run.getOrDefault("observation")
+  let observationProblem = observationEnvelopeProblem(observation)
+  if observationProblem.len > 0:
+    return "observation invalid: " & observationProblem
+  if safeStr(observation.getOrDefault("producer"), "mode") != "fresh-process":
+    return "observation producer mode must be fresh-process"
+  let obsClaim = observation.getOrDefault("claim")
+  if safeStr(obsClaim, "specIdentity") != safeStr(claim, "specIdentity") or
+      safeStr(obsClaim, "propositionDigest") !=
+        safeStr(claim, "propositionDigest") or
+      safeStr(obsClaim, "subjectBindingDigest") !=
+        safeStr(claim, "subjectBindingDigest"):
+    return "observation claim does not bind the record claim"
+  let expectedProjection = observationReproducibilityDigest(observation)
+  if expectedProjection.len == 0 or
+      safeStr(run, "projectionDigest") != expectedProjection:
+    return "projectionDigest does not match the observation projection"
+  ""
+
+func reproducibilityRecordProblem*(record: JsonNode): string {.raises: [].} =
+  ## Structural and semantic validator for axiom.reproducibility-record.v1.
+  ## Requires the exact record fields, a valid claim triple, exactly two runs
+  ## with distinct valid capsule-relative evidence references, sealed
+  ## fresh-process observation envelopes bound to the record claim with
+  ## distinct observation digests, matching projection digests, an axis equal
+  ## to the recomputed reproducibility comparison, and a recomputing
+  ## recordDigest. Returns "" only when the record is valid.
+  if record.isNil or record.kind != JObject:
+    return "reproducibility record is not a JSON object"
+  if not capsuleExactKeys(record, ["schemaVersion", "recordDigest", "claim",
+      "runs", "axis"]):
+    return "record must contain exactly schemaVersion, recordDigest, claim, runs, axis"
+  if safeStr(record, "schemaVersion") != ReproducibilityRecordSchema:
+    return "schemaVersion must be " & ReproducibilityRecordSchema
+  if not capsuleHasDigest(record, "recordDigest"):
+    return "recordDigest must be a sha256 digest"
+  let claim = record.getOrDefault("claim")
+  let claimProblem = assessClaimProblem(claim)
+  if claimProblem.len > 0:
+    return claimProblem
+  let runs = record.getOrDefault("runs")
+  if runs.isNil or runs.kind != JArray or runs.len != 2:
+    return "runs must be an array of exactly two entries"
+  for i in 0 ..< 2:
+    let runProblem = reproducibilityRunProblem(runs[i], claim)
+    if runProblem.len > 0:
+      return "runs[" & $i & "]: " & runProblem
+  let firstRef = safeStr(runs[0], "evidenceRef")
+  let secondRef = safeStr(runs[1], "evidenceRef")
+  if firstRef == secondRef:
+    return "runs evidenceRef must be distinct"
+  let firstObs = runs[0].getOrDefault("observation")
+  let secondObs = runs[1].getOrDefault("observation")
+  if safeStr(firstObs, "observationDigest") ==
+      safeStr(secondObs, "observationDigest"):
+    return "runs observation records must be distinct"
+  let expectedAxis = reproducibilityAxisObservation(firstObs, secondObs,
+    firstRef, secondRef)
+  let axis = record.getOrDefault("axis")
+  if axis.isNil or axis.kind != JObject or axis != expectedAxis:
+    return "axis does not match the recomputed reproducibility comparison"
+  if reproducibilityRecordDigest(record) != safeStr(record, "recordDigest"):
+    return "recordDigest does not recompute"
+  ""
+
+func reproducibilityRecordFrom*(first, second: JsonNode;
+    firstRef, secondRef: string): JsonNode {.raises: [].} =
+  ## Produce a sealed axiom.reproducibility-record.v1 record from two sealed
+  ## fresh-process observation envelopes and distinct capsule-relative
+  ## evidence references (observation envelope contract section 6). Both
+  ## envelopes must be valid, declare producer mode fresh-process, bind the
+  ## same claim triple, and be distinct observation records. The axis is
+  ## derived by reproducibilityAxisObservation: PASS requires two observed
+  ## fresh-process runs with equal identity-bearing projection, deterministic
+  ## divergence is FAIL, and unobserved or skipped evidence stays UNKNOWN.
+  ## Returns nil on any inadmissible pairing or when the assembled record
+  ## fails reproducibilityRecordProblem. No process is run and no gate,
+  ## verdict, CLI surface, or authority is added.
+  if observationEnvelopeProblem(first).len > 0 or
+      observationEnvelopeProblem(second).len > 0:
+    return nil
+  if safeStr(first.getOrDefault("producer"), "mode") != "fresh-process" or
+      safeStr(second.getOrDefault("producer"), "mode") != "fresh-process":
+    return nil
+  if capsulePathProblem(firstRef).len > 0 or
+      capsulePathProblem(secondRef).len > 0:
+    return nil
+  if firstRef == secondRef:
+    return nil
+  if not observationClaimTripleEqual(first, second):
+    return nil
+  if safeStr(first, "observationDigest") ==
+      safeStr(second, "observationDigest"):
+    return nil
+  let firstProjection = observationReproducibilityDigest(first)
+  let secondProjection = observationReproducibilityDigest(second)
+  if firstProjection.len == 0 or secondProjection.len == 0:
+    return nil
+  let firstClaim = first.getOrDefault("claim")
+  var runs = newJArray()
+  runs.add(%*{
+    "evidenceRef": firstRef,
+    "observation": first,
+    "projectionDigest": firstProjection
+  })
+  runs.add(%*{
+    "evidenceRef": secondRef,
+    "observation": second,
+    "projectionDigest": secondProjection
+  })
+  result = %*{
+    "schemaVersion": ReproducibilityRecordSchema,
+    "recordDigest": "",
+    "claim": {
+      "specIdentity": safeStr(firstClaim, "specIdentity"),
+      "propositionDigest": safeStr(firstClaim, "propositionDigest"),
+      "subjectBindingDigest": safeStr(firstClaim, "subjectBindingDigest")
+    },
+    "runs": runs,
+    "axis": reproducibilityAxisObservation(first, second, firstRef, secondRef)
+  }
+  result["recordDigest"] = %reproducibilityRecordDigest(result)
+  if reproducibilityRecordProblem(result).len > 0:
+    return nil
+
 # --- Capsule projection from axiom.assessment.v1 (contract section 5.4) ---
 # Pure projection into the existing capsule claim output wire. No gate,
 # verdict, CLI surface, or authority is added.
 
-func capsuleObservedAxesFromAssessment*(assessment: JsonNode): JsonNode {.raises: [].} =
+func capsuleObservedAxesFromAssessment(assessment: JsonNode): JsonNode {.raises: [].} =
   ## Project a structurally valid axiom.assessment.v1 record into the
   ## observedAxes shape consumed by capsuleClaimAssessment. Invalid records
   ## project to an empty object so every required axis stays UNKNOWN.
