@@ -252,17 +252,17 @@ func isResolutionCommand*(argv: seq[string], state: GitState): bool =
   ## Check if argv contains resolution flags appropriate for the given state.
   ## Returns true if the command is a valid resolution command for the state.
   if state == gsRebasing or state == gsRebasingConflict:
-    return hasResolutionFlag(argv, RebaseResolutionFlags)
+    result = hasResolutionFlag(argv, RebaseResolutionFlags)
   elif state == gsMerging:
-    return hasResolutionFlag(argv, MergeResolutionFlags)
+    result = hasResolutionFlag(argv, MergeResolutionFlags)
   elif state == gsCherryPick or state == gsReverting:
-    return hasResolutionFlag(argv, CherryPickRevertResolutionFlags)
+    result = hasResolutionFlag(argv, CherryPickRevertResolutionFlags)
   elif state == gsBisecting:
     # Bisect has no resolution flags — any command is valid
-    return false
+    result = false
   elif state == gsContextFree:
     # No resolution needed when not in a conflict state
-    return false
+    result = false
 
 func isRebaseResolutionCommand*(argv: seq[string]): bool =
   ## Convenience wrapper: checks if argv contains rebase resolution flags.
