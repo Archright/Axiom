@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c0b09798cd50b23a8633cd286f60626934c5c9bc"
+      "sha": "da504480192d202a228e10a2abb102acfe2c69bd"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6768b473dc3fcf1e7fb83b15c82611967fff58e5"
+      "sha": "b1335e45714e084a97c09f8f05bc1009f35ad57d"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6f8ec4b326690e36149803158f7ce98f26018048"
+      "sha": "31064ee747c2161ff5d881334d44ea6c3d8a52be"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "eceaa50e167725b910aec9ff90c70c49078c62b0"
+      "sha": "b7c0d0aa9be0f4eff9b80408a89520c9470d0af8"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "be9e5e27fe5746d5755b16ad75a1640125dc9c33"
+      "sha": "f4c5af53b55df9de8f3d493e0601955815d3db61"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
