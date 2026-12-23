@@ -1262,6 +1262,21 @@ proc measureRepoFootprintDigest(repoRoot: string): string {.raises: [], axiomEff
     "\" diff HEAD --no-color --no-renames --no-ext-diff")
   combineFootprintDigest(sha256Hex(statusOut), sha256Hex(diffOut))
 
+proc measuredNimStdlibHash(nimExe: string): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Locate the Nim stdlib `system.nim` beside the resolved nim binary.
+  ## Standard installs place lib/ as a sibling of bin/ (nimExe/../lib), while
+  ## some shims place it directly under the binary's directory. Try both and
+  ## measure the first readable system.nim; "" when none is readable.
+  if nimExe.len == 0:
+    return ""
+  for candidate in [
+      nimExe.parentDir() / "lib" / "system.nim",
+      nimExe.parentDir().parentDir() / "lib" / "system.nim"]:
+    let h = measuredFileSha256(candidate)
+    if h.len > 0:
+      return h
+  ""
+
 proc nimToolchainFingerprint(): tuple[nimExe, nimVersion, nimHash, stdlibHash: string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## GateEnvLock triple measured exactly like precompile_gates.buildCurrentFingerprint:
   ## `nim --version` first line, sha256 of the nim binary, sha256 of
@@ -1283,7 +1298,7 @@ proc nimToolchainFingerprint(): tuple[nimExe, nimVersion, nimHash, stdlibHash: s
   except CatchableError:
     discard  # axiom:best-effort(empty nimVersion fold is the recorded GateEnvLock diagnostic, never a silent pass)
   (nimExe, versionLine, measuredFileSha256(nimExe),
-   measuredFileSha256(nimExe.parentDir() / "lib" / "system.nim"))
+   measuredNimStdlibHash(nimExe))
 
 proc stateTmpBase(): string {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Harness scratch root: $AXIOM_STATE_DIR/.axiom/tmp/replay, CWD-relative

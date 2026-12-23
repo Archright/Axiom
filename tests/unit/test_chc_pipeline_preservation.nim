@@ -48,6 +48,7 @@ import core/types/solver_types
 import core/types/verification_tier
 import verification/batch_uap/ir_pipeline_runner
 import verification/vault_manifest
+import verification/counterexample_replay
 import verification/obligation/obligation_ir
 import verification/batch_uap/loop_driver
 import verification/batch_uap/stages
@@ -684,3 +685,164 @@ suite "VS-1.3 claim-bound certificate binding":
     check budgeted.verifiedClaim.isNone
     let proven = stage3Proof(move(budgeted), getTempDir())
     check proven.certInput.verifiedClaim.isNone
+
+
+  test "solver-only clProved attaches as certZ3Candidate, never certGreen":
+    let fd = claimBindFuncDef()
+    let bundle = captureEvidence(fd, soCanonicalDerived, "v1")
+    var ctx = ClaimContext(
+      subjectId: fd.name, sourceIdentity: "",
+      specification: bundle.specificationArtifact,
+      semanticProfileId: SemanticProfileV1Hash,
+      obligationGenerated: true, supported: true, dependenciesSatisfied: true,
+      proofSignal: psUnsat, evidenceBundle: bundle, policyId: "apV1")
+    ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
+    let sclaim = deriveClaim(ctx, apV1)
+    check sclaim.outcome == clProved
+    check not sclaim.assurance.kernelChecking
+    check sclaim.assurance.solverEvidence
+    let nodeIdStr = claimBindModule & "::" & claimBindFunc
+    var ir = IrPipelineResult(
+      funcName: claimBindFunc, modulePath: claimBindModule,
+      smtScript: "(set-logic QF_BV)\n(check-sat)\n",
+      z3Sat: true, success: true,
+      verification: deriveVerdict(vsProved, rkNone, tkCompleted, smBMC, pkZ3Bmc, psBounded),
+      provenance: vpZ3Bmc,
+      obligationVerdict: generatedObligationVerdict(1),
+      verifiedClaim: some(sclaim))
+    ir.verification.solverStatus = solverUnsat
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[claimBindFunc] = ir
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(nodeIdStr), "src", 100, 70)
+    var budgeted = stage2Budget(claimBindCached(), budget, matchingReq, irMap)
+    check budgeted.verified
+    check budgeted.verifiedClaim.isSome
+    check budgeted.verifiedClaim.get().claimId == sclaim.claimId
+    let proven = stage3Proof(move(budgeted), getTempDir())
+    check proven.certInput.verifiedClaim.isSome
+    check proven.certInput.solverStatus == "unsat"
+    check proven.certInput.smtlib2.len > 0
+    let tmp = getTempDir() / ("axiom_solver_claim_" & $getCurrentProcessId())
+    if dirExists(tmp): removeDir(tmp)
+    createDir(tmp)
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    putEnv("AXIOM_STATE_DIR", tmp / "state")
+    try:
+      var logLines: seq[string] = @[]
+      let ci = proven.certInput
+      let ok = writeCertificateFromUapResult(
+        tmp, ci.modulePath, ci.functionName, ci.sourceCode,
+        ci.kernelVerified, ci.smtlib2, ci.solverStatus, logLines,
+        ci.vacuityProven, irHash = ci.irHash,
+        leanProposition = ci.leanProposition,
+        verifiedClaim = ci.verifiedClaim,
+        semanticProfileId = ci.verifiedClaim.get().semanticProfileId,
+        obligationVerdict = ci.obligationVerdict)
+      check ok
+      let cert = parseJson(readFile(tmp / (ci.irHash & ".json")))
+      check cert["status"].getStr == "certZ3Candidate"
+      check cert["kernel"].getBool == false
+      check cert["solverMeta"]["z3Executed"].getBool == true
+      check cert["claimId"].getStr == sclaim.claimId
+      check not isPromotionAllowedStatus(cert["status"].getStr)
+    finally:
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+      else: delEnv("AXIOM_STATE_DIR")
+      try: removeDir(tmp)
+      except OSError: discard
+
+  test "stage2 disproof terminal carries claim + witness for negative certificate":
+    let fd = claimBindFuncDef()
+    let bundle = captureEvidence(fd, soCanonicalDerived, "v1")
+    var ctx = ClaimContext(
+      subjectId: claimBindModule & "::" & claimBindFunc, sourceIdentity: "",
+      specification: bundle.specificationArtifact,
+      semanticProfileId: SemanticProfileV1Hash,
+      obligationGenerated: true, supported: true, dependenciesSatisfied: true,
+      proofSignal: psCounterexample, evidenceBundle: bundle, policyId: "apV1")
+    ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
+    let dclaim = deriveClaim(ctx, apV1)
+    check dclaim.outcome == clDisproved
+    let moduleSha = sha256Hex("module-f")
+    let inputSha = sha256Hex("inputs-pre")
+    let footprintSha = sha256Hex("footprint-pre")
+    let commandDigest = sha256Hex("nim c -r harness.nim")
+    let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let envDigest = sha256Hex(join(["nimVersion", "2.2.10", "nimHash", "nim-hash",
+      "stdlibHash", "stdlib-hash", "hostPlatform", "linux-x86_64",
+      "commandDigest", commandDigest], "\n"))
+    let witness = witnessEnvelopePayload(WitnessAdapterNim, "acme/subject",
+      claimBindModule, claimBindFunc, @["x"], @["3"], "none") &
+      inputLiteralsPayload(@["x"], @["3"]) & @[
+        "propertyViolated=(>= result 4)",
+        "replay.verdict=rvAgree", "replay.exitCode=0",
+        "replay.subjectGitRef=" & repeat('a', 40),
+        "replay.treeMerkle=" & repeat('b', 40),
+        "replay.moduleSha256=" & moduleSha,
+        "replay.moduleSha256AfterRun=" & moduleSha,
+        "replay.worktreeStable=true",
+        "replay.subjectInputsPre=" & inputSha,
+        "replay.subjectInputsPost=" & inputSha,
+        "replay.repoFootprintPre=" & footprintSha,
+        "replay.repoFootprintPost=" & footprintSha,
+        "replay.nimVersion=2.2.10", "replay.nimHash=nim-hash",
+        "replay.stdlibHash=stdlib-hash", "replay.hostPlatform=linux-x86_64",
+        "replay.commandDigest=" & commandDigest,
+        "replay.outputDigest=" & outputDigest,
+        "replay.envDigest=" & envDigest,
+        "replay.stubStatus=none", "replay.assumptionStatus=none"]
+    check propositionDisprovedPayloadProblem(witness) == ""
+    let nodeIdStr = claimBindModule & "::" & claimBindFunc
+    var ir = IrPipelineResult(
+      funcName: claimBindFunc, modulePath: claimBindModule,
+      smtScript: "(set-logic QF_BV)\n(check-sat)\n",
+      z3Sat: false, success: false,
+      verification: deriveVerdict(vsDisproved, rkCandidateCounterexample,
+        tkCompleted, smBMC, pkZ3Bmc, psBounded),
+      provenance: vpZ3Bmc,
+      obligationVerdict: generatedObligationVerdict(1),
+      verifiedClaim: some(dclaim),
+      counterExample: witness)
+    ir.verification.solverStatus = solverSat
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[claimBindFunc] = ir
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(nodeIdStr), "src", 100, 70)
+    var budgeted = stage2Budget(claimBindCached(), budget, matchingReq, irMap)
+    check not budgeted.verified
+    check budgeted.counterExample.len == witness.len
+    check budgeted.verifiedClaim.isSome
+    check budgeted.verifiedClaim.get().outcome == clDisproved
+    let tmp = getTempDir() / ("axiom_stage_neg_" & $getCurrentProcessId())
+    if dirExists(tmp): removeDir(tmp)
+    createDir(tmp)
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    putEnv("AXIOM_STATE_DIR", tmp / "state")
+    try:
+      createDir(tmp / "src")
+      writeFile(tmp / claimBindModule, claimBindSource)
+      var logLines: seq[string] = @[]
+      let written = writeDisprovedCertificate(
+        tmp, tmp, budgeted.uapReq.modulePath, budgeted.uapReq.functionName,
+        budgeted.uapReq.sourceCode, ir.smtScript, some(ogrGenerated),
+        budgeted.verifiedClaim, budgeted.counterExample,
+        none(WorkUnitIdentity), nil, logLines)
+      check written.wroteOk
+      let certPath = tmp / (written.irHash & ".json")
+      check fileExists(certPath)
+      let cert = parseJson(readFile(certPath))
+      check cert["status"].getStr == "certRed"
+      check cert["modulePath"].getStr == claimBindModule
+      check cert["functionName"].getStr == claimBindFunc
+      check cert["subjectCommit"].getStr == repeat('a', 40)
+      let closure = verifyCertificateClosure(certPath, tmp, requireJournal = false)
+      check closure.status == ccsPass
+    finally:
+      if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+      else: delEnv("AXIOM_STATE_DIR")
+      try: removeDir(tmp)
+      except OSError: discard
+

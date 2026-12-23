@@ -21,6 +21,9 @@ import verification/certificate_identity
 import verification/certificate_verifier
 import infrastructure/certificate_attestation
 import verification/canonical_json
+import verification/batch_uap/stages
+import verification/obligation/identity
+import verification/obligation/obligation_ir
 
 proc validNegativeWitness(): seq[string] =
   let moduleSha = sha256Hex("module-f")
@@ -85,6 +88,29 @@ proc disprovedClaim(): VerifiedClaim =
     semanticProfileId: "SPV1", obligationGenerated: true, supported: true,
     dependenciesSatisfied: true, proofSignal: psCounterexample, policyId: "apV1")
   ctx.evidenceBundle.specificationArtifact = s
+  ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
+  deriveClaim(ctx, apV1)
+
+proc solverProvedClaim(): VerifiedClaim =
+  ## Solver-only clProved: psUnsat binds solverEvidence but NOT kernelChecking.
+  let s = SpecificationArtifact(canonicalSpecIR: @["(>= result x)"], origin: soExplicit,
+                                ruleId: "s", ruleVersion: "v1")
+  var ctx = ClaimContext(
+    subjectId: "src/mod.nim::f", sourceIdentity: "h", specification: s,
+    semanticProfileId: "SPV1", obligationGenerated: true, supported: true,
+    dependenciesSatisfied: true, proofSignal: psUnsat, policyId: "apV1")
+  ctx.evidenceBundle.specificationArtifact = s
+  ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
+  deriveClaim(ctx, apV1)
+
+proc invalidEvidenceClaim(): VerifiedClaim =
+  ## Empty canonical spec -> validateEvidence evInvalid -> clInvalidEvidence.
+  let s = SpecificationArtifact(canonicalSpecIR: @[], origin: soExplicit,
+                                ruleId: "s", ruleVersion: "v1")
+  var ctx = ClaimContext(
+    subjectId: "src/mod.nim::f", sourceIdentity: "h", specification: s,
+    semanticProfileId: "SPV1", obligationGenerated: true, supported: true,
+    dependenciesSatisfied: true, proofSignal: psUnsat, policyId: "apV1")
   ctx.evidenceBundle.facts.solver.solverIdentity = "z3"
   deriveClaim(ctx, apV1)
 
@@ -362,6 +388,115 @@ proc main() =
     doAssert commitTamperedVerify.status == ccsIdentityDigestMismatch,
       "re-signed subject commit tamper must fail claim binding gate, got " & $commitTamperedVerify.status
   echo "  OK: negative certificate gate + signed counterExample payload"
+
+  # VS-1.3 solver-only claim projection: a solver-only clProved claim is a
+  # candidate (certZ3Candidate), never certGreen / certZ3Verified, and demands
+  # an actually executed unsat solver run. clInvalidEvidence is always refused.
+  let solTmp = getTempDir() / "ax_writer_solver" & $getCurrentProcessId()
+  try:
+    removeDir(solTmp)
+  except CatchableError:
+    discard
+  discard existsOrCreateDirOpt(solTmp)
+  let sclaim = solverProvedClaim()
+  doAssert sclaim.outcome == clProved
+  doAssert sclaim.assurance.solverEvidence
+  doAssert not sclaim.assurance.kernelChecking
+  doAssert sclaim.obligationId.startsWith("obl:")
+  var solLog: seq[string] = @[]
+  withHermeticJournalRoot(solTmp):
+    let noRun = writeCertificateFromUapResult(
+      certDir = solTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "", solverStatus = "unsat", logLines = solLog,
+      irHash = "solvornorun", verifiedClaim = some(sclaim),
+      semanticProfileId = "SPV1")
+    doAssert not noRun,
+      "solver-only clProved without an executed solver run must be refused"
+    doAssert solLog.anyIt("solver-only clProved claim without an executed unsat solver run" in it),
+      "solver gate refusal must be logged: " & solLog.join("; ")
+    doAssert not fileExists(solTmp / "solvornorun.json")
+    let solOk = writeCertificateFromUapResult(
+      certDir = solTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)\n(check-sat)", solverStatus = "unsat",
+      logLines = solLog, irHash = "solverok", verifiedClaim = some(sclaim),
+      semanticProfileId = "SPV1")
+    doAssert solOk, "solver-only clProved with executed unsat must write: " & solLog.join("; ")
+    let solCert = parseFile(solTmp / "solverok.json")
+    doAssert solCert["status"].getStr == "certZ3Candidate",
+      "solver-only clProved must project to certZ3Candidate, got " & solCert["status"].getStr
+    doAssert solCert["status"].getStr != "certZ3Verified"
+    doAssert solCert["reason"].getStr == "claim-derived"
+    doAssert solCert["kernel"].getBool == false
+    doAssert solCert["solverMeta"]["z3Executed"].getBool == true
+    doAssert solCert["claimBindingContract"].getStr == "claim-v1"
+    doAssert solCert["claimId"].getStr == sclaim.claimId
+    doAssert v3IdentityFromJson(solCert) == solCert["identityDigest"].getStr
+    let invClaim = invalidEvidenceClaim()
+    doAssert invClaim.outcome == clInvalidEvidence
+    let invOk = writeCertificateFromUapResult(
+      certDir = solTmp, modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", leanKernelVerified = false,
+      smtlib2 = "(set-logic QF_BV)\n(check-sat)", solverStatus = "unsat",
+      logLines = solLog, irHash = "invalidclaim", verifiedClaim = some(invClaim),
+      semanticProfileId = "SPV1")
+    doAssert not invOk, "clInvalidEvidence must never back a certificate"
+    doAssert solLog.anyIt("clInvalidEvidence claim cannot back a certificate" in it),
+      "clInvalidEvidence refusal must be logged: " & solLog.join("; ")
+    doAssert not fileExists(solTmp / "invalidclaim.json")
+  echo "  OK: solver-only claim gate + certZ3Candidate + clInvalidEvidence refusal"
+  try:
+    removeDir(solTmp)
+  except CatchableError:
+    discard
+
+  # VS-1.3 shared negative-certificate helper: a witness target that differs
+  # from the carrier request (ticket-wait carrier rename) selects the
+  # certificate target so negativeCertificateProblem and claim binding agree.
+  let tgtTmp = getTempDir() / "ax_writer_target" & $getCurrentProcessId()
+  try:
+    removeDir(tgtTmp)
+  except CatchableError:
+    discard
+  discard existsOrCreateDirOpt(tgtTmp)
+  createDir(tgtTmp / "src")
+  writeFile(tgtTmp / "src" / "other.nim", "func g(x:int):int = x")
+  var targetWitness: seq[string] = @[]
+  for line in validNegativeWitness():
+    if line.startsWith("witness.target="):
+      targetWitness.add("witness.target=src/other.nim::g")
+    else:
+      targetWitness.add(line)
+  doAssert propositionDisprovedPayloadProblem(targetWitness) == ""
+  withHermeticJournalRoot(tgtTmp):
+    var tgtLog: seq[string] = @[]
+    let written = writeDisprovedCertificate(
+      certDir = tgtTmp, sourceRoot = tgtTmp,
+      modulePath = "src/mod.nim", functionName = "f",
+      sourceCode = "func f(x:int):int = x", smtlib2 = "(set-logic QF_BV)\n(check-sat)",
+      obligationVerdict = none(ObligationGenerationResultKind),
+      verifiedClaim = some(dclaim), counterExample = targetWitness,
+      workUnitIdentity = none(WorkUnitIdentity), onWritten = nil, logLines = tgtLog)
+    doAssert written.wroteOk, "shared negative cert helper must write: " & tgtLog.join("; ")
+    doAssert written.modulePath == "src/other.nim"
+    doAssert written.functionName == "g"
+    let tgtPath = tgtTmp / (written.irHash & ".json")
+    doAssert fileExists(tgtPath), "target certificate must persist: " & tgtPath
+    let tgtCert = parseFile(tgtPath)
+    doAssert tgtCert["modulePath"].getStr == "src/other.nim"
+    doAssert tgtCert["functionName"].getStr == "g"
+    doAssert tgtCert["status"].getStr == "certRed"
+    doAssert tgtCert["claimId"].getStr == dclaim.claimId
+    let tgtVerify = verifyCertificateClosure(tgtPath, tgtTmp, requireJournal = false)
+    doAssert tgtVerify.status == ccsPass,
+      "witness-target negative certificate must pass closure, got " &
+        $tgtVerify.status & " (" & tgtVerify.detail & ")"
+  echo "  OK: negative certificate helper binds witness target identity"
+  try:
+    removeDir(tgtTmp)
+  except CatchableError:
+    discard
   try:
     removeDir(negTmp)
   except CatchableError:

@@ -1,4 +1,4 @@
-import core/trusted/layer_declaration
+﻿import core/trusted/layer_declaration
 axiomLayer "infrastructure"
 {.push raises: [CatchableError].}
 
@@ -44,7 +44,7 @@ import verification/obligation/kernel_acceptance_authority
 import verification/canonical_certificate_payload
 import verification/canonical_json
 import verification/rust_obligation_render
-import verification/attestation_orchestrator  # verifierToolchainIdentityJson — measured writer/pin composition (Phase 1B)
+import verification/attestation_orchestrator  # verifierToolchainIdentityJson ??measured writer/pin composition (Phase 1B)
 import infrastructure/certificate_attestation
 
 proc lookupIsKernel*(functionName: string): bool {.raises: [].} =
@@ -59,15 +59,14 @@ func solverHasExecuted(solverStatus, smtlib2: string): bool {.raises: [].} =
   ## True ONLY when a real solver interaction produced the recorded result:
   ## a non-empty solver status (not "skipped") AND an actual solver input
   ## payload. A non-empty status with empty smtlib2 is the structural/heuristic
-  ## path (no solver execution) — recording z3Executed=true there would fabricate
-  ## solver evidence (Step-④ evidence: sha256("") input digest with z3Executed).
+  ## path (no solver execution) ??recording z3Executed=true there would fabricate
+  ## solver evidence (Step-??evidence: sha256("") input digest with z3Executed).
   solverStatus.len > 0 and solverStatus != "skipped" and smtlib2.len > 0
 
 func stripInjectedCommentBlock(sourceCode: string): string {.raises: [].} =
   ## S2 fix: request_builder prepends a "## CEGAR-derived invariants:" comment
   ## block to the module source for downstream personas. The certificate's
-  ## sourceHash must identify the REAL on-disk module, not the enriched copy —
-  ## otherwise the stale-cert gate (and any external verifier) sees a hash of
+  ## sourceHash must identify the REAL on-disk module, not the enriched copy ??  ## otherwise the stale-cert gate (and any external verifier) sees a hash of
   ## content that exists nowhere in the repository. Strip the injected block
   ## before fingerprinting; pass-through when absent.
   if not sourceCode.startsWith("## CEGAR-derived invariants:"):
@@ -85,18 +84,18 @@ proc canonicalInputSource(modulePath, sourceCode: string): string {.raises: [].}
   ## Truthful source identity (S2 fix): the pipeline mutates the in-memory
   ## module copy (CEGAR comment-block prepending, extracted-pure body
   ## injection). The certificate's sourceHash must identify the REAL
-  ## repository module — the canonical input that the stale-cert gate and
-  ## external verifiers check against — not an analysis-mutated copy.
+  ## repository module ??the canonical input that the stale-cert gate and
+  ## external verifiers check against ??not an analysis-mutated copy.
   ## Prefer the on-disk module; fall back to the in-memory copy only when the
   ## module file is not readable (e.g. synthetic test inputs).
   try:
     if modulePath.len > 0 and fileExists(modulePath):
       return readFile(modulePath)
   except CatchableError:
-    discard  # axiom:best-effort(ioboundary catch) — fallback to in-memory copy
+    discard  # axiom:best-effort(ioboundary catch) ??fallback to in-memory copy
   stripInjectedCommentBlock(sourceCode)
 
-# ─── Phase 1B: strict completeness contract fields ──────────────────────────
+# ??? Phase 1B: strict completeness contract fields ??????????????????????????
 ## Integration seam with the producer branch: CanonicalLeanEvidence carries the
 ## strict completeness binding anchor set (completenessEvidenceKey /
 ## completenessBindingDigest / completenessPayloadDigest) with the producer
@@ -104,7 +103,7 @@ proc canonicalInputSource(modulePath, sourceCode: string): string {.raises: [].}
 ## the merged spelling at COMPILE time (`when compiles` probes both the plain
 ## accessor and the cle-prefixed accessor convention of this module); until the
 ## producer branch merges they return "" and the writer honestly emits a legacy
-## certificate (no strict marker) — the admission side fail-closes on strict
+## certificate (no strict marker) ??the admission side fail-closes on strict
 ## claims, so nothing is silently admitted.
 func evidenceCompletenessEvidenceKey(e: CanonicalLeanEvidence): string {.raises: [].} =
   when compiles(e.completenessEvidenceKey): e.completenessEvidenceKey
@@ -219,10 +218,9 @@ func canOverwriteProvenance(existing, incoming: SolverProvenance): bool {.used.}
   ## Z3SAT > SpacerCHC > Heuristic.
   existing <= incoming
 
-# ─── Phase 4A: VerificationTier → CertificateStatus bridge ──────────────
+# ??? Phase 4A: VerificationTier ??CertificateStatus bridge ??????????????
 ## The 1-arg `tierToCertStatus` / `tierToStatusString` are canonical in
-## core/types/certificate_types.nim (B2 mapping: Z3-only/K-induction →
-## certZ3Candidate, never verified). Do NOT redefine them here — a second
+## core/types/certificate_types.nim (B2 mapping: Z3-only/K-induction ??## certZ3Candidate, never verified). Do NOT redefine them here ??a second
 ## definition creates ambiguous-call breakage for every module importing
 ## both. Only the well-formed/safety-aware 3-arg overload lives here.
 
@@ -285,7 +283,8 @@ proc prepareUapCertificateWrite(
     verifiedClaim: Option[VerifiedClaim];
     counterExample: seq[string]; irHash, leanProposition: string;
     kaa: Option[KernelAcceptanceAttestation];
-    logLines: var seq[string]
+    logLines: var seq[string];
+    smtlib2, solverStatus: string
 ): tuple[ev: Option[CanonicalLeanEvidence],
          kaaEff: Option[KernelAcceptanceAttestation],
          dirReady: bool] {.raises: [CatchableError].} =
@@ -328,9 +327,25 @@ proc prepareUapCertificateWrite(
       raise newException(CatchableError,
         "Rust bounded-claim gate refused issuance: " & gateRefusal)
   # Consistency gate (no verdict synthesis): a claim-derived certProved
-  # outcome REQUIRES canonical evidence backing this run. Mismatch = reject.
-  if verifiedClaim.isSome and verifiedClaim.get().outcome == clProved and ev.isNone:
-    raise newException(CatchableError, "S2 consistency gate: clProved claim without CanonicalLeanEvidence")
+  # outcome REQUIRES the evidence its assurance profile names. A kernel-checked
+  # clProved claim requires canonical evidence; a solver-only clProved claim
+  # requires a generated obligation and an actually executed unsat solver run
+  # (never kernel status). clInvalidEvidence can never back a certificate.
+  if verifiedClaim.isSome:
+    let vc = verifiedClaim.get()
+    if vc.outcome == clInvalidEvidence:
+      raise newException(CatchableError, "claim consistency gate: clInvalidEvidence claim cannot back a certificate")
+    if vc.outcome == clProved:
+      if vc.assurance.kernelChecking:
+        if ev.isNone:
+          raise newException(CatchableError, "S2 consistency gate: clProved claim without CanonicalLeanEvidence")
+      else:
+        if not vc.assurance.solverEvidence:
+          raise newException(CatchableError, "claim consistency gate: solver-only clProved claim without solverEvidence assurance")
+        if not vc.obligationId.startsWith("obl:"):
+          raise newException(CatchableError, "claim consistency gate: solver-only clProved claim without a generated obligation")
+        if not solverHasExecuted(solverStatus, smtlib2) or solverStatus != "unsat":
+          raise newException(CatchableError, "claim consistency gate: solver-only clProved claim without an executed unsat solver run")
   # Negative certificate consistency gate (helper keeps this writer within
   # its anchored effective-SLOC surface).
   validateNegativeWitness(verifiedClaim, counterExample)
@@ -408,7 +423,17 @@ proc buildUapCertificateBase(
   if verifiedClaim.isSome:
     let claim = verifiedClaim.get()
     let legacy = legacyProjection(claim)
-    certJson["status"] = newJString(legacy.getOrDefault("status").getStr("certPending"))
+    # Canonical certificate status projection (never the legacy certZ3Verified
+    # spelling): kernel-checked clProved keeps the evidence-derived legacy
+    # candidate (certGreen) subject to the P0 consistency correction below;
+    # solver-only clProved is always a candidate (certZ3Candidate), never a
+    # verified/kernel status. Other outcomes keep the legacy projection.
+    let claimStatus =
+      if claim.outcome == clProved and not claim.assurance.kernelChecking:
+        "certZ3Candidate"
+      else:
+        legacy.getOrDefault("status").getStr("certPending")
+    certJson["status"] = newJString(claimStatus)
     certJson["reason"] = newJString("claim-derived")
     certJson["claimId"] = newJString(claim.claimId)
     certJson["specificationId"] = newJString(claim.specificationId)
@@ -745,11 +770,11 @@ proc writeCertificateFromUapResult*(
   let canonicalDir = resolveCertificate(cvCanonicalRead)
   let runtimeCanonicalDir = resolveCertificate(cvRuntimeCanonical)
   if (certDir.startsWith(canonicalDir) or certDir.startsWith(runtimeCanonicalDir)) and not promotionActive:
-    raise newException(CatchableError, "DIRECT CANONICAL WRITE FORBIDDEN — must go through explicit promotion context (set promotionActive=true or use --promote flag)")
+    raise newException(CatchableError, "DIRECT CANONICAL WRITE FORBIDDEN ??must go through explicit promotion context (set promotionActive=true or use --promote flag)")
   try:
     let prep = prepareUapCertificateWrite(certDir, evidence,
       rustBoundedClaim, verifiedClaim, counterExample, irHash,
-      leanProposition, kaa, logLines)
+      leanProposition, kaa, logLines, smtlib2, solverStatus)
     if not prep.dirReady:
       result = false
       return
@@ -803,7 +828,7 @@ proc writeCertificateWithFingerprint*(certPath: string; fn: FunctionRef; fingerp
   let canonicalDir = resolveCertificate(cvCanonicalRead)
   let runtimeCanonicalDir = resolveCertificate(cvRuntimeCanonical)
   if (certPath.startsWith(canonicalDir) or certPath.startsWith(runtimeCanonicalDir)) and not promotionActive:
-    raise newException(CatchableError, "DIRECT CANONICAL WRITE FORBIDDEN — must go through explicit promotion context (set promotionActive=true or use --promote flag)")
+    raise newException(CatchableError, "DIRECT CANONICAL WRITE FORBIDDEN ??must go through explicit promotion context (set promotionActive=true or use --promote flag)")
   var theorem: string
   try:
     theorem = buildTheoremName(fn)

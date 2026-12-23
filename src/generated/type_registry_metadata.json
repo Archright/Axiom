@@ -117327,6 +117327,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "attachParallelDisproofCertificate",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "ParallelNodeContext",
       "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
@@ -117410,6 +117426,21 @@
       "returnType": "seq[SorterWorkItem]",
       "smtSort": "(Seq SorterWorkItem)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/loop_depth_scheduler.nim",
+      "name": "hasParallelDisproofBinding",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -117508,21 +117539,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Option VerifiedClaim",
-      "module": "src/verification/batch_uap/loop_driver.nim",
-      "name": "attachableCertificateClaim",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Option is not numeric",
-        "Use 'isSome(result) or isNone(result)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
-      "returnType": "Option[VerifiedClaim]",
-      "smtSort": "(Option VerifiedClaim)",
-      "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Option OrchestrationNodeReport",
       "module": "src/verification/batch_uap/loop_driver.nim",
       "name": "cachedReuseReport",
@@ -117576,6 +117592,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "persistDisprovedCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -118341,6 +118372,51 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option VerifiedClaim",
+      "module": "src/verification/batch_uap/stages.nim",
+      "name": "attachableCertificateClaim",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[VerifiedClaim]",
+      "smtSort": "(Option VerifiedClaim)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option VerifiedClaim",
+      "module": "src/verification/batch_uap/stages.nim",
+      "name": "attachableDisproofClaim",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[VerifiedClaim]",
+      "smtSort": "(Option VerifiedClaim)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option VerifiedClaim",
+      "module": "src/verification/batch_uap/stages.nim",
+      "name": "attachableSolverClaim",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[VerifiedClaim]",
+      "smtSort": "(Option VerifiedClaim)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "UniversalPipelineResult",
       "module": "src/verification/batch_uap/stages.nim",
       "name": "buildCachedResult",
@@ -118663,6 +118739,34 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "TypeDirectedResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[modulePath, functionName: string]",
+      "module": "src/verification/batch_uap/stages.nim",
+      "name": "witnessTargetParts",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[modulePath, functionName: string]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[wroteOk: bool, modulePath: string, functionName: string, irHash: string]",
+      "module": "src/verification/batch_uap/stages.nim",
+      "name": "writeDisprovedCertificate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[wroteOk: bool, modulePath: string, functionName: string, irHash: string]",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -124866,6 +124970,20 @@
       "leanType": "String",
       "module": "src/verification/counterexample_replay.nim",
       "name": "measuredFileSha256",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/counterexample_replay.nim",
+      "name": "measuredNimStdlibHash",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
       ],

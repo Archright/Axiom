@@ -402,22 +402,6 @@ proc runLeanVerification(leanSource: string, kernelName: string): bool {.axiomEf
     return false
   result = true
 
-func attachableCertificateClaim(claim: Option[VerifiedClaim];
-    evidence: Option[CanonicalLeanEvidence]): Option[VerifiedClaim] {.raises: [].} =
-  ## VS-1.3 claim-bound certificate binding guard. Attach the derived
-  ## VerifiedClaim to the certificate only when the writer's S2 consistency
-  ## gate can be satisfied by this result's own evidence: a kernel-checked
-  ## clProved claim whose CanonicalLeanEvidence is present. Non-proved claims
-  ## and solver-only pipeline claims without canonical evidence are never
-  ## attached to a proven certificate; they stay unbound (legacy certificate).
-  if claim.isNone or evidence.isNone:
-    return none(VerifiedClaim)
-  let c = claim.get()
-  if c.outcome == clProved and c.assurance.kernelChecking and
-      c.claimId.len > 0 and c.specificationId.len > 0 and c.policyId.len > 0:
-    return claim
-  none(VerifiedClaim)
-
 proc stage2IrBaseTerminal(
     irResult: IrPipelineResult;
     nodeId: SorterNodeId;
@@ -454,6 +438,7 @@ proc stage2IrBaseTerminal(
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: irResult.evidence,
         verifiedClaim: attachableCertificateClaim(irResult.verifiedClaim, irResult.evidence))
+      return
     if irResult.verification.reason == rkNoObligation:
       # Genuinely nothing to prove: no postcondition/property and no semantic
       # obligation. Distinct from "not encodable" (rkNotEncodable) — this is a
@@ -576,7 +561,10 @@ proc stage2IrDisproofTerminal(
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence),
-        counterExample: irResult.counterExample)
+        counterExample: irResult.counterExample,
+        verifiedClaim: attachableDisproofClaim(irResult.verifiedClaim,
+          irResult.counterExample))
+      return
     if irResult.provenance == vpZ3Bmc and not irResult.z3Sat:
       # Z3 returned SAT (counterexample found) — hard failure, do not proceed to legacy UAP
       result.handled = true
@@ -587,6 +575,7 @@ proc stage2IrDisproofTerminal(
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
+      return
     if irResult.obligationVerdict.kind == ogrGenerated and
         irResult.verification.solverStatus == solverSat:
       # A generated obligation set whose Z3 verdict is SAT is a deterministic
@@ -603,6 +592,7 @@ proc stage2IrDisproofTerminal(
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
+      return
     if irResult.z3Sat:
       # IR pipeline confirmed Z3 unsat — run Lean verification
       let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
@@ -633,7 +623,9 @@ proc stage2IrDisproofTerminal(
         summary: summary, verified: true,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
-        evidence: none(CanonicalLeanEvidence))
+        evidence: none(CanonicalLeanEvidence),
+        verifiedClaim: attachableSolverClaim(irResult.verifiedClaim))
+      return
 
 
 proc stage2Budget*(
@@ -1468,6 +1460,48 @@ proc persistProvenCertificate(
         inc run.promoUnverifiableCount
         run.nodePromoStatus = orchestrationNotVerifiable
 
+proc persistDisprovedCertificate(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    nodeIdStr: string;
+    budgeted: BudgetedPayload;
+    attemptIR: IrPipelineResult
+): bool =
+  ## VS-1.3: persist the claim-bound negative (certRed) certificate for a
+  ## replay-confirmed disproof without changing the node's reported outcome
+  ## (the node remains orchestrationProofFailed / "UAP failed"). The shared
+  ## stages.writeDisprovedCertificate resolves the witness target and source
+  ## currentness. No verdict, promotion, or exit change.
+  if budgeted.counterExample.len == 0 or budgeted.verifiedClaim.isNone:
+    return false
+  if budgeted.verifiedClaim.get().outcome != clDisproved:
+    return false
+  var certLogLines: seq[string] = @[]
+  let written = writeDisprovedCertificate(
+    certDir = cfg.vaultDir,
+    sourceRoot = cfg.sourceRoot,
+    modulePath = budgeted.uapReq.modulePath,
+    functionName = budgeted.uapReq.functionName,
+    sourceCode = budgeted.uapReq.sourceCode,
+    smtlib2 = attemptIR.smtScript,
+    obligationVerdict = (if budgeted.obligationVerdict.isSome:
+      some(budgeted.obligationVerdict.get.kind) else: none(ObligationGenerationResultKind)),
+    verifiedClaim = budgeted.verifiedClaim,
+    counterExample = budgeted.counterExample,
+    workUnitIdentity = (if cfg.workUnitIdentities.hasKey(nodeIdStr):
+      some(cfg.workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+    onWritten = cfg.onWritten,
+    logLines = certLogLines)
+  if written.wroteOk:
+    logInfo("loop_driver", "DISPROVED certificate persisted: " & nodeIdStr &
+      " certTarget=" & written.modulePath & "::" & written.functionName)
+  else:
+    run.persistFailures.add(nodeIdStr & ": disproof certificate write failed" &
+      (if certLogLines.len > 0: " (" & certLogLines.join("; ") & ")" else: ""))
+    logError("loop_driver", "PERSIST FAIL: negative certificate for " & nodeIdStr &
+      " was not written" & (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
+  written.wroteOk
+
 proc runSequentialProofStages(
     run: var BatchRunState;
     cfg: BatchRunConfig;
@@ -1504,6 +1538,13 @@ proc runSequentialProofStages(
     return sioContinue
 
   if not budgeted.verified:
+    # VS-1.3: a replay-confirmed disproof persists its claim-bound certRed
+    # certificate before the failed-node report is emitted; the node status
+    # remains orchestrationProofFailed / exit unchanged.
+    if budgeted.counterExample.len > 0 and budgeted.verifiedClaim.isSome and
+        budgeted.verifiedClaim.get().outcome == clDisproved:
+      discard persistDisprovedCertificate(run, cfg, nodeIdStr, budgeted,
+        stage1.attemptIR)
     # UAP failed, skipped by theory, or obligation terminal.
     # P3: osrObligationTerminal maps to orchestrationNotVerifiable
     # (terminal but preserves reproduction detail in evidenceLogJson).
@@ -1641,6 +1682,7 @@ proc runParallelDepthPhase(
       var obligationBearingNodes = initHashSet[string]()
       var obligationAttemptCounts = initTable[string, int]()
       var disprovedNodeStrs: seq[string] = @[]
+      var claimBindings = initTable[string, ParallelClaimBinding]()
       for item in depthItems:
         let itemNodeStr = sorterNodeIdString(item.nodeId)
         let itemIR = scopedIrResultForNode(run.irResultMap, itemNodeStr)
@@ -1651,12 +1693,29 @@ proc runParallelDepthPhase(
               itemIR.obligationVerdict.obligationCount
           if itemIR.verification.status == vsDisproved:
             disprovedNodeStrs.add(itemNodeStr)
+          # VS-1.3 parallel parity: carry the already-derived claim / evidence /
+          # witness payloads (not the full IR result map) into the worker so
+          # the main-thread writer mints the same claim-bound certificate.
+          var b = ParallelClaimBinding(
+            modulePath: itemIR.modulePath,
+            functionName: itemIR.funcName,
+            smtScript: itemIR.smtScript,
+            obligationVerdict: some(itemIR.obligationVerdict.kind),
+            evidence: itemIR.evidence,
+            counterExample: itemIR.counterExample)
+          if itemIR.evidence.isSome:
+            b.claim = attachableCertificateClaim(itemIR.verifiedClaim, itemIR.evidence)
+          elif itemIR.verification.status == vsDisproved:
+            b.claim = attachableDisproofClaim(itemIR.verifiedClaim, itemIR.counterExample)
+          elif itemIR.z3Sat and itemIR.smtScript.len > 0:
+            b.claim = attachableSolverClaim(itemIR.verifiedClaim)
+          claimBindings[itemNodeStr] = b
       disprovedNodeStrs.sort()  # deterministic string-sorted derivation
       var disprovedNodes = initHashSet[string]()
       for ds in disprovedNodeStrs:
         disprovedNodes.incl(ds)
       parallelResult = runParallelDepthBatchUap(
-        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, cfg.vaultDir, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten)
+        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, claimBindings, obligationAttemptCounts, requests, cfg.vaultDir, cfg.sourceRoot, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten)
     except CatchableError as e:
       raise (ref CatchableError)(msg: e.msg)
     depthFailed = not parallelResult
