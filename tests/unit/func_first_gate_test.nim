@@ -671,6 +671,61 @@ suite "func first gate — scoped claim and dependency scope":
       removeDir(base)
       removeDir(cand)
 
+  test "scope hardening: compile inputs fall back, non-compile paths narrow, empty diff full-scans":
+    check scopedFallbackReason("Makefile").startsWith("global-config-or-gate-change:")
+    check scopedFallbackReason("ci/checker.mk").startsWith("global-config-or-gate-change:")
+    check scopedFallbackReason("src/generated/build_env.nim.default").len > 0
+    check scopedFallbackReason("src/core/lint/discard_result_linter.nim").len > 0
+    check scopedFallbackReason("tools/ci/smoke_test.nim").len > 0
+    check scopedFallbackReason("AGENTS.md").len > 0
+    check scopedFallbackReason("docs/agents/architecture.md").len > 0
+    check scopedFallbackReason("lean-toolchain").len > 0
+    check scopedFallbackReason("data/policy_manifest.json") ==
+          "global-compile-input-change:data/policy_manifest.json"
+    check scopedFallbackReason("proofs/lean-toolchain").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("config/gates.manifest.toml").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("src/app.nim") == ""
+    let base = createTempDir("axiom_ff_hard_b_", "")
+    let cand = createTempDir("axiom_ff_hard_g_", "")
+    try:
+      for t in [base, cand]:
+        writeTreeFile(t, "src/a.nim", "proc a(): int = 1\n")
+        writeTreeFile(t, "tests/t.nim", "proc t(): int = 1\n")
+        writeTreeFile(t, "README.md", "hello\n")
+      # generated build_env.nim materialization is excluded from the judge diff
+      writeTreeFile(base, "src/generated/build_env.nim", "const x = 1\n")
+      writeTreeFile(cand, "src/generated/build_env.nim", "const x = 2\n")
+      let d0 = diffTrees(base, cand)
+      check d0.error == "" and d0.changed.len == 0
+      # an empty diff (B == G: push/workflow_dispatch on main) full-scans
+      let s0 = computeAffectedScope(base, cand, @["src"], d0.changed)
+      check s0.fallback == "empty-diff-full-tree"
+      # tests/ non-module change stays narrow with empty scope
+      writeTreeFile(cand, "tests/t.nim", "# changed\nproc t(): int = 1\n")
+      let d1 = diffTrees(base, cand)
+      check d1.changed == @["tests/t.nim"]
+      let s1 = computeAffectedScope(base, cand, @["src"], d1.changed)
+      check s1.fallback == "" and s1.affected.len == 0
+      # unknown top-level non-module change falls back (fail-closed)
+      writeTreeFile(cand, "README.md", "changed\n")
+      let d2 = diffTrees(base, cand)
+      check d2.changed == @["README.md", "tests/t.nim"]
+      let s2 = computeAffectedScope(base, cand, @["src"], d2.changed)
+      check s2.fallback == "non-compile-input-change:README.md"
+      # docs/spec is a compile-time input surface (staticRead / spec macros)
+      let s3 = computeAffectedScope(base, cand, @["src"], @["docs/spec/spec_registry.json"])
+      check s3.fallback.len > 0
+      # an affected closure above the cap falls back to the full-tree scan
+      writeTreeFile(base, "src/x.nim", "import y\nproc x(): int = 1\n")
+      writeTreeFile(cand, "src/x.nim", "import y\nproc x(): int = 1\n")
+      writeTreeFile(base, "src/y.nim", "proc y(): int = 1\n")
+      writeTreeFile(cand, "src/y.nim", "# changed\nproc y(): int = 1\n")
+      let s4 = computeAffectedScope(base, cand, @["src"], @["src/y.nim"], 1)
+      check s4.fallback == "affected-scope-too-large:2/4"
+    finally:
+      removeDir(base)
+      removeDir(cand)
+
 suite "func first gate — scoped paired judgment":
   test "B/G paired comparison rejects new violation, unjudgeable growth and contract loss":
     let clean = scopedCov(1, 1, 0, 0)
