@@ -679,6 +679,12 @@ suite "func first gate — scoped claim and dependency scope":
     check scopedFallbackReason("tools/ci/smoke_test.nim").len > 0
     check scopedFallbackReason("AGENTS.md").len > 0
     check scopedFallbackReason("docs/agents/architecture.md").len > 0
+    # compile-time spec doc inputs stay pinned in ScopedFallbackExact
+    check scopedFallbackReason("docs/spec/spec_registry.json").len > 0
+    check scopedFallbackReason("docs/spec/three_tier_contract_architecture.md").len > 0
+    check scopedFallbackReason("docs/spec/solver_infrastructure_spec.md").len > 0
+    # an unreferenced docs/spec markdown is non-compile and narrows
+    check scopedFallbackReason("docs/spec/ci_admission_budget_contract.md") == ""
     check scopedFallbackReason("lean-toolchain").len > 0
     check scopedFallbackReason("data/policy_manifest.json") ==
           "global-compile-input-change:data/policy_manifest.json"
@@ -715,6 +721,32 @@ suite "func first gate — scoped claim and dependency scope":
       # docs/spec is a compile-time input surface (staticRead / spec macros)
       let s3 = computeAffectedScope(base, cand, @["src"], @["docs/spec/spec_registry.json"])
       check s3.fallback.len > 0
+      let s3b = computeAffectedScope(base, cand, @["src"],
+        @["docs/spec/solver_infrastructure_spec.md"])
+      check s3b.fallback.len > 0
+      # an unreferenced docs/spec markdown narrows like other non-compile docs
+      let s3c = computeAffectedScope(base, cand, @["src"],
+        @["docs/spec/ci_admission_budget_contract.md"])
+      check s3c.fallback == "" and s3c.affected.len == 0
+      # non-markdown docs/spec files stay on the conservative full-tree path
+      let s3f = computeAffectedScope(base, cand, @["src"],
+        @["docs/spec/certified_patterns/add_loop_invariant.lean"])
+      check s3f.fallback ==
+        "non-compile-input-change:docs/spec/certified_patterns/add_loop_invariant.lean"
+      # a docs/spec markdown named in module code text falls back (fail-closed)
+      writeTreeFile(cand, "src/a.nim",
+        "proc a(): int = 1\nconst docRef = \"docs/spec/ci_admission_budget_contract.md\"\n")
+      let s3d = computeAffectedScope(base, cand, @["src"],
+        @["docs/spec/ci_admission_budget_contract.md"])
+      check s3d.fallback ==
+        "compile-input-referenced-doc:docs/spec/ci_admission_budget_contract.md"
+      # a comment-only mention is not a compile input and still narrows
+      writeTreeFile(cand, "src/a.nim",
+        "proc a(): int = 1\n# see docs/spec/ci_admission_budget_contract.md\n")
+      let s3e = computeAffectedScope(base, cand, @["src"],
+        @["docs/spec/ci_admission_budget_contract.md"])
+      check s3e.fallback == "" and s3e.affected.len == 0
+      writeTreeFile(cand, "src/a.nim", "proc a(): int = 1\n")
       # an affected closure above the cap falls back to the full-tree scan
       writeTreeFile(base, "src/x.nim", "import y\nproc x(): int = 1\n")
       writeTreeFile(cand, "src/x.nim", "import y\nproc x(): int = 1\n")

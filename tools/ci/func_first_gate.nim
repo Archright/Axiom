@@ -1633,6 +1633,7 @@ const ScopedFallbackExact = [
   "AGENTS.md",
   "docs/agents/architecture.md",
   "docs/agents/rules_workflow.md",
+  "docs/spec/solver_infrastructure_spec.md",
   "docs/spec/spec_registry.json",
   "docs/spec/three_tier_contract_architecture.md",
   "lean-toolchain",
@@ -1666,6 +1667,37 @@ proc stripLineComment(s: string): string {.raises: [].} =
     elif ch == '#':
       return s[0 ..< i]
   s
+
+func codeTextOfLine(s: string): string {.raises: [].} =
+  ## Line text with comments removed (quote- and escape-aware), keeping string
+  ## literals so a path named in source text stays visible to the scope guard.
+  var quote = '\0'
+  var i = 0
+  while i < s.len:
+    let ch = s[i]
+    if quote != '\0':
+      if ch == '\\' and quote == '"' and i + 1 < s.len:
+        inc i, 2
+        continue
+      if ch == quote:
+        quote = '\0'
+    elif ch == '"' or ch == '\'':
+      quote = ch
+    elif ch == '#':
+      return s[0 ..< i]
+    inc i
+  s
+
+func codeTextMentions(files: Table[string, string]; needle: string): bool {.raises: [].} =
+  ## Fail-closed reference guard: true when any scanned module's code text (string
+  ## literals included, comments excluded) names `needle`.
+  if needle.len == 0:
+    return false
+  for src in files.values:
+    for line in src.splitLines():
+      if needle in codeTextOfLine(line):
+        return true
+  false
 
 proc stripImportQualifiers(body: string): string {.raises: [].} =
   ## Drop a top-level `except ...` / `as ...` suffix while leaving bracket
@@ -1959,8 +1991,13 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   for rel in modulesC: modSetC[rel] = true
   # Changed files that are not scanned modules can still be compile inputs.
   # Only paths that provably never feed `nim check` probes may be ignored
-  # (tests/experiments/compliance/tools plus non-spec docs); anything else
-  # falls back to the full-tree scan instead of being silently out of scope.
+  # (tests/experiments/compliance/tools plus docs, where docs/spec markdown
+  # narrows only when unreferenced). The doc paths read at compile time are
+  # pinned in ScopedFallbackExact and fall back earlier. A docs/spec markdown
+  # not pinned there is narrowed only when no scanned module's code text names
+  # its file name — a tree-derived fail-closed guard so a new compile-time read
+  # cannot silently fall out of scope. Anything else falls back to the
+  # full-tree scan instead of being silently out of scope.
   for p in changed:
     let isModule = p in modSetB or p in modSetC
     if isModule:
@@ -1968,10 +2005,16 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
     if p in outsideB or p in outsideC:
       result.fallback = "changed-outside-scope-dependency:" & p
       return
-    var nonCompile = p.startsWith("docs/") and not p.startsWith("docs/spec/")
+    var nonCompile = p.startsWith("docs/") and
+                     (not p.startsWith("docs/spec/") or p.endsWith(".md"))
     for pre in ["tests/", "experiments/", "compliance/", "tools/"]:
       if p.startsWith(pre):
         nonCompile = true
+    if nonCompile and p.startsWith("docs/spec/"):
+      let docName = extractFilename(p)
+      if codeTextMentions(filesB, docName) or codeTextMentions(filesC, docName):
+        result.fallback = "compile-input-referenced-doc:" & p
+        return
     if not nonCompile:
       result.fallback = "non-compile-input-change:" & p
       return
