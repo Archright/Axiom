@@ -44,16 +44,20 @@ GitHub Actions run/job logs (REST API), not estimates.
 
 ## 2. verify-contract lanes (#1516)
 
-Baseline (merge-queue run 51376701059, 2026-12-23 16:17Z): `verify-contract` step
-**294s** = artifacts ~10s + fan-out max(g2g6g4 181s, g1 216s) + G7 ~61s.
-G1 breakdown: `nimble build` 141.7s + mutation harness exec 58.8s.
+The baseline measurement is merge-queue run 51376701059 at 16:17 UTC on 2026-12-23.
+In that run the `verify-contract` step took 294 seconds in total: about 10 seconds
+for the shared artifact prebuild, the maximum of the two fan-out lanes (g2g6g4 at
+181 seconds and g1 at 216 seconds), and about 61 seconds for G7. The G1 lane itself
+was the `nimble build` at 141.7 seconds plus the mutation harness execution at
+58.8 seconds.
 
-After #1516:
+After the change landed in #1516 the measured lane wall times were:
 
-| Run | verify-contract | g2 | g6g4 | g1 |
-|-----|-----------------|----|------|----|
-| PR #1516 (run 51401081982) | 186s | 105s | 108s | 101s |
-| MG #1516 (run 51404159821) | 172s | - | - | - |
+```
+run                            verify-contract   g2    g6g4   g1
+PR #1516 (51401081982)        186s              105s  108s   101s
+MG #1516 (51404159821)        172s              -     -      -
+```
 
 - G1 log: `[PHASE] nimble build (skipped: prebuilt AXIOM_AX_BIN) +0.0s`, then the
   mutation harness oracle compiles (8 compiles, ~75s total) - the ~140s in-slot
