@@ -148525,6 +148525,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/rust_obligation_render.nim",
+      "name": "rustKernelClaim",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/rust_obligation_render.nim",
       "name": "rustOverflowPrecondition",
       "negativeConstraints": [
         "result does not exist in this function's scope",

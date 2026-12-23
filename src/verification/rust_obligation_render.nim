@@ -64,6 +64,11 @@ import core/crypto/hash_kernel
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/rust_canonical
+import core/trusted/claim_authority
+import core/trusted/evidence_calculus
+import core/trusted/evidence_capture
+import core/trusted/semantic_profile
+import core/trusted/specification_artifact
 import core/utils/repo_root
 import verification/obligation/canonical_verification
 import verification/obligation/obligation_types
@@ -720,5 +725,46 @@ proc rustExtractorIdentityRefusal*(recorded: string): string {.
     return "extractor identity mismatch: recorded '" & recorded & "' != " &
            "current pinned '" & current & "' (unauthorized extractor)"
   ""
+
+# ---------------------------------------------------------------------------
+# Kernel-accepted claim derivation (#1174 verifiedClaim binding)
+# ---------------------------------------------------------------------------
+
+func rustKernelClaim*(canonical: RustCanonical; specPost: IRExpr):
+    Option[VerifiedClaim] {.raises: [].} =
+  ## Derive the VerifiedClaim behind a kernel-accepted Rust bounded-template
+  ## obligation (#1174 verifiedClaim binding in engine callers). The
+  ## specification artifact is captured from the SAME precondition set the
+  ## renderer emits (buildWidthPreconditions over the inlined body) plus the
+  ## caller's spec postcondition; the proof signal is psKernelAccepted
+  ## (assurance.kernelChecking=true, never psUnsat -- no SMT solver produced
+  ## this acceptance). The claim is derived through the single claim authority
+  ## (deriveClaim); downstream is projection-only. Returns none when the
+  ## canonical cannot be derived, the function name is empty, or the
+  ## postcondition is nil.
+  if specPost.isNil or validateRustCanonical(canonical) != rceNone:
+    return none(VerifiedClaim)
+  let derivation = rustCanonicalToIr(canonical)
+  if not derivation.ok or canonical.funcName.len == 0 or
+      canonical.params.len == 0:
+    return none(VerifiedClaim)
+  var funcDef = rustCanonicalToIrFuncDef(canonical, specPost)
+  var pres: seq[IRExpr] = @[]
+  for pre in buildWidthPreconditions(canonical, inlineLets(derivation.body)):
+    pres.add(pre.pred)
+  funcDef.preConditions = pres
+  let bundle = captureEvidence(funcDef, soCanonicalDerived, "v1")
+  let ctx = ClaimContext(
+    subjectId: canonical.funcName,
+    sourceIdentity: "",
+    specification: bundle.specificationArtifact,
+    semanticProfileId: SemanticProfileV1Hash,
+    obligationGenerated: true,
+    supported: true,
+    dependenciesSatisfied: true,
+    proofSignal: psKernelAccepted,
+    evidenceBundle: bundle,
+    policyId: "apV1")
+  some(deriveClaim(ctx, apV1))
 
 {.pop.}

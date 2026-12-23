@@ -4689,3 +4689,80 @@ suite "adjudicateRotation -- Amendment A37 rotation companions (nimtry repayment
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A38 rotation companions (Rust verifiedClaim binding)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob b02\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob b03\tsrc/verification/rust_rust_pipeline.nim",
+    "100644 blob b04\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob a02\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob a03\tsrc/verification/rust_rust_pipeline.nim",
+    "100644 blob a04\tsrc/cli/merge_cli.nim")
+  let a38Companions = @[
+    "tests/gateway/rust_subject_u64_boundary_test.nim",
+    "tests/unit/test_rust_obligation_render.nim"]
+  let a38Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/adr/0115-rust-lane-verified-claim-binding.md",
+    "docs/spec/cert_lifecycle_contracts.md",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/rust_extraction_agreement.nim",
+    "src/verification/rust_obligation_render.nim",
+    "src/verification/rust_rust_pipeline.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/gateway/rust_subject_three_cases_test.nim",
+    "tests/gateway/rust_subject_u64_boundary_test.nim",
+    "tests/unit/test_rust_obligation_render.nim"]
+
+  test "the measured A38 Rust claim-binding delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a38Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A38 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/gateway/rust_subject_u64_boundary_test_v2.nim",
+      "tests/gateway/rust_subject_u64_boundary_test.nim.bak",
+      "tests/gateway/rust_subject_u64_boundary_extra.nim",
+      "tests/unit/test_rust_obligation_render_v2.nim",
+      "tests/unit/test_rust_obligation_render_extra.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a38Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A38 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a38Companions & @["tests/unit/test_rust_obligation_render_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A38 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a38Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
