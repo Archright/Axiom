@@ -2,150 +2,16 @@
   "version": 3,
   "schema": "nimtry.baseline.v3",
   "fingerprint_policy": "nimtry-identity-v1",
-  "state": "active",
-  "created": "2026-12-23T23:01:17+09:00",
-  "total_violations": 11,
-  "unique_identities": 8,
-  "by_severity": {
-    "warning": 7,
-    "error": 4
-  },
-  "violations": [
-    {
-      "id": "9b6f3fffbccfffff116cec103221d4b1db970bb30f7e77e67636e68c33920d8e",
-      "rule": "SAFETY-include-guard",
-      "family": "safety-forbidden-patterns",
-      "file": "src/core/trusted/axiom_pragmas.nim",
-      "subject": "pattern:SAFETY-include-guard",
-      "severity": "error",
-      "anchor_count": 4,
-      "measurement": {
-        "metric": "occurrences",
-        "observed": 4.0,
-        "direction": "higher_is_worse",
-        "unit": "occurrences",
-        "occurrences": 4
-      },
-      "detail": "[safety-forbidden-patterns] src/core/trusted/axiom_pragmas.nim:23 'include 'core/trusted/axiom_pragmas_types' outside _parts/ directory. Use 'import' for module boundaries. include is only permitted for _parts/ file splitting."
-    },
-    {
-      "id": "5a2feba203e6675ccc023d5c4ae228345ac9258632dd3a18bb7ef5be1e36dec2",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/daemon/content_hash.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 11.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/daemon/content_hash.nim has 11 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "1b6197ae2bf355a00392aebf9e652ee67e0ad9967874fd4c5dc5fd0a6feae437",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/gate_contract.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 15.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/gate_contract.nim has 15 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "718f2801edc7de5a25555e28a76adc3854d422b166514c13661447d5c3ee5e8b",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/orchestrator/hook/analyzer.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 15.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/orchestrator/hook/analyzer.nim has 15 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "1f8f1a84d25023e347dea8e773f6b04cc38f663c2a6060dedbc9786a05a70028",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/utils/command_policy_gate.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 7.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/utils/command_policy_gate.nim has 7 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "6b49ad3f3cc757fbb8b7046ad87cf1d3504ea9ac7e43d7d0abe3c0c51fcf5354",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/utils/gate_run_logger.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 8.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/utils/gate_run_logger.nim has 8 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "70ef62f20ad091cd4bb9e36b58ea0ed0e99b2da599ddaa8561fc9df1dbf81011",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/utils/git_state.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 5.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/utils/git_state.nim has 5 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    },
-    {
-      "id": "38380cb133f13d39954598a783192c01d8bc324628ce67e0d50db5a1e10c8a13",
-      "rule": "SOLID",
-      "family": "solid-ocp",
-      "file": "src/gate/utils/git_wrapper.nim",
-      "subject": "module:ocp",
-      "severity": "warning",
-      "anchor_count": 1,
-      "measurement": {
-        "metric": "case_branches_without_registry",
-        "observed": 6.0,
-        "direction": "higher_is_worse",
-        "unit": "branches",
-        "occurrences": 1
-      },
-      "detail": "[solid-ocp] src/gate/utils/git_wrapper.nim has 6 case branches but 0 calls to registry functions [register, registerImpl]; consider using registry/dispatch pattern for OCP compliance"
-    }
-  ]
+  "state": "zero",
+  "created": "2026-12-24T01:17:35+09:00",
+  "total_violations": 0,
+  "unique_identities": 0,
+  "by_severity": {},
+  "violations": [],
+  "zero_proof": {
+    "source_file_count": 1322,
+    "compiler_version": "2.2.10",
+    "measured_at": "2026-12-24T01:17:35+09:00",
+    "measured_head_sha": "b2616782ee2ad900a1b1d9dc6a931462f7f47418"
+  }
 }
