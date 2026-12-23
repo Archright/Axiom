@@ -11,6 +11,7 @@
 
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
+import core/trusted/claim_authority
 {.push raises: [CatchableError].}
 
 import std/math
@@ -223,6 +224,9 @@ proc writeParallelCertificate(
     ci.kernelVerified, ci.smtlib2, ci.solverStatus, certLogLines,
     irHash = ci.irHash, vacuityProven = ci.vacuityProven,
     negativeTestResult = false,
+    verifiedClaim = ci.verifiedClaim,
+    semanticProfileId = (if ci.verifiedClaim.isSome:
+      ci.verifiedClaim.get().semanticProfileId else: ""),
     workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr):
       some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
     counterExample = ci.counterExample,

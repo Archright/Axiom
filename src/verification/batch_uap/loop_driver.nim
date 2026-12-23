@@ -1,5 +1,6 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
+import core/trusted/[assurance_profile, claim_authority]
 
 from core/types/asi_types import computeRelaxedThreshold
 import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
@@ -87,6 +88,10 @@ type
     evidence*: Option[CanonicalLeanEvidence] = none(CanonicalLeanEvidence)
     ## S4-S5 PROPOSITION_DISPROVED payload for a negative certificate.
     counterExample*: seq[string] = @[]
+    ## VS-1.3 claim-bound certificate binding: the IR-derived VerifiedClaim
+    ## (claim-v1) proven by this node's canonical evidence. None on legacy and
+    ## non-evidence terminals.
+    verifiedClaim*: Option[VerifiedClaim] = none(VerifiedClaim)
 
   ProvenOutput* {.requiresInit.} = object
     nodeId*: SorterNodeId
@@ -397,6 +402,22 @@ proc runLeanVerification(leanSource: string, kernelName: string): bool {.axiomEf
     return false
   result = true
 
+func attachableCertificateClaim(claim: Option[VerifiedClaim];
+    evidence: Option[CanonicalLeanEvidence]): Option[VerifiedClaim] {.raises: [].} =
+  ## VS-1.3 claim-bound certificate binding guard. Attach the derived
+  ## VerifiedClaim to the certificate only when the writer's S2 consistency
+  ## gate can be satisfied by this result's own evidence: a kernel-checked
+  ## clProved claim whose CanonicalLeanEvidence is present. Non-proved claims
+  ## and solver-only pipeline claims without canonical evidence are never
+  ## attached to a proven certificate; they stay unbound (legacy certificate).
+  if claim.isNone or evidence.isNone:
+    return none(VerifiedClaim)
+  let c = claim.get()
+  if c.outcome == clProved and c.assurance.kernelChecking and
+      c.claimId.len > 0 and c.specificationId.len > 0 and c.policyId.len > 0:
+    return claim
+  none(VerifiedClaim)
+
 proc stage2IrBaseTerminal(
     irResult: IrPipelineResult;
     nodeId: SorterNodeId;
@@ -431,7 +452,8 @@ proc stage2IrBaseTerminal(
         summary: default(FunctionVerificationSummary), verified: true,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
-        evidence: irResult.evidence)
+        evidence: irResult.evidence,
+        verifiedClaim: attachableCertificateClaim(irResult.verifiedClaim, irResult.evidence))
     if irResult.verification.reason == rkNoObligation:
       # Genuinely nothing to prove: no postcondition/property and no semantic
       # obligation. Distinct from "not encodable" (rkNotEncodable) — this is a
@@ -778,7 +800,8 @@ proc stage3Proof*(
                else:
                  none(ObligationGenerationResultKind)
   let reportResult = buildFinalNodeReport(nodeId, uapReq, uapOutput, ovKind, prev.evidence,
-    inductiveValid = prev.inductiveValid, counterExample = prev.counterExample)
+    inductiveValid = prev.inductiveValid, counterExample = prev.counterExample,
+    verifiedClaim = prev.verifiedClaim)
   var finalReport = reportResult.report
   finalReport.complexity = prev.complexity
 
@@ -1344,6 +1367,9 @@ proc persistProvenCertificate(
       irHash = irHash,
       leanProposition = proven.certInput.leanProposition,
       negativeTestResult = false,
+      verifiedClaim = proven.certInput.verifiedClaim,
+      semanticProfileId = (if proven.certInput.verifiedClaim.isSome:
+        proven.certInput.verifiedClaim.get().semanticProfileId else: ""),
       obligationVerdict = proven.certInput.obligationVerdict,
       evidence = proven.certInput.evidence,
       counterExample = proven.certInput.counterExample,
