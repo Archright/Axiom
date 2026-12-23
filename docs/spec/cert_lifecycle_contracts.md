@@ -1601,3 +1601,46 @@ identity recomputation accept the emitted certificate. Negative claim binding
 (claim-v1 emission for a disproved claim) and parallel claim binding are not
 part of this step; no verdict vocabulary, gate, authority, or claim rule
 changes.
+
+
+### 12.24 Negative claim-bound certificate emission on IR disproof
+
+The batch UAP loop now persists a claim-bound `certRed` certificate for a
+replay-agreed IR disproof of an adopted claim (ADR-0111). `stage2Budget`'s
+disproof terminal (`stage2IrDisproofTerminal` in `loop_driver.nim`) carries
+the solver input (`irResult.smtScript`) and `solverStatus=sat` (only when the
+pipeline verdict recorded `solverSat`) into the disproof payload, and attaches
+`irResult.verifiedClaim` only through the private pure guard
+`attachableNegativeCertificateClaim(claim, counterExample, modulePath,
+functionName)`: the claim must exist with outcome `clDisproved`, non-empty
+`claimId`, `specificationId`, and `policyId`; the witness payload must satisfy
+`propositionDisprovedPayloadProblem`; and its `witness.target` line must bind
+exactly `modulePath::functionName`. The certificate function identity is the
+node's carrier name when `irResult.carrierName` is present (wave-faced
+entries), otherwise the request function name, matching the witness target
+and the verifier's `negativeCertificateProblem` target gate. A witness-less
+or malformed-witness disproof, or a witness for another target, stays
+unbound: no certificate is minted and no persist failure is recorded.
+
+`persistNegativeCertificateCore` writes the certificate through
+`writeCertificateFromUapResult` with `verifiedClaim`, `semanticProfileId`,
+the obligation verdict kind, `counterExample`, and `irHash` computed as
+`sha256Hex(modulePath & functionName & sourceCode)` over the request source.
+The node verdict stays failed (`orchestrationProofFailed`, `UAP failed`); the
+certificate is recorded on the failed node report's `vaultPath` and the
+existing negative gate (`solverStatus=sat` plus a schema-valid witness) is
+satisfied, so `verifyCertificateClosure(requireJournal=false)` returns
+`ccsPass`. A refused write or writer refusal is recorded in
+`persistFailures`, never swallowed. The claim attached here is the
+pipeline-derived solver `clDisproved` claim; replay-authority claim
+derivation (`psReplayCounterexample`) remains follow-up work until the replay
+evidence record carries the observed/expected predicate fields.
+
+The parallel depth lane keeps worker threads I/O-free: the worker terminates
+the refuted node at the disproof terminal exactly as before, and after the
+workers join `runParallelDepthPhase` calls
+`attachParallelNegativeCertificates`, which re-applies the same claim/witness
+guard and writer on the main thread for each freshly failed disproof report
+whose `vaultPath` is still empty. Both lanes therefore bind the identical
+claim, witness, and certificate identity. No verdict vocabulary, gate,
+authority, or claim rule changes.

@@ -53,6 +53,8 @@ import verification/batch_uap/loop_driver
 import verification/batch_uap/stages
 import verification/cert_promotion
 import verification/cert_writer
+import verification/counterexample_replay
+import verification/batch_uap/loop_depth_scheduler
 import verification/cross_validation
 import verification/solver/fixedpoint_engine
 import verification/solver_adapter
@@ -684,3 +686,325 @@ suite "VS-1.3 claim-bound certificate binding":
     check budgeted.verifiedClaim.isNone
     let proven = stage3Proof(move(budgeted), getTempDir())
     check proven.certInput.verifiedClaim.isNone
+
+
+const
+  negCertModule = "src/neg_cert_fixture.nim"
+  negCertFunc = "negCertFn"
+  negCertSource = "func negCertFn(x: int): int = x"
+  negCertModuleB = "src/neg_cert_fixture_b.nim"
+  negCertExaminedB = "negCertExaminedB"
+  negCertCarrierB = "negCertCarrierB"
+  negCertSourceB = "func negCertExaminedB(x: int): int = x"
+
+proc negCertWitnessFor(modulePath, fnName, tag: string): seq[string] =
+  let moduleSha = sha256Hex("neg-module-" & tag)
+  let inputSha = sha256Hex("neg-inputs-pre-" & tag)
+  let footprintSha = sha256Hex("neg-footprint-pre-" & tag)
+  let commandDigest = sha256Hex("nim c -r neg_harness_" & tag & ".nim")
+  let outputDigest = sha256Hex("AXIOM_REPLAY_BEGIN\n" & tag & "\nAXIOM_REPLAY_END")
+  let envDigest = sha256Hex(join([
+    "nimVersion", "2.2.10",
+    "nimHash", "nim-hash",
+    "stdlibHash", "stdlib-hash",
+    "hostPlatform", "linux-x86_64",
+    "commandDigest", commandDigest
+  ], "\n"))
+  witnessEnvelopePayload(WitnessAdapterNim, "acme/subject", modulePath,
+    fnName, @["x"], @["3"], "none") &
+    inputLiteralsPayload(@["x"], @["3"]) &
+    @[
+      "propertyViolated=(>= result 4)",
+      "replay.verdict=rvAgree",
+      "replay.exitCode=0",
+      "replay.subjectGitRef=" & repeat('a', 40),
+      "replay.treeMerkle=" & repeat('b', 40),
+      "replay.moduleSha256=" & moduleSha,
+      "replay.moduleSha256AfterRun=" & moduleSha,
+      "replay.worktreeStable=true",
+      "replay.subjectInputsPre=" & inputSha,
+      "replay.subjectInputsPost=" & inputSha,
+      "replay.repoFootprintPre=" & footprintSha,
+      "replay.repoFootprintPost=" & footprintSha,
+      "replay.nimVersion=2.2.10",
+      "replay.nimHash=nim-hash",
+      "replay.stdlibHash=stdlib-hash",
+      "replay.hostPlatform=linux-x86_64",
+      "replay.commandDigest=" & commandDigest,
+      "replay.outputDigest=" & outputDigest,
+      "replay.envDigest=" & envDigest,
+      "replay.stubStatus=none",
+      "replay.assumptionStatus=none"
+    ]
+
+proc negCertFuncDef(fnName: string): IRFuncDef =
+  let x = irVar("x", irTypeBitVec64())
+  IRFuncDef(
+    name: fnName,
+    params: @[IRFuncParam(name: "x", ty: irTypeBitVec64())],
+    retType: irTypeBitVec64(),
+    body: x,
+    isRecursive: false,
+    preConditions: @[],
+    postConditions: @[irGe(x, irLit(0))])
+
+proc negCertDisprovedClaimFor(fnName: string): VerifiedClaim =
+  let fd = negCertFuncDef(fnName)
+  let bundle = captureEvidence(fd, soCanonicalDerived, "v1")
+  let ctx = ClaimContext(
+    subjectId: fd.name,
+    sourceIdentity: "",
+    specification: bundle.specificationArtifact,
+    semanticProfileId: SemanticProfileV1Hash,
+    obligationGenerated: true,
+    supported: true,
+    dependenciesSatisfied: true,
+    proofSignal: psCounterexample,
+    evidenceBundle: bundle,
+    policyId: "apV1")
+  deriveClaim(ctx, apV1)
+
+proc negCertDisproofIr(examinedFn, modulePath, carrierFn, tag: string): IrPipelineResult =
+  let identityFn = if carrierFn.len > 0: carrierFn else: examinedFn
+  let carrierOpt = if carrierFn.len > 0: some(carrierFn) else: none(string)
+  var verdict = deriveVerdict(vsDisproved, rkNone, tkCompleted, smBMC, pkZ3Bmc, psBounded)
+  verdict.solverStatus = solverSat
+  IrPipelineResult(
+    funcName: examinedFn,
+    carrierName: carrierOpt,
+    modulePath: modulePath,
+    irDigest: "ir-digest-neg-cert-" & tag,
+    smtScript: "(set-logic QF_BV)\n(check-sat)\n",
+    leanSource: "",
+    crossValidation: CrossValidationResult(consistent: false),
+    z3Sat: false,
+    success: true,
+    verification: verdict,
+    provenance: vpZ3Bmc,
+    backend: vbCanonicalChc,
+    actualBackend: vbCanonicalChc,
+    fallbackOccurred: false,
+    fallbackReason: "",
+    requestedBackend: vbCanonicalChc,
+    selectedBackend: vbCanonicalChc,
+    complexity: 1.0,
+    obligationVerdict: generatedObligationVerdict(1),
+    verifiedClaim: some(negCertDisprovedClaimFor(identityFn)),
+    counterExample: negCertWitnessFor(modulePath, identityFn, tag))
+
+proc negCertCachedFor(modulePath, fnName, source: string): CachedPayload =
+  let nodeIdStr = modulePath & "::" & fnName
+  CachedPayload(
+    nodeId: sorterNodeId(nodeIdStr),
+    nodeIdStr: nodeIdStr,
+    uapReq: UniversalPipelineRequest(
+      language: "nim",
+      modulePath: modulePath,
+      functionName: fnName,
+      sourceCode: source,
+      isKernel: true),
+    nodeTf: "fingerprint-neg-cert",
+    cacheHit: false,
+    blocked: false,
+    verified: false,
+    summary: default(FunctionVerificationSummary),
+    uapOutput: default(UniversalPipelineResult),
+    sieveProbability: 0.0,
+    nestingDepth: 0,
+    refactorTrigger: RefactorTask(),
+    hasRefactorTrigger: false,
+    preSieveDecision: psndProceed)
+
+proc negCertCleanup(dir: string) =
+  try:
+    removeDir(dir)
+  except CatchableError:
+    # axiom:best-effort(test temp directory cleanup; outcome already asserted)
+    discard
+
+suite "VS-1.4 negative claim-bound certificate emission":
+  test "a replay-agreed disproof binds a certRed claim-v1 certificate through both lanes":
+    let claimA = negCertDisprovedClaimFor(negCertFunc)
+    let claimB = negCertDisprovedClaimFor(negCertCarrierB)
+    check claimA.outcome == clDisproved
+    check claimB.outcome == clDisproved
+    let idA = negCertModule & "::" & negCertFunc
+    let idB = negCertModuleB & "::" & negCertExaminedB
+    let irA = negCertDisproofIr(negCertFunc, negCertModule, "", "a")
+    let irB = negCertDisproofIr(negCertExaminedB, negCertModuleB, negCertCarrierB, "b")
+    let witnessA = negCertWitnessFor(negCertModule, negCertFunc, "a")
+    check propositionDisprovedPayloadProblem(witnessA) == ""
+    check propositionDisprovedPayloadProblem(irB.counterExample) == ""
+
+    # Sequential terminal on the stage-2/stage-3 path: refuted, not verified,
+    # with the replay witness + clDisproved claim attached.
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[negCertFunc] = irA
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(idA), negCertSource, 100, 70)
+    var budgeted = stage2Budget(
+      negCertCachedFor(negCertModule, negCertFunc, negCertSource),
+      budget, matchingReq, irMap)
+    check not budgeted.verified
+    check budgeted.counterExample.len == witnessA.len
+    check budgeted.verifiedClaim.isSome
+    check budgeted.verifiedClaim.get().claimId == claimA.claimId
+    check budgeted.uapOutput.smtTrack.solverStatus == "sat"
+    check budgeted.uapOutput.translation.smt2.len > 0
+    let proven = stage3Proof(move(budgeted), getTempDir())
+    check not proven.verified
+
+    # Full batch runs on both lanes. Node A is the plain case; node B is
+    # wave-faced (examined name != carrier name) so its certificate identity
+    # and witness target must follow the carrier name.
+    let seqVault = getTempDir() / ("axiom_negcert_seq_" & $getCurrentProcessId())
+    let parVault = getTempDir() / ("axiom_negcert_par_" & $getCurrentProcessId())
+    let prevSkip = getEnv("AXIOM_SKIP_SOLVER_CHECK")
+    let prevWorkers = getEnv("AXIOM_PROVE_WORKERS")
+    for v in [seqVault, parVault]:
+      negCertCleanup(v)
+      createDir(v)
+      createDir(v / "src")
+      writeFile(v / negCertModule, negCertSource)
+      writeFile(v / negCertModuleB, negCertSourceB)
+    try:
+      putEnv("AXIOM_SKIP_SOLVER_CHECK", "1")
+      let state = initSorterState(@[
+        makeSorterNode(negCertModule, negCertFunc, sorterNodeId(idA), @[]),
+        makeSorterNode(negCertModuleB, negCertExaminedB, sorterNodeId(idB), @[])])
+      let reqs = @[
+        initOrchestrationProofRequest(
+          nodeId = sorterNodeId(idA), sourceCode = negCertSource,
+          stateValue = 100, inputDelta = 70),
+        initOrchestrationProofRequest(
+          nodeId = sorterNodeId(idB), sourceCode = negCertSourceB,
+          stateValue = 100, inputDelta = 70)]
+      putEnv("AXIOM_PROVE_WORKERS", "1")
+      parallelDepthBatchRuns = 0
+      let seqRep = runBatchUapOrchestration(state, reqs, seqVault,
+        preComputedIrResults = @[irA, irB])
+      check parallelDepthBatchRuns == 0
+      putEnv("AXIOM_PROVE_WORKERS", "2")
+      parallelDepthBatchRuns = 0
+      let parRep = runBatchUapOrchestration(state, reqs, parVault,
+        preComputedIrResults = @[irA, irB])
+      check parallelDepthBatchRuns == 1
+
+      var identities: array[2, seq[string]]
+      let expected = [
+        (idA, negCertModule, negCertFunc, negCertSource, claimA),
+        (idB, negCertModuleB, negCertCarrierB, negCertSourceB, claimB)]
+      for laneIdx, (rep, vault) in [(seqRep, seqVault), (parRep, parVault)]:
+        check rep.persistFailures.len == 0
+        check rep.uapResults.len == 0
+        check rep.orchestrationReport.nodeReports.len == 2
+        var seen = 0
+        for (nodeIdStr, modulePath, expectedFn, source, claim) in expected:
+          var nr: OrchestrationNodeReport
+          var found = false
+          for cand in rep.orchestrationReport.nodeReports:
+            if sorterNodeIdString(cand.nodeId) == nodeIdStr:
+              nr = cand
+              found = true
+              break
+          check found
+          check nr.status == orchestrationProofFailed
+          check nr.evidenceLogJson == "UAP failed"
+          check nr.vaultPath.len > 0
+          let expectedPath = vault / (sha256Hex(modulePath & expectedFn & source) & ".json")
+          check nr.vaultPath == expectedPath
+          check fileExists(expectedPath)
+          let cert = parseJson(readFile(expectedPath))
+          check cert["functionName"].getStr == expectedFn
+          check cert["modulePath"].getStr == modulePath
+          check cert["status"].getStr == "certRed"
+          check cert["reason"].getStr == "claim-derived"
+          check cert["claimBindingContract"].getStr == "claim-v1"
+          check cert["claimId"].getStr == claim.claimId
+          check cert["specificationId"].getStr == claim.specificationId
+          check cert["policyId"].getStr == claim.policyId
+          check cert["solverStatus"].getStr == "sat"
+          check cert["subjectCommit"].getStr == repeat('a', 40)
+          check cert["solverMeta"]["z3Executed"].getBool == true
+          check v3IdentityFromJson(cert) == cert["identityDigest"].getStr
+          check verifyCertificateAttestation(cert).ok
+          check not isPromotionAllowedStatus(cert["status"].getStr)
+          let closure = verifyCertificateClosure(expectedPath, vault, requireJournal = false)
+          check closure.status == ccsPass
+          identities[laneIdx].add(cert["identityDigest"].getStr)
+          seen += 1
+        check seen == 2
+      check identities[0] == identities[1]
+    finally:
+      if prevSkip.len == 0: delEnv("AXIOM_SKIP_SOLVER_CHECK")
+      else: putEnv("AXIOM_SKIP_SOLVER_CHECK", prevSkip)
+      if prevWorkers.len == 0: delEnv("AXIOM_PROVE_WORKERS")
+      else: putEnv("AXIOM_PROVE_WORKERS", prevWorkers)
+      negCertCleanup(seqVault)
+      negCertCleanup(parVault)
+
+  test "a disproof without an attachable witness stays unbound (no certificate, no persist failure)":
+    # A solver-derived clDisproved claim is present but no replay witness was
+    # agreed: the terminal still reports failed, yet no negative certificate
+    # may be minted and the persist failure list stays clean.
+    var noWitness = negCertDisproofIr(negCertFunc, negCertModule, "", "nw")
+    noWitness.counterExample = @[]
+    var irMap = initTable[string, IrPipelineResult]()
+    irMap[negCertFunc] = noWitness
+    var budget = initProofBudget()
+    let matchingReq = initOrchestrationProofRequest(
+      sorterNodeId(negCertModule & "::" & negCertFunc), negCertSource, 100, 70)
+    var budgeted = stage2Budget(
+      negCertCachedFor(negCertModule, negCertFunc, negCertSource),
+      budget, matchingReq, irMap)
+    check not budgeted.verified
+    check budgeted.verifiedClaim.isNone
+    check budgeted.counterExample.len == 0
+
+    # A schema-valid witness for a different target also fails the attach guard.
+    var wrongTarget = negCertDisproofIr(negCertFunc, negCertModule, "", "wt")
+    wrongTarget.counterExample = @[]
+    for line in negCertWitnessFor(negCertModule, negCertFunc, "wt"):
+      if line.startsWith("witness.target="):
+        wrongTarget.counterExample.add("witness.target=src/other.nim::other")
+      else:
+        wrongTarget.counterExample.add(line)
+    var irMap2 = initTable[string, IrPipelineResult]()
+    irMap2[negCertFunc] = wrongTarget
+    var budget2 = initProofBudget()
+    var budgeted2 = stage2Budget(
+      negCertCachedFor(negCertModule, negCertFunc, negCertSource),
+      budget2, matchingReq, irMap2)
+    check not budgeted2.verified
+    check budgeted2.verifiedClaim.isNone
+
+    let vault = getTempDir() / ("axiom_negcert_none_" & $getCurrentProcessId())
+    negCertCleanup(vault)
+    createDir(vault)
+    let prevSkip = getEnv("AXIOM_SKIP_SOLVER_CHECK")
+    let prevWorkers = getEnv("AXIOM_PROVE_WORKERS")
+    try:
+      putEnv("AXIOM_SKIP_SOLVER_CHECK", "1")
+      putEnv("AXIOM_PROVE_WORKERS", "1")
+      let state = initSorterState(@[
+        makeSorterNode(negCertModule, negCertFunc,
+          sorterNodeId(negCertModule & "::" & negCertFunc), @[])])
+      let reqs = @[initOrchestrationProofRequest(
+        nodeId = sorterNodeId(negCertModule & "::" & negCertFunc),
+        sourceCode = negCertSource, stateValue = 100, inputDelta = 70)]
+      let rep = runBatchUapOrchestration(state, reqs, vault,
+        preComputedIrResults = @[noWitness])
+      check rep.persistFailures.len == 0
+      check rep.orchestrationReport.nodeReports.len == 1
+      let nr = rep.orchestrationReport.nodeReports[0]
+      check nr.status == orchestrationProofFailed
+      check nr.vaultPath.len == 0
+      let certPath = vault / (sha256Hex(negCertModule & negCertFunc & negCertSource) & ".json")
+      check not fileExists(certPath)
+    finally:
+      if prevSkip.len == 0: delEnv("AXIOM_SKIP_SOLVER_CHECK")
+      else: putEnv("AXIOM_SKIP_SOLVER_CHECK", prevSkip)
+      if prevWorkers.len == 0: delEnv("AXIOM_PROVE_WORKERS")
+      else: putEnv("AXIOM_PROVE_WORKERS", prevWorkers)
+      negCertCleanup(vault)

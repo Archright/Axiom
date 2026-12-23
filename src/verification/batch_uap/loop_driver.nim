@@ -5,7 +5,7 @@ import core/trusted/[assurance_profile, claim_authority]
 from core/types/asi_types import computeRelaxedThreshold
 import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
 import std/[algorithm, json, math, monotimes, options, os, sets, strutils, tables]
-import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
+import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, counterexample_replay, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
 import infrastructure/[logging_facade, process_utils]
 import verification/batch_uap/certificate_hydration_runner
 import verification/batch_uap/instrumentation
@@ -418,6 +418,27 @@ func attachableCertificateClaim(claim: Option[VerifiedClaim];
     return claim
   none(VerifiedClaim)
 
+func attachableNegativeCertificateClaim(claim: Option[VerifiedClaim];
+    counterExample: seq[string]; modulePath, functionName: string): Option[VerifiedClaim] {.raises: [].} =
+  ## VS-1.4 negative claim-bound certificate guard. Attach the derived
+  ## VerifiedClaim to a refuted node's negative certificate only when the
+  ## replay-agreed PROPOSITION_DISPROVED witness is schema-valid and its
+  ## target binds exactly this certificate's modulePath::functionName (the
+  ## verifier's negativeCertificateProblem gate), and the claim carries the
+  ## claim-v1 identity fields with outcome clDisproved. Anything else stays
+  ## unbound: no certificate is emitted for an unverified disproof witness.
+  if claim.isNone or counterExample.len == 0:
+    return none(VerifiedClaim)
+  let c = claim.get()
+  if c.outcome != clDisproved or c.claimId.len == 0 or
+      c.specificationId.len == 0 or c.policyId.len == 0:
+    return none(VerifiedClaim)
+  if propositionDisprovedPayloadProblem(counterExample).len > 0:
+    return none(VerifiedClaim)
+  if ("witness.target=" & modulePath & "::" & functionName) notin counterExample:
+    return none(VerifiedClaim)
+  claim
+
 proc stage2IrBaseTerminal(
     irResult: IrPipelineResult;
     nodeId: SorterNodeId;
@@ -556,7 +577,8 @@ proc stage2IrDisproofTerminal(
 ): tuple[handled: bool; payload: BudgetedPayload] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
   result.handled = false
   if irResult.funcName.len > 0:
-    if irResult.verification.status == vsDisproved:
+    let isDisprovedStatus = irResult.verification.status == vsDisproved
+    if isDisprovedStatus:
       # P4-promoted disproof (cvConfirmed → vsDisproved, I3 binding) — the
       # claim is REFUTED: the same hard-failure terminal the solver-lane
       # branch below issues, reached through the C20 route where the verdict
@@ -568,16 +590,33 @@ proc stage2IrDisproofTerminal(
       # promotion produces vsDisproved (counterexample_validator.nim) — every
       # demotion (cvSpurious/cvUnresolved, incl. replay disagreement) stays
       # vsInconclusive and keeps the legacy fall-through.
+      #
+      # VS-1.4: a replay-confirmed witness + clDisproved claim binds a
+      # negative claim-v1 certificate (certRed). The certificate identity is
+      # the witness's own subject: the carrier name when the entry is
+      # wave-faced (funcDef.name != entry.name), else the node's function
+      # name. The solver input travels into solverMeta so the negative gate
+      # records a real z3 execution.
+      let negativeFunctionName =
+        if irResult.carrierName.isSome: irResult.carrierName.get()
+        else: uapReq.functionName
+      var disproofOutput = default(UniversalPipelineResult)
+      disproofOutput.translation.smt2 = irResult.smtScript
+      if irResult.verification.solverStatus == solverSat:
+        disproofOutput.smtTrack.solverStatus = "sat"
       result.handled = true
       result.payload = BudgetedPayload(
         nodeId: nodeId, nodeIdStr: nodeIdStr,
-        uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
+        uapReq: uapReq, uapOutput: disproofOutput,
         summary: default(FunctionVerificationSummary), verified: false,
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence),
-        counterExample: irResult.counterExample)
-    if irResult.provenance == vpZ3Bmc and not irResult.z3Sat:
+        counterExample: irResult.counterExample,
+        verifiedClaim: attachableNegativeCertificateClaim(
+          irResult.verifiedClaim, irResult.counterExample,
+          uapReq.modulePath, negativeFunctionName))
+    if not isDisprovedStatus and irResult.provenance == vpZ3Bmc and not irResult.z3Sat:
       # Z3 returned SAT (counterexample found) — hard failure, do not proceed to legacy UAP
       result.handled = true
       result.payload = BudgetedPayload(
@@ -587,7 +626,7 @@ proc stage2IrDisproofTerminal(
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
-    if irResult.obligationVerdict.kind == ogrGenerated and
+    if not isDisprovedStatus and irResult.obligationVerdict.kind == ogrGenerated and
         irResult.verification.solverStatus == solverSat:
       # A generated obligation set whose Z3 verdict is SAT is a deterministic
       # counterexample — a falsified declared contract — not an inconclusive.
@@ -603,7 +642,7 @@ proc stage2IrDisproofTerminal(
         timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: none(CanonicalLeanEvidence))
-    if irResult.z3Sat:
+    if not isDisprovedStatus and irResult.z3Sat:
       # IR pipeline confirmed Z3 unsat — run Lean verification
       let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
       var uapOutput = default(UniversalPipelineResult)
@@ -1468,6 +1507,122 @@ proc persistProvenCertificate(
         inc run.promoUnverifiableCount
         run.nodePromoStatus = orchestrationNotVerifiable
 
+proc persistNegativeCertificateCore(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    nodeIdStr, modulePath, functionName, sourceCode: string;
+    smtlib2, solverStatus: string;
+    obligationKind: Option[ObligationGenerationResultKind];
+    claimOpt: Option[VerifiedClaim];
+    counterExample: seq[string]
+): string =
+  ## VS-1.4 negative claim-v1 certificate emission. A replay-confirmed disproof
+  ## whose VerifiedClaim passes the attachableNegativeCertificateClaim guard is
+  ## persisted as a certRed claim-bound v3 certificate; the node verdict stays
+  ## failed. Returns the certificate path, or "" when no claim/witness is bound.
+  ## A refused write is recorded as a fail-closed persist failure (never
+  ## swallowed). Shared by the sequential disproof terminal and the parallel
+  ## post-merge pass so both lanes bind the identical claim/witness identity.
+  result = ""
+  let gated = attachableNegativeCertificateClaim(
+    claimOpt, counterExample, modulePath, functionName)
+  if gated.isNone:
+    return
+  let claim = gated.get()
+  let irHash = sha256Hex(modulePath & functionName & sourceCode)
+  var certLogLines: seq[string] = @[]
+  let wroteOk = writeCertificateFromUapResult(
+    cfg.vaultDir, modulePath, functionName, sourceCode,
+    false, smtlib2, solverStatus, certLogLines, false,
+    irHash = irHash, leanProposition = "",
+    verifiedClaim = some(claim),
+    semanticProfileId = claim.semanticProfileId,
+    obligationVerdict = obligationKind,
+    counterExample = counterExample,
+    onWritten = cfg.onWritten,
+    workUnitIdentity = (if cfg.workUnitIdentities.hasKey(nodeIdStr):
+      some(cfg.workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)))
+  if wroteOk:
+    result = cfg.vaultDir / (irHash & ".json")
+    logInfo("loop_driver", "DISPROVED: " & nodeIdStr & " \u{2014} negative certificate " &
+      result & " (certRed, claim-v1, claimId=" & claim.claimId & ")")
+  else:
+    run.persistFailures.add(nodeIdStr & ": negative certificate write failed for " &
+      cfg.vaultDir / (irHash & ".json"))
+    logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
+      " \u{2014} negative certificate write failed" &
+      (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
+
+proc persistNegativeCertificate(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    nodeIdStr: string;
+    budgeted: BudgetedPayload;
+    stage1: SequencedStage1Result
+): string =
+  result = ""
+  if budgeted.verifiedClaim.isNone or budgeted.counterExample.len == 0:
+    return
+  let functionName =
+    if stage1.attemptIR.carrierName.isSome: stage1.attemptIR.carrierName.get()
+    else: budgeted.uapReq.functionName
+  let obligationKind =
+    if budgeted.obligationVerdict.isSome:
+      some(budgeted.obligationVerdict.get().kind)
+    else: none(ObligationGenerationResultKind)
+  result = persistNegativeCertificateCore(
+    run, cfg, nodeIdStr, budgeted.uapReq.modulePath, functionName,
+    stage1.matchingReq.sourceCode,
+    budgeted.uapOutput.translation.smt2,
+    budgeted.uapOutput.smtTrack.solverStatus,
+    obligationKind, budgeted.verifiedClaim, budgeted.counterExample)
+
+proc attachParallelNegativeCertificates(
+    run: var BatchRunState;
+    cfg: BatchRunConfig;
+    requests: seq[OrchestrationProofRequest];
+    depthItems: seq[SorterWorkItem]
+) =
+  ## Parallel-lane parity for the negative claim-v1 certificate. The threaded
+  ## worker terminates an IR-refuted node at the disproof terminal without
+  ## touching I/O; after the workers join, the main thread binds the SAME
+  ## replay-agreed witness + clDisproved claim the sequential terminal binds
+  ## and writes the certRed certificate here (single-threaded vault I/O).
+  let requestMap = buildRequestMap(requests)
+  for item in depthItems:
+    let nodeIdStr = sorterNodeIdString(item.nodeId)
+    let ir = scopedIrResultForNode(run.irResultMap, nodeIdStr)
+    if ir.funcName.len == 0 or ir.verification.status != vsDisproved:
+      continue
+    if ir.counterExample.len == 0:
+      continue
+    let (matchingReq, found) = findMatchingRequest(item.nodeId, requestMap)
+    if not found:
+      continue
+    let parts = parseNodeIdParts(nodeIdStr)
+    let functionName =
+      if ir.carrierName.isSome: ir.carrierName.get()
+      else: parts.functionName
+    let solverStatus =
+      if ir.verification.solverStatus == solverSat: "sat" else: ""
+    var reportIdx = -1
+    for i in 0 ..< run.report.nodeReports.len:
+      if sorterNodeIdString(run.report.nodeReports[i].nodeId) == nodeIdStr:
+        reportIdx = i
+        break
+    if reportIdx < 0:
+      continue
+    if run.report.nodeReports[reportIdx].status != orchestrationProofFailed:
+      continue
+    if run.report.nodeReports[reportIdx].vaultPath.len > 0:
+      continue
+    let certPath = persistNegativeCertificateCore(
+      run, cfg, nodeIdStr, parts.modulePath.normalizedPath(), functionName,
+      matchingReq.sourceCode, ir.smtScript, solverStatus,
+      some(ir.obligationVerdict.kind), ir.verifiedClaim, ir.counterExample)
+    if certPath.len > 0:
+      run.report.nodeReports[reportIdx].vaultPath = certPath
+
 proc runSequentialProofStages(
     run: var BatchRunState;
     cfg: BatchRunConfig;
@@ -1521,7 +1676,11 @@ proc runSequentialProofStages(
       else:
         "UAP failed",
       status = ssFailed)
-    run.report.nodeReports.add(OrchestrationNodeReport(
+    let negativeCertPath =
+      if status == orchestrationProofFailed:
+        persistNegativeCertificate(run, cfg, nodeIdStr, budgeted, stage1)
+      else: ""
+    var failedReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
       status: status,
       evidenceLogJson: if status == orchestrationSkippedByTheory:
@@ -1532,7 +1691,10 @@ proc runSequentialProofStages(
           "UAP failed",
       assuranceTier: "unknown",
       tierResolution: "unavailable"
-    ))
+    )
+    if negativeCertPath.len > 0:
+      failedReport.vaultPath = negativeCertPath
+    run.report.nodeReports.add(failedReport)
     logError("loop_driver", "  [" & $run.report.nodeReports.len &
       "/" & $cfg.totalRequests & "] " & nodeIdStr &
       (if status == orchestrationSkippedByTheory:
@@ -1659,6 +1821,8 @@ proc runParallelDepthPhase(
         run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, obligationAttemptCounts, requests, cfg.vaultDir, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten)
     except CatchableError as e:
       raise (ref CatchableError)(msg: e.msg)
+    if parallelResult:
+      attachParallelNegativeCertificates(run, cfg, requests, depthItems)
     depthFailed = not parallelResult
   let parallelElapsedMs = float(getMonoTime().ticks - parallelStartMs) / 1_000_000
   run.timingLog.recordEntry("depth-" & $depth & "-parallel", parallelElapsedMs)
