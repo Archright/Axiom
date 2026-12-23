@@ -90,7 +90,9 @@ import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/results
 import core/release/version_derive
+import core/trusted/assurance_profile  # clDisproved - the negative claim outcome
 import core/trusted/axiom_ir
+import core/trusted/claim_authority  # VerifiedClaim - the claim-bound certificate projection
 import core/trusted/ir_to_smt  # irToSmtScript — the SMT counterexample queries
 import core/trusted/rust_canonical
 import core/types/obligation_evidence  # parseModelBindings — the Z3 (get-model) parse
@@ -758,6 +760,14 @@ type RustIssuanceRecord* = object
   confirmedPayload*: seq[string]
     ## the PROPOSITION_DISPROVED payload lines of the confirmed disproof ("" seq when
     ## unconfirmed); consumed by the lane's "failed" classification only.
+  disproofCertPath*: string
+    ## path of the claim-bound negative (certRed, claim-v1) certificate
+    ## persisted through the existing writer for a replay-confirmed disproof
+    ## ("" when no disproof certificate was written).
+  disproofCertProblem*: string
+    ## writer refusal detail when a confirmed disproof could not be persisted
+    ## ("" when not attempted or written); observability only -- the block
+    ## classification and blockReason are unchanged.
 
 proc rustLaneExecutionContractDigest*(leanSourceHash: string;
                                       extractionEvidenceDigest: string = ""): string {.
@@ -906,11 +916,13 @@ proc bindRustSubjectProvenance(
 proc confirmRustKernelCounterexample(
     canonical: RustCanonical; specPost: IRExpr;
     subjectRoot, modulePath: string; kernelError: string; timeoutMs: int):
-    tuple[confirmed: bool; payload: seq[string]; blockReason: string] {.
+    tuple[confirmed: bool; payload: seq[string]; script: string;
+          blockReason: string] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   result.confirmed = false
   result.payload = @[]
+  result.script = ""
   if subjectRoot.len > 0:
     block confirmStep:
       let body = inlineLets(rustCanonicalToIr(canonical).body)
@@ -933,6 +945,7 @@ proc confirmRustKernelCounterexample(
       if replay.agreed:
         result.confirmed = true
         result.payload = replay.payload
+        result.script = script
       else:
         # Observability ONLY - classification, exit and the state machine
         # are unchanged (the fail-closed cvUnresolved fold is exactly the
@@ -948,6 +961,128 @@ proc confirmRustKernelCounterexample(
       "CONFIRMED: " & result.payload.join(", ")
   else:
     result.blockReason = kernelError
+
+func disproofWitnessTargetParts(counterExample: seq[string];
+    fallbackModule, fallbackSymbol: string):
+    tuple[modulePath, functionName: string] {.raises: [].} =
+  ## Certificate target identity for a negative certificate: the witness
+  ## target `<module>::<symbol>` is the observed claim target and MUST equal
+  ## certificate modulePath::functionName (negativeCertificateProblem). Mirror
+  ## of batch_uap/stages.witnessTargetParts, kept private here so the pipeline
+  ## does not pull the batch_uap transitive closure.
+  const prefix = "witness.target="
+  for line in counterExample:
+    if line.startsWith(prefix):
+      let target = line[prefix.len .. ^1]
+      let sep = target.find("::")
+      if sep > 0 and sep + 2 < target.len:
+        return (target[0 ..< sep], target[sep + 2 .. ^1])
+  (fallbackModule, fallbackSymbol)
+
+proc writeRustDisproofCertificate(
+    certDir, sourceRoot, modulePath, functionName, sourceCode, smtlib2: string;
+    verifiedClaim: Option[VerifiedClaim];
+    counterExample: seq[string];
+    cargoFeatures: Option[seq[string]];
+    axiomVersion: string;
+    logLines: var seq[string]):
+    tuple[wroteOk: bool; modulePath: string; functionName: string;
+          irHash: string] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Persist the claim-bound negative (certRed) certificate for a
+  ## replay-confirmed Rust disproof through the existing v3 writer (#1174
+  ## replay/disproof claim binding). Mirror of
+  ## batch_uap/stages.writeDisprovedCertificate: the witness target selects the
+  ## certificate module/symbol so negativeCertificateProblem binds, and the
+  ## subject module content (when readable from sourceRoot) supplies the
+  ## currentness sourceHash. No verdict, promotion, or exit change -- callers
+  ## own reporting.
+  result = (false, modulePath, functionName, "")
+  if counterExample.len == 0 or verifiedClaim.isNone:
+    return
+  let claim = verifiedClaim.get()
+  if claim.outcome != clDisproved:
+    return
+  let target = disproofWitnessTargetParts(counterExample, modulePath,
+                                          functionName)
+  let certModule = if target.modulePath.len > 0: target.modulePath
+                   else: modulePath
+  let certSymbol = if target.functionName.len > 0: target.functionName
+                   else: functionName
+  result.modulePath = certModule
+  result.functionName = certSymbol
+  var source = sourceCode
+  if sourceRoot.len > 0 and certModule.len > 0:
+    try:
+      let diskPath = joinPath(sourceRoot, certModule)
+      if fileExists(diskPath):
+        source = readFile(diskPath)
+    except CatchableError:
+      # axiom:best-effort(source read is optional; falls back to carried sourceCode and write gate revalidates)
+      discard
+  let irHash = sha256Hex(certModule & certSymbol & source)
+  result.irHash = irHash
+  result.wroteOk = writeCertificateFromUapResult(
+    certDir = certDir,
+    modulePath = certModule,
+    functionName = certSymbol,
+    sourceCode = source,
+    leanKernelVerified = false,
+    smtlib2 = smtlib2,
+    solverStatus = "sat",
+    logLines = logLines,
+    vacuityProven = false,
+    irHash = irHash,
+    leanProposition = "",
+    negativeTestResult = false,
+    verifiedClaim = verifiedClaim,
+    semanticProfileId = claim.semanticProfileId,
+    axiomVersion = axiomVersion,
+    cargoFeatures = cargoFeatures,
+    counterExample = counterExample)
+
+proc recordConfirmedRustDisproof(rec: var RustIssuanceRecord;
+    canonical: RustCanonical; specPost: IRExpr;
+    certDir, subjectRoot, modulePath, funcName, sourceCode: string;
+    payload: seq[string]; smtlib2: string;
+    cargoFeatures: Option[seq[string]]; axiomVersion: string) {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## #1174 replay/disproof claim binding: derive the clDisproved claim through
+  ## the single claim authority (same specification artifact as
+  ## rustKernelClaim, proof signal psCounterexample) and persist the
+  ## claim-bound negative certificate through the existing writer. The block
+  ## classification stays "kernel" -- confirmation refines the evidence, never
+  ## the honest-failure protocol.
+  rec.counterexampleConfirmed = true
+  rec.confirmedPayload = payload
+  let disproofClaim = rustDisproofClaim(canonical, specPost)
+  if disproofClaim.isNone:
+    rec.disproofCertProblem = "rustDisproofClaim returned none"
+    return
+  var disproofLog: seq[string] = @[]
+  let wrote = writeRustDisproofCertificate(
+    certDir = certDir,
+    sourceRoot = subjectRoot,
+    modulePath = modulePath,
+    functionName = funcName,
+    sourceCode = sourceCode,
+    smtlib2 = smtlib2,
+    verifiedClaim = disproofClaim,
+    counterExample = payload,
+    cargoFeatures = cargoFeatures,
+    axiomVersion = axiomVersion,
+    logLines = disproofLog)
+  if wrote.wroteOk:
+    rec.disproofCertPath = joinPath(certDir, wrote.irHash & ".json")
+    return
+  var detail = ""
+  for line in disproofLog:
+    detail = line
+  if detail.len == 0:
+    detail = "disproof certificate writer refused without a log line"
+  rec.disproofCertProblem = detail
 
 proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           certDir: string; modulePath: string;
@@ -1024,8 +1159,9 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     let conf = confirmRustKernelCounterexample(outcome.producer.canonical,
       specPost, subjectRoot, modulePath, kernelResult.error, timeoutMs)
     if conf.confirmed:
-      result.counterexampleConfirmed = true
-      result.confirmedPayload = conf.payload
+      recordConfirmedRustDisproof(result, outcome.producer.canonical, specPost,
+        certDir, subjectRoot, modulePath, funcName, sourceCode,
+        conf.payload, conf.script, cargoFeatures, axiomVersion)
     blockHere("kernel", conf.blockReason)
   let receipt = kernelResult.get()
 

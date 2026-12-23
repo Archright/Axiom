@@ -1762,3 +1762,48 @@ must succeed before the certificate is written.
 `rustCanonicalToIrFuncDef` became a `func` so the claim derivation stays
 compiler-proven pure. No new certificate field, wire digest, gate, verdict,
 or authority is added.
+
+### 12.28 Rust lane replay-confirmed disproof claim binding
+
+`src/verification/rust_obligation_render.nim` adds
+`rustDisproofClaim(canonical, specPost)` (ADR-0117), the negative counterpart
+of `rustKernelClaim`. It shares the claim construction through a private
+helper: the specification artifact is captured from the same precondition set
+and postcondition as the kernel claim (so both claims over one obligation
+share one `specificationId`), and the proof signal is `psCounterexample`,
+which derives `clDisproved` with `assurance.solverEvidence=true`,
+`kernelChecking=false`, and `replayability=false`. The function returns none
+when the shared derivation fails or the derived outcome is not `clDisproved`,
+so no non-disproved claim can reach the negative certificate writer.
+
+`confirmRustKernelCounterexample` in
+`src/verification/rust_rust_pipeline.nim` now also returns the SMT script
+that produced the SAT model. When the kernel decline is replay-confirmed,
+`rustSubjectIssuance` derives the disproof claim and calls the private
+`writeRustDisproofCertificate` helper before the existing kernel block. The
+helper mirrors `batch_uap/stages.writeDisprovedCertificate`: the witness
+target line selects the certificate module and symbol so
+`negativeCertificateProblem` target binding holds, the subject source is
+read from the subject root when present (otherwise the carried source is
+used), `irHash` is `sha256(module & symbol & source)`, and
+`writeCertificateFromUapResult` is called with `solverStatus="sat"`, the
+confirmed SMT script, the disproof claim, and the confirmed witness payload.
+The emitted certificate carries `status=certRed`, `reason=claim-derived`,
+`claimBindingContract=claim-v1`, `claimId`, `specificationId`, `policyId`,
+`subjectCommit` equal to the witness `replay.subjectGitRef`, and the
+confirmed `counterExample` payload; it passes journal-free closure
+verification when the source root contains the witness module file.
+
+`RustIssuanceRecord` gains additive `disproofCertPath` and
+`disproofCertProblem` fields. A written certificate sets
+`disproofCertPath`; a writer refusal records the refusal text in
+`disproofCertProblem`. The existing blocking stage `kernel`, the confirmed
+block reason, the lane status `failed`, and the exit contract are unchanged,
+and no manifest row is added for the negative certificate. The Rust lane
+report entry for a non-issued target carries `disproofCertPath` when present
+(and `disproofCertProblem` on writer refusal), and the lane log records a
+`DISPROVED certificate persisted` line.
+
+No new certificate field, wire digest, gate, verdict, or authority is added;
+the negative certificate is projected through the existing writer and closure
+verifier.

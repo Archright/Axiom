@@ -1654,6 +1654,10 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
   entry["blockStage"] = %rec.blockStage
   if st.batchMode and rec.irHash.len > 0:
     entry["irHash"] = %rec.irHash
+  if rec.disproofCertPath.len > 0:
+    entry["disproofCertPath"] = %rec.disproofCertPath
+  if rec.disproofCertProblem.len > 0:
+    entry["disproofCertProblem"] = %rec.disproofCertProblem
   st.entries.add(entry)
   if status == "failed":
     inc st.failed
@@ -1663,6 +1667,9 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     inc st.unknownCount
   st.log.add("[AXIOM][rust-lane] " & name & " → " & status &
           " (stage=" & rec.blockStage & "): " & reason)
+  if rec.disproofCertPath.len > 0:
+    st.log.add("[AXIOM][rust-lane] DISPROVED certificate persisted: " &
+      name & " -> " & rec.disproofCertPath)
 
 proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
     st: var RustLaneRunState; candidates: seq[string]; idx: int; name: string) {.
