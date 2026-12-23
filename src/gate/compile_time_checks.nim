@@ -335,14 +335,13 @@ proc main() {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect]
   let checkName = getEnv("AXIOM_CHECK", "all")
   var result: CheckResult
 
-  case checkName
-  of "import-encapsulation":
+  if checkName == "import-encapsulation":
     result = checkImportEncapsulation()
-  of "srp":
+  elif checkName == "srp":
     result = checkSrpImportPrefix()
-  of "golden-data":
+  elif checkName == "golden-data":
     result = checkGoldenDataIntegrity()
-  of "guard-the-guard":
+  elif checkName == "guard-the-guard":
     result = checkGuardTheGuard()
   else:
     result = runAllChecks()

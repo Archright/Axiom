@@ -120,8 +120,4 @@ proc loadPolicy*(): GatePolicy =
   let root = findRepoRoot()
   result = loadPolicyFromJson(root)
 
-when isMainModule:
-  ## Excluded from aggregated nim check to avoid UnusedImport warnings.
-  let p {.used.} = loadPolicy()
-
 {.pop.}

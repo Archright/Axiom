@@ -42,12 +42,16 @@ type
 
 proc classifyPosixError*(errno: cint): PosixErrorCode {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Map posix errno to deterministic error code for telemetry.
-  case errno
-  of EAGAIN: pecEagain
-  of EPIPE: pecEpipe
-  of EINTR: pecEintr
-  of EBADF: pecEbadf
-  else: pecUnknown
+  if errno == EAGAIN:
+    pecEagain
+  elif errno == EPIPE:
+    pecEpipe
+  elif errno == EINTR:
+    pecEintr
+  elif errno == EBADF:
+    pecEbadf
+  else:
+    pecUnknown
 
 func spawnManaged*(cmd: string; workingDir: string;
  gateIdx: int = 0; allocatedTokens: int = 0): ManagedProcess =

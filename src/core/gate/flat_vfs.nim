@@ -4,9 +4,11 @@ axiomLayer "domain"
 
 import core/crypto/hash_kernel
 import core/gate/file_hash_cache
+from core/gate/merkle_vfs import VfsHandle
 import std/algorithm
 import std/strutils
 import std/tables
+export VfsHandle
 type
   FlatVfsEntry* = object
     ## Single file entry in the flat VFS.
@@ -20,10 +22,6 @@ type
     ## Flat sorted-seq VFS. Entries sorted by pathHash for binary search.
     entries*: seq[FlatVfsEntry]
     projectRoot*: string
-
-  VfsHandle* = distinct pointer
-    ## Opaque handle — ARC-invisible, zero-cost.
-    ## Substrate-agnostic: works for sorted seq, HAMT, or any future structure.
 
   VfsCursor* = object
     ## Read-only cursor for iteration. Prevents accidental mutation.

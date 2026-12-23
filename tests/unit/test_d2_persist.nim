@@ -187,5 +187,4 @@ proc main() =
     echo "  Judgment CAS: evidence staged (" & subjectName(jsD2Persist) & ")"
   echo "=== D2 Persistence Complete (GENUINE KERNEL CERTIFICATE) ==="
 
-when isMainModule:
-  main()
+main()
