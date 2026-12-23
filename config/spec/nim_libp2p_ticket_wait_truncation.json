@@ -1,0 +1,79 @@
+{
+  "specId": "SPEC-LIBP2P-TICKET-WAIT",
+  "specOrigin": "soExplicit",
+  "ruleId": "external:libp2p/kademlia/ticket-wait-signing-law",
+  "ruleVersion": "1.0.0",
+  "contract": "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  "claimOwnership": {
+    "owner": "axiom-defined-rule",
+    "contract": "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+    "adoptionRef": "session-level adoption record (2026-12-22): owner authorized the Axiom resolution session to author and adopt the ticket-wait truncation proposition over the READ-ONLY subject Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+    "provenance": "The proposition was authored by the Axiom ticket-lane session (2026-12-23) under the owner's session-level authorization (2026-12-22) to resolve the open Axiom issues. The adopted law (the signing input for a ticket's wait duration must distinguish semantic wait values) and the constructed defect model (the 32-bit truncation of the wait seconds) were derived by reading the subject blob directly; no human authored the clause text. The AUTHORITY to verify against the proposition is the explicit adoption act recorded in adoptionRef and the committed overlay; authorship confers NO authority."
+  },
+  "description": "Out-of-tree explicit spec for the tWaitFor 32-bit truncation defect of nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227 (libp2p/protocols/kademlia/protobuf.nim:186: toBytesBE(ticket.tWaitFor.get(ZeroDuration).seconds.uint32)). The signing input for a ticket's wait duration must distinguish semantic wait values: ticketWait(w) == w over the pinned post-wrap domain 4294967296 <= w <= 4294967297. Two CONSTRUCTED-IR carriers over ONE domain variable w: ticketWaitSigningTruncated (defect lane, model w - 4294967296 -- the 32-bit truncation restricted to the single wrap window, adopted law w; SAT over the domain) and ticketWaitSigningControl (control, model w, law w; UNSAT -- solver-level injection guard). The adopted LAW is DATA, not engine prose: canonicalSpecIR names one law symbol per carrier and states its body. A confirmed counterexample would be replayed against the ORIGINAL toBytes through the stamped harness observing whether ticket bytes for wait w and wait 0 collide -- the observation, not the model, decides. The subject tree is READ-ONLY (Zero-Footprint).",
+  "subject": {
+    "repository": "Archright/nim-libp2p (local READ-ONLY clone /home/wintr/nim-libp2p-583f @ 583f2c2e0bb005a82af40eed73d1dbb6ea798227)",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+    "module": "libp2p/protocols/kademlia/protobuf.nim",
+    "symbols": ["toBytes"],
+    "sourceLines": "177-187",
+    "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+  },
+  "canonicalSpecIR": [
+    "4294967296 <= w",
+    "w <= 4294967297",
+    "ticketWaitLaw(w) == w",
+    "ticketWaitSigningTruncated(w) == (w - 4294967296)",
+    "ticketWaitLawControl(w) == w",
+    "ticketWaitSigningControl(w) == w"
+  ],
+  "carriers": [
+    {
+      "name": "ticketWaitSigningTruncated",
+      "kind": "defect",
+      "groundingSymbol": "toBytes",
+      "groundingLines": "177-187",
+      "grounding": "protobuf.nim:186 -- the wait seconds are written through toBytesBE(...seconds.uint32): the signing input carries the wait duration truncated to 32 bits. The constructed model w - 4294967296 is that truncation restricted to the single wrap window (w = 2^32 + r maps to r); constructed IR, not an extraction"
+    },
+    {
+      "name": "ticketWaitSigningControl",
+      "kind": "control",
+      "groundingSymbol": "toBytes",
+      "groundingLines": "177-187",
+      "grounding": "the adopted law side restated as the control model: the signing input identifies the semantic wait value (w == w over the domain). Injection guard only; the subject is never executed for it"
+    }
+  ],
+  "semanticCaveats": [
+    "toBytes is a proc whose carrier is CONSTRUCTED IR -- the solver verifies the ADOPTED MODEL; the subject connection is the stamped replay harness, which imports libp2p/protocols/kademlia/protobuf and calls the original toBytes",
+    "the adopted law is stated as DATA in canonicalSpecIR (ticketWaitLaw = w, ticketWaitLawControl = w) -- the engine parses the named definitions and hardcodes no law content",
+    "the defect carrier model w - 4294967296 is the 32-bit truncation restricted to the single wrap window; it is expressible in the closed arithmetic body grammar (no bitwise-and/mod lowering), and the domain 4294967296 <= w <= 4294967297 binds exactly that window",
+    "the domain is bound to the replay fixture: the harness compares the signing bytes of a ticket with wait w against a ticket with wait 0 and echoes the truncated wait field when the bytes collide (the defect) or w when they differ (the fixed behavior)",
+    "the replay harness compile against the full nim-libp2p checkout depends on the subject checkout's dependency stack (chronos, chronicles, protobuf_serialization, stew, ...); only a synthetic subject module with the same truncation shape is compiled and observed in unit tests",
+    "the replay observation (when it fires) is the integer waited value echoed between the AXIOM_REPLAY_BEGIN/AXIOM_REPLAY_END markers",
+    "subject pins use the module file's content sha256; git object IDs (a SHA-1 repo) are a different hash kind and are recorded separately in the run evidence"
+  ],
+  "nonClaims": [
+    "NOT a claim about wait values outside the pinned domain 4294967296 <= w <= 4294967297",
+    "NOT a claim about the subject's runtime behavior beyond the toBytes observation -- the control is a solver-level injection guard",
+    "NOT a claim that the pipeline extracted or verified the original toBytes body -- the model is constructed IR; the subject connection is the stamped replay harness observation only",
+    "NOT a claim that the full nim-libp2p tree compiled the replay harness in this unit run -- the real-tree compile depends on the subject checkout's dependencies and was not executed here",
+    "NOT a general theorem about Ticket signing, libp2p service discovery, or nim-libp2p as a whole",
+    "NOT a claim that nim-libp2p was modified or annotated in-tree by the verification (Zero-Footprint)",
+    "NOT a formal PROVED verdict in the engine's verdict vocabulary -- the committed claim is the defect carrier's SAT differential (defect SAT, control UNSAT) over the pinned carriers"
+  ],
+  "capability": "ticket-wait",
+  "presencePolicy": "optional",
+  "precedence": 80,
+  "constructedIrTargets": {
+    "symbols": ["ticketWaitSigningTruncated", "ticketWaitSigningControl"],
+    "allowBare": true
+  },
+  "replay": {
+    "templateId": "ticket-wait-v1",
+    "importModule": "libp2p/protocols/kademlia/protobuf",
+    "observation": {
+      "kind": "single-call-int",
+      "slots": ["<module>", "<lit>"]
+    }
+  }
+}

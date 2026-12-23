@@ -1898,3 +1898,24 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A35 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A34 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1480 merge_group `ROT_ALLOWLIST` verdict (run `51136464185`, one path blocked). This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Amendment A36 (2026-12-23)
+
+**Scope**: finite amendment of A2 (i) for the ticket wait-truncation lane slice (#1163 finding F-9b4fa2ba; #1172/#1174). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure members `src/cli/axiom_engine.nim` (constructed-IR ticket-wait lane, adapter, replay template registration) and `src/cli/external_subject_registry.nim` (ticket-wait capability tag and replay import derivation). Already allowed: those closure members, the closure pin and closure document, `docs/adr/**` (`RotationAdrGlob`), the A6 generated type registry, `tests/unit/test_lane_dispatch_equipped.nim`, `tests/unit/test_cert_writer_v3.nim`, `tests/unit/test_counterexample_validator.nim`, and `tests/cli/test_merge_cli.nim` (A2 companions). The paths below are the exact remaining companions.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `config/spec/nim_libp2p_ticket_wait_truncation.json`
+   - `docs/spec/nim_libp2p_ticket_wait_truncation_contract.md`
+   - `tests/unit/test_external_subject_registry.nim`
+
+2. **Scope bound**: this authorizes these exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A36 suite in `tests/cli/test_merge_cli.nim` exercises the measured ticket-lane delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A36 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A35 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-23. Basis: the owner's session-level authorization on 2026-12-22 to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

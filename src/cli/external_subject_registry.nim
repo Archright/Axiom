@@ -145,6 +145,7 @@ type
     capTermSplice      = "term-splice"
     capBetaComposition = "beta-composition"
     capJrpcErrclass    = "jrpc-errclass"
+    capTicketWait      = "ticket-wait"
 
   PresencePolicy* = enum
     ppMandatory = "mandatory"
@@ -243,6 +244,30 @@ const replayTemplateErrorsClassV1* = "import " & ReplayModulePlaceholder & "\n" 
   ## evaluated on (parseConcreteLiteral handles int, no marker-grammar
   ## extension).
 
+const replayTemplateTicketWaitV1* = "import " & ReplayModulePlaceholder & "\n" &
+  "import chronos, results\n" &
+  "let axWait = " & ReplayValuePlaceholder & "\n" &
+  "let axResidue = axWait - 4294967296'i64\n" &
+  "let axTicketWait = Ticket(advertisement: Opt.some(@[byte 1, 2, 3]), tInit: Opt.some(1'i64), tMod: Opt.some(2'i64), tWaitFor: Opt.some(axWait.seconds))\n" &
+  "let axTicketResidue = Ticket(advertisement: Opt.some(@[byte 1, 2, 3]), tInit: Opt.some(1'i64), tMod: Opt.some(2'i64), tWaitFor: Opt.some(axResidue.seconds))\n" &
+  "var axObserved = axWait\n" &
+  "if toBytes(axTicketWait) == toBytes(axTicketResidue):\n" &
+  "  axObserved = axResidue\n" &
+  "echo \"" & ReplayBeginMarker & "\"\n" &
+  "echo $axObserved\n" &
+  "echo \"" & ReplayEndMarker & "\"\n"
+  ## single-call-int (ticket-wait): builds two Ticket values with identical
+  ## advertisement/tInit/tMod whose tWaitFor is the solver's wait w and its
+  ## 32-bit residue w - 2^32, calls the subject's original toBytes on both,
+  ## and echoes the observed wait signal: when the signing bytes COLLIDE
+  ## (the truncation defect the model claims) it echoes the residue, else w
+  ## (the signing input distinguished the semantic wait value). The replay
+  ## postcondition `result == w` (the spliced claim's law side, d2-agent
+  ## replay-post convention) is evaluated concretely on that observation: an
+  ## echoed residue violates it (rvAgree -- the defect is reproduced), an
+  ## echoed w satisfies it (rvDisagree -- the subject does not truncate). The
+  ## observation, not the model, decides.
+
 proc replayTemplate*(templateId: string): Result[string, string] {.
     raises: [], axiomDecision.} =
   ## The closed template registry. Unknown id → explicit UNKNOWN error —
@@ -252,6 +277,7 @@ proc replayTemplate*(templateId: string): Result[string, string] {.
   elif templateId == "bv-slice-len-v1": ok(replayTemplateBvSliceLenV1)
   elif templateId == "single-call-bool-v1": ok(replayTemplateSingleCallBoolV1)
   elif templateId == "errors-class-v1": ok(replayTemplateErrorsClassV1)
+  elif templateId == "ticket-wait-v1": ok(replayTemplateTicketWaitV1)
   else:
     err("UNKNOWN replay templateId \"" & templateId &
       "\" — the closed registry has no such template (fail-closed)")
@@ -469,6 +495,7 @@ func parseCapabilityTag(s: string): Option[ExternalSubjectCapability] {.raises: 
   elif s == $capTermSplice: some(capTermSplice)
   elif s == $capBetaComposition: some(capBetaComposition)
   elif s == $capJrpcErrclass: some(capJrpcErrclass)
+  elif s == $capTicketWait: some(capTicketWait)
   else: none(ExternalSubjectCapability)
 
 func parsePresenceTag(s: string): Option[PresencePolicy] {.raises: [].} =
@@ -514,6 +541,19 @@ func derivedReplayImportModule(capability: ExternalSubjectCapability;
     # The errclass subject module IS the public API surface (json_rpc/errors.nim
     # exports `new` directly), so the harness imports the module itself — the
     # path-minus-extension derivation, same shape as arithmetic-law.
+    let parts = splitFile(modulePath)
+    if parts.name.len == 0:
+      err("subject.module must name a Nim module file (replay import derivation): " &
+        modulePath)
+    elif parts.dir.len == 0 or parts.dir == ".":
+      ok(parts.name)
+    else:
+      ok(parts.dir / parts.name)
+  elif capability == capTicketWait:
+    # The ticket-wait subject module IS the public API surface (kademlia
+    # protobuf.nim exports `toBytes` and `Ticket` directly), so the harness
+    # imports the module itself -- the path-minus-extension derivation, same
+    # shape as arithmetic-law.
     let parts = splitFile(modulePath)
     if parts.name.len == 0:
       err("subject.module must name a Nim module file (replay import derivation): " &
@@ -676,9 +716,9 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
     let capParsed = parseCapabilityTag(capabilityNode.getStr(""))
     if capParsed.isNone:
       return err("UNKNOWN capability \"" & capabilityNode.getStr("") &
-        "\" — the closed discriminator has 6 kinds (constructed-gate, " &
+        "\" -- the closed discriminator has 7 kinds (constructed-gate, " &
         "arithmetic-law, body-carry, term-splice, beta-composition, " &
-        "jrpc-errclass)")
+        "jrpc-errclass, ticket-wait)")
     capability = capParsed.get
     let presenceNode = raw{"presencePolicy"}
     if presenceNode.isNil or presenceNode.kind != JString:
@@ -707,7 +747,7 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
   var replayOpt = none(ReplaySpec)
   let replayNode = raw{"replay"}
   if not replayNode.isNil and replayNode.kind == JObject:
-    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass}:
+    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass, capTicketWait}:
       return err("replay declared for capability " & $capability &
         " which stamps no replay harness in v2")
     let templateId = replayNode{"templateId"}.getStr("")
@@ -758,7 +798,7 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
   var constructedOpt = none(ConstructedTargets)
   let constructedNode = raw{"constructedIrTargets"}
   if not constructedNode.isNil and constructedNode.kind == JObject:
-    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass}:
+    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass, capTicketWait}:
       return err("constructedIrTargets declared for capability " & $capability &
         " which synthesizes no constructed carriers in v2")
     let symbolsNode = constructedNode{"symbols"}

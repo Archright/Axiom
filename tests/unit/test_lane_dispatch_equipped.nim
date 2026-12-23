@@ -4,8 +4,9 @@
 ##
 ## Measured here (the committed config/spec catalog is the fixture — the
 ## engine is the SSOT, the CLI only projects):
-##   1. Distribution: exactly 7 EQUIPPED entries + SPEC-LIBP2P-VARINT-RT as
-##      the sole NOT_EQUIPPED entry.
+##   1. Distribution: exactly 8 EQUIPPED entries + SPEC-LIBP2P-VARINT-RT as
+##      the sole NOT_EQUIPPED entry (the ticket-wait lane ships flipped from
+##      birth; it is adapter-equipped).
 ##   2. All 7 equipped lanes are flipped adapter arms: the beta-composition
 ##      (base36 sizing relational, capBetaComposition) and term-splice
 ##      (base32 rem, capTermSplice) entries have flipped adapters
@@ -42,7 +43,7 @@ proc entryFor(entries: seq[RegistryEntry]; specId: string): RegistryEntry =
   raise newException(ValueError, "registry entry not found: " & specId)
 
 suite "lane dispatch equipped disclosure — flipped adapters are dispatch truth":
-  test "committed catalog: 7 EQUIPPED + SPEC-LIBP2P-VARINT-RT sole NOT_EQUIPPED":
+  test "committed catalog: 8 EQUIPPED + SPEC-LIBP2P-VARINT-RT sole NOT_EQUIPPED":
     let reg = committedCatalog()
     var equipped = 0
     var notEquipped: seq[string] = @[]
@@ -51,8 +52,24 @@ suite "lane dispatch equipped disclosure — flipped adapters are dispatch truth
         inc equipped
       else:
         notEquipped.add(entry.specId)
-    check equipped == 7
+    check equipped == 8
     check notEquipped == @["SPEC-LIBP2P-VARINT-RT"]
+
+  test "ticket-wait lane ships flipped from birth: adapter some, laneDispatchEquipped true":
+    let reg = committedCatalog()
+    var entryOpt = none(RegistryEntry)
+    for entry in reg.entries:
+      if entry.specRelPath == ticketWaitRegistryEntryRelPath:
+        entryOpt = some(entry)
+        break
+    check entryOpt.isSome
+    let entry = entryOpt.get
+    check entry.specId == "SPEC-LIBP2P-TICKET-WAIT"
+    check entry.capability == capTicketWait
+    check entry.precedence == 80
+    check entry.presence == ppOptional
+    check capabilityAdapterFor(entry).isSome
+    check laneDispatchEquipped(entry)
 
   test "flipped adapter arms: adapter some, laneDispatchEquipped true":
     let reg = committedCatalog()
