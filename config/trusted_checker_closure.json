@@ -3499,7 +3499,7 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e29c42e74b320d47219f2c2227fd2b9e889e7ba9"
+      "sha": "e7f09b448ca7ee18474cb5503673b29126702341"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
@@ -3539,7 +3539,7 @@
     "src/verification/batch_uap/stages.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fca8f4b84dd364bd25ae536ff0798e5e33838f45"
+      "sha": "8c20aab369d34ce72b6d75d0b63538a7c35b58fa"
     },
     "src/verification/batch_uap/unsat_core_cache.nim": {
       "mode": "100644",
