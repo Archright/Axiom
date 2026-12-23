@@ -362,7 +362,7 @@ func capsuleCertificateSetDigest*(certificateSet: JsonNode): string {.raises: []
   if payload.len == 0: return ""
   capsuleDomainDigest("certificate-set", payload)
 
-func capsuleModelBindingDigest*(modelBinding: JsonNode): string {.raises: [].} =
+func capsuleModelBindingDigest(modelBinding: JsonNode): string {.raises: [].} =
   let payload = capsuleModelBindingBodyEnc(modelBinding)
   if payload.len == 0: return ""
   capsuleDomainDigest("model-binding", payload)
@@ -2986,6 +2986,95 @@ func provenanceAnchorAxisObservation*(manifest, resolvedAnchor: JsonNode;
       return capsuleAxisEvidence("FAIL", ["mint-workflow-mismatch"])
   capsuleAxisEvidence("PASS",
     ["anchor-verified", "mint-jobs-success", "merge-identity-bound"])
+
+# --- Claim assessment assembly from three-axis evidence ---
+# Pure consumer-side assembly of axiom.assessment.v1 from the three axis
+# evidence inputs: a sealed observation envelope for proofValidity, a sealed
+# reproducibility record for reproducibility, and an externally resolved anchor
+# for provenanceAuthenticity. No process execution, gate, verdict, CLI
+# surface, or authority is added.
+
+func assessmentEvidenceClaimBinds(namedClaim, triple: JsonNode): bool {.raises: [].} =
+  safeStr(namedClaim, "specIdentity") == safeStr(triple, "specIdentity") and
+    safeStr(namedClaim, "propositionDigest") ==
+      safeStr(triple, "propositionDigest") and
+    safeStr(namedClaim, "subjectBindingDigest") ==
+      safeStr(triple, "subjectBindingDigest")
+
+func assessmentRecordFromEvidence*(claim, manifest, leanEnvelope,
+    reproducibilityRecord, anchor: JsonNode;
+    expectedTheoremName: string = ""): JsonNode {.raises: [].} =
+  ## Assemble the consumer-side axiom.assessment.v1 record (observation
+  ## envelope contract section 5) from the three axis evidence inputs: a sealed
+  ## axiom.observation.v1 envelope for proofValidity, a sealed
+  ## axiom.reproducibility-record.v1 record for reproducibility, and an
+  ## externally resolved axiom.external-anchor.v1 record for
+  ## provenanceAuthenticity. Each axis is projected by its existing helper, and
+  ## supporting observation digests are listed only when the sealing envelope
+  ## or record binds the assessment claim triple. Missing, invalid, or
+  ## mismatched evidence leaves the axis UNKNOWN (never PASS) and unlisted.
+  ## provenanceAuthenticity lists no observation digest because an external
+  ## anchor is not an observation envelope. Returns nil for a malformed claim
+  ## triple or when the assembled record fails assessmentRecordProblem; adds
+  ## no verdict or authority.
+  if assessClaimProblem(claim).len > 0:
+    return nil
+
+  var proofDigests = newJArray()
+  var reproDigests = newJArray()
+  var axes = newJObject()
+
+  var proofAxis: JsonNode
+  if leanEnvelope.isNil:
+    proofAxis = capsuleAxisEvidence("UNKNOWN", ["observation-missing"])
+  elif observationEnvelopeProblem(leanEnvelope).len > 0:
+    proofAxis = capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  elif not assessmentEvidenceClaimBinds(leanEnvelope.getOrDefault("claim"), claim):
+    proofAxis = capsuleAxisEvidence("UNKNOWN", ["claim-mismatch"])
+  else:
+    proofDigests.add(%safeStr(leanEnvelope, "observationDigest"))
+    proofAxis = proofValidityAxisObservation(leanEnvelope, manifest,
+      expectedTheoremName)
+  axes["proofValidity"] = proofAxis
+
+  var reproAxis: JsonNode
+  if reproducibilityRecord.isNil:
+    reproAxis = capsuleAxisEvidence("UNKNOWN", ["observation-missing"])
+  elif reproducibilityRecordProblem(reproducibilityRecord).len > 0:
+    reproAxis = capsuleAxisEvidence("UNKNOWN", ["observation-invalid"])
+  elif not assessmentEvidenceClaimBinds(
+      reproducibilityRecord.getOrDefault("claim"), claim):
+    reproAxis = capsuleAxisEvidence("UNKNOWN", ["claim-mismatch"])
+  else:
+    for run in reproducibilityRecord.getOrDefault("runs").items:
+      let digest = safeStr(run.getOrDefault("observation"), "observationDigest")
+      if digest.len > 0:
+        reproDigests.add(%digest)
+    reproAxis = reproducibilityRecord.getOrDefault("axis")
+  axes["reproducibility"] = reproAxis
+
+  axes["provenanceAuthenticity"] = provenanceAnchorAxisObservation(manifest, anchor)
+
+  var supporting = newJObject()
+  supporting["proofValidity"] = proofDigests
+  supporting["reproducibility"] = reproDigests
+  supporting["provenanceAuthenticity"] = newJArray()
+
+  result = assessmentRecordFromAxes(claim, supporting, axes)
+  if result.isNil or assessmentRecordProblem(result).len > 0:
+    return nil
+  var observations = newJArray()
+  if not leanEnvelope.isNil and observationEnvelopeProblem(leanEnvelope).len == 0:
+    observations.add(leanEnvelope)
+  if not reproducibilityRecord.isNil and
+      reproducibilityRecordProblem(reproducibilityRecord).len == 0:
+    for run in reproducibilityRecord.getOrDefault("runs").items:
+      let obs = run.getOrDefault("observation")
+      if not obs.isNil and observationEnvelopeProblem(obs).len == 0:
+        observations.add(obs)
+  if observations.len > 0 and
+      assessmentObservationBindingsProblem(result, observations).len > 0:
+    return nil
 
 # --- Provenance anchor resolver request/result descriptions ---
 # Pure data-model descriptions and a result classifier for the caller-side
