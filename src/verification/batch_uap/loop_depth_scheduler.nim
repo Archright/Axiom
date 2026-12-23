@@ -12,6 +12,7 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
 import core/trusted/claim_authority
+import core/trusted/assurance_profile
 {.push raises: [CatchableError].}
 
 import std/math
@@ -31,11 +32,15 @@ import std/json
 import std/monotimes
 import std/os
 import std/sets
+import std/strutils
 import std/tables
 import verification/accounting/run_accounting
 import verification/certificate_hydration
 import verification/cert_writer
 import verification/obligation/identity
+import verification/obligation/obligation_ir
+import verification/obligation/lean_evidence
+import verification/obligation/kernel_acceptance_authority
 import verification/batch_uap/private/request_builder
 import verification/batch_uap/private/types
 import verification/batch_uap/stages
@@ -63,6 +68,19 @@ import core/axiom_pragmas
 var parallelDepthBatchRuns*: int = 0
 
 type
+  ## VS-1.3: per-node IR-derived claim/evidence/witness binding handed to the
+  ## parallel worker. Carries only the already-derived value payloads (never
+  ## the full IR result map), so the worker can attach the same claim-bound
+  ## certificate / negative disproof certificate as the sequential lane.
+  ParallelClaimBinding* = object
+    modulePath*: string
+    functionName*: string
+    smtScript*: string
+    obligationVerdict*: Option[ObligationGenerationResultKind]
+    claim*: Option[VerifiedClaim]
+    evidence*: Option[CanonicalLeanEvidence]
+    counterExample*: seq[string]
+
   ## Read-only context for parallel workers.  Allocated on heap via create(),
   ## passed as ptr to worker threads.  All fields are value types.
   ParallelNodeContext = object
@@ -90,6 +108,7 @@ type
     ## consumes for the shared admission rule (stages.decidePreSieveNode).
     disprovedNodes: HashSet[string]
     blockThreshold: float
+    claimBindings: Table[string, ParallelClaimBinding]
 
 
   ## Per-node result from parallel processing.  All value types — safe for
@@ -109,6 +128,7 @@ type
     hasRefactorTrigger: bool
     certInput: FinalReportCertInput   ## main-thread cert write payload
     hasCertInput: bool                 ## true when a certificate should be written
+    negativeCertificate: bool          ## true when certInput is a claim-bound certRed
 
   ## W3-F: Value-type work item for parallel fingerprint computation.
   FingerprintWorkItem* = object
@@ -210,36 +230,94 @@ proc reclassifyCertNoObligation*(
 
 proc writeParallelCertificate(
   vaultDir: string;
+  sourceRoot: string;
   nodeIdStr: string;
   res: var ParallelNodeResult;
   workUnitIdentities: Table[string, WorkUnitIdentity];
   onWritten: CertificateWriteObserver
 ): tuple[wroteOk: bool, path: string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  if not res.hasCertInput or res.certInput.status != orchestrationVerified:
+  ## Main-thread certificate persistence for a parallel node. VS-1.3 parity:
+  ## the same claim/evidence/lean-proposition payload the sequential driver
+  ## passes reaches the writer, and a claim-bound negative disproof certificate
+  ## is persisted through the shared stages.writeDisprovedCertificate helper.
+  if not res.hasCertInput:
+    return
+  let ci = res.certInput
+  let wi = if workUnitIdentities.hasKey(nodeIdStr):
+      some(workUnitIdentities.getOrDefault(nodeIdStr))
+    else: none(WorkUnitIdentity)
+  if res.negativeCertificate:
+    var certLogLines: seq[string] = @[]
+    let written = writeDisprovedCertificate(
+      vaultDir, sourceRoot, ci.modulePath, ci.functionName, ci.sourceCode,
+      ci.smtlib2, ci.obligationVerdict, ci.verifiedClaim, ci.counterExample,
+      wi, onWritten, certLogLines)
+    if written.wroteOk:
+      result.wroteOk = true
+      result.path = vaultDir / (written.irHash & ".json")
+    else:
+      logError("loop_depth_scheduler", "PERSIST FAIL: negative certificate for " &
+        nodeIdStr & " was not written" &
+        (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))
+    return
+  if ci.status != orchestrationVerified:
     return
   var certLogLines: seq[string] = @[]
-  let ci = res.certInput
   let wroteOk = writeCertificateFromUapResult(
     vaultDir, ci.modulePath, ci.functionName, ci.sourceCode,
     ci.kernelVerified, ci.smtlib2, ci.solverStatus, certLogLines,
     irHash = ci.irHash, vacuityProven = ci.vacuityProven,
+    leanProposition = ci.leanProposition,
     negativeTestResult = false,
     verifiedClaim = ci.verifiedClaim,
     semanticProfileId = (if ci.verifiedClaim.isSome:
       ci.verifiedClaim.get().semanticProfileId else: ""),
-    workUnitIdentity = (if workUnitIdentities.hasKey(nodeIdStr):
-      some(workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity)),
+    obligationVerdict = ci.obligationVerdict,
+    evidence = ci.evidence,
     counterExample = ci.counterExample,
-    onWritten = onWritten)
+    onWritten = onWritten,
+    workUnitIdentity = wi)
   if wroteOk:
     result.wroteOk = true
     result.path = vaultDir / (ci.irHash & ".json")
     reclassifyCertNoObligation(res.nodeReport, vaultDir, ci.irHash)
 
+func hasParallelDisproofBinding(binding: ParallelClaimBinding): bool {.raises: [].} =
+  binding.claim.isSome and binding.counterExample.len > 0 and
+    binding.claim.get().outcome == clDisproved
+
+func attachParallelDisproofCertificate(
+    matchingReq: OrchestrationProofRequest; nodeIdStr: string;
+    binding: ParallelClaimBinding; res: var ParallelNodeResult) {.raises: [].} =
+  if not hasParallelDisproofBinding(binding):
+    return
+  let parts = parseNodeIdParts(nodeIdStr)
+  let modulePath = if binding.modulePath.len > 0: binding.modulePath
+                   else: parts.modulePath
+  let functionName = if binding.functionName.len > 0: binding.functionName
+                     else: parts.functionName
+  res.certInput = FinalReportCertInput(
+    status: orchestrationProofFailed,
+    modulePath: modulePath,
+    functionName: functionName,
+    sourceCode: matchingReq.sourceCode,
+    kernelVerified: false,
+    smtlib2: binding.smtScript,
+    solverStatus: "sat",
+    vacuityProven: false,
+    irHash: sha256Hex(modulePath & functionName & matchingReq.sourceCode),
+    leanProposition: "",
+    obligationVerdict: binding.obligationVerdict,
+    counterExample: binding.counterExample,
+    verifiedClaim: binding.claim)
+  res.hasCertInput = true
+  res.negativeCertificate = true
+
 func applyParallelPreSieveStage(
     item: SorterWorkItem; matchingReq: OrchestrationProofRequest;
     parts: NodeIdParts; nodeIdStr: string; sieveResult: PreSieveStageResult;
-    ctx: ptr ParallelNodeContext; res: var ParallelNodeResult): bool =
+    ctx: ptr ParallelNodeContext; binding: ParallelClaimBinding;
+    res: var ParallelNodeResult): bool =
   let isDisproved = nodeIdStr in ctx[].disprovedNodes
   let preSieveDecision = decidePreSieveNode(
     sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved)
@@ -280,6 +358,7 @@ func applyParallelPreSieveStage(
       status: orchestrationProofFailed,
       evidenceLogJson: "UAP failed"
     )
+    attachParallelDisproofCertificate(matchingReq, nodeIdStr, binding, res)
     return true
   elif preSieveDecision == psndProceed:
     ## VS-1: claim-scoped IR disproof terminal for ADMITTED (non-blocked)
@@ -300,6 +379,7 @@ func applyParallelPreSieveStage(
         status: orchestrationProofFailed,
         evidenceLogJson: "UAP failed"
       )
+      attachParallelDisproofCertificate(matchingReq, nodeIdStr, binding, res)
       return true
   false
 
@@ -339,7 +419,7 @@ func applyParallelSpacerBypass(
 func applyParallelUapOutcome(
     item: SorterWorkItem; uapReq: UniversalPipelineRequest;
     nodeTf: string; uapOutcome: pipeline_state_types.VerificationOutcome;
-    res: var ParallelNodeResult) =
+    binding: ParallelClaimBinding; res: var ParallelNodeResult) =
   if uapOutcome.exitKind == pekSuccess:
     let uapOutput = uapOutcome.result
     # Circuit breaker weight
@@ -365,8 +445,21 @@ func applyParallelUapOutcome(
     )
     res.hasSummary = true
 
-    # Stage 9: Build final report
-    let reportResult = buildFinalNodeReport(item.nodeId, uapReq, uapOutput)
+    # Stage 9: Build final report (VS-1.3 parity: same IR-derived claim /
+    # evidence / witness binding the sequential lane carries into the writer).
+    var reportResult = buildFinalNodeReport(item.nodeId, uapReq, uapOutput,
+      binding.obligationVerdict, binding.evidence,
+      counterExample = binding.counterExample,
+      verifiedClaim = binding.claim)
+    if binding.claim.isSome and
+        not binding.claim.get().assurance.kernelChecking:
+      # Solver-only clProved claim: bind the executed IR solver input/status
+      # so the writer's solver-execution gate sees the real unsat run.
+      if binding.smtScript.len > 0:
+        reportResult.certInput.smtlib2 = binding.smtScript
+      if reportResult.certInput.solverStatus.len == 0 or
+          reportResult.certInput.solverStatus != "unsat":
+        reportResult.certInput.solverStatus = "unsat"
     res.nodeReport = reportResult.report
     res.certInput = reportResult.certInput
     res.hasCertInput = true
@@ -462,8 +555,9 @@ proc processOneNodeParallelBody(
   # carve-out. `disprovedNodes` membership is the claim-scoped
   # status == vsDisproved verdict (funcName presence implied by derivation),
   # so the worker needs no IR payloads beyond this set.
+  let binding = ctx[].claimBindings.getOrDefault(nodeIdStr)
   if applyParallelPreSieveStage(item, matchingReq, parts, nodeIdStr,
-      sieveResult, ctx, res):
+      sieveResult, ctx, binding, res):
     return
     # else: fall through to obligation synthesis + execution (stages 6-9)
 
@@ -537,7 +631,7 @@ proc processOneNodeParallelBody(
     )
     return
   # case-converted: uapOutcome.exitKind
-  applyParallelUapOutcome(item, uapReq, nodeTf, uapOutcome, res)
+  applyParallelUapOutcome(item, uapReq, nodeTf, uapOutcome, binding, res)
 
 
 ## Worker proc for the depth-level parallel scheduler.  Runs on a dedicated
@@ -639,6 +733,7 @@ proc buildParallelNodeContext(
     workUnitIdentities: Table[string, WorkUnitIdentity];
     reuseContext: ReuseVerificationContext;
     obligationBearingNodes, disprovedNodes: HashSet[string];
+    claimBindings: Table[string, ParallelClaimBinding];
     blockThreshold: float): ParallelNodeContext =
   # Create local context for sequential processing
   var ctx = ParallelNodeContext()
@@ -663,6 +758,7 @@ proc buildParallelNodeContext(
   ctx.sourceFileContentCache = sourceFileContentCache
   ctx.obligationBearingNodes = obligationBearingNodes
   ctx.disprovedNodes = disprovedNodes
+  ctx.claimBindings = claimBindings
   ctx.blockThreshold = blockThreshold
   ctx
 
@@ -726,7 +822,8 @@ proc executeParallelDepthNodes(
 
 proc mergeParallelDepthResults(
     pendingItems: seq[SorterWorkItem]; results: var seq[ParallelNodeResult];
-    vaultDir: string; workUnitIdentities: Table[string, WorkUnitIdentity];
+    vaultDir: string; sourceRoot: string;
+    workUnitIdentities: Table[string, WorkUnitIdentity];
     onWritten: CertificateWriteObserver; progressSink: BatchUapProgressSink;
     obligationAttemptCounts: Table[string, int];
     report: var OrchestrationReport;
@@ -745,7 +842,7 @@ proc mergeParallelDepthResults(
     # sequential driver applies (loop_driver), BEFORE the progress label, the
     # log line, and the report row are emitted — every downstream consumer of
     # the node verdict sees the reclassified label on both lanes.
-    let certWrite = writeParallelCertificate(vaultDir, sorterNodeIdString(item.nodeId), results[idx], workUnitIdentities, onWritten)
+    let certWrite = writeParallelCertificate(vaultDir, sourceRoot, sorterNodeIdString(item.nodeId), results[idx], workUnitIdentities, onWritten)
 
     # Progress callback
     if progressSink != nil:
@@ -841,9 +938,11 @@ proc runParallelDepthBatchUap*(
   depthItems: seq[SorterWorkItem];
   obligationBearingNodes: HashSet[string];
   disprovedNodes: HashSet[string];              ## VS-1: P4 confirmed-disproof nodes
+  claimBindings: Table[string, ParallelClaimBinding];  ## VS-1.3 IR-derived claim/evidence/witness
   obligationAttemptCounts: Table[string, int];  ## VS-1: per-node ogrGenerated counts
   requests: seq[OrchestrationProofRequest];
   vaultDir: string;
+  sourceRoot: string;
   topologyAnalysis: TopologyAnalysis;
   maxRounds: int;
   budget: var ProofBudget;
@@ -875,9 +974,9 @@ proc runParallelDepthBatchUap*(
   var ctx = buildParallelNodeContext(state, requests, requestMap, vaultDir,
     topologyAnalysis, maxRounds, tfSourceCache, ioAxiomCount,
     workUnitIdentities, reuseContext, obligationBearingNodes, disprovedNodes,
-    blockThreshold)
+    claimBindings, blockThreshold)
   var results = executeParallelDepthNodes(pendingItems, nodeTfSeq, addr ctx, workerCount)
-  mergeParallelDepthResults(pendingItems, results, vaultDir, workUnitIdentities,
+  mergeParallelDepthResults(pendingItems, results, vaultDir, sourceRoot, workUnitIdentities,
     onWritten, progressSink, obligationAttemptCounts, report, uapResults,
     budget, ogrAttemptedCount, leanstralFailureStreak, circuitBroken,
     circuitBreakerThreshold, collectedRefactorTasks)

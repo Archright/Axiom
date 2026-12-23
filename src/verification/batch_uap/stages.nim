@@ -28,9 +28,12 @@ import verification/proof/arithmetic_type_directed_pipeline
 import verification/spacer_integration_gate
 import verification/obligation/obligation_ir
 import verification/obligation/kernel_acceptance_authority
+import verification/obligation/identity
+import verification/cert_writer
 
 import core/trusted/axiom_pragmas
 import core/trusted/claim_authority
+import core/trusted/assurance_profile
 import core/crypto/hash_kernel
 
 # ── SorterNodeId Table key support ──────────────────────────────────────
@@ -617,3 +620,116 @@ proc buildFinalNodeReport*(itemId: SorterNodeId;
   result = move(ctx)
 
 
+func attachableCertificateClaim*(claim: Option[VerifiedClaim]; evidence: Option[CanonicalLeanEvidence]): Option[VerifiedClaim] {.raises: [], axiomDecision.} =
+  ## VS-1.3 claim-bound certificate binding guard. Attach the derived
+  ## VerifiedClaim to the certificate only when the writer's S2 consistency
+  ## gate can be satisfied by this result's own evidence: a kernel-checked
+  ## clProved claim whose CanonicalLeanEvidence is present. Non-proved claims
+  ## and solver-only pipeline claims without canonical evidence are never
+  ## attached to a proven certificate; they stay unbound (legacy certificate).
+  if claim.isNone or evidence.isNone:
+    return none(VerifiedClaim)
+  let c = claim.get()
+  if c.outcome == clProved and c.assurance.kernelChecking and
+      c.claimId.len > 0 and c.specificationId.len > 0 and c.policyId.len > 0:
+    return claim
+  none(VerifiedClaim)
+
+func attachableSolverClaim*(claim: Option[VerifiedClaim]): Option[VerifiedClaim] {.raises: [], axiomDecision.} =
+  ## VS-1.3: solver-only clProved claims (kernelChecking=false, solverEvidence)
+  ## travel to the writer only when the claim bound a generated obligation. The
+  ## writer still requires an actually executed unsat solver run and writes the
+  ## canonical certZ3Candidate status (never a kernel/verified status).
+  if claim.isNone:
+    return none(VerifiedClaim)
+  let c = claim.get()
+  if c.outcome == clProved and not c.assurance.kernelChecking and
+      c.assurance.solverEvidence and c.obligationId.startsWith("obl:") and
+      c.claimId.len > 0 and c.specificationId.len > 0 and c.policyId.len > 0:
+    return claim
+  none(VerifiedClaim)
+
+func attachableDisproofClaim*(claim: Option[VerifiedClaim]; counterExample: seq[string]): Option[VerifiedClaim] {.raises: [], axiomDecision.} =
+  ## VS-1.3: a replay-confirmed disproof reaches the negative certificate
+  ## writer only with its derived clDisproved claim and a non-empty witness.
+  ## The writer independently validates the witness schema and subject binding.
+  if claim.isNone or counterExample.len == 0:
+    return none(VerifiedClaim)
+  let c = claim.get()
+  if c.outcome == clDisproved and c.claimId.len > 0 and
+      c.specificationId.len > 0 and c.policyId.len > 0:
+    return claim
+  none(VerifiedClaim)
+
+func witnessTargetParts*(counterExample: seq[string];
+    fallbackModule, fallbackSymbol: string): tuple[modulePath, functionName: string] {.raises: [].} =
+  ## Certificate target identity for a negative certificate: the witness
+  ## target `<module>::<symbol>` is the observed claim target and MUST equal
+  ## certificate modulePath::functionName (negativeCertificateProblem).
+  const prefix = "witness.target="
+  for line in counterExample:
+    if line.startsWith(prefix):
+      let target = line[prefix.len .. ^1]
+      let sep = target.find("::")
+      if sep > 0 and sep + 2 < target.len:
+        return (target[0 ..< sep], target[sep + 2 .. ^1])
+  (fallbackModule, fallbackSymbol)
+
+proc writeDisprovedCertificate*(
+    certDir: string;
+    sourceRoot: string;
+    modulePath, functionName, sourceCode, smtlib2: string;
+    obligationVerdict: Option[ObligationGenerationResultKind];
+    verifiedClaim: Option[VerifiedClaim];
+    counterExample: seq[string];
+    workUnitIdentity: Option[WorkUnitIdentity];
+    onWritten: CertificateWriteObserver;
+    logLines: var seq[string]
+): tuple[wroteOk: bool, modulePath: string, functionName: string, irHash: string]
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect].} =
+  ## VS-1.3: persist a claim-bound negative (certRed) certificate for a
+  ## replay-confirmed disproof. The witness target selects the certificate
+  ## module/symbol so negativeCertificateProblem binds; subject module content
+  ## (when readable from sourceRoot) supplies the currentness sourceHash.
+  ## No verdict, promotion, or exit change -- callers own reporting.
+  result = (false, modulePath, functionName, "")
+  if counterExample.len == 0 or verifiedClaim.isNone:
+    return
+  let claim = verifiedClaim.get()
+  if claim.outcome != clDisproved:
+    return
+  let target = witnessTargetParts(counterExample, modulePath, functionName)
+  let certModule = if target.modulePath.len > 0: target.modulePath else: modulePath
+  let certSymbol = if target.functionName.len > 0: target.functionName else: functionName
+  result.modulePath = certModule
+  result.functionName = certSymbol
+  var source = sourceCode
+  if sourceRoot.len > 0 and certModule.len > 0:
+    try:
+      let diskPath = joinPath(sourceRoot, certModule)
+      if fileExists(diskPath):
+        source = readFile(diskPath)
+    except CatchableError:
+      # axiom:best-effort(source read is optional; falls back to carried sourceCode and write gate revalidates)
+      discard
+  let irHash = sha256Hex(certModule & certSymbol & source)
+  result.irHash = irHash
+  result.wroteOk = writeCertificateFromUapResult(
+    certDir = certDir,
+    modulePath = certModule,
+    functionName = certSymbol,
+    sourceCode = source,
+    leanKernelVerified = false,
+    smtlib2 = smtlib2,
+    solverStatus = "sat",
+    logLines = logLines,
+    vacuityProven = false,
+    irHash = irHash,
+    leanProposition = "",
+    negativeTestResult = false,
+    verifiedClaim = verifiedClaim,
+    semanticProfileId = claim.semanticProfileId,
+    obligationVerdict = obligationVerdict,
+    counterExample = counterExample,
+    workUnitIdentity = workUnitIdentity,
+    onWritten = onWritten)

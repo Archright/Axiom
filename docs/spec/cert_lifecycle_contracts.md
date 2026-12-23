@@ -1601,3 +1601,47 @@ identity recomputation accept the emitted certificate. Negative claim binding
 (claim-v1 emission for a disproved claim) and parallel claim binding are not
 part of this step; no verdict vocabulary, gate, authority, or claim rule
 changes.
+
+
+### 12.24 Claim-bound certificates for solver-only, disproof, and parallel paths
+
+This extends 12.23 without changing any verdict vocabulary, claim derivation,
+gate, or authority:
+
+- **Solver-only `clProved`.** `prepareUapCertificateWrite` requires the
+  evidence named by the claim's assurance profile. A kernel-checked `clProved`
+  claim still requires `CanonicalLeanEvidence`. A solver-only `clProved`
+  claim (`kernelChecking = false`, `solverEvidence = true`) requires a
+  generated obligation (`obligationId` with the `obl:` prefix) and an actually
+  executed `unsat` solver run (`solverHasExecuted(solverStatus, smtlib2)` and
+  `solverStatus == "unsat"`). The writer projects such a claim to the canonical
+  candidate status `certZ3Candidate` (`reason=claim-derived`), never to
+  `certGreen` or the legacy `certZ3Verified` spelling. A
+  `clInvalidEvidence` claim is always refused.
+- **Negative certificate from a replay-confirmed disproof.** The sequential
+  IR disproof terminal returns its payload immediately (no later terminal
+  branch may overwrite it) and attaches the derived `clDisproved` claim through
+  `attachableDisproofClaim` only when the witness payload is non-empty. The
+  stage-2 failed-node path calls the shared `stages.writeDisprovedCertificate`
+  helper, which persists a claim-bound `certRed` certificate. The helper
+  resolves the certificate target from the witness `witness.target=<module>::<symbol>`
+  line (so a carrier rename such as the ticket-wait lane still satisfies
+  `negativeCertificateProblem`), loads the subject module from the configured
+  source root when available, and calls the existing writer. Node status,
+  report schema, and exit code are unchanged (the disproof still fails the
+  node with exit code 1).
+- **Parallel parity.** The parallel depth scheduler receives a per-node
+  `ParallelClaimBinding` (claim, canonical evidence, witness payload, solver
+  script, obligation verdict) built from the same scoped IR results as the
+  sequential lane instead of the full IR result map. `applyParallelUapOutcome`
+  passes those bindings into `buildFinalNodeReport`; `writeParallelCertificate`
+  forwards the claim, canonical evidence, Lean proposition, obligation verdict,
+  and witness payload to the writer. Disproof terminals (both the pre-sieve
+  carve-out and the admitted `vsDisproved` terminal) attach the same claim and
+  witness payload and persist the negative certificate on the main thread.
+- **Replay toolchain stdlib hash.** `counterexample_replay.nim` measures the
+  Nim stdlib `system.nim` at both `<nimdir>/lib/system.nim` and
+  `<nimdir>/../lib/system.nim`, so a standard `bin/nim` + sibling `lib/` install
+  records a non-empty `replay.stdlibHash` in the GateEnvLock fingerprint and
+  the PROPOSITION_DISPROVED payload validates without environment-specific
+  exceptions.
