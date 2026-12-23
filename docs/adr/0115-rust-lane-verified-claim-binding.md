@@ -4,8 +4,8 @@
 
 **Accepted - 2026-12-23.** Adds the Rust lane `rustKernelClaim` derivation and
 passes the derived `VerifiedClaim` into `writeCertificateFromUapResult` for
-#1174 (following ADR-0098, ADR-0105, ADR-0110, and ADR-0114). It adds no new
-certificate field, gate, verdict, or authority.
+issue #1174 (following ADR-0098, ADR-0105, ADR-0110, and ADR-0114). It adds
+no new certificate field, gate, verdict, or authority.
 
 ## Context
 
