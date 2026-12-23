@@ -48,14 +48,10 @@ func isFailure*(res: GateResult): bool =
 ## VerifiedPass → 0 (pass), everything else → 1 (non-pass).
 ## This ensures the orchestrator never sees "success" for warn/skip states.
 func exitCode*(kind: GateStatusKind): int =
-  case kind
-  of GateStatusKind.VerifiedPass:
-    0
-  of GateStatusKind.VerificationFailed,
-     GateStatusKind.WarningViolated,
-     GateStatusKind.SkippedInapplicable,
-     GateStatusKind.ExplicitlyDisabled:
-    1
+  if kind == GateStatusKind.VerifiedPass:
+    result = 0
+  else:
+    result = 1
 
 ## Construct a verified-pass result.
 func ok*(kind: GateStatusKind = GateStatusKind.VerifiedPass; reason: string = ""): GateResult =
@@ -75,12 +71,16 @@ func skip*(reason: string): GateResult =
 
 ## String representation for logging.
 func `$`*(kind: GateStatusKind): string =
-  case kind
-  of GateStatusKind.VerifiedPass: "VerifiedPass"
-  of GateStatusKind.VerificationFailed: "VerificationFailed"
-  of GateStatusKind.WarningViolated: "WarningViolated"
-  of GateStatusKind.SkippedInapplicable: "SkippedInapplicable"
-  of GateStatusKind.ExplicitlyDisabled: "ExplicitlyDisabled"
+  if kind == GateStatusKind.VerifiedPass:
+    result = "VerifiedPass"
+  elif kind == GateStatusKind.VerificationFailed:
+    result = "VerificationFailed"
+  elif kind == GateStatusKind.WarningViolated:
+    result = "WarningViolated"
+  elif kind == GateStatusKind.SkippedInapplicable:
+    result = "SkippedInapplicable"
+  else:
+    result = "ExplicitlyDisabled"
 
 func `$`*(res: GateResult): string =
   "[" & $res.kind & "] " & res.reason
