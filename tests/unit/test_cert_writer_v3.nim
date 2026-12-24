@@ -299,6 +299,89 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       removeDir(baseDir)
 
 
+  test "subject language identity is recorded in the v3 certificate identity":
+    let baseDir = getTempDir() / "ax_v3_lang_" & $getCurrentProcessId()
+    createDir(baseDir)
+    try:
+      proc writeLang(sub: string; irHash: string;
+          langId: Option[LanguageIdentity]): JsonNode =
+        let dir = baseDir / sub
+        createDir(dir)
+        var logLines: seq[string] = @[]
+        setPromotionActive()
+        defer: clearPromotionActive()
+        let ok = writeCertificateFromUapResult(
+          dir, "module_lang_test.nim", "langProbe",
+          "proc langProbe(x: int): int = x + 1",
+          leanKernelVerified = true, smtlib2 = "(assert true)",
+          solverStatus = "unsat", logLines = logLines,
+          vacuityProven = true, irHash = irHash,
+          leanProposition = "(assert true)",
+          semanticProfileId = "test-profile", languageIdentity = langId)
+        check ok
+        readEmittedCert(dir, irHash)
+
+      let legacy = writeLang("legacy", "ir-lang-legacy", none(LanguageIdentity))
+      check not legacy.hasKey("languageIdentityContract")
+      check not legacy.hasKey("language")
+      check languageIdentityProblem(legacy) == ""
+
+      let rustId = LanguageIdentity(language: "rust",
+        version: "rustc 1.75.0 (82e1608df 2023-12-21)",
+        target: "x86_64-unknown-linux-gnu")
+      let rustCert = writeLang("rust", "ir-lang-rust", some(rustId))
+      check rustCert["languageIdentityContract"].getStr() ==
+        LanguageIdentityContractV1
+      check rustCert["language"].getStr() == "rust"
+      check rustCert["languageVersion"].getStr() == rustId.version
+      check rustCert["languageTarget"].getStr() == rustId.target
+      check languageIdentityProblem(rustCert) == ""
+      check v3IdentityFromJson(rustCert) ==
+        rustCert["identityDigest"].getStr()
+      check rustCert["identityDigest"].getStr() !=
+        legacy["identityDigest"].getStr()
+
+      let nimId = LanguageIdentity(language: "nim",
+        version: "Nim Compiler Version 2.2.10", target: "x86_64-linux-gnu")
+      let nimCert = writeLang("nim", "ir-lang-nim", some(nimId))
+      check languageIdentityProblem(nimCert) == ""
+      check nimCert["language"].getStr() == "nim"
+      check v3IdentityFromJson(nimCert) ==
+        nimCert["identityDigest"].getStr()
+      check nimCert["identityDigest"].getStr() !=
+        rustCert["identityDigest"].getStr()
+
+      # Tampering the language/version/target breaks the identity recompute.
+      var tampered = rustCert.copy()
+      tampered["language"] = %"nim"
+      check languageIdentityProblem(tampered) == ""
+      check v3IdentityFromJson(tampered) !=
+        tampered["identityDigest"].getStr()
+      var tamperedVersion = rustCert.copy()
+      tamperedVersion["languageVersion"] = %"rustc 1.76.0"
+      check v3IdentityFromJson(tamperedVersion) !=
+        tamperedVersion["identityDigest"].getStr()
+      var tamperedTarget = rustCert.copy()
+      tamperedTarget["languageTarget"] = %"aarch64-unknown-linux-gnu"
+      check v3IdentityFromJson(tamperedTarget) !=
+        tamperedTarget["identityDigest"].getStr()
+
+      # Shape failures fail closed.
+      var stray = legacy.copy()
+      stray["language"] = %"rust"
+      check languageIdentityProblem(stray).len > 0
+      var badLang = rustCert.copy()
+      badLang["language"] = %"lean"
+      check languageIdentityProblem(badLang).len > 0
+      var emptyVersion = rustCert.copy()
+      emptyVersion["languageVersion"] = %""
+      check languageIdentityProblem(emptyVersion).len > 0
+      var emptyTarget = rustCert.copy()
+      emptyTarget["languageTarget"] = %""
+      check languageIdentityProblem(emptyTarget).len > 0
+    finally:
+      removeDir(baseDir)
+
 suite "Journal-free independent verification":
   test "independent verify passes without journal and journal-bound mode refuses":
     let rootDir = getTempDir() / "ax_v3_independent_" & $getCurrentProcessId()

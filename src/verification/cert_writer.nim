@@ -561,7 +561,8 @@ proc finalizeUapCertificateV3(
     finalTier: VerificationTier; solverEngine, solverVersion: string;
     semanticProfileId, axiomVersion: string;
     cargoFeatures: Option[seq[string]];
-    workUnitIdentity: Option[WorkUnitIdentity]
+    workUnitIdentity: Option[WorkUnitIdentity];
+    languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity)
 ): string {.raises: [CatchableError].} =
   ## Finalize the v3 certificate fields and return the claim JSON string.
   certJson["irHash"] = %irHash; attachWorkUnitIdentity(certJson, workUnitIdentity)
@@ -659,6 +660,17 @@ proc finalizeUapCertificateV3(
       featureTokens[j + 1] = key
     certJson["featureScopeContract"] = newJString(CargoFeaturesContractV1)
     certJson["cargoFeatures"] = %featureTokens
+  if languageIdentity.isSome:
+    let li = languageIdentity.get()
+    if (li.language != "nim" and li.language != "rust") or
+        li.version.len == 0 or li.target.len == 0:
+      raise newException(CatchableError,
+        "language identity invalid: language must be nim or rust with non-empty version and target")
+    certJson["languageIdentityContract"] =
+      newJString(LanguageIdentityContractV1)
+    certJson["language"] = newJString(li.language)
+    certJson["languageVersion"] = newJString(li.version)
+    certJson["languageTarget"] = newJString(li.target)
   certJson["identityDigest"] = newJString(v3IdentityFromJson(certJson))
   claimJsonStr
 
@@ -764,7 +776,8 @@ proc writeCertificateFromUapResult*(
   rustBoundedClaim: Option[RustBoundedClaim] = none(RustBoundedClaim); workUnitIdentity: Option[WorkUnitIdentity] = none(WorkUnitIdentity);
   cargoFeatures: Option[seq[string]] = none(seq[string]);
   onWritten: CertificateWriteObserver = nil;
-  counterExample: seq[string] = @[]
+  counterExample: seq[string] = @[];
+  languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity)
 ): bool {.axiomDecision(id = "DECISION-0628", reason = "Write guard for canonical path enforced before UAP certificate writing", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v32"), raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, TimeEffect, RootEffect]} =
   doAssert irHash.len > 0, "CAVA Integrity Violation: irHash cannot be empty"
   let canonicalDir = resolveCertificate(cvCanonicalRead)
@@ -791,7 +804,7 @@ proc writeCertificateFromUapResult*(
       base.effectiveLeanProposition, base.z3Executed, base.leanVerified,
       base.finalStatus, base.finalTier, base.solverEngine,
       base.solverVersion, semanticProfileId, axiomVersion, cargoFeatures,
-      workUnitIdentity)
+      workUnitIdentity, languageIdentity)
     if not persistUapCertificate(certDir, certJson, claimJsonStr,
         modulePath, functionName, solverStatus, irHash,
         base.effectiveLeanProposition, semanticProfileId, onWritten,

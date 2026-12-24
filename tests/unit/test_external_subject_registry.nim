@@ -1733,3 +1733,14 @@ suite "Rust extraction carrier adapter (#1176)":
       rustInst["subjectBindingDigest"].getStr("")
     check extracted.record.refinement.subjectBindingDigest ==
       rustInst["subjectBindingDigest"].getStr("")
+
+  test "Rust subject language identity is measured from the probe and LLBC target":
+    let llbc = rustProbeLlbcText()
+    let li = measureRustLanguageIdentity(llbc)
+    check li.language == "rust"
+    check li.target == "x86_64-unknown-linux-gnu"
+    if findExe("rustc").len > 0:
+      check li.version.startsWith("rustc ")
+    let outOfGrammar = measureRustLanguageIdentity("not json")
+    check outOfGrammar.language == "rust"
+    check outOfGrammar.target.len == 0
