@@ -67,6 +67,17 @@
 //                  live executor is refused fail-closed. Policy v121 moved this
 //                  path from FROZEN to CONTROLLED so the re-anchor can land as
 //                  the body of the two-step trust-surface change.
+//   PR (E7 -- action blob re-registration, nim-scope stamp/install ordering, 2026-12-24):
+//                  the live setup-axiom-toolchain action blob is
+//                  0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642
+//                  (git hash-object .github/actions/setup-axiom-toolchain/action.yml).
+//                  E7 enters the set (same-diff registration precedent); the
+//                  historical entries stay for grandfathering. The change makes
+//                  provision-scope 'nim' materialize the locked Nimble closure
+//                  (nimble install -y --depsOnly) before the nim verification
+//                  stamp when skip-nimble-install is 'true', so a cold A-layer
+//                  restore saves a complete nim payload instead of failing the
+//                  stamp before the caller's own dependency step runs.
 {
   "schemaVersion": 1,
   "policyId": "axiom-executor-authority-v1",
@@ -79,6 +90,7 @@
     "5ed8e1080e8092ad28129e1ef2aa657771fe036b",
     "31cd390def1a9fbbfabd425728851ace05c67bd8",
     "eb48f902745f53e96285d33876ccf2075519add6",
-    "72523a3a4ae8b1ab6644c9927306fb98d86501af"
+    "72523a3a4ae8b1ab6644c9927306fb98d86501af",
+    "0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642"
   ]
 }
