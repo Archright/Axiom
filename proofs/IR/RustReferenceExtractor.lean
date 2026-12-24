@@ -32,7 +32,8 @@
                 0x25, BinaryOp 0x26, Ite 0x27), IsFinite (0x28 - one operand;
                 the v1.9 f64::is_finite lowering), IsNan (0x29 - one operand;
                 the v1.10 f64::is_nan lowering), IsInfinite (0x2A - one
-                operand; the v1.11 f64::is_infinite lowering)
+                operand; the v1.11 f64::is_infinite lowering), IsSignNegative
+                (0x2B - one operand; the v1.13 f64::is_sign_negative lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -127,6 +128,7 @@ inductive RRvalue where
   | isFinite (op : ROperand)
   | isNan (op : ROperand)
   | isInfinite (op : ROperand)
+  | isSignNegative (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -395,6 +397,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.isInfinite op, off1)
         | none => none
+    -- 0x2B IsSignNegative (v1.13, issue #984): one operand (the f64 place)
+    | 0x2B =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.isSignNegative op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -590,6 +597,17 @@ private def f64IsInfinitePredicate (x : IRExpr) : IRExpr :=
     (IRExpr.binOp BinOp.ltU x (IRExpr.lit 18442240474082181121))
   IRExpr.binOp BinOp.or_ posInf negInf
 
+/-- IEEE-754 binary64 sign-bit test (v1.13, issue #984) over the width-64
+    bit-pattern token: true iff the sign bit (bit 63) is set, i.e. the token
+    is at least 0x8000000000000000. Over the unsigned token domain
+    [0, 2^64-1]: not (x < 0x8000000000000000) using unsigned less-than
+    (BinOp.ltU). Covers -0.0, negative finite values, -infinity and negative
+    NaN payloads. Mirrors the Nim leg's rustF64IsSignNegativePredicate
+    byte-for-byte. -/
+private def f64IsSignNegativePredicate (x : IRExpr) : IRExpr :=
+  IRExpr.unaryOp UnaryOp.not_
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808))
+
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
     compared values are equal, i.e. bit-identical patterns OR both are zeros
@@ -742,6 +760,12 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64IsInfinitePredicate oe, RType.boolT)
+  | .isSignNegative op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64IsSignNegativePredicate oe, RType.boolT)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -780,11 +804,17 @@ private partial def convertStmts (returnPlace : String) (env : REnv)
 
 /-- A bool-return body already in Prop form (comparison/combinator) needs
     the Int 0/1 embedding; a body already in bool-VALUE form (operand, ite,
-    etc.) is left unchanged, mirroring the Nim leg's `typ == irtBool` test. -/
+    etc.) is left unchanged, mirroring the Nim leg's `typ == irtBool` test.
+    Boolean negation of a Prop (`not_ e`, e.g. the v1.13 sign-bit predicate)
+    is itself a Prop. -/
 private def isPropValue : IRExpr → Bool
   | .binOp op _ _ =>
       match op with
       | .eq | .lt | .le | .gt | .ge | .and_ | .or_ | .ltU => true
+      | _ => false
+  | .unaryOp op e =>
+      match op with
+      | .not_ => isPropValue e
       | _ => false
   | _ => false
 

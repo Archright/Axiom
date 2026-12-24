@@ -1,19 +1,22 @@
 ## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
-## `is_infinite`, and v1.12 IEEE-754 binary64 equality capability slices.
+## `is_infinite`, v1.12 IEEE-754 binary64 equality, and v1.13 f64
+## `is_sign_negative` capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
-##     core::f64::<impl f64>::is_nan, or core::f64::<impl f64>::is_infinite)
-##     -> canonical rrvIsFinite / rrvIsNan / rrvIsInfinite
-##     -> rust_ast_wire 0x28 / 0x29 / 0x2A
+##     core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite,
+##     or core::f64::<impl f64>::is_sign_negative)
+##     -> canonical rrvIsFinite / rrvIsNan / rrvIsInfinite / rrvIsSignNegative
+##     -> rust_ast_wire 0x28 / 0x29 / 0x2A / 0x2B
 ##     -> INV-4 dual derivation (Nim rustCanonicalToIr + Lean
 ##        RustReferenceExtractor) -> identical IR bytes (eaAgree)
 ##     -> closed-template Lean obligation renderer + SMT lowering
 ##     -> spec grammar `is_finite(<f64 term>)` / `is_nan(<f64 term>)` /
-##        `is_infinite(<f64 term>)`.
+##        `is_infinite(<f64 term>)` / `is_sign_negative(<f64 term>)`.
 ##   v1.12 adds IEEE-754 binary64 equality: LLBC BinaryOp(Eq) on two f64
 ##     operands and spec `==`/`!=` between two f64 terms lower to
 ##     rustF64EqPredicate (NaN != NaN including itself, +0 == -0).
+##   v1.13 adds the sign-bit predicate `is_sign_negative` (bit 63 set).
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -186,6 +189,33 @@ const EqCases = [
   ("-0.0 == subnormal", BitsNegZero, BitsSubnormalMin, false)
 ]
 
+# (name, bit pattern, expected is_sign_negative)
+const SignNegCases = [
+  ("-0.0", BitsNegZero, true),
+  ("-1.0", 0xBFF0000000000000'u64, true),
+  ("largest finite magnitude (-)", BitsMaxFiniteNeg, true),
+  ("smallest negative normal", 0x8010000000000000'u64, true),
+  ("smallest negative subnormal", 0x8000000000000001'u64, true),
+  ("-infinity", BitsNegInf, true),
+  ("negative quiet NaN", BitsNegQNaN, true),
+  ("negative signaling NaN", BitsNegSNaN, true),
+  ("lowest sign-1 NaN pattern", BitsNegInfEdge, true),
+  ("all-ones pattern", BitsMaxPattern, true)
+]
+
+const NotSignNegCases = [
+  ("+0.0", BitsPosZero, false),
+  ("+1.0", BitsOne, false),
+  ("smallest positive subnormal", BitsSubnormalMin, false),
+  ("largest subnormal", BitsSubnormalMax, false),
+  ("max finite (+)", BitsMaxFinite, false),
+  ("+infinity", BitsPosInf, false),
+  ("quiet NaN (+)", BitsQNaN, false),
+  ("signaling NaN (+)", BitsSNaN, false),
+  ("lowest sign-0 NaN pattern", BitsPosInfEdge, false),
+  ("highest positive pattern", 0x7FFFFFFFFFFFFFFF'u64, false)
+]
+
 # The exact lowering the lane produces (mirrors rustF64IsFinitePredicate).
 func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   let boolT = irTypeBool()
@@ -234,6 +264,14 @@ func expectedInfinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
     binRhs: ltU(x, irLitU64(0xFFF0000000000001'u64)))
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posInf,
          binRhs: negInf)
+
+# The exact sign-bit lowering the lane produces (mirrors
+# rustF64IsSignNegativePredicate): not (x < 0x8000000000000000).
+func expectedSignNegativePredicate(x: IRExpr): IRExpr {.raises: [].} =
+  let boolT = irTypeBool()
+  IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: x, binRhs: irLitU64(0x8000000000000000'u64)))
 
 # The exact IEEE-754 equality lowering the lane produces (mirrors
 # rustF64EqPredicate): neither operand NaN and (same bits or both zeros).
@@ -306,6 +344,21 @@ proc z3QueryInfinite(patternBits: uint64; expected: bool): string =
     " #x0000000000000001 #x0000000000000000))\n")
   result.add("(assert (= x " & hex & "))\n")
   result.add("(assert (not (= (is_infinite_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QuerySignNegative(patternBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the sign-bit predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64IsSignNegativePredicate(irVar("x", bv))
+  let hex = "#x" & toHex(cast[int64](patternBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(define-fun is_sign_negative_f ((x (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hex & "))\n")
+  result.add("(assert (not (= (is_sign_negative_f x) " & want & ")))\n")
   result.add("(check-sat)\n")
 
 proc z3QueryEq(aBits, bBits: uint64; expected: bool): string =
@@ -507,6 +560,46 @@ suite "issue #984 v1.12 - the IEEE-754 equality predicate lowering":
     check runZ3(z3QueryEq(BitsOne, 0x4000000000000000'u64, true)) == "sat"
 
 # ---------------------------------------------------------------------------
+# Suite 1e: the v1.13 sign-bit predicate lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.13 - the IEEE-754 is_sign_negative predicate lowering":
+
+  test "the predicate is the exact sign-bit test over the token domain":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsSignNegativePredicate(x)
+    check pred.kind == irUnaryOp
+    check pred.unaryOp == uoNot
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt == "(not (bvult x #x8000000000000000))"
+    # The lowering must be IDENTICAL to the reference shape used by the
+    # Lean extractor (byte agreement is what INV-4 measures).
+    check canonicalizePredicate(pred) ==
+      canonicalizePredicate(expectedSignNegativePredicate(x))
+
+  test "SMT semantics: negative patterns are negative; positive are not (real z3)":
+    if not z3Present:
+      skip()
+    for (name, bits, expected) in SignNegCases:
+      let outp = runZ3(z3QuerySignNegative(bits, expected))
+      check outp == "unsat"
+    for (name, bits, expected) in NotSignNegCases:
+      let outp = runZ3(z3QuerySignNegative(bits, expected))
+      check outp == "unsat"
+
+  test "SMT negative control: a WRONG expected value is SAT (not vacuous)":
+    if not z3Present:
+      skip()
+    # -0.0 IS sign-negative: asserting that it is NOT must be SAT.
+    check runZ3(z3QuerySignNegative(BitsNegZero, false)) == "sat"
+    # +0.0 is NOT sign-negative: asserting that it IS must be SAT.
+    check runZ3(z3QuerySignNegative(BitsPosZero, true)) == "sat"
+    # max finite (+) is NOT sign-negative: asserting that it IS must be SAT.
+    check runZ3(z3QuerySignNegative(BitsMaxFinite, true)) == "sat"
+
+# ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
 # ---------------------------------------------------------------------------
 
@@ -568,7 +661,7 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
     check not parseClosedSpecPost("result <= x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check not parseClosedSpecPost("result == 0", envF, f).ok
-    check not parseClosedSpecPost("is_sign_negative(x)", envF,
+    check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
     # bitwise identity equality is UNCHANGED by this slice
     check parseClosedSpecPost("result == x", envF, f).ok
@@ -628,8 +721,8 @@ suite "issue #984 v1.10 - spec grammar is_nan(<f64 term>)":
     check not parseClosedSpecPost("is_nan(x", envF, rustBoolType()).ok
     check not parseClosedSpecPost("is_nan()", envF, rustBoolType()).ok
 
-  test "still-unsupported float predicate is_sign_negative stays fail-closed":
-    check not parseClosedSpecPost("is_sign_negative(x)", envF,
+  test "still-unsupported float predicate is_sign_positive stays fail-closed":
+    check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
@@ -693,8 +786,8 @@ suite "issue #984 v1.11 - spec grammar is_infinite(<f64 term>)":
     check not parseClosedSpecPost("is_infinite()", envF,
       rustBoolType()).ok
 
-  test "still-unsupported float predicate is_sign_negative stays fail-closed":
-    check not parseClosedSpecPost("is_sign_negative(x)", envF,
+  test "still-unsupported float predicate is_sign_positive stays fail-closed":
+    check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
@@ -743,6 +836,75 @@ suite "issue #984 v1.12 - spec grammar IEEE-754 f64 equality":
     check ri.expr.kind == irBinOp and ri.expr.binOp == boEq
     let envMix = @[(name: "x", ty: f), (name: "y", ty: rustU64Type())]
     check not parseClosedSpecPost("x == y", envMix, rustBoolType()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2e: spec grammar - `is_sign_negative(...)` (v1.13) admitted only on f64
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.13 - spec grammar is_sign_negative(<f64 term>)":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f)]
+
+  test "is_sign_negative(x) parses to the exact predicate on an f64 operand":
+    let r = parseClosedSpecPost("is_sign_negative(x)", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(rustF64IsSignNegativePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_sign_negative composes with ==, !=, !, &&, ||, parentheses and the other predicates":
+    check parseClosedSpecPost("result == is_sign_negative(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("result != is_sign_negative(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("!is_sign_negative(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(x) && result", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(x) || is_sign_negative(x)",
+      envF, rustBoolType()).ok
+    check parseClosedSpecPost("(is_sign_negative(x))", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative( (x) )", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(x) || is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(x) && !is_nan(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(x) && is_infinite(x)", envF,
+      rustBoolType()).ok
+
+  test "is_sign_negative on a non-f64 operand fails closed":
+    let envU64 = @[(name: "x", ty: rustU64Type())]
+    let envBool = @[(name: "x", ty: rustBoolType())]
+    check not parseClosedSpecPost("is_sign_negative(x)", envU64,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative(x)", envBool,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative(1)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative(true)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_sign_negative(result)", envF, f).ok
+    check not parseClosedSpecPost("is_sign_negative(result)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative(y)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative(x", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_sign_negative()", envF,
+      rustBoolType()).ok
+
+  test "still-unsupported float predicates stay fail-closed":
+    check not parseClosedSpecPost("is_sign_positive(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
+    check parseClosedSpecPost("result == x", envF, f).ok
+    check parseClosedSpecPost("result != x", envF, f).ok
 
 # ---------------------------------------------------------------------------
 # Suite 3: canonical-level is_finite rvalue (pure, always runs)
@@ -1090,6 +1252,101 @@ suite "issue #984 v1.12 - canonical BinaryOp(Eq) on f64 lowers to IEEE equality"
     check der.body.ifCond.binOp == boEq
 
 # ---------------------------------------------------------------------------
+# Suite 3e: canonical-level is_sign_negative rvalue (v1.13, pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.13 - canonical rrvIsSignNegative + wire codec":
+
+  proc mkCanonical(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvIsSignNegative round-trips through the wire (tag 0x2B, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsSignNegative,
+      signNegativeOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsSignNegative
+    check dec.canonical.body[0].rvalue.signNegativeOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x2B tag byte is present and an unknown tag fails closed":
+    let c = mkCanonical(RustRvalue(kind: rrvIsSignNegative,
+      signNegativeOperand: RustOperand(kind: ropCopy, place: "x")))
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x2B'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvIsSignNegative derivation yields the exact predicate (Nim leg)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsSignNegative,
+      signNegativeOperand: RustOperand(kind: ropCopy, place: "x")))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(rustF64IsSignNegativePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_sign_negative on a non-f64 operand is refused by the derivation":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustU64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsSignNegative,
+            signNegativeOperand: RustOperand(kind: ropCopy, place: "x"))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("is_sign_negative on non-f64 operand")
+    let cConst = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsSignNegative,
+            signNegativeOperand: RustOperand(kind: ropConstant,
+              value: 0, ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)
+      ])
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -1276,6 +1533,50 @@ suite "issue #984 v1.12 - closed-template Lean obligation rendering (f64 equalit
     check rustTemplateInFamily(r.leanSource)
 
 # ---------------------------------------------------------------------------
+# Suite 4e: the closed-template renderer for an is_sign_negative subject (v1.13)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.13 - closed-template Lean obligation rendering (is_sign_negative)":
+
+  let cSign = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_sign_negative_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsSignNegative,
+          signNegativeOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders the closed template family with the exact sign-bit predicate":
+    let post = parseClosedSpecPost("result == is_sign_negative(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cSign, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def is_sign_negative_f : Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "(if \u00AC (x < 9223372036854775808) then 1 else 0)")
+    check r.leanSource.contains(
+      "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+    check r.leanSource.endsWith("  unfold is_sign_negative_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the is_sign_negative predicate itself is a rendered spec postcondition":
+    let post = parseClosedSpecPost("is_sign_negative(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cSign, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
 # Suite 4b: regression - lowerPostconditionToLean renders u64-domain literals
 # ---------------------------------------------------------------------------
 
@@ -1439,6 +1740,58 @@ if fixturePresent:
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def is_infinite_f : Int \u2192 Int :=")
 
+    test "is_sign_negative_f: the intrinsic Call lowers to rrvIsSignNegative":
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyBool
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawSign = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsSignNegative:
+            sawSign = true
+            check s.rvalue.signNegativeOperand.kind in {ropCopy, ropMove}
+        check sawSign
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "is_sign_negative_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "is_sign_negative_f obligation renders and the differential agrees":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_sign_negative(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def is_sign_negative_f : Int \u2192 Int :=")
+
     test "eq_f: f64 BinaryOp(Eq) lowers to rrvBinaryOp rboEq with f64 operands":
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
       check r.ok
@@ -1490,7 +1843,7 @@ if fixturePresent:
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def eq_f : Int \u2192 Int \u2192 Int :=")
 
-    test "a mutated callee name (is_sign_negative) stays fail-closed":
+    test "a mutated callee name (is_sign_positive) stays fail-closed":
       # Fail-closed control for the Call admission: renaming the measured
       # opaque callee to an unmeasured intrinsic must return the historical
       # pre-v1.9 reason text byte-for-byte.
@@ -1506,7 +1859,7 @@ if fixturePresent:
             {"Ident": ["core", 0]},
             {"Ident": ["f64", 0]},
             nm[2].copy(),
-            {"Ident": ["is_sign_negative", 0]}]
+            {"Ident": ["is_sign_positive", 0]}]
           mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::is_nan_f")
@@ -1711,6 +2064,52 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let post = parseClosedSpecPost("result == true",
         @[(name: "x", ty: r.canonical.params[0].ty),
           (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6c: v1.13 - real Lean kernel check of the rendered is_sign_negative_f
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.13 - real Lean kernel check of the rendered is_sign_negative_f artifact":
+
+    test "the rendered is_sign_negative_f obligation is accepted by the Lean kernel":
+      # The honest spec for `is_sign_negative_f(x)`: result ==
+      # is_sign_negative(x). The body lowers to ite(is_sign_negative(x), 1, 0)
+      # and the spec's RHS lowers to the SAME ite, so after `unfold` the goal
+      # is reflexivity - omega closes it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_sign_negative(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: the false sign spec 'result == false' is NOT proved":
+      # `result == false` is false for -0.0, negative finite values,
+      # -infinity and negative NaN payloads (is_sign_negative(x) = true), so
+      # this semantic negative control must be REFUSED by the kernel.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == false",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
         r.canonical.retType)
       check post.ok
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64),

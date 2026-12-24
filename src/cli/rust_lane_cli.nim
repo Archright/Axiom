@@ -265,15 +265,16 @@ func specIdent(name: string; env: seq[SpecTypeEnvEntry];
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
   ## primary := ident | is_finite "(" specOr ")" | is_nan "(" specOr ")" |
-  ##            is_infinite "(" specOr ")" |
+  ##            is_infinite "(" specOr ")" | is_sign_negative "(" specOr ")" |
   ##            true | false | non-negative-integer | "(" specOr ")"
   ## The grammar is CLOSED: no operators beyond the lane's spec family, no
   ## negative literals, no user function calls. The predicate calls are the
-  ## v1.9 `is_finite(<f64 term>)`, the v1.10 `is_nan(<f64 term>)`, and the
-  ## v1.11 `is_infinite(<f64 term>)` (issue #984), lowered to the exact
-  ## IEEE-754 bit-pattern tests rustF64IsFinitePredicate /
-  ## rustF64IsNanPredicate / rustF64IsInfinitePredicate. Anything else is an
-  ## explicit not-ok.
+  ## v1.9 `is_finite(<f64 term>)`, the v1.10 `is_nan(<f64 term>)`, the v1.11
+  ## `is_infinite(<f64 term>)`, and the v1.13 `is_sign_negative(<f64 term>)`
+  ## (issue #984), lowered to the exact IEEE-754 bit-pattern tests
+  ## rustF64IsFinitePredicate / rustF64IsNanPredicate /
+  ## rustF64IsInfinitePredicate / rustF64IsSignNegativePredicate. Anything
+  ## else is an explicit not-ok.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
@@ -307,7 +308,8 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     inc pos
     while pos < s.len and isSpecIdentChar(s[pos]): inc pos
     let name = s[start ..< pos]
-    if name == "is_finite" or name == "is_nan" or name == "is_infinite":
+    if name == "is_finite" or name == "is_nan" or name == "is_infinite" or
+        name == "is_sign_negative":
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
@@ -325,13 +327,15 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
         let pred = if name == "is_nan": rustF64IsNanPredicate(arg.expr)
                    elif name == "is_infinite":
                      rustF64IsInfinitePredicate(arg.expr)
+                   elif name == "is_sign_negative":
+                     rustF64IsSignNegativePredicate(arg.expr)
                    else: rustF64IsFinitePredicate(arg.expr)
         return SpecParseResult(ok: true, expr: pred,
           sort: rustBoolType(), isProp: true, reason: "")
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
-    "(identifiers, non-negative integer literals, is_finite(...), is_nan(...), is_infinite(...), '+', " &
+    "(identifiers, non-negative integer literals, is_finite(...), is_nan(...), is_infinite(...), is_sign_negative(...), '+', " &
     "'==', '!=', '<', '<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
@@ -487,8 +491,9 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## ">=" -> boGe, "!" -> irNot, "&&" -> boAnd, "||" -> boOr, true/false -> 1/0,
   ## is_finite(<f64 term>) -> rustF64IsFinitePredicate (v1.9, issue #984);
   ## is_nan(<f64 term>) -> rustF64IsNanPredicate (v1.10, issue #984);
-  ## is_infinite(<f64 term>) -> rustF64IsInfinitePredicate (v1.11, issue #984).
-  ## Bool typing is
+  ## is_infinite(<f64 term>) -> rustF64IsInfinitePredicate (v1.11, issue #984);
+  ## is_sign_negative(<f64 term>) -> rustF64IsSignNegativePredicate (v1.13,
+  ## issue #984). Bool typing is
   ## explicit (sort + isProp) so `result == (ch == 34 || …)` lowers to
   ## `result == ite(prop, 1, 0)` — the SAME embed the body derivation uses.
   ## Exactly the specAddAdd shape and the v1.3 bool-expression shape; anything

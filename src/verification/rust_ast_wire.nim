@@ -26,7 +26,11 @@ axiomLayer "infrastructure"
 ##               the v1.9 f64::is_finite lowering; additive tag, older
 ##               readers fail closed on it), IsNan (0x29 - one operand, the
 ##               v1.10 f64::is_nan lowering; additive tag, older readers
-##               fail closed on it)
+##               fail closed on it), IsInfinite (0x2A - one operand, the
+##               v1.11 f64::is_infinite lowering; additive tag, older
+##               readers fail closed on it), IsSignNegative (0x2B - one
+##               operand, the v1.13 f64::is_sign_negative lowering; additive
+##               tag, older readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -80,6 +84,12 @@ axiomLayer "infrastructure"
 ##   isNan      := 0x29 + operand (v1.10, issue #984 - the measured
 ##               f64::is_nan intrinsic call; additive, older readers fail
 ##               closed on the unknown tag)
+##   isInfinite := 0x2A + operand (v1.11, issue #984 - the measured
+##               f64::is_infinite intrinsic call; additive, older readers
+##               fail closed on the unknown tag)
+##   isSignNegative := 0x2B + operand (v1.13, issue #984 - the measured
+##               f64::is_sign_negative intrinsic call; additive, older
+##               readers fail closed on the unknown tag)
 
 import core/trusted/rust_canonical
 
@@ -142,6 +152,12 @@ const
   rwIsInfinite* = 0x2A'u8
   ## v1.11 (issue #984): the measured `f64::is_infinite` intrinsic call
   ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsNan).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwIsSignNegative* = 0x2B'u8
+  ## v1.13 (issue #984): the measured `f64::is_sign_negative` intrinsic call
+  ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsInfinite).
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
@@ -371,6 +387,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsInfinite:
     writeTagAligned(buf, rwIsInfinite)
     serializeOperandWire(buf, rv.infiniteOperand)
+  of rrvIsSignNegative:
+    writeTagAligned(buf, rwIsSignNegative)
+    serializeOperandWire(buf, rv.signNegativeOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -682,6 +701,13 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvIsInfinite, infiniteOperand: operand)
+    true
+  of uint64(rwIsSignNegative):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsSignNegative,
+      signNegativeOperand: operand)
     true
   else:
     err = rweUnsupportedKind

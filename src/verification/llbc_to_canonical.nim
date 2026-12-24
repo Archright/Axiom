@@ -39,6 +39,11 @@ axiomLayer "infrastructure"
 ##                                core::f64::<impl f64>::is_infinite, same
 ##                                measured shape) - lowered to
 ##                                RustRvalueKind.rrvIsInfinite.
+##   ADMITTED (v1.13, issue #984) the measured `f64::is_sign_negative`
+##                                intrinsic call (LLBC Call to the opaque
+##                                core::f64::<impl f64>::is_sign_negative,
+##                                same measured shape) - lowered to
+##                                RustRvalueKind.rrvIsSignNegative.
 ##   REJECTED (fail-closed)    every other statement kind (SwitchInt, Call,
 ##                             Loop, Drop, Abort, UnwindResume at body level,
 ##                             …), every other rvalue/operand kind, every
@@ -1732,9 +1737,10 @@ func isInherentF64ImplElem(elem: JsonNode; interns: LlbcInternTables;
 
 func isCoreF64IntrinsicCallee(w: StmtWalker; fd: JsonNode;
                               intrinsic: string): bool =
-  ## The opaque std intrinsics the v1.9/v1.10/v1.11 Call admission
-  ## recognizes (issue #984): core::f64::<impl f64>::<intrinsic> for the
-  ## closed set {is_finite, is_nan, is_infinite}. Measured charon 0.1.281 name
+  ## The opaque std intrinsics the v1.9-v1.13 Call admission recognizes
+  ## (issue #984): core::f64::<impl f64>::<intrinsic> for the closed set
+  ## {is_finite, is_nan, is_infinite, is_sign_negative}. Measured charon
+  ## 0.1.281 name
   ## path:
   ## [Ident core, Ident f64, Impl{Ty InherentImplBlock f64}, Ident intrinsic],
   ## body "Opaque" (the pinned toolchain's own definition - never a user body
@@ -1780,28 +1786,34 @@ func isCoreF64IsInfiniteCallee(w: StmtWalker; fd: JsonNode): bool =
   ## v1.11 (issue #984): the measured f64::is_infinite intrinsic callee.
   isCoreF64IntrinsicCallee(w, fd, "is_infinite")
 
+func isCoreF64IsSignNegativeCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.13 (issue #984): the measured f64::is_sign_negative intrinsic callee.
+  isCoreF64IntrinsicCallee(w, fd, "is_sign_negative")
+
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
-  ## v1.9/v1.10/v1.11 (issue #984): the ONLY admitted `Call` statements - the
+  ## v1.9-v1.13 (issue #984): the ONLY admitted `Call` statements - the
   ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
-  ## `x.is_infinite()` (charon 0.1.281, f64 probe):
+  ## `x.is_infinite()` / `x.is_sign_negative()` (charon 0.1.281, f64 probe):
   ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
   ##                  args: [<one Move/Copy operand of f64 type>],
   ##                  dest: <bool local place>, safety: Inherit },
   ##          on_unwind: [UnwindResume] }
   ## where fun_decls[i] is the opaque core::f64::<impl f64>::is_finite,
-  ## core::f64::<impl f64>::is_nan, or core::f64::<impl f64>::is_infinite.
-  ## It lowers to rrvIsFinite(operand), rrvIsNan(operand), or
-  ## rrvIsInfinite(operand). EVERY other Call (any other callee, arity, generic
-  ## arguments, safety, unwind shape) stays fail-closed with the historical
-  ## "statement kind 'Call'" reason prefix.
+  ## core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite, or
+  ## core::f64::<impl f64>::is_sign_negative. It lowers to
+  ## rrvIsFinite(operand), rrvIsNan(operand), rrvIsInfinite(operand), or
+  ## rrvIsSignNegative(operand). EVERY other Call (any other callee, arity,
+  ## generic arguments, safety, unwind shape) stays fail-closed with the
+  ## historical "statement kind 'Call'" reason prefix.
   if w.pending.active:
     return malformed("Call between the checked-add tuple assign and its " &
       "overflow assert/extraction")
   let notAdmitted = "statement kind 'Call' outside the closed v1 grammar " &
     "(the only admitted calls are the opaque intrinsics " &
-    "core::f64::<impl f64>::is_finite, core::f64::<impl f64>::is_nan, and " &
-    "core::f64::<impl f64>::is_infinite on one f64 operand; never silently " &
-    "dropped): "
+    "core::f64::<impl f64>::is_finite, core::f64::<impl f64>::is_nan, " &
+    "core::f64::<impl f64>::is_infinite, and " &
+    "core::f64::<impl f64>::is_sign_negative on one f64 operand; never " &
+    "silently dropped): "
   if node.isNil or node.kind != JObject:
     return malformed("malformed Call payload")
   let onUnwind = jField(node, "on_unwind")
@@ -1844,7 +1856,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let nanCallee = not finiteCallee and isCoreF64IsNanCallee(w, calleeDecl)
   let infiniteCallee = not finiteCallee and not nanCallee and
     isCoreF64IsInfiniteCallee(w, calleeDecl)
-  if not finiteCallee and not nanCallee and not infiniteCallee:
+  let signNegativeCallee = not finiteCallee and not nanCallee and
+    not infiniteCallee and isCoreF64IsSignNegativeCallee(w, calleeDecl)
+  if not finiteCallee and not nanCallee and not infiniteCallee and
+      not signNegativeCallee:
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
@@ -1876,7 +1891,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     return malformed("Call destination type: " & dte.reason)
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
-  if infiniteCallee:
+  if signNegativeCallee:
+    emitAssign(w, dest, RustRvalue(kind: rrvIsSignNegative,
+      signNegativeOperand: argOp))
+  elif infiniteCallee:
     emitAssign(w, dest, RustRvalue(kind: rrvIsInfinite,
       infiniteOperand: argOp))
   elif nanCallee:

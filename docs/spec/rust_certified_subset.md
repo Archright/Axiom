@@ -28,10 +28,11 @@
 | Operation | v1 policy |
 |---|---|
 | opaque Ref/ADT handles (**v1.7** - issue #977) | ADMITTED through the signature gate as width-64 opaque handles: `Ref` with `Mut` mutability becomes `rtyRef` tagged `&mut <T>` (the referent type is required; `T` is a closed scalar/ADT tag); an `Adt` type payload becomes `rtyAdt` tagged with its structural nominal name (Ident path with recursive type arguments; builtin Tuple; lifetime/const generics and depth > 6 rejected). `Usize` scalars are admitted as width-64 unsigned on the pinned x86_64 target. Both opaque kinds map to the single Int token sort with a type-derived width-64 range precondition, admit only copy/move/return and identity equality (`==` and its complement `!=`) in specs, and reject constants, arithmetic, ordering, and cross-tag comparison; they carry NO dereference, field/payload, variant, mutation, or aliasing semantics. The v1.5 `Ref Shared -> u64` tag erasure stays unchanged. Measured: `serde_json::error::parse_line_col` passes signature admission and fails closed at the body `Ref` rvalue (its `Call`/`Loop`/String body remains #983/#985/#986); synthetic `Option<(usize, usize)>` and `&mut String` identities reach rendering. Detail below |
-| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return and equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below), and rejects float constants, arithmetic, ordering (`<`), NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, and v1.11 `is_infinite(...)` predicates (see the v1.9/v1.10/v1.11 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
+| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return and equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below), and rejects float constants, arithmetic, ordering (`<`), NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, v1.11 `is_infinite(...)`, and v1.13 `is_sign_negative(...)` predicates (see the v1.9/v1.10/v1.11/v1.13 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
 | f64 `is_nan` predicate (**v1.10** - issue #984) | ADMITTED as the measured `f64::is_nan` intrinsic `Call` shape, lowered to canonical `rrvIsNan` and additive wire tag `0x29`; both INV-4 legs lower it to the same exact unsigned bit-pattern NaN test (exponent bits 52..62 all ones and a non-zero fraction); the closed spec grammar admits `is_nan(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, ordering, conversions, and float literals stay fail-closed. Detail below |
 | f64 `is_infinite` predicate (**v1.11** - issue #984) | ADMITTED as the measured `f64::is_infinite` intrinsic `Call` shape, lowered to canonical `rrvIsInfinite` and additive wire tag `0x2A`; both INV-4 legs lower it to the same exact unsigned bit-pattern infinity test (the two patterns `0x7FF0000000000000` and `0xFFF0000000000000`: exponent bits 52..62 all ones and a zero fraction); the closed spec grammar admits `is_infinite(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, ordering, conversions, and float literals stay fail-closed. Detail below |
-| f64 equality (**v1.12** - issue #984) | ADMITTED with IEEE-754 binary64 semantics: `BinaryOp(Eq)` on two `f64` operands (straight-line and Switch-collapse expression) and the closed spec grammar `==`/`!=` between two `f64` terms lower to the exact equality predicate `rustF64EqPredicate` / `f64EqPredicate` (neither operand NaN and bit-identical patterns or both zeros, so `NaN == NaN` is false including a NaN compared with itself and `+0.0 == -0.0` is true; `!=` is its complement). Only unsigned less-than and boolean connectives are used (closed omega template family). Honest limits: equality of bit-pattern tokens, never IEEE-754 ordering/arithmetic/rounding; float constants, conversions, body `!=`/`UnaryOp Not`, and `is_sign_negative` stay fail-closed; opaque handle equality remains bitwise identity. Detail below |
+| f64 equality (**v1.12** - issue #984) | ADMITTED with IEEE-754 binary64 semantics: `BinaryOp(Eq)` on two `f64` operands (straight-line and Switch-collapse expression) and the closed spec grammar `==`/`!=` between two `f64` terms lower to the exact equality predicate `rustF64EqPredicate` / `f64EqPredicate` (neither operand NaN and bit-identical patterns or both zeros, so `NaN == NaN` is false including a NaN compared with itself and `+0.0 == -0.0` is true; `!=` is its complement). Only unsigned less-than and boolean connectives are used (closed omega template family). Honest limits: equality of bit-pattern tokens, never IEEE-754 ordering/arithmetic/rounding; float constants, conversions, body `!=`/`UnaryOp Not`, and `is_sign_negative` (admitted later as a v1.13 predicate) stay fail-closed in the equality slice; opaque handle equality remains bitwise identity. Detail below |
+| f64 `is_sign_negative` predicate (**v1.13** - issue #984) | ADMITTED as the measured `f64::is_sign_negative` intrinsic `Call` shape, lowered to canonical `rrvIsSignNegative` and additive wire tag `0x2B`; both INV-4 legs lower it to the same exact unsigned sign-bit test (the token is at least `0x8000000000000000`: bit 63 set, covering `-0.0`, negative finite values, `-infinity` and negative NaN payloads); the closed spec grammar admits `is_sign_negative(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern sign-bit claim only; arithmetic, ordering, conversions, and float literals stay fail-closed. Detail below |
 | `u8`, `u32`, `bool` | allowed **subject to width representation** (Axiom IR is `irtBitVec64` only — see `src/core/trusted/axiom_ir_types.nim:17`; use width-uniform Int-domain specs with range preconditions) |
 | `bool` expressions (**v1.4** — `feat/rust-escape-slice`) | `bool` parameters/returns ADMITTED; binary forms `Eq`, `Lt`, `And`, `Or` (`rwcBinOpEq=1`/`Lt=2`/`And=3`/`Or=4` — `src/verification/rust_ast_wire.nim:128-131`); `if`/`&&`/`||` ADMITTED only through the measured `Switch` collapse (`src/verification/llbc_to_canonical.nim:1066-1100,:1410`); Bool has no IR sort of its own — it is embedded as the Int value `ite(prop,1,0)` (`proofs/IR/RustReferenceExtractor.lean:450-452,:603-610`; `src/cli/rust_lane_cli.nim:177-195`); `rust_ast_wire` version 3 adds tags `rwExpr=0x24`/`rwExprOperand=0x25`/`rwExprBinaryOp=0x26`/`rwExprIte=0x27` (`src/verification/rust_ast_wire.nim:112-116`, version `3` at `:95`). Honest limit: ONLY the measured `Switch` shapes collapse; every other `Switch`/control-flow shape still fails closed (detail below) |
 | enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement; v1.6: a bool `true` continuation totalizes to bool `false`). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
@@ -179,7 +180,7 @@ the same range precondition. The spec grammar admits equality `==` and its
 complement `!=` between two `f64` values (bitwise identity in v1.8; v1.12
 supersedes f64 equality with the IEEE-754 equality semantics below; v1.9 adds
 the `is_finite(...)` predicate, v1.10 adds the `is_nan(...)` predicate, and
-v1.11 adds `is_infinite(...)`, below); float constants (LLBC `Float` constant
+v1.11 adds `is_infinite(...)`, and v1.13 adds `is_sign_negative(...)`, below); float constants (LLBC `Float` constant
 kinds), `+`, `<`, mixed `f64`/integer comparisons, and bool combinators over
 `f64` remain fail-closed (`rceUnsupportedGrammar` or a spec-decode failure,
 never a vacuous proof). Honest limits: this is an opaque bit-pattern token
@@ -283,8 +284,9 @@ composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
 body; the call's result cannot be consumed by any admitted control-flow form,
 and a `Switch` whose collapsed arms carry a FLOAT LITERAL stays rejected by the
 v1.8 float-constant rule (measured: `is_finite_then_id` fails closed on
-`0.0`). v1.11 admits `is_infinite` below; `is_sign_negative` and every other float
-operator, ordering, arithmetic, rounding, and float literal remain fail-closed;
+`0.0`). v1.11 admits `is_infinite` and v1.13 admits `is_sign_negative` below;
+every other float operator, ordering, arithmetic, rounding, and float literal
+remain fail-closed;
 the certificate is a bit-pattern predicate claim, never an IEEE-754 arithmetic
 or rounding claim. Measured evidence: the committed fixture
 `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281) drives `is_nan_f`
@@ -309,10 +311,11 @@ Inherit`, and an `on_unwind` of `UnwindResume`-only statements. It lowers to
 the new canonical rvalue `rrvIsInfinite(operand)` (the operand must be an f64
 place; a constant operand is rejected at canonical validation and a non-f64
 place fails closed in both IR derivations; float constants remain rejected).
-Every other `Call` - any other callee (for example `is_sign_negative`), arity,
-generic arguments, safety, unwind shape - still fails closed with the
-historical `statement kind 'Call' outside the closed v1 grammar (never
-silently dropped)` reason text. The wire codec adds additive rvalue tag `0x2A`
+Every other `Call` - any other callee, arity, generic arguments, safety, unwind
+shape - still fails closed with the historical `statement kind 'Call' outside
+the closed v1 grammar (never silently dropped)` reason text (v1.13 admits one
+more measured callee, `is_sign_negative`, below). The wire codec adds additive
+rvalue tag `0x2A`
 (one operand; version 3 and every existing tag encoding byte-identical; older
 readers reject the unknown tag with `rweUnsupportedKind`). Both INV-4 legs
 lower `rrvIsInfinite` to the SAME IR tree - the exact IEEE-754 binary64
@@ -335,10 +338,10 @@ closed), composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
 straight-line body; the call's result cannot be consumed by any admitted
 control-flow form, and a `Switch` whose collapsed arms carry a FLOAT LITERAL
 stays rejected by the v1.8 float-constant rule (measured: `is_finite_then_id`
-fails closed on `0.0`). `is_sign_negative` and every other float operator,
-ordering, arithmetic, rounding, and float literal remain fail-closed; the
-certificate is a bit-pattern predicate claim, never an IEEE-754 arithmetic or
-rounding claim. Measured evidence: the committed fixture
+fails closed on `0.0`). v1.13 admits `is_sign_negative` below; every other
+float operator, ordering, arithmetic, rounding, and float literal remain
+fail-closed; the certificate is a bit-pattern predicate claim, never an
+IEEE-754 arithmetic or rounding claim. Measured evidence: the committed fixture
 `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281) drives `is_infinite_f`
 through producer -> canonical `rrvIsInfinite` -> wire `0x2A` -> INV-4
 `eaAgree` -> closed-template renderer -> real Lean kernel acceptance, with the
@@ -377,15 +380,67 @@ pair compares by its bits. Only unsigned less-than and boolean connectives
 obligation stays inside the closed `omega` template family. Honest limits: the
 certificate is an equality-of-bit-pattern claim, never an IEEE-754 ordering,
 arithmetic, rounding, or conversion claim; float constants, conversions,
-body `BinaryOp(Ne)` and `UnaryOp Not`, and `is_sign_negative` stay
-fail-closed; opaque handle equality (`rtyRef`/`rtyAdt`) remains bitwise
-identity. Measured evidence: the committed fixture
-`tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281) drives `eq_f`
+body `BinaryOp(Ne)` and `UnaryOp Not` stay fail-closed in the equality slice
+(v1.13 admits the `is_sign_negative` predicate below); opaque handle equality
+(`rtyRef`/`rtyAdt`) remains bitwise identity. Measured evidence: the committed
+fixture `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281) drives `eq_f`
 (`x == y`) through producer -> canonical `rrvBinaryOp` `rboEq` -> INV-4
 `eaAgree` -> closed-template renderer -> real Lean kernel acceptance (with a
 false-spec refusal control), and the Z3 semantics of the predicate are proven
 for `+-0.0`, equal and unequal finite patterns, subnormals, `+-infinity`, and
 quiet/signaling NaN patterns including a NaN compared with itself, plus a
+not-vacuous negative control (a wrong expected value is SAT). Tests:
+`tests/unit/test_rust_f64_is_finite.nim`.
+
+**v1.13 IEEE-754 `f64::is_sign_negative` (issue #984, fifth capability
+slice).** The producer admits exactly ONE additional `Call` statement shape -
+the measured intrinsic call `x.is_sign_negative()` (charon 0.1.281) - alongside
+the v1.9 `is_finite`, v1.10 `is_nan`, and v1.11 `is_infinite` shapes. The
+callee check is the same closed predicate with the final name segment
+`is_sign_negative`: a `Regular{kind: {Fun: i}}` target resolving through
+`fun_decls[i]` to the opaque `core::f64::<impl f64>::is_sign_negative` (name
+path `[Ident core, Ident f64, Impl{Ty InherentImplBlock skip_binder=F64},
+Ident is_sign_negative]`, body `"Opaque"`, signature safe/Rust/non-variadic
+with `inputs=[F64]` and `output=Bool`), one f64-typed argument, a bool-typed
+destination, `safety: Inherit`, and an `on_unwind` of `UnwindResume`-only
+statements. It lowers to the new canonical rvalue `rrvIsSignNegative(operand)`
+(the operand must be an f64 place; a constant operand is rejected at canonical
+validation and a non-f64 place fails closed in both IR derivations; float
+constants remain rejected). Every other `Call` - any other callee, arity,
+generic arguments, safety, unwind shape - still fails closed with the
+historical `statement kind 'Call' outside the closed v1 grammar (never
+silently dropped)` reason text. The wire codec adds additive rvalue tag `0x2B`
+(one operand; version 3 and every existing tag encoding byte-identical; older
+readers reject the unknown tag with `rweUnsupportedKind`). Both INV-4 legs
+lower `rrvIsSignNegative` to the SAME IR tree - the exact IEEE-754 binary64
+sign-bit test over the width-64 bit-pattern token: TRUE iff bit 63 is set,
+i.e. the token is at least `0x8000000000000000`. Over the unsigned token
+domain `[0, 2^64-1]` the predicate is `not (x < 0x8000000000000000)` stated
+with UNSIGNED less-than (`boLtU` / `bvult`) and boolean negation only, so the
+SMT lowering is the bit-pattern test (`bvult`/`not`), never a signed reading:
+`-0.0`, negative finite values, `-infinity` and negative NaN payloads are
+negative; `+0.0`, positive finite values, `+infinity` and positive NaN
+payloads are not. Only linear integer arithmetic is used, so the rendered
+obligation stays inside the closed `omega` template family and the SMT path
+agrees with the Lean lowering (`<`, `not` over `Int` on the range-restricted
+domain). The closed spec grammar gains the single predicate call
+`is_sign_negative(<f64 term>)` (operand sort must be `rtyFloat`;
+`is_sign_negative` on an integer/bool/constant operand fails closed),
+composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
+`is_finite(...)`/`is_nan(...)`/`is_infinite(...)`). Honest limits: the
+predicate is admitted in a straight-line body; the call's result cannot be
+consumed by any admitted control-flow form, and a `Switch` whose collapsed
+arms carry a FLOAT LITERAL stays rejected by the v1.8 float-constant rule
+(measured: `is_finite_then_id` fails closed on `0.0`). Every other float
+operator, ordering, arithmetic, rounding, and float literal remain
+fail-closed; the certificate is a bit-pattern sign-bit claim, never an
+IEEE-754 arithmetic or rounding claim. Measured evidence: the committed fixture
+`tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281) drives
+`is_sign_negative_f` through producer -> canonical `rrvIsSignNegative` -> wire
+`0x2B` -> INV-4 `eaAgree` -> closed-template renderer -> real Lean kernel
+acceptance, with the SMT semantics of the predicate proven against z3 for
+`+0.0`, `-0.0`, subnormals, max finite, `+-infinity`, quiet/signaling NaN
+patterns of both signs, and the sign-bit transition boundary patterns plus a
 not-vacuous negative control (a wrong expected value is SAT). Tests:
 `tests/unit/test_rust_f64_is_finite.nim`.
 

@@ -68,6 +68,10 @@ axiomLayer "domain"
 ##                                                 f64::is_infinite intrinsic
 ##                                                 call; one f64 operand, bool
 ##                                                 result)
+##   Call (v1.13)     RustRvalueKind.rrvIsSignNegative (the measured
+##                                                 f64::is_sign_negative
+##                                                 intrinsic call; one f64
+##                                                 operand, bool result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -193,6 +197,15 @@ type
                      ## result bool. Semantics: the two infinity patterns
                      ## 0x7FF0000000000000 and 0xFFF0000000000000
                      ## (rustF64IsInfinitePredicate, rust_extraction_agreement)
+    rrvIsSignNegative ## v1.13 (issue #984) IEEE-754 binary64 sign-bit test:
+                     ## the measured `f64::is_sign_negative(x)` intrinsic
+                     ## call (LLBC Call to the opaque
+                     ## core::f64::<impl f64>::is_sign_negative).
+                     ## `signNegativeOperand` is an rtyFloat place; result
+                     ## bool. Semantics: sign bit (bit 63) set, i.e. the token
+                     ## is at least 0x8000000000000000
+                     ## (rustF64IsSignNegativePredicate,
+                     ## rust_extraction_agreement)
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -230,6 +243,8 @@ type
       nanOperand*: RustOperand
     of rrvIsInfinite:
       infiniteOperand*: RustOperand
+    of rrvIsSignNegative:
+      signNegativeOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -380,21 +395,26 @@ func rustAdtType*(tag: string): RustType {.inline.} =
 func rustF64Type*(): RustType {.inline.} =
   ## v1.8 opaque IEEE-754 binary64 bit-pattern token (issue #984): width-64
   ## token, bitwise identity equality in v1.8 and IEEE-754 equality since
-  ## v1.12; no arithmetic, ordering, rounding, or float-literal semantics. v1.9 adds the IEEE-754 finiteness predicate
-  ## `is_finite` (exponent bits 52..62 not all ones): admitted in the closed
-  ## spec grammar and as the `rrvIsFinite` rvalue lowered from the measured
-  ## `f64::is_finite` intrinsic call. v1.10 adds the IEEE-754 NaN predicate
-  ## `is_nan` (exponent bits 52..62 all ones and a non-zero fraction):
-  ## admitted in the closed spec grammar and as the `rrvIsNan` rvalue lowered
-  ## from the measured `f64::is_nan` intrinsic call. v1.11 adds the IEEE-754
-  ## infinity predicate `is_infinite` (the two patterns 0x7FF0000000000000
-  ## and 0xFFF0000000000000): admitted in the closed spec grammar and as the
+  ## v1.12; no arithmetic, ordering, rounding, or float-literal semantics.
+  ## v1.9 adds the IEEE-754 finiteness predicate `is_finite` (exponent bits
+  ## 52..62 not all ones): admitted in the closed spec grammar and as the
+  ## `rrvIsFinite` rvalue lowered from the measured `f64::is_finite` intrinsic
+  ## call. v1.10 adds the IEEE-754 NaN predicate `is_nan` (exponent bits
+  ## 52..62 all ones and a non-zero fraction): admitted in the closed spec
+  ## grammar and as the `rrvIsNan` rvalue lowered from the measured
+  ## `f64::is_nan` intrinsic call. v1.11 adds the IEEE-754 infinity predicate
+  ## `is_infinite` (the two patterns 0x7FF0000000000000 and
+  ## 0xFFF0000000000000): admitted in the closed spec grammar and as the
   ## `rrvIsInfinite` rvalue lowered from the measured `f64::is_infinite`
   ## intrinsic call. v1.12 gives f64 equality its IEEE-754 semantics: `==`
   ## on two f64 operands (body BinaryOp(Eq) and the closed spec grammar)
   ## lowers to rustF64EqPredicate (NaN unequal to every value including
   ## itself, +0.0 equal to -0.0); ordering, arithmetic, conversions, literals
-  ## and body `!=`/`UnaryOp Not` stay fail-closed.
+  ## and body `!=`/`UnaryOp Not` stay fail-closed. v1.13 adds the sign-bit
+  ## predicate `is_sign_negative` (bit 63 set): admitted in the closed spec
+  ## grammar and as the `rrvIsSignNegative` rvalue lowered from the measured
+  ## `f64::is_sign_negative` intrinsic call. Every other float predicate and
+  ## operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -469,6 +489,11 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the kind of the place is enforced by both IR derivations).
     if rv.infiniteOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.infiniteOperand)
+  of rrvIsSignNegative:
+    ## v1.13: the operand is an f64 place only; constants are rejected here
+    ## (the kind of the place is enforced by both IR derivations).
+    if rv.signNegativeOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.signNegativeOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
