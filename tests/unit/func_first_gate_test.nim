@@ -689,6 +689,18 @@ suite "func first gate — scoped claim and dependency scope":
     check scopedFallbackReason("data/policy_manifest.json") ==
           "global-compile-input-change:data/policy_manifest.json"
     check scopedFallbackReason("proofs/lean-toolchain").startsWith("global-compile-input-change:")
+    # proofs/ compile-time inputs stay on the full-tree path (the two staticRead
+    # pins and the Lean-source hash walk in proof_witness_checker.nim)
+    check scopedFallbackReason("proofs/proof_witness.json").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("proofs/GateInvariants.lean").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("proofs/GateInvariants/DagAcyclicity.lean").startsWith("global-compile-input-change:")
+    # other proofs/ inputs (lake project, IR extractors, C shims) are runtime
+    # Lean toolchain inputs only; computeAffectedScope narrows them via code-text
+    check scopedFallbackReason("proofs/IR/RustReferenceExtractor.lean") == ""
+    check scopedFallbackReason("proofs/IR/ReferenceExtractor.lean") == ""
+    check scopedFallbackReason("proofs/lakefile.lean") == ""
+    check scopedFallbackReason("proofs/lake-manifest.json") == ""
+    check scopedFallbackReason("proofs/IR/fork_shim.c") == ""
     check scopedFallbackReason("config/gates.manifest.toml").startsWith("global-compile-input-change:")
     check scopedFallbackReason("src/app.nim") == ""
     let base = createTempDir("axiom_ff_hard_b_", "")
@@ -813,6 +825,32 @@ suite "func first gate — scoped claim and dependency scope":
       let s4 = computeAffectedScope(base, cand, @["src"],
         @["src/generated/build_metadata.json"])
       check s4.fallback == "non-module-change-under-scan-root:src/generated/build_metadata.json"
+      # a proofs/ runtime-input change (IR extractor) narrows: no scanned module
+      # names it here (a comment-only mention is not code text)
+      writeTreeFile(base, ".github/workflows/admission-gate-v2.yml", "# changed\n")
+      writeTreeFile(base, "src/a.nim",
+        "import b\nproc a(): int = 1\n# proofs/IR/RustReferenceExtractor.lean\n")
+      writeTreeFile(cand, "src/a.nim",
+        "import b\nproc a(): int = 1\n# proofs/IR/RustReferenceExtractor.lean\n")
+      writeTreeFile(cand, "proofs/IR/RustReferenceExtractor.lean", "-- changed\n")
+      let d5 = diffTrees(base, cand)
+      check d5.changed == @["proofs/IR/RustReferenceExtractor.lean"]
+      let s5 = computeAffectedScope(base, cand, @["src"], d5.changed)
+      check s5.error == "" and s5.fallback == "" and s5.affected.len == 0
+      # when a scanned module's code text names the changed proofs/ file, that
+      # module joins the probed scope (B/G paired probe judges the read)
+      let rustRefSrc = "const extractorPath = \"proofs/IR/RustReferenceExtractor.lean\"\nproc r(): int = 1\n"
+      writeTreeFile(base, "src/rustref.nim", rustRefSrc)
+      writeTreeFile(cand, "src/rustref.nim", rustRefSrc)
+      let d6 = diffTrees(base, cand)
+      check d6.changed == @["proofs/IR/RustReferenceExtractor.lean"]
+      let s6 = computeAffectedScope(base, cand, @["src"], d6.changed)
+      check s6.error == "" and s6.fallback == ""
+      check s6.affected == @["src/rustref.nim"]
+      # a proofs/ compile-time input (staticRead pin) still full-falls back
+      let s7 = computeAffectedScope(base, cand, @["src"],
+        @["proofs/proof_witness.json"])
+      check s7.fallback == "global-compile-input-change:proofs/proof_witness.json"
     finally:
       removeDir(base)
       removeDir(cand)
