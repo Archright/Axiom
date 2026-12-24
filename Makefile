@@ -27,6 +27,23 @@ NIM_TOOL_FLAGS += --nimcache:build/nimcache/tools
 # CI 환경 변수 자동 감지 ($$CI 이스케이프)
 IS_CI := $(shell if [ "$$CI" = "true" ]; then echo "true"; else echo "false"; fi)
 
+# CI gateway-binaries: candidate-build-arm runs `make ci-compile -j4` first,
+# which executes ci-compile-hermetic-measure and materializes build_env.nim
+# (measured 64-hex VerifierBuildId + live source hash). gateway-binaries is
+# invoked through this root Makefile only in that CI producer; skip the
+# per-compile hermetic pre-build tax (env hash + sync_topology +
+# decision-binding checker on every plain `nim c`) exactly as the ci-compile
+# recipes do with AXIOM_HERMETIC_BUILDING=1. The precondition keeps the skip
+# fail-closed (never compile against the .default "unmeasured" seed).
+# Local/non-CI invocations keep the full hermetic pre-build hook.
+ifeq ($(IS_CI),true)
+.PHONY: ci-gateway-hermetic-precondition
+ci-gateway-hermetic-precondition:
+	@grep -qE 'VerifierBuildId\* = "[0-9a-f]{64}"' src/generated/build_env.nim || { echo "FAIL: VerifierBuildId not measured (64-hex) before gateway-binaries; run ci-compile-hermetic-measure first"; exit 1; }
+gateway-binaries: export AXIOM_HERMETIC_BUILDING := 1
+gateway-binaries: ci-gateway-hermetic-precondition
+endif
+
 # ── Φ2: Theater/vacuity/doc-sync check targets wired into verify-all ──────────
 # check-mutation was removed: it required tests/mutation/lean/ fixtures that do
 # not exist (broken, orphaned target). Superseded by check-mutation-harness
