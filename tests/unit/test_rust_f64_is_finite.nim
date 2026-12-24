@@ -1,7 +1,7 @@
 ## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
 ## `is_infinite`, v1.12 IEEE-754 binary64 equality, v1.13 f64
-## `is_sign_negative`, and v1.14 f64-returning identity proof attempt
-## capability slices.
+## `is_sign_negative`, v1.14 f64-returning identity proof attempt, and v1.15
+## IEEE-754 f64 spec ordering capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
@@ -23,6 +23,9 @@
 ##     reflexivity postcondition `is_nan(result) || result == x`, with
 ##     semantic negative controls (`result == x` and `!is_nan(result)`) refused
 ##     by the kernel on NaN.
+##   v1.15 admits IEEE-754 ordering in the closed spec grammar for two f64
+##     terms: `<`/`<=`/`>`/`>=` lower to rustF64LtPredicate /
+##     rustF64LePredicate (NaN operands false, +0.0 == -0.0, +-infinity order).
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -222,6 +225,38 @@ const NotSignNegCases = [
   ("highest positive pattern", 0x7FFFFFFFFFFFFFFF'u64, false)
 ]
 
+# (name, bit pattern a, bit pattern b, expected a < b, expected a <= b)
+const CmpCases = [
+  ("+0 < +0", BitsPosZero, BitsPosZero, false, true),
+  ("-0 <= +0", BitsNegZero, BitsPosZero, false, true),
+  ("+0 <= -0", BitsPosZero, BitsNegZero, false, true),
+  ("-0 <= -0", BitsNegZero, BitsNegZero, false, true),
+  ("+0 < 1.0", BitsPosZero, BitsOne, true, true),
+  ("1.0 < +0", BitsOne, BitsPosZero, false, false),
+  ("-0 < 1.0", BitsNegZero, BitsOne, true, true),
+  ("-1.0 < -0", 0xBFF0000000000000'u64, BitsNegZero, true, true),
+  ("-0 < -1.0", BitsNegZero, 0xBFF0000000000000'u64, false, false),
+  ("1.0 < 2.0", BitsOne, 0x4000000000000000'u64, true, true),
+  ("2.0 < 1.0", 0x4000000000000000'u64, BitsOne, false, false),
+  ("1.0 <= 1.0", BitsOne, BitsOne, false, true),
+  ("-1.0 < -2.0", 0xBFF0000000000000'u64, 0xC000000000000000'u64, false, false),
+  ("-2.0 < -1.0", 0xC000000000000000'u64, 0xBFF0000000000000'u64, true, true),
+  ("max finite < +inf", BitsMaxFinite, BitsPosInf, true, true),
+  ("-inf < -max finite", BitsNegInf, BitsMaxFiniteNeg, true, true),
+  ("+inf <= +inf", BitsPosInf, BitsPosInf, false, true),
+  ("-inf < +inf", BitsNegInf, BitsPosInf, true, true),
+  ("+inf < -inf", BitsPosInf, BitsNegInf, false, false),
+  ("+0 < smallest subnormal", BitsPosZero, BitsSubnormalMin, true, true),
+  ("smallest subnormal < +0", BitsSubnormalMin, BitsPosZero, false, false),
+  ("max finite < pos NaN neighbor", BitsMaxFinite, BitsPosInfEdge, false, false),
+  ("qNaN < 1.0", BitsQNaN, BitsOne, false, false),
+  ("1.0 < qNaN", BitsOne, BitsQNaN, false, false),
+  ("qNaN <= qNaN", BitsQNaN, BitsQNaN, false, false),
+  ("sNaN < -inf", BitsSNaN, BitsNegInf, false, false),
+  ("-inf < sNaN", BitsNegInf, BitsSNaN, false, false),
+  ("neg qNaN < -0", BitsNegQNaN, BitsNegZero, false, false)
+]
+
 # The exact lowering the lane produces (mirrors rustF64IsFinitePredicate).
 func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   let boolT = irTypeBool()
@@ -365,6 +400,42 @@ proc z3QuerySignNegative(patternBits: uint64; expected: bool): string =
     " #x0000000000000001 #x0000000000000000))\n")
   result.add("(assert (= x " & hex & "))\n")
   result.add("(assert (not (= (is_sign_negative_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QueryLt(aBits, bBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the IEEE-754 less-than predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64LtPredicate(irVar("x", bv), irVar("y", bv))
+  let hexA = "#x" & toHex(cast[int64](aBits), 16)
+  let hexB = "#x" & toHex(cast[int64](bBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(declare-fun y () (_ BitVec 64))\n")
+  result.add("(define-fun lt_f ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hexA & "))\n")
+  result.add("(assert (= y " & hexB & "))\n")
+  result.add("(assert (not (= (lt_f x y) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QueryLe(aBits, bBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the IEEE-754 less-or-equal predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64LePredicate(irVar("x", bv), irVar("y", bv))
+  let hexA = "#x" & toHex(cast[int64](aBits), 16)
+  let hexB = "#x" & toHex(cast[int64](bBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(declare-fun y () (_ BitVec 64))\n")
+  result.add("(define-fun le_f ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hexA & "))\n")
+  result.add("(assert (= y " & hexB & "))\n")
+  result.add("(assert (not (= (le_f x y) " & want & ")))\n")
   result.add("(check-sat)\n")
 
 proc z3QueryEq(aBits, bBits: uint64; expected: bool): string =
@@ -606,6 +677,56 @@ suite "issue #984 v1.13 - the IEEE-754 is_sign_negative predicate lowering":
     check runZ3(z3QuerySignNegative(BitsMaxFinite, true)) == "sat"
 
 # ---------------------------------------------------------------------------
+# Suite 1f: the v1.15 IEEE-754 ordering predicates lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.15 - the IEEE-754 f64 ordering predicates lowering":
+
+  test "the predicates are the exact bit-pattern order tests":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let y = irVar("y", bv)
+    let lt = rustF64LtPredicate(x, y)
+    check lt.kind == irBinOp
+    check lt.binOp == boAnd
+    check lt.typ != nil and lt.typ.kind == irtBool
+    let smt = irExprToSmt(lt)
+    check smt.contains("bvult x y")
+    check smt.contains("bvult y x")
+    check smt.contains("bvult x #x8000000000000000")
+    check smt.contains("bvult y #x8000000000000000")
+    check smt.contains("bvult x #x0000000000000001")
+    check smt.contains("bvult y #x0000000000000001")
+    let le = rustF64LePredicate(x, y)
+    check le.kind == irBinOp
+    check le.binOp == boOr
+    check irExprToSmt(le) == "(or " & smt & " " &
+      irExprToSmt(rustF64EqPredicate(x, y)) & ")"
+    # The lowering is IDENTICAL to the reference shape built from the
+    # already-proven comparison predicates (byte agreement of both legs).
+    let rebuiltLe = IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boOr,
+      binLhs: rustF64LtPredicate(x, y),
+      binRhs: rustF64EqPredicate(x, y))
+    check canonicalizePredicate(le) == canonicalizePredicate(rebuiltLe)
+
+  test "SMT semantics: IEEE-754 ordering pairs (real z3)":
+    if not z3Present:
+      skip()
+    for (name, aBits, bBits, ltExp, leExp) in CmpCases:
+      check runZ3(z3QueryLt(aBits, bBits, ltExp)) == "unsat"
+      check runZ3(z3QueryLe(aBits, bBits, leExp)) == "unsat"
+
+  test "SMT negative control: a WRONG expected ordering value is SAT":
+    if not z3Present:
+      skip()
+    # -0.0 is NOT less than +0.0: asserting less must be SAT.
+    check runZ3(z3QueryLt(BitsNegZero, BitsPosZero, true)) == "sat"
+    # 1.0 is NOT <= qNaN: asserting <= must be SAT.
+    check runZ3(z3QueryLe(BitsOne, BitsQNaN, true)) == "sat"
+    # +2.0 IS greater than +1.0: asserting +2.0 <= +1.0 must be SAT.
+    check runZ3(z3QueryLe(0x4000000000000000'u64, BitsOne, true)) == "sat"
+
+# ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
 # ---------------------------------------------------------------------------
 
@@ -663,8 +784,8 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
       rustBoolType()).ok
 
   test "still-unsupported float operations fail closed in specs":
-    check not parseClosedSpecPost("result < x", envF, f).ok
-    check not parseClosedSpecPost("result <= x", envF, f).ok
+    check not parseClosedSpecPost("result < 1", envF, f).ok
+    check not parseClosedSpecPost("result <= 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check not parseClosedSpecPost("result == 0", envF, f).ok
     check not parseClosedSpecPost("is_sign_positive(x)", envF,
@@ -730,7 +851,7 @@ suite "issue #984 v1.10 - spec grammar is_nan(<f64 term>)":
   test "still-unsupported float predicate is_sign_positive stays fail-closed":
     check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
-    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     # bitwise identity equality is UNCHANGED by this slice
     check parseClosedSpecPost("result == x", envF, f).ok
@@ -795,7 +916,7 @@ suite "issue #984 v1.11 - spec grammar is_infinite(<f64 term>)":
   test "still-unsupported float predicate is_sign_positive stays fail-closed":
     check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
-    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check parseClosedSpecPost("result == x", envF, f).ok
     check parseClosedSpecPost("result != x", envF, f).ok
@@ -907,10 +1028,69 @@ suite "issue #984 v1.13 - spec grammar is_sign_negative(<f64 term>)":
   test "still-unsupported float predicates stay fail-closed":
     check not parseClosedSpecPost("is_sign_positive(x)", envF,
       rustBoolType()).ok
-    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check parseClosedSpecPost("result == x", envF, f).ok
     check parseClosedSpecPost("result != x", envF, f).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2f: spec grammar - IEEE-754 f64 ordering (v1.15)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.15 - spec grammar IEEE-754 f64 ordering":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f), (name: "y", ty: f)]
+  let bv = irTypeBitVec64()
+
+  test "<, <=, >, >= on two f64 terms lower to the exact IEEE predicates":
+    let rlt = parseClosedSpecPost("x < y", envF, rustBoolType())
+    check rlt.ok
+    check rlt.isProp
+    check rlt.sort.kind == rtyBool
+    check canonicalizePredicate(rlt.expr) ==
+      canonicalizePredicate(rustF64LtPredicate(irVar("x", bv),
+        irVar("y", bv)))
+    let rle = parseClosedSpecPost("x <= y", envF, rustBoolType())
+    check rle.ok
+    check canonicalizePredicate(rle.expr) ==
+      canonicalizePredicate(rustF64LePredicate(irVar("x", bv),
+        irVar("y", bv)))
+    let rgt = parseClosedSpecPost("x > y", envF, rustBoolType())
+    check rgt.ok
+    check canonicalizePredicate(rgt.expr) ==
+      canonicalizePredicate(rustF64LtPredicate(irVar("y", bv),
+        irVar("x", bv)))
+    let rge = parseClosedSpecPost("x >= y", envF, rustBoolType())
+    check rge.ok
+    check canonicalizePredicate(rge.expr) ==
+      canonicalizePredicate(rustF64LePredicate(irVar("y", bv),
+        irVar("x", bv)))
+
+  test "f64 ordering composes with equality, predicates, !, &&, ||, parens":
+    check parseClosedSpecPost("!(result < x)", @[(name: "x", ty: f)],
+      f).ok
+    check parseClosedSpecPost("is_nan(x) || result <= x", envF, f).ok
+    check parseClosedSpecPost("x < result && result <= y", envF, f).ok
+    check parseClosedSpecPost("(x >= y) == (y <= x)", envF, f).ok
+    check parseClosedSpecPost("is_finite(x) && !(result < x)", envF, f).ok
+
+  test "f64 ordering fails closed on mixed sorts and non-ordering types":
+    check not parseClosedSpecPost("x < 1", envF, f).ok
+    check not parseClosedSpecPost("1 <= x", envF, f).ok
+    check not parseClosedSpecPost("x < true", envF, f).ok
+    let envMix = @[(name: "x", ty: f), (name: "n", ty: rustU64Type())]
+    check not parseClosedSpecPost("x < n", envMix, f).ok
+    check not parseClosedSpecPost("n <= x", envMix, f).ok
+    check not parseClosedSpecPost("x < y < result", envF, f).ok
+    check not parseClosedSpecPost("is_finite(x) && x >= 0", envF, f).ok
+    let envU = @[(name: "x", ty: rustU64Type()),
+                 (name: "y", ty: rustU64Type())]
+    let ri = parseClosedSpecPost("x <= y", envU, rustBoolType())
+    check ri.ok
+    check ri.expr.kind == irBinOp and ri.expr.binOp == boLe
+    check not parseClosedSpecPost("is_sign_positive(x)", envF,
+      rustBoolType()).ok
 
 # ---------------------------------------------------------------------------
 # Suite 3: canonical-level is_finite rvalue (pure, always runs)
@@ -2231,6 +2411,66 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
       check r.ok
       let post = parseClosedSpecPost("!is_nan(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6e: v1.15 - real Lean kernel check with f64 ordering specs on id_f
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.15 - real Lean kernel check with f64 ordering specs":
+
+    test "the ordering-irreflexivity spec '!(result < x)' is accepted":
+      # For the identity subject result IS x, and strict IEEE-754 ordering
+      # is irreflexive for every token including NaN (NaN < NaN is false).
+      # The kernel accepts the rendered closed-template obligation.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("!(result < x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: 'result <= x' is NOT proved (NaN counterexample)":
+      # For x a NaN pattern, IEEE-754 <= is false even when both sides are
+      # the same NaN token; the kernel must REFUSE the ordering spec.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("result <= x",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "negative control: 'result < x' is NOT proved":
+      # Strict IEEE-754 ordering is false on equal tokens for every input,
+      # so the kernel must REFUSE the direct ordering spec.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("result < x",
         @[(name: "x", ty: r.canonical.params[0].ty)],
         r.canonical.retType)
       check post.ok

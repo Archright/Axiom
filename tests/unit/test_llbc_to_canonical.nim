@@ -2601,13 +2601,13 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check rustTemplateInFamily(holdRender.leanSource)
     check holdRender.proposition.contains("f64_hold")
 
-  test "f64 spec grammar admits IEEE-754 equality ==/!= and fails closed elsewhere":
+  test "f64 spec grammar admits IEEE-754 equality/ordering and fails closed elsewhere":
     let f = rustF64Type()
     check parseClosedSpecPost("result == x",
       @[(name: "x", ty: f)], f).ok
-    check not parseClosedSpecPost("result < x",
+    check parseClosedSpecPost("result < x",
       @[(name: "x", ty: f)], f).ok
-    check not parseClosedSpecPost("result <= x",
+    check parseClosedSpecPost("result <= x",
       @[(name: "x", ty: f)], f).ok
     check not parseClosedSpecPost("result + x == x",
       @[(name: "x", ty: f)], f).ok
@@ -2711,8 +2711,8 @@ suite "issue #977 - relational spec operators":
     check not parseClosedSpecPost("result < x", @[(name: "x", ty: boolTy)], boolTy).ok
     let f = rustF64Type()
     check parseClosedSpecPost("result != x", @[(name: "x", ty: f)], f).ok
-    check not parseClosedSpecPost("result <= x", @[(name: "x", ty: f)], f).ok
-    check not parseClosedSpecPost("result > x", @[(name: "x", ty: f)], f).ok
+    check parseClosedSpecPost("result <= x", @[(name: "x", ty: f)], f).ok
+    check parseClosedSpecPost("result > x", @[(name: "x", ty: f)], f).ok
     let optTy = rustAdtType("core::option::Option<(usize, usize)>")
     check parseClosedSpecPost("result != x", @[(name: "x", ty: optTy)], optTy).ok
     check not parseClosedSpecPost("result >= x", @[(name: "x", ty: optTy)], optTy).ok
