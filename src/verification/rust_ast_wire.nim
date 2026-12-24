@@ -30,7 +30,9 @@ axiomLayer "infrastructure"
 ##               v1.11 f64::is_infinite lowering; additive tag, older
 ##               readers fail closed on it), IsSignNegative (0x2B - one
 ##               operand, the v1.13 f64::is_sign_negative lowering; additive
-##               tag, older readers fail closed on it)
+##               tag, older readers fail closed on it), IsSignPositive (0x2C -
+##               one operand, the v1.16 f64::is_sign_positive lowering;
+##               additive tag, older readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -89,6 +91,9 @@ axiomLayer "infrastructure"
 ##               fail closed on the unknown tag)
 ##   isSignNegative := 0x2B + operand (v1.13, issue #984 - the measured
 ##               f64::is_sign_negative intrinsic call; additive, older
+##               readers fail closed on the unknown tag)
+##   isSignPositive := 0x2C + operand (v1.16, issue #984 - the measured
+##               f64::is_sign_positive intrinsic call; additive, older
 ##               readers fail closed on the unknown tag)
 
 import core/trusted/rust_canonical
@@ -158,6 +163,12 @@ const
   rwIsSignNegative* = 0x2B'u8
   ## v1.13 (issue #984): the measured `f64::is_sign_negative` intrinsic call
   ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsInfinite).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwIsSignPositive* = 0x2C'u8
+  ## v1.16 (issue #984): the measured `f64::is_sign_positive` intrinsic call
+  ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsSignNegative).
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
@@ -390,6 +401,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsSignNegative:
     writeTagAligned(buf, rwIsSignNegative)
     serializeOperandWire(buf, rv.signNegativeOperand)
+  of rrvIsSignPositive:
+    writeTagAligned(buf, rwIsSignPositive)
+    serializeOperandWire(buf, rv.signPositiveOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -708,6 +722,13 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
       return false
     outRv = RustRvalue(kind: rrvIsSignNegative,
       signNegativeOperand: operand)
+    true
+  of uint64(rwIsSignPositive):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsSignPositive,
+      signPositiveOperand: operand)
     true
   else:
     err = rweUnsupportedKind
