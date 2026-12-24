@@ -53,14 +53,18 @@ No non-full lane relied on the hash-skip path.
 - `tests/verification/test_lean_sandbox.nim` had five calls to
   `createSandbox()` without the required `uuid` argument (pre-existing
   compile break); switched to `createSandboxWithUuid()`. The suite now passes
-  (15 checks, including the two real-Lean end-to-end cases).
+  (16 checks, including the two real-Lean end-to-end cases).
 - `tests/cli/test_lean_verify.nim` passes (no hash dependency).
 - `tests/unit/test_type_registry_drift.nim` passes against the regenerated
   registry.
 - `tests/gateway/deterministic_parallel_proof_test.nim` compiles.
 - Local fresh `lake build` on a copy of `proofs/` without `.lake` measured
-  14.2 s real (21 jobs, exit 0) on the 16-vCPU workstation; the CI job
-  timeouts carry ample headroom for the added builds.
+  14.2 s real (21 jobs, exit 0) on the 16-vCPU workstation. The required
+  `axiom-operational-slice` job of run `51614317426` on main
+  (`7024fa80c`) took 3 m 53 s against its 20-minute timeout and the
+  `gateway / gateway-shard (3)` job of run `51606641366` took 64 s against
+  its 25-minute timeout; both job timeouts leave room for the added fresh
+  builds.
 
 ## 4. Trust surface and closure
 
