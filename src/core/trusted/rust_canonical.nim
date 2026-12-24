@@ -64,6 +64,10 @@ axiomLayer "domain"
 ##   Call (v1.10)     RustRvalueKind.rrvIsNan     (the measured f64::is_nan
 ##                                                 intrinsic call; one f64
 ##                                                 operand, bool result)
+##   Call (v1.11)     RustRvalueKind.rrvIsInfinite (the measured
+##                                                 f64::is_infinite intrinsic
+##                                                 call; one f64 operand, bool
+##                                                 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -182,6 +186,13 @@ type
                      ## Semantics: exponent bits 52..62 all ones AND fraction
                      ## bits 51..0 non-zero (rustF64IsNanPredicate,
                      ## rust_extraction_agreement)
+    rrvIsInfinite    ## v1.11 (issue #984) IEEE-754 binary64 infinity test:
+                     ## the measured `f64::is_infinite(x)` intrinsic call
+                     ## (LLBC Call to the opaque core::f64::<impl f64>::
+                     ## is_infinite). `infiniteOperand` is an rtyFloat place;
+                     ## result bool. Semantics: the two infinity patterns
+                     ## 0x7FF0000000000000 and 0xFFF0000000000000
+                     ## (rustF64IsInfinitePredicate, rust_extraction_agreement)
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -217,6 +228,8 @@ type
       finiteOperand*: RustOperand
     of rrvIsNan:
       nanOperand*: RustOperand
+    of rrvIsInfinite:
+      infiniteOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -373,8 +386,12 @@ func rustF64Type*(): RustType {.inline.} =
   ## `f64::is_finite` intrinsic call. v1.10 adds the IEEE-754 NaN predicate
   ## `is_nan` (exponent bits 52..62 all ones and a non-zero fraction):
   ## admitted in the closed spec grammar and as the `rrvIsNan` rvalue lowered
-  ## from the measured `f64::is_nan` intrinsic call. Inf predicates other than
-  ## `is_finite` remain fail-closed.
+  ## from the measured `f64::is_nan` intrinsic call. v1.11 adds the IEEE-754
+  ## infinity predicate `is_infinite` (the two patterns 0x7FF0000000000000
+  ## and 0xFFF0000000000000): admitted in the closed spec grammar and as the
+  ## `rrvIsInfinite` rvalue lowered from the measured `f64::is_infinite`
+  ## intrinsic call. Every other float predicate and operation stays
+  ## fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -444,6 +461,11 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the kind of the place is enforced by both IR derivations).
     if rv.nanOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.nanOperand)
+  of rrvIsInfinite:
+    ## v1.11: the operand is an f64 place only; constants are rejected here
+    ## (the kind of the place is enforced by both IR derivations).
+    if rv.infiniteOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.infiniteOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

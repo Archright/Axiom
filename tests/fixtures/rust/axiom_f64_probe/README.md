@@ -1,22 +1,22 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.9)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.11)
 
-The Rust subject fixture for the f64 `is_finite` capability slice
-(`feat/rust-f64-is-finite`). This tree is a MEASURED Charon 0.1.281
-extraction of a three-function probe crate - nothing here is invented;
+The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
+and `is_infinite` (v1.11) capability slices. This tree is a MEASURED Charon
+0.1.281 extraction of a four-function probe crate - nothing here is invented;
 `src/lib.rs` carries the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (3 fns: `is_finite_f`, `is_nan_f`, `is_finite_then_id`) |
+| `src/lib.rs` | the subject source (4 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_finite_then_id`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-22 on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-24 (re-measured for the v1.11 `is_infinite_f` function; the v1.9/v1.10 functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -24,18 +24,20 @@ extraction of a three-function probe crate - nothing here is invented;
   `~/.cache/charon/miri-sysroot/`); the ambient default toolchain on PATH
   is irrelevant to the result.
 - **Renamed only at the crate-identity level**: the measured crate was
-  named `f64-probe` (package) / `f64_probe` (LLBC crate name); the
-  committed copy is named `axiom_f64_probe` in `Cargo.toml`,
-  `translated.crate_name`, the subject `files[]` entry's `crate_name`, and
-  the subject-module `Ident` segment of every free-function name path. No
-  statement, signature, type, or body content was altered.
+  named `f64-probe` (Cargo package) / `f64_probe` (LLBC crate name); the
+  committed copy is named `axiom_f64_probe` in `translated.crate_name`, the
+  subject `files[]` entry's `crate_name`, and the crate `Ident` segment of
+  every free-function `fun_decls` name path. The measured `item_names`
+  spelling (`f64_probe`) and the measured `Cargo.toml` / `Cargo.lock`
+  package name (`f64-probe`) are kept unchanged. No statement, signature,
+  type, or body content was altered.
 
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `01dd75eea74db63782e00482a8ab21710651db82ad2b9415776c64c97ac21f28`
+  `d080b060a174dea686f33e3bd606d9e4667efedd1945b2caab982277b89a86a2`
 - `axiom_f64_probe.llbc` sha256:
-  `66e40e6e4ee61663bc3ccc867eb89daa00a264f4afea5da0cfad31174ff73108`
+  `6795a8d3d2e385e1e5b21c2cc386a3457d716792c96582639b118d85eb4b87f7`
 
 ## Exact regeneration command
 
@@ -60,6 +62,8 @@ silently.
 reads): `post` + `conditions` per fully-qualified subject function. The
 `is_finite_f` entry uses the v1.9 `is_finite(...)` spec predicate over the
 f64 bit-pattern token; the `is_nan_f` entry uses the v1.10 `is_nan(...)`
-spec predicate (`result == is_nan(x)`) and is admitted by the v1.10 slice.
-The remaining measured function `is_finite_then_id` is the fail-closed
-negative control (a float-literal `Switch` still fails closed on `0.0`).
+spec predicate (`result == is_nan(x)`); the `is_infinite_f` entry uses the
+v1.11 `is_infinite(...)` spec predicate (`result == is_infinite(x)`) and is
+admitted by the v1.11 slice. The remaining measured function
+`is_finite_then_id` is the fail-closed negative control (a float-literal
+`Switch` still fails closed on `0.0`).

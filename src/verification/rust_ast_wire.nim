@@ -139,6 +139,12 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwIsInfinite* = 0x2A'u8
+  ## v1.11 (issue #984): the measured `f64::is_infinite` intrinsic call
+  ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsNan).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -362,6 +368,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsNan:
     writeTagAligned(buf, rwIsNan)
     serializeOperandWire(buf, rv.nanOperand)
+  of rrvIsInfinite:
+    writeTagAligned(buf, rwIsInfinite)
+    serializeOperandWire(buf, rv.infiniteOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -667,6 +676,12 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvIsNan, nanOperand: operand)
+    true
+  of uint64(rwIsInfinite):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsInfinite, infiniteOperand: operand)
     true
   else:
     err = rweUnsupportedKind

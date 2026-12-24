@@ -1,20 +1,24 @@
-## Issue #984 - v1.9 f64 `is_finite` and v1.10 f64 `is_nan` capability slices.
+## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, and v1.11
+## f64 `is_infinite` capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
-##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite or
-##     core::f64::<impl f64>::is_nan)
-##     -> canonical rrvIsFinite / rrvIsNan -> rust_ast_wire 0x28 / 0x29
+##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
+##     core::f64::<impl f64>::is_nan, or core::f64::<impl f64>::is_infinite)
+##     -> canonical rrvIsFinite / rrvIsNan / rrvIsInfinite
+##     -> rust_ast_wire 0x28 / 0x29 / 0x2A
 ##     -> INV-4 dual derivation (Nim rustCanonicalToIr + Lean
 ##        RustReferenceExtractor) -> identical IR bytes (eaAgree)
 ##     -> closed-template Lean obligation renderer + SMT lowering
-##     -> spec grammar `is_finite(<f64 term>)` / `is_nan(<f64 term>)`.
+##     -> spec grammar `is_finite(<f64 term>)` / `is_nan(<f64 term>)` /
+##        `is_infinite(<f64 term>)`.
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
-## 52..62 are NOT all ones, and NaN iff exponent bits 52..62 ARE all ones and
-## fraction bits 51..0 are non-zero (the sign bit is irrelevant in both).
-## The predicates lower to unsigned comparisons over the width-64 token
-## domain [0, 2^64-1] (linear integer arithmetic only, so the rendered
-## obligation stays inside the closed omega template family).
+## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
+## fraction bits 51..0 are non-zero, and infinite iff exponent bits 52..62
+## ARE all ones and fraction bits 51..0 are zero (the sign bit is irrelevant
+## in all three). The predicates lower to unsigned comparisons over the
+## width-64 token domain [0, 2^64-1] (linear integer arithmetic only, so the
+## rendered obligation stays inside the closed omega template family).
 ##
 ## Runs standalone (not in the gateway feature glob):
 ##   nim c -r --hints:off tests/unit/test_rust_f64_is_finite.nim
@@ -130,6 +134,27 @@ const NonFiniteCases = [
   ("all-ones pattern", BitsMaxPattern, false)
 ]
 
+# (name, bit pattern, expected is_infinite)
+const InfCases = [
+  ("+infinity", BitsPosInf, true),
+  ("-infinity", BitsNegInf, true)
+]
+
+const NonInfCases = [
+  ("+0.0", BitsPosZero, false),
+  ("-0.0", BitsNegZero, false),
+  ("smallest subnormal", BitsSubnormalMin, false),
+  ("1.0", BitsOne, false),
+  ("max finite (+)", BitsMaxFinite, false),
+  ("max finite (-)", BitsMaxFiniteNeg, false),
+  ("+infinity low NaN neighbor", BitsPosInfEdge, false),
+  ("-infinity low NaN neighbor", BitsNegInfEdge, false),
+  ("quiet NaN (+)", BitsQNaN, false),
+  ("signaling NaN (+)", BitsSNaN, false),
+  ("negative signaling NaN", BitsNegSNaN, false),
+  ("all-ones pattern", BitsMaxPattern, false)
+]
+
 # The exact lowering the lane produces (mirrors rustF64IsFinitePredicate).
 func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   let boolT = irTypeBool()
@@ -160,6 +185,24 @@ func expectedNanPredicate(x: IRExpr): IRExpr {.raises: [].} =
   let negNan = notB(ltU(x, irLitU64(0xFFF0000000000001'u64)))
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posNan,
          binRhs: negNan)
+
+# The exact infinity lowering the lane produces (mirrors
+# rustF64IsInfinitePredicate): +-infinity are the two single patterns
+# 0x7FF0000000000000 and 0xFFF0000000000000 (exponent all ones, fraction 0).
+func expectedInfinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
+  let boolT = irTypeBool()
+  func ltU(a, b: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: a, binRhs: b)
+  func notB(a: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot, unaryArg: a)
+  let posInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: notB(ltU(x, irLit(cast[int64](0x7FF0000000000000'u64)))),
+    binRhs: ltU(x, irLit(cast[int64](0x7FF0000000000001'u64))))
+  let negInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: notB(ltU(x, irLitU64(0xFFF0000000000000'u64))),
+    binRhs: ltU(x, irLitU64(0xFFF0000000000001'u64)))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posInf,
+         binRhs: negInf)
 
 proc z3Query(patternBits: uint64; expected: bool): string =
   ## One SMT query: x = <pattern> implies the lowered predicate equals the
@@ -192,6 +235,21 @@ proc z3QueryNan(patternBits: uint64; expected: bool): string =
     " #x0000000000000001 #x0000000000000000))\n")
   result.add("(assert (= x " & hex & "))\n")
   result.add("(assert (not (= (is_nan_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QueryInfinite(patternBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the infinity predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64IsInfinitePredicate(irVar("x", bv))
+  let hex = "#x" & toHex(cast[int64](patternBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(define-fun is_infinite_f ((x (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hex & "))\n")
+  result.add("(assert (not (= (is_infinite_f x) " & want & ")))\n")
   result.add("(check-sat)\n")
 
 proc runZ3(script: string): string =
@@ -292,6 +350,48 @@ suite "issue #984 v1.10 - the IEEE-754 is_nan predicate lowering":
     check runZ3(z3QueryNan(BitsPosZero, true)) == "sat"
 
 # ---------------------------------------------------------------------------
+# Suite 1c: the v1.11 infinity predicate lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.11 - the IEEE-754 is_infinite predicate lowering":
+
+  test "the predicate is the exact two-pattern test over the token domain":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsInfinitePredicate(x)
+    check pred.kind == irBinOp
+    check pred.binOp == boOr
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt == "(or (and (not (bvult x #x7FF0000000000000)) (bvult x " &
+      "#x7FF0000000000001)) (and (not (bvult x #xFFF0000000000000)) " &
+      "(bvult x #xFFF0000000000001)))"
+    # The lowering must be IDENTICAL to the reference shape used by the
+    # Lean extractor (byte agreement is what INV-4 measures).
+    check canonicalizePredicate(pred) ==
+      canonicalizePredicate(expectedInfinitePredicate(x))
+
+  test "SMT semantics: +-infinity are infinite; finite and NaN are not (real z3)":
+    if not z3Present:
+      skip()
+    for (name, bits, expected) in InfCases:
+      let outp = runZ3(z3QueryInfinite(bits, expected))
+      check outp == "unsat"
+    for (name, bits, expected) in NonInfCases:
+      let outp = runZ3(z3QueryInfinite(bits, expected))
+      check outp == "unsat"
+
+  test "SMT negative control: a WRONG expected value is SAT (not vacuous)":
+    if not z3Present:
+      skip()
+    # max finite is NOT infinite: asserting that it IS must be SAT.
+    check runZ3(z3QueryInfinite(BitsMaxFinite, true)) == "sat"
+    # +infinity IS infinite: asserting that it is NOT must be SAT.
+    check runZ3(z3QueryInfinite(BitsPosInf, false)) == "sat"
+    # the lowest NaN pattern is NOT infinite: asserting that it IS must be SAT.
+    check runZ3(z3QueryInfinite(BitsPosInfEdge, true)) == "sat"
+
+# ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
 # ---------------------------------------------------------------------------
 
@@ -353,7 +453,7 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
     check not parseClosedSpecPost("result <= x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check not parseClosedSpecPost("result == 0", envF, f).ok
-    check not parseClosedSpecPost("is_infinite(x)", envF,
+    check not parseClosedSpecPost("is_sign_negative(x)", envF,
       rustBoolType()).ok
     # bitwise identity equality is UNCHANGED by this slice
     check parseClosedSpecPost("result == x", envF, f).ok
@@ -413,12 +513,76 @@ suite "issue #984 v1.10 - spec grammar is_nan(<f64 term>)":
     check not parseClosedSpecPost("is_nan(x", envF, rustBoolType()).ok
     check not parseClosedSpecPost("is_nan()", envF, rustBoolType()).ok
 
-  test "still-unsupported float predicate is_infinite stays fail-closed":
-    check not parseClosedSpecPost("is_infinite(x)", envF,
+  test "still-unsupported float predicate is_sign_negative stays fail-closed":
+    check not parseClosedSpecPost("is_sign_negative(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < x", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     # bitwise identity equality is UNCHANGED by this slice
+    check parseClosedSpecPost("result == x", envF, f).ok
+    check parseClosedSpecPost("result != x", envF, f).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2c: spec grammar - `is_infinite(...)` (v1.11) admitted only on f64
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.11 - spec grammar is_infinite(<f64 term>)":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f)]
+
+  test "is_infinite(x) parses to the exact predicate on an f64 operand":
+    let r = parseClosedSpecPost("is_infinite(x)", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(rustF64IsInfinitePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_infinite composes with ==, !=, !, &&, || and parentheses":
+    check parseClosedSpecPost("result == is_infinite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("result != is_infinite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("!is_infinite(x)", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite(x) && result", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite(x) || is_infinite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("(is_infinite(x))", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite( (x) )", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite(x) || is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite(x) && !is_nan(x)", envF,
+      rustBoolType()).ok
+
+  test "is_infinite on a non-f64 operand fails closed":
+    let envU64 = @[(name: "x", ty: rustU64Type())]
+    let envBool = @[(name: "x", ty: rustBoolType())]
+    check not parseClosedSpecPost("is_infinite(x)", envU64,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(x)", envBool,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(1)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(true)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_infinite(result)", envF, f).ok
+    check not parseClosedSpecPost("is_infinite(result)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(y)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite(x", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_infinite()", envF,
+      rustBoolType()).ok
+
+  test "still-unsupported float predicate is_sign_negative stays fail-closed":
+    check not parseClosedSpecPost("is_sign_negative(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("result < x", envF, f).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
     check parseClosedSpecPost("result == x", envF, f).ok
     check parseClosedSpecPost("result != x", envF, f).ok
 
@@ -625,6 +789,101 @@ suite "issue #984 v1.10 - canonical rrvIsNan + wire codec":
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 3c: canonical-level is_infinite rvalue (v1.11, pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.11 - canonical rrvIsInfinite + wire codec":
+
+  proc mkCanonical(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvIsInfinite round-trips through the wire (tag 0x2A, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsInfinite,
+      infiniteOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsInfinite
+    check dec.canonical.body[0].rvalue.infiniteOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x2A tag byte is present and an unknown tag fails closed":
+    let c = mkCanonical(RustRvalue(kind: rrvIsInfinite,
+      infiniteOperand: RustOperand(kind: ropCopy, place: "x")))
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x2A'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvIsInfinite derivation yields the exact predicate (Nim leg)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsInfinite,
+      infiniteOperand: RustOperand(kind: ropCopy, place: "x")))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(rustF64IsInfinitePredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_infinite on a non-f64 operand is refused by the derivation":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustU64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsInfinite,
+            infiniteOperand: RustOperand(kind: ropCopy, place: "x"))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("is_infinite on non-f64 operand")
+    let cConst = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvIsInfinite,
+            infiniteOperand: RustOperand(kind: ropConstant,
+              value: 0, ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)
+      ])
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -712,6 +971,51 @@ suite "issue #984 v1.10 - closed-template Lean obligation rendering (is_nan)":
       @[(name: "x", ty: rustF64Type())], rustBoolType())
     check post.ok
     let r = renderRustObligationLean(cNan, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4c: the closed-template renderer for an is_infinite subject (v1.11)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.11 - closed-template Lean obligation rendering (is_infinite)":
+
+  let cInf = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_infinite_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsInfinite,
+          infiniteOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders the closed template family with the exact infinity predicate":
+    let post = parseClosedSpecPost("result == is_infinite(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cInf, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def is_infinite_f : Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "(if ((\u00AC (x < 9218868437227405312) \u2227 (x < 9218868437227405313)) " &
+      "\u2228 (\u00AC (x < 18442240474082181120) \u2227 (x < 18442240474082181121))) then 1 else 0)")
+    check r.leanSource.contains(
+      "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+    check r.leanSource.endsWith("  unfold is_infinite_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the is_infinite predicate itself is a rendered spec postcondition":
+    let post = parseClosedSpecPost("is_infinite(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cInf, "0".repeat(64), post.expr)
     check r.ok
     check rustTemplateInFamily(r.leanSource)
 
@@ -827,7 +1131,59 @@ if fixturePresent:
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def is_nan_f : Int \u2192 Int :=")
 
-    test "a mutated callee name (is_infinite) stays fail-closed":
+    test "is_infinite_f: the intrinsic Call lowers to rrvIsInfinite":
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_infinite_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyBool
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawInfinite = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsInfinite:
+            sawInfinite = true
+            check s.rvalue.infiniteOperand.kind in {ropCopy, ropMove}
+        check sawInfinite
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "is_infinite_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_infinite_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "is_infinite_f obligation renders and the differential agrees":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_infinite_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_infinite(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def is_infinite_f : Int \u2192 Int :=")
+
+    test "a mutated callee name (is_sign_negative) stays fail-closed":
       # Fail-closed control for the Call admission: renaming the measured
       # opaque callee to an unmeasured intrinsic must return the historical
       # pre-v1.9 reason text byte-for-byte.
@@ -843,7 +1199,7 @@ if fixturePresent:
             {"Ident": ["core", 0]},
             {"Ident": ["f64", 0]},
             nm[2].copy(),
-            {"Ident": ["is_infinite", 0]}]
+            {"Ident": ["is_sign_negative", 0]}]
           mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::is_nan_f")
@@ -962,6 +1318,45 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let f = parseLlbcFile(FixturePath)
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::is_nan_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == false",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered is_infinite_f obligation is accepted by the Lean kernel":
+      # The honest spec for `is_infinite_f(x)`: result == is_infinite(x). The
+      # body lowers to ite(is_infinite(x), 1, 0) and the spec's RHS lowers to
+      # the SAME ite, so after `unfold` the goal is reflexivity - omega
+      # closes it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_infinite_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_infinite(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: the false infinity spec 'result == false' is NOT proved":
+      # `result == false` is false for +infinity and -infinity
+      # (is_infinite(x) = true), so this semantic negative control must be
+      # REFUSED by the kernel.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_infinite_f")
       check r.ok
       let post = parseClosedSpecPost("result == false",
         @[(name: "x", ty: r.canonical.params[0].ty)],

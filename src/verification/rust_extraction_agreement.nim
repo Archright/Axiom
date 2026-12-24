@@ -215,6 +215,41 @@ func rustF64IsNanPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posNan,
          binRhs: negNan)
 
+# IEEE-754 binary64 infinity (v1.11, issue #984) over the width-64
+# bit-pattern token. Over the domain [0, 2^64-1] the infinity patterns are
+# exactly the two single patterns 0x7FF0000000000000 (+infinity) and
+# 0xFFF0000000000000 (-infinity):
+#     not (x < 0x7FF0000000000000) and (x < 0x7FF0000000000001)
+#     or not (x < 0xFFF0000000000000) and (x < 0xFFF0000000000001)
+# stated with UNSIGNED less-than (boLtU -> bvult in SMT, Int `<` in the Lean
+# token model where 0 <= x < 2^64 makes it exact). The upper bounds are the
+# lowest NaN pattern of each sign, so NaN patterns stay excluded. Linear
+# integer arithmetic only, so the rendered obligation stays inside the closed
+# omega template family.
+func rustF64IsInfinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 infinity predicate over the bit-pattern token `x`:
+  ## TRUE iff exponent bits 52..62 are all ones AND fraction bits 51..0 are
+  ## zero (the sign bit is irrelevant). Comparison nodes carry typ Bool
+  ## explicitly, so the SMT encoder reads the and/or operands as Bool and
+  ## emits and/or, never bvand/bvor.
+  let boolT = irTypeBool()
+  let posGe = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLit(cast[int64](RustF64PosExpAllOnesLo))))
+  let posLtNext = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLit(cast[int64](RustF64PosNanLo)))
+  let posInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: posGe,
+    binRhs: posLtNext)
+  let negGe = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLitU64(RustF64NegExpAllOnesLo)))
+  let negLtNext = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLitU64(RustF64NegNanLo))
+  let negInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: negGe,
+    binRhs: negLtNext)
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posInf,
+         binRhs: negInf)
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -320,6 +355,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##   IsNan        -> rustF64IsNanPredicate(operand); result bool (v1.10,
   ##                  issue #984: the measured f64::is_nan intrinsic call;
   ##                  operand MUST be an rtyFloat place)
+  ##   IsInfinite   -> rustF64IsInfinitePredicate(operand); result bool
+  ##                  (v1.11, issue #984: the measured f64::is_infinite
+  ##                  intrinsic call; operand MUST be an rtyFloat place)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -368,6 +406,13 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
       return (false, nil, rustBoolType(), "is_nan on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64IsNanPredicate(o.expr), rustBoolType(), "")
+  of rrvIsInfinite:
+    let o = operandExpr(env, rv.infiniteOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), "is_infinite on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsInfinitePredicate(o.expr), rustBoolType(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
