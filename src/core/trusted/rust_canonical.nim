@@ -72,6 +72,10 @@ axiomLayer "domain"
 ##                                                 f64::is_sign_negative
 ##                                                 intrinsic call; one f64
 ##                                                 operand, bool result)
+##   Call (v1.16)     RustRvalueKind.rrvIsSignPositive (the measured
+##                                                 f64::is_sign_positive
+##                                                 intrinsic call; one f64
+##                                                 operand, bool result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -206,6 +210,15 @@ type
                      ## is at least 0x8000000000000000
                      ## (rustF64IsSignNegativePredicate,
                      ## rust_extraction_agreement)
+    rrvIsSignPositive ## v1.16 (issue #984) IEEE-754 binary64 sign-bit test:
+                     ## the measured `f64::is_sign_positive(x)` intrinsic
+                     ## call (LLBC Call to the opaque
+                     ## core::f64::<impl f64>::is_sign_positive).
+                     ## `signPositiveOperand` is an rtyFloat place; result
+                     ## bool. Semantics: sign bit (bit 63) clear, i.e. the
+                     ## token is below 0x8000000000000000
+                     ## (rustF64IsSignPositivePredicate,
+                     ## rust_extraction_agreement)
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -245,6 +258,8 @@ type
       infiniteOperand*: RustOperand
     of rrvIsSignNegative:
       signNegativeOperand*: RustOperand
+    of rrvIsSignPositive:
+      signPositiveOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -409,12 +424,16 @@ func rustF64Type*(): RustType {.inline.} =
   ## intrinsic call. v1.12 gives f64 equality its IEEE-754 semantics: `==`
   ## on two f64 operands (body BinaryOp(Eq) and the closed spec grammar)
   ## lowers to rustF64EqPredicate (NaN unequal to every value including
-  ## itself, +0.0 equal to -0.0); ordering, arithmetic, conversions, literals
-  ## and body `!=`/`UnaryOp Not` stay fail-closed. v1.13 adds the sign-bit
-  ## predicate `is_sign_negative` (bit 63 set): admitted in the closed spec
-  ## grammar and as the `rrvIsSignNegative` rvalue lowered from the measured
-  ## `f64::is_sign_negative` intrinsic call. Every other float predicate and
-  ## operation stays fail-closed.
+  ## itself, +0.0 equal to -0.0); body ordering, arithmetic, conversions,
+  ## literals and body `!=`/`UnaryOp Not` stay fail-closed. v1.13 adds the
+  ## sign-bit predicate `is_sign_negative` (bit 63 set): admitted in the
+  ## closed spec grammar and as the `rrvIsSignNegative` rvalue lowered from
+  ## the measured `f64::is_sign_negative` intrinsic call. v1.15 admits
+  ## IEEE-754 ordering in the closed spec grammar only. v1.16 adds the
+  ## sign-bit predicate `is_sign_positive` (bit 63 clear): admitted in the
+  ## closed spec grammar and as the `rrvIsSignPositive` rvalue lowered from
+  ## the measured `f64::is_sign_positive` intrinsic call. Every other float
+  ## predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -494,6 +513,11 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the kind of the place is enforced by both IR derivations).
     if rv.signNegativeOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.signNegativeOperand)
+  of rrvIsSignPositive:
+    ## v1.16: the operand is an f64 place only; constants are rejected here
+    ## (the kind of the place is enforced by both IR derivations).
+    if rv.signPositiveOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.signPositiveOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

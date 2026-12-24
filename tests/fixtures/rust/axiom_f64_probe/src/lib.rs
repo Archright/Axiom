@@ -14,6 +14,10 @@ pub fn is_sign_negative_f(x: f64) -> bool {
     x.is_sign_negative()
 }
 
+pub fn is_sign_positive_f(x: f64) -> bool {
+    x.is_sign_positive()
+}
+
 pub fn eq_f(x: f64, y: f64) -> bool {
     x == y
 }

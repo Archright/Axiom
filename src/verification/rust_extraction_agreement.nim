@@ -267,6 +267,22 @@ func rustF64IsSignNegativePredicate*(x: IRExpr): IRExpr {.raises: [].} =
     unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
       binLhs: x, binRhs: irLitU64(RustF64SignBit)))
 
+# IEEE-754 binary64 sign-bit test (v1.16, issue #984) over the width-64
+# bit-pattern token: TRUE iff the sign bit (bit 63) is clear, i.e. the token is
+# below 0x8000000000000000. Over the unsigned token domain [0, 2^64-1]:
+#     signBitClear(x) = x < 0x8000000000000000      (unsigned ltU)
+# Covers +0.0, positive finite values, +infinity and positive NaN payloads;
+# false for -0.0, negative values, -infinity and negative NaN payloads.
+# Unsigned less-than only (linear integer arithmetic), so the rendered
+# obligation stays inside the closed omega template family.
+func rustF64IsSignPositivePredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 sign-bit predicate over the bit-pattern token `x`:
+  ## TRUE iff bit 63 is clear. The comparison node carries typ Bool explicitly,
+  ## so the SMT encoder reads it as Bool and emits bvult, never bvand.
+  let boolT = irTypeBool()
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: x, binRhs: irLitU64(RustF64SignBit))
+
 # IEEE-754 binary64 equality (v1.12, issue #984) over two width-64 bit-pattern
 # tokens. TRUE iff neither operand is NaN and the compared values are equal:
 # bit-identical patterns OR both are zeros (+0.0 == -0.0). Over the unsigned
@@ -534,6 +550,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##   IsSignNegative -> rustF64IsSignNegativePredicate(operand); result bool
   ##                  (v1.13, issue #984: the measured f64::is_sign_negative
   ##                  intrinsic call; operand MUST be an rtyFloat place)
+  ##   IsSignPositive -> rustF64IsSignPositivePredicate(operand); result bool
+  ##                  (v1.16, issue #984: the measured f64::is_sign_positive
+  ##                  intrinsic call; operand MUST be an rtyFloat place)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -599,6 +618,14 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "is_sign_negative on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64IsSignNegativePredicate(o.expr), rustBoolType(), "")
+  of rrvIsSignPositive:
+    let o = operandExpr(env, rv.signPositiveOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(),
+              "is_sign_positive on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSignPositivePredicate(o.expr), rustBoolType(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
