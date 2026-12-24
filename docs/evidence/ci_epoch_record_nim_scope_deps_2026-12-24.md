@@ -146,11 +146,14 @@ empty map, `TWS_TRANSITION_NOT_AFTER = 0`, and `rev =
 
 ## 7. What does not change
 
-Ruleset `27097366` readback: `enforcement=active`, `bypass_actors=[]`, six
-required contexts (`admission-check`, `bsec-integrity`, `generation-acceptance`,
-`publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set`),
-merge queue `MERGE`/`ALLGREEN`/`max_entries_to_build=1`/`max_entries_to_merge=1`.
+A readback of the repository ruleset 27097366 confirmed that enforcement is
+active and the list of bypass actors is empty. The same ruleset requires six
+contexts: `admission-check`, `bsec-integrity`, `generation-acceptance`,
+`publication-integrity`, `readiness-verdict`, and
+`verify-trusted-writer-set`. The merge queue uses native merge commits with the
+all-green grouping strategy, builds one entry at a time, and merges one entry
+at a time. The following trust records are unchanged:
 `config/trusted_writer_set.json`, the trust-surface manifest, the other three
-TWS producer pins, and the `ciEpochId` are unchanged. Main now carries action
-blob `0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642`, the rotated cache-publisher and
-admission-gate pins pointing at S `22ef4398b...`, and the E7 executor entry.
+TWS producer pins, and the `ciEpochId`. Main now carries the new action blob
+`0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642`, the rotated cache-publisher and
+admission-gate pins that name S `22ef4398b...`, and the E7 executor entry.
