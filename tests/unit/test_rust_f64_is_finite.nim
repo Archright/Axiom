@@ -1,5 +1,5 @@
-## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, and v1.11
-## f64 `is_infinite` capability slices.
+## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
+## `is_infinite`, and v1.12 IEEE-754 binary64 equality capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
@@ -11,6 +11,9 @@
 ##     -> closed-template Lean obligation renderer + SMT lowering
 ##     -> spec grammar `is_finite(<f64 term>)` / `is_nan(<f64 term>)` /
 ##        `is_infinite(<f64 term>)`.
+##   v1.12 adds IEEE-754 binary64 equality: LLBC BinaryOp(Eq) on two f64
+##     operands and spec `==`/`!=` between two f64 terms lower to
+##     rustF64EqPredicate (NaN != NaN including itself, +0 == -0).
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -19,6 +22,8 @@
 ## in all three). The predicates lower to unsigned comparisons over the
 ## width-64 token domain [0, 2^64-1] (linear integer arithmetic only, so the
 ## rendered obligation stays inside the closed omega template family).
+## IEEE-754 equality is TRUE iff neither operand is NaN and the bit patterns
+## are identical or both are zeros (+0.0 == -0.0).
 ##
 ## Runs standalone (not in the gateway feature glob):
 ##   nim c -r --hints:off tests/unit/test_rust_f64_is_finite.nim
@@ -155,6 +160,32 @@ const NonInfCases = [
   ("all-ones pattern", BitsMaxPattern, false)
 ]
 
+# (name, bit pattern a, bit pattern b, expected IEEE-754 equality)
+const EqCases = [
+  ("+0.0 == +0.0", BitsPosZero, BitsPosZero, true),
+  ("-0.0 == -0.0", BitsNegZero, BitsNegZero, true),
+  ("+0.0 == -0.0", BitsPosZero, BitsNegZero, true),
+  ("-0.0 == +0.0", BitsNegZero, BitsPosZero, true),
+  ("1.0 == 1.0", BitsOne, BitsOne, true),
+  ("1.0 == 2.0", BitsOne, 0x4000000000000000'u64, false),
+  ("+inf == +inf", BitsPosInf, BitsPosInf, true),
+  ("-inf == -inf", BitsNegInf, BitsNegInf, true),
+  ("+inf == -inf", BitsPosInf, BitsNegInf, false),
+  ("max finite == max finite", BitsMaxFinite, BitsMaxFinite, true),
+  ("max finite == max finite neg", BitsMaxFinite, BitsMaxFiniteNeg, false),
+  ("subnormal == subnormal", BitsSubnormalMin, BitsSubnormalMin, true),
+  ("subnormal == next", BitsSubnormalMin, BitsSubnormalMin + 1'u64, false),
+  ("qNaN == qNaN (same bits)", BitsQNaN, BitsQNaN, false),
+  ("qNaN == qNaN (two patterns)", BitsQNaN, 0x7FF8000000000001'u64, false),
+  ("qNaN == sNaN", BitsQNaN, BitsSNaN, false),
+  ("sNaN == sNaN (same bits)", BitsSNaN, BitsSNaN, false),
+  ("-qNaN == -qNaN (same bits)", BitsNegQNaN, BitsNegQNaN, false),
+  ("qNaN == +0.0", BitsQNaN, BitsPosZero, false),
+  ("qNaN == +inf", BitsQNaN, BitsPosInf, false),
+  ("+0.0 == 1.0", BitsPosZero, BitsOne, false),
+  ("-0.0 == subnormal", BitsNegZero, BitsSubnormalMin, false)
+]
+
 # The exact lowering the lane produces (mirrors rustF64IsFinitePredicate).
 func expectedFinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   let boolT = irTypeBool()
@@ -204,6 +235,31 @@ func expectedInfinitePredicate(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posInf,
          binRhs: negInf)
 
+# The exact IEEE-754 equality lowering the lane produces (mirrors
+# rustF64EqPredicate): neither operand NaN and (same bits or both zeros).
+func expectedF64EqPredicate(a, b: IRExpr): IRExpr {.raises: [].} =
+  let boolT = irTypeBool()
+  func ltU(x, y: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x, binRhs: y)
+  func notB(x: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot, unaryArg: x)
+  func andB(x, y: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: x, binRhs: y)
+  func orB(x, y: IRExpr): IRExpr {.raises: [].} =
+    IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: x, binRhs: y)
+  let ltAB = ltU(a, b)
+  let ltBA = ltU(b, a)
+  let sameBits = andB(notB(ltAB), notB(ltBA))
+  let aZero = orB(ltU(a, irLit(1)),
+    andB(notB(ltU(a, irLitU64(0x8000000000000000'u64))),
+         ltU(a, irLitU64(0x8000000000000001'u64))))
+  let bZero = orB(ltU(b, irLit(1)),
+    andB(notB(ltU(b, irLitU64(0x8000000000000000'u64))),
+         ltU(b, irLitU64(0x8000000000000001'u64))))
+  let notNanA = notB(rustF64IsNanPredicate(a))
+  let notNanB = notB(rustF64IsNanPredicate(b))
+  andB(andB(notNanA, notNanB), orB(sameBits, andB(aZero, bZero)))
+
 proc z3Query(patternBits: uint64; expected: bool): string =
   ## One SMT query: x = <pattern> implies the lowered predicate equals the
   ## expected boolean. The caller checks that z3 reports `unsat` for the
@@ -250,6 +306,24 @@ proc z3QueryInfinite(patternBits: uint64; expected: bool): string =
     " #x0000000000000001 #x0000000000000000))\n")
   result.add("(assert (= x " & hex & "))\n")
   result.add("(assert (not (= (is_infinite_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
+proc z3QueryEq(aBits, bBits: uint64; expected: bool): string =
+  ## Same negated-claim SMT query for the IEEE-754 equality predicate.
+  let bv = irTypeBitVec64()
+  let pred = rustF64EqPredicate(irVar("x", bv), irVar("y", bv))
+  let hexA = "#x" & toHex(cast[int64](aBits), 16)
+  let hexB = "#x" & toHex(cast[int64](bBits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(declare-fun y () (_ BitVec 64))\n")
+  result.add("(define-fun eq_f ((x (_ BitVec 64)) (y (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hexA & "))\n")
+  result.add("(assert (= y " & hexB & "))\n")
+  result.add("(assert (not (= (eq_f x y) " & want & ")))\n")
   result.add("(check-sat)\n")
 
 proc runZ3(script: string): string =
@@ -390,6 +464,47 @@ suite "issue #984 v1.11 - the IEEE-754 is_infinite predicate lowering":
     check runZ3(z3QueryInfinite(BitsPosInf, false)) == "sat"
     # the lowest NaN pattern is NOT infinite: asserting that it IS must be SAT.
     check runZ3(z3QueryInfinite(BitsPosInfEdge, true)) == "sat"
+
+# ---------------------------------------------------------------------------
+# Suite 1d: the v1.12 IEEE-754 equality predicate lowering (pure, always runs)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.12 - the IEEE-754 equality predicate lowering":
+
+  test "the predicate is the exact IEEE-754 equality test over the token domain":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let y = irVar("y", bv)
+    let pred = rustF64EqPredicate(x, y)
+    check pred.kind == irBinOp
+    check pred.binOp == boAnd
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt.contains("bvult x y")
+    check smt.contains("bvult x #x0000000000000001")
+    check smt.contains("bvult x #x7FF0000000000001")
+    check smt.contains("bvult y #xFFF0000000000001")
+    # The lowering must be IDENTICAL to the reference shape used by the
+    # Lean extractor (byte agreement is what INV-4 measures).
+    check canonicalizePredicate(pred) ==
+      canonicalizePredicate(expectedF64EqPredicate(x, y))
+
+  test "SMT semantics: IEEE-754 equality pairs (real z3)":
+    if not z3Present:
+      skip()
+    for (name, aBits, bBits, expected) in EqCases:
+      let outp = runZ3(z3QueryEq(aBits, bBits, expected))
+      check outp == "unsat"
+
+  test "SMT negative control: a WRONG expected value is SAT (not vacuous)":
+    if not z3Present:
+      skip()
+    # +0.0 == -0.0 is TRUE: asserting NOT equal must be SAT.
+    check runZ3(z3QueryEq(BitsPosZero, BitsNegZero, false)) == "sat"
+    # a NaN compared with ITSELF is FALSE: asserting equal must be SAT.
+    check runZ3(z3QueryEq(BitsQNaN, BitsQNaN, true)) == "sat"
+    # 1.0 == 2.0 is FALSE: asserting equal must be SAT.
+    check runZ3(z3QueryEq(BitsOne, 0x4000000000000000'u64, true)) == "sat"
 
 # ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
@@ -585,6 +700,49 @@ suite "issue #984 v1.11 - spec grammar is_infinite(<f64 term>)":
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check parseClosedSpecPost("result == x", envF, f).ok
     check parseClosedSpecPost("result != x", envF, f).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2d: spec grammar - IEEE-754 f64 equality (v1.12)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.12 - spec grammar IEEE-754 f64 equality":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f), (name: "y", ty: f)]
+  let bv = irTypeBitVec64()
+
+  test "x == y lowers to the exact IEEE-754 equality predicate":
+    let r = parseClosedSpecPost("x == y", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(rustF64EqPredicate(irVar("x", bv),
+        irVar("y", bv)))
+
+  test "x != y is the IEEE-754 inequality (complement of equality)":
+    let r = parseClosedSpecPost("x != y", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    check canonicalizePredicate(r.expr) ==
+      canonicalizePredicate(irNot(rustF64EqPredicate(irVar("x", bv),
+        irVar("y", bv))))
+
+  test "result == (x == y) composes for a bool-returning subject":
+    let r = parseClosedSpecPost("result == (x == y)", envF, rustBoolType())
+    check r.ok
+    check r.isProp
+    let r2 = parseClosedSpecPost("result == (x != y)", envF, rustBoolType())
+    check r2.ok
+
+  test "non-f64 equality remains the scalar/opaque equality":
+    let envU = @[(name: "x", ty: rustU64Type()),
+                 (name: "y", ty: rustU64Type())]
+    let ri = parseClosedSpecPost("x == y", envU, rustBoolType())
+    check ri.ok
+    check ri.expr.kind == irBinOp and ri.expr.binOp == boEq
+    let envMix = @[(name: "x", ty: f), (name: "y", ty: rustU64Type())]
+    check not parseClosedSpecPost("x == y", envMix, rustBoolType()).ok
 
 # ---------------------------------------------------------------------------
 # Suite 3: canonical-level is_finite rvalue (pure, always runs)
@@ -884,6 +1042,54 @@ suite "issue #984 v1.11 - canonical rrvIsInfinite + wire codec":
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 3d: canonical BinaryOp(Eq) on f64 lowers to IEEE-754 equality (v1.12)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.12 - canonical BinaryOp(Eq) on f64 lowers to IEEE equality":
+
+  proc mkEqCanonical(aTy, bTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "eq_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: aTy), RustParam(name: "y", ty: bTy)],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvBinaryOp, form: rboEq,
+            lhs: RustOperand(kind: ropCopy, place: "x"),
+            rhs: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "f64 == f64 validates, round-trips the wire and lowers to eqIEEE":
+    let c = mkEqCanonical(rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvBinaryOp
+    check dec.canonical.body[0].rvalue.form == rboEq
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(rustF64EqPredicate(irVar("x", irTypeBitVec64()),
+        irVar("y", irTypeBitVec64())))
+
+  test "integer BinaryOp(Eq) keeps plain boEq":
+    let c = mkEqCanonical(rustU64Type(), rustU64Type())
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    check der.body.ifCond.kind == irBinOp
+    check der.body.ifCond.binOp == boEq
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -1016,6 +1222,56 @@ suite "issue #984 v1.11 - closed-template Lean obligation rendering (is_infinite
       @[(name: "x", ty: rustF64Type())], rustBoolType())
     check post.ok
     let r = renderRustObligationLean(cInf, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4d: the closed-template renderer for an f64 equality subject (v1.12)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.12 - closed-template Lean obligation rendering (f64 equality)":
+
+  let cEq = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "eq_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type()),
+              RustParam(name: "y", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvBinaryOp, form: rboEq,
+          lhs: RustOperand(kind: ropCopy, place: "x"),
+          rhs: RustOperand(kind: ropCopy, place: "y"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders the closed template family with the exact equality predicate":
+    let post = parseClosedSpecPost("result == (x == y)",
+      @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())],
+      rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cEq, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def eq_f : Int \u2192 Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "\u00AC (x < y) \u2227 \u00AC (y < x)")
+    check r.leanSource.contains(
+      "(x < 1) \u2228 (\u00AC (x < 9223372036854775808) \u2227 (x < 9223372036854775809))")
+    check r.leanSource.contains(
+      "(y < 1) \u2228 (\u00AC (y < 9223372036854775808) \u2227 (y < 9223372036854775809))")
+    check r.leanSource.endsWith("  unfold eq_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the x == y predicate itself is a rendered spec postcondition":
+    let post = parseClosedSpecPost("x == y",
+      @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())],
+      rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cEq, "0".repeat(64), post.expr)
     check r.ok
     check rustTemplateInFamily(r.leanSource)
 
@@ -1182,6 +1438,57 @@ if fixturePresent:
       check rend.ok
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def is_infinite_f : Int \u2192 Int :=")
+
+    test "eq_f: f64 BinaryOp(Eq) lowers to rrvBinaryOp rboEq with f64 operands":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 2
+        if r.canonical.params.len == 2:
+          check r.canonical.params[0].ty.kind == rtyFloat
+          check r.canonical.params[1].ty.kind == rtyFloat
+        check r.canonical.retType.kind == rtyBool
+        var sawEq = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+              s.rvalue.form == rboEq:
+            sawEq = true
+        check sawEq
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "eq_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "eq_f obligation renders and the differential agrees":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == (x == y)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def eq_f : Int \u2192 Int \u2192 Int :=")
 
     test "a mutated callee name (is_sign_negative) stays fail-closed":
       # Fail-closed control for the Call admission: renaming the measured
@@ -1360,6 +1667,50 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check r.ok
       let post = parseClosedSpecPost("result == false",
         @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6b: v1.12 - real Lean kernel check of the rendered eq_f artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.12 - real Lean kernel check of the rendered eq_f artifact":
+
+    test "the rendered eq_f obligation is accepted by the Lean kernel":
+      # The honest spec for `eq_f(x, y)`: result == (x == y). The body lowers
+      # to ite(eqIEEE(x, y), 1, 0) and the spec's RHS lowers to the SAME
+      # predicate, so after `unfold` the goal is reflexivity - omega closes it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == (x == y)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: the false equality spec 'result == true' is NOT proved":
+      # `result == true` is false for pairs such as (1.0, 2.0) or a NaN, so
+      # this semantic negative control must be REFUSED by the kernel.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == true",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
         r.canonical.retType)
       check post.ok
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
