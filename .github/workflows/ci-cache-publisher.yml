@@ -984,6 +984,18 @@ jobs:
           provision-scope: runtime
           cache-build-source: ${{ steps.head.outputs.sha }}
 
+      # nim scope: consumers (publication-integrity, trusted-writer-set,
+      # gateway-identity-gate, ...) request the x64 axiom-a-nim-* key. Seed it
+      # from the trusted default-branch tree explicitly instead of depending on
+      # push-event consumers incidentally saving it under refs/heads/main.
+      - name: "A seed: provision nim scope (default-branch tree; installs only on A-miss)"
+        id: a-seed-nim
+        continue-on-error: true
+        uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          provision-scope: nim
+          cache-build-source: ${{ steps.head.outputs.sha }}
+
       # Structural line - the shape G1 observation greps for. An empty hit means
       # A-MISS (install + save actually ran).
       - name: "Seed observation (hit/miss identity - acceleration only)"
@@ -992,4 +1004,49 @@ jobs:
           echo "[seed-toolchain] tree=${{ steps.head.outputs.sha }}"
           echo "[seed-toolchain] full: hit=${{ steps.a-seed-full.outputs.a-cache-hit }} outcome=${{ steps.a-seed-full.outcome }}"
           echo "[seed-toolchain] runtime: hit=${{ steps.a-seed-runtime.outputs.a-cache-hit }} outcome=${{ steps.a-seed-runtime.outcome }}"
+          echo "[seed-toolchain] nim: hit=${{ steps.a-seed-nim.outputs.a-cache-hit }} outcome=${{ steps.a-seed-nim.outcome }}"
           echo "[seed-toolchain] J3: cache is acceleration, never evidence"
+
+  # ARM64 nim A-layer default-branch seed.
+  # The arm64 merge_group consumers (candidate-build-arm and gateway-shard,
+  # both on CI_RUNNER_MAP.arm64 with provision-scope: nim) save their in-job
+  # A-layer under the ephemeral queue ref gh-readonly-queue/main/pr-NNN-*.
+  # GitHub cache restore scope is current-branch U default-branch, so another
+  # candidate's queue ref can NEVER restore that entry: every merge_group run
+  # pays a cold install and writes another orphan queue-ref entry. The A key
+  # binds RUNNER_ARCH + gcc/glibc fingerprints, so the arm key can only be
+  # derived and provisioned on an arm64 runner. This job runs the trusted
+  # default-branch action tree (same checkout/exec boundary as seed-toolchain)
+  # in the single publisher workflow and writes the identical arm key to
+  # refs/heads/main. Merge_group-only: arm64 jobs never run on the PR venue.
+  seed-toolchain-arm64-nim:
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'merge_group' && (github.event.workflow_run.path == '.github/workflows/admission-gate-v2.yml' || startsWith(github.event.workflow_run.path, '.github/workflows/admission-gate-v2.yml@')) }}
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).arm64 }}" ]
+    timeout-minutes: 30
+    # Default-branch scope write - same single minimal supplier workflow only.
+    cache-mode: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
+          clean: false
+
+      - name: "Resolve seeded tree (default-branch HEAD - identical input, identical key)"
+        id: head
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: "A seed: provision nim scope (arm64, default-branch tree; installs only on A-miss)"
+        id: a-seed-nim
+        continue-on-error: true
+        uses: ./.github/actions/setup-axiom-toolchain
+        with:
+          provision-scope: nim
+          cache-build-source: ${{ steps.head.outputs.sha }}
+
+      - name: "Seed observation (arm64 nim hit/miss identity - acceleration only)"
+        if: always()
+        run: |
+          echo "[seed-toolchain-arm64] tree=${{ steps.head.outputs.sha }}"
+          echo "[seed-toolchain-arm64] nim: hit=${{ steps.a-seed-nim.outputs.a-cache-hit }} outcome=${{ steps.a-seed-nim.outcome }}"
+          echo "[seed-toolchain-arm64] J3: cache is acceleration, never evidence"
