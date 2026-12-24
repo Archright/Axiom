@@ -187,7 +187,7 @@ supersedes f64 equality with the IEEE-754 equality semantics below; v1.9 adds
 the `is_finite(...)` predicate, v1.10 adds the `is_nan(...)` predicate, and
 v1.11 adds `is_infinite(...)`, v1.13 adds `is_sign_negative(...)`, v1.15
 admits IEEE-754 ordering (`<`, `<=`, `>`, `>=`) in specs, v1.16 adds
-`is_sign_positive(...)`, v1.18 adds `is_normal(...)` / `is_subnormal(...)`,
+`is_sign_positive(...)`, v1.18 adds the `is_normal(...)` and `is_subnormal(...)` predicates,
 and v1.17 admits IEEE-754 body ordering, below);
 float constants (LLBC `Float` constant kinds), `+`, mixed `f64`/integer
 comparisons, and bool combinators over `f64` remain fail-closed
