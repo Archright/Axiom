@@ -1090,3 +1090,62 @@ suite "committed ticket claim artifacts (#1163)":
         specDir = repoRootConst() / "config" / "spec", stateDirOverride = stateB)
       check first.isOk and second.isOk
       check first.get.claimOutputs == second.get.claimOutputs
+
+# ---------------------------------------------------------------------------
+# Suite 7 - ax prove --subject/--spec/--witness surface (#1163)
+# ---------------------------------------------------------------------------
+
+suite "ax prove --subject/--spec/--witness surface (#1163)":
+  test "parser surface accepts --subject --spec --witness and reports them in help":
+    let res = parseAxProveFlags(@[
+      "--subject", "Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227",
+      "--spec", "config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json",
+      "--witness"])
+    check res.ok
+    check res.value.subject ==
+      "Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+    check res.value.spec ==
+      "config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json"
+    check res.value.witness == true
+    check res.value.proposals == ""
+    check parseAxProveFlags(@["--subject"]).err == "missing value: --subject"
+    check parseAxProveFlags(@["--spec"]).err == "missing value: --spec"
+    let help = axProveFlagsHelp()
+    check help.contains("--subject")
+    check help.contains("--spec")
+    check help.contains("--witness")
+
+  test "subjectPinProblem validates <owner/repo>@<40-hex commit>":
+    check subjectPinProblem(
+      "Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227") == ""
+    check subjectPinProblem("") != ""
+    check subjectPinProblem("Archright/nim-libp2p") != ""
+    check subjectPinProblem("Archright/nim-libp2p@deadbeef") != ""
+    check subjectPinProblem("no-slash@583f2c2e0bb005a82af40eed73d1dbb6ea798227") != ""
+    check subjectPinProblem("a/b/c@583f2c2e0bb005a82af40eed73d1dbb6ea798227") != ""
+    check subjectPinRepository(
+      "Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227") ==
+      "Archright/nim-libp2p"
+    check subjectPinCommit(
+      "Archright/nim-libp2p@583F2C2E0BB005A82AF40EED73D1DBB6EA798227") ==
+      "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+
+  test "witnessRequirementProblem requires complete claim witness records and lane capsules":
+    check witnessRequirementProblem(false, "", @[], 1) == ""
+    let defect = %*{"id": "sb-defect", "claimId": "abc",
+      "claimOutcome": "clDisproved",
+      "replayWitness": {"claimId": "abc", "modelComplete": true,
+        "modelDigest": "sha256:deadbeef", "unsupportedReason": "no-adapter"}}
+    check witnessRequirementProblem(true, "", @[defect], 0) == ""
+    let missing = %*{"id": "sb-defect", "claimId": "abc",
+      "claimOutcome": "clDisproved"}
+    check witnessRequirementProblem(true, "", @[missing], 0).contains(
+      "without a complete replayWitness record")
+    let badDigest = %*{"id": "sb-defect", "claimId": "abc",
+      "claimOutcome": "clDisproved",
+      "replayWitness": {"claimId": "abc", "modelComplete": true,
+        "modelDigest": ""}}
+    check witnessRequirementProblem(true, "", @[badDigest], 0) != ""
+    check witnessRequirementProblem(true, "", @[], 1).contains(
+      "pass --capsule-out <dir>")
+    check witnessRequirementProblem(true, "/tmp/capsule", @[], 1) == ""

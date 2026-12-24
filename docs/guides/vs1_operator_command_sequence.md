@@ -168,3 +168,24 @@ disproof is a solver fact about the adopted model and the claim carries the
 explicit `no-adapter` replay reason, so no subject-tree execution is claimed
 for it. The ticket-wait lane remains the replay-observed path documented in
 sections 3-5.
+
+### 7.1 Pinned-subject CLI surface
+
+The same committed artifacts are addressable with the pinned-subject form
+(ADR-0124, contract section 17.3):
+
+```bash
+./bin/ax prove --subject Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227 \
+  --spec config/proposals/nim_libp2p_ticket_service_binding_583f2c2e.proposals.json \
+  --witness --project /home/wintr/nim-libp2p-583f --fresh
+```
+
+`--subject` validates the `<owner/repo>@<40-hex commit>` pin and cross-checks
+it against the formal artifact (mismatch fails closed as `SUBJECT_MISMATCH`);
+`--spec` is the formal claim artifact and is mutually exclusive with
+`--proposals`; `--witness` requires a complete `replayWitness` record for every
+`clDisproved` claim-form output (the `sb-defect` claim records
+`unsupportedReason=no-adapter`, never a fabricated observation). For a
+lane-form artifact such as `config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json`,
+the replay witness is the evidence capsule, so `--witness` requires
+`--capsule-out <dir>` (the section 3 command).

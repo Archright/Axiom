@@ -312,6 +312,61 @@ func parsePropositionsSchema*(raw: JsonNode): Result[PropositionsDocument, strin
     agentId: env.agentId, agentVersion: env.agentVersion,
     propositions: props))
 
+func subjectPinProblem*(subject: string): string {.raises: [].} =
+  ## Validate a `--subject <owner/repo>@<40-hex commit>` pin. Returns "" on
+  ## success or a fail-closed message naming the expected shape.
+  let text = subject.strip()
+  let at = text.rfind('@')
+  var problem = ""
+  if text.len == 0:
+    problem = "--subject is empty: expected <owner/repo>@<40-hex commit>"
+  elif at <= 0 or at + 1 >= text.len:
+    problem = "--subject \"" & text & "\": expected <owner/repo>@<40-hex commit>"
+  else:
+    let repo = text[0 ..< at]
+    let commit = text[at + 1 .. ^1]
+    let slash = repo.find('/')
+    if slash <= 0 or slash == repo.len - 1 or repo.find('/', slash + 1) >= 0:
+      problem = "--subject \"" & text & "\": repository must be <owner>/<repo>"
+    elif commit.len != 40 or not commit.allCharsInSet({'0'..'9', 'a'..'f', 'A'..'F'}):
+      problem = "--subject \"" & text & "\": commit must be 40 hex characters"
+  result = problem
+
+func subjectPinRepository*(subject: string): string {.raises: [].} =
+  ## Repository part of a validated `--subject` pin ("" when absent).
+  let text = subject.strip()
+  let at = text.rfind('@')
+  result = if at > 0: text[0 ..< at] else: ""
+
+func subjectPinCommit*(subject: string): string {.raises: [].} =
+  ## Lowercase commit part of a validated `--subject` pin ("" when absent).
+  let text = subject.strip()
+  let at = text.rfind('@')
+  result = if at > 0 and at + 1 < text.len: text[at + 1 .. ^1].toLowerAscii() else: ""
+
+func witnessRequirementProblem*(witness: bool; capsuleOut: string;
+    claimOutputs: seq[JsonNode]; overlayCount: int): string {.raises: [].} =
+  ## Fail-closed `--witness` requirement: every disproved v2 claim carries a
+  ## complete replayWitness record, and lane-form propositions (whose replay
+  ## witness is emitted in the evidence capsule) require --capsule-out.
+  var problem = ""
+  if witness:
+    for co in claimOutputs:
+      if co{"claimOutcome"}.getStr("") == "clDisproved":
+        let rw = co{"replayWitness"}
+        let claimId = co{"claimId"}.getStr("")
+        var rwOk = not rw.isNil and rw.kind == JObject
+        if rwOk:
+          rwOk = rw{"claimId"}.getStr("") == claimId and
+            rw{"modelComplete"}.getBool(false) and
+            rw{"modelDigest"}.getStr("").len > 0
+        if not rwOk and problem.len == 0:
+          problem = "--witness: claim " & co{"id"}.getStr("") &
+            " is clDisproved without a complete replayWitness record (fail-closed)"
+    if problem.len == 0 and overlayCount > 0 and capsuleOut.strip().len == 0:
+      problem = "--witness: lane-form propositions emit the replay witness in the evidence capsule; pass --capsule-out <dir> (fail-closed)"
+  result = problem
+
 proc axiomStateDir*(): string {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The §10.3 state root, stripped; empty when unset. Same fail-closed

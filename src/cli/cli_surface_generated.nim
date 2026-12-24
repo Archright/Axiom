@@ -82,6 +82,17 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --proposals")
       result.value.proposals = args[i + 1]
       i += 2
+    elif flag == apSubject:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --subject")
+      result.value.subject = args[i + 1]
+      i += 2
+    elif flag == apSpec:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --spec")
+      result.value.spec = args[i + 1]
+      i += 2
+    elif flag == apWitness:
+      result.value.witness = true
+      inc i
     elif flag == apCapsuleOut:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --capsule-out")
       result.value.capsuleOut = args[i + 1]
@@ -116,6 +127,9 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --backend                string parameter\n"
   result &= "  --features               string parameter\n"
   result &= "  --proposals              string parameter\n"
+  result &= "  --subject                string parameter\n"
+  result &= "  --spec                   string parameter\n"
+  result &= "  --witness                bool parameter\n"
   result &= "  --capsule-out            string parameter\n"
   result &= "  --fresh                  bool parameter\n"
   result &= "  --run-id                 string parameter\n"

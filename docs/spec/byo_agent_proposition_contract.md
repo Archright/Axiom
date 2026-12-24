@@ -574,3 +574,28 @@ extraction of the registrar body). The claim outputs retain `claimId`,
 adapter, section 14.2). A service-binding disproof therefore yields a
 machine-checkable model and an explicit replay-unsupported reason, never a
 fabricated observation and never `PROVED`.
+
+### 17.3 CLI surface (`--subject`, `--spec`, `--witness`; ADR-0124)
+
+`ax prove` accepts the pinned-subject formal-claim surface:
+
+- `--subject <owner/repo>@<40-hex commit>` pins the subject claim of the run.
+  The pin syntax is validated (`subjectPinProblem`), and the parsed repository
+  and commit must equal the propositions document's subject claim (repository
+  exact, commit case-insensitive; mismatch is `SUBJECT_MISMATCH`, exit 3). The
+  workflow env authority `AXIOM_SUBJECT_REPOSITORY` / `AXIOM_SUBJECT_COMMIT`
+  is still enforced by intake when set.
+- `--spec <path>` names the formal claim artifact (the committed proposals v2
+  document under `config/proposals/` or any schema-valid proposals document).
+  It requires `--subject` and is mutually exclusive with `--proposals`; the
+  engine normalizes the path into the proposals input so overlay resolution,
+  target projection, capsule input, and report identity read the same file.
+  `--subject` without `--spec` or `--proposals` is rejected (exit 3).
+- `--witness` requires the witness-bearing result and fails closed (exit 3)
+  otherwise. For claim-form v2 propositions every `clDisproved` claim output
+  must carry a complete `replayWitness` record (`claimId` matches,
+  `modelComplete=true`, non-empty `modelDigest`); the run logs one
+  `PROPOSITION_WITNESS` line per claim output. For lane-form propositions the
+  replay witness is the evidence capsule, so `--witness` requires
+  `--capsule-out <dir>`. `--witness` adds no proof authority and never turns a
+  replay-unsupported `no-adapter` record into an observation.
