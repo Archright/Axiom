@@ -38,7 +38,8 @@
                 lowering), IsSignPositive (0x2C - one operand; the v1.16
                 f64::is_sign_positive lowering), IsNormal (0x2D - one
                 operand; the v1.18 f64::is_normal lowering), IsSubnormal
-                (0x2E - one operand; the v1.18 f64::is_subnormal lowering)
+                (0x2E - one operand; the v1.18 f64::is_subnormal lowering),
+                F64Abs (0x2F - one operand; the v1.19 f64::abs lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -140,6 +141,7 @@ inductive RRvalue where
   | isSignPositive (op : ROperand)
   | isNormal (op : ROperand)
   | isSubnormal (op : ROperand)
+  | f64Abs (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -434,6 +436,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.isSubnormal op, off1)
         | none => none
+    -- 0x2F F64Abs (v1.19, issue #984): one operand (the f64 place)
+    | 0x2F =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64Abs op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -683,6 +690,15 @@ private def f64IsNormalPredicate (x : IRExpr) : IRExpr :=
   IRExpr.binOp BinOp.and_ (f64IsFinitePredicate x)
     (IRExpr.unaryOp UnaryOp.not_ allZeroExp)
 
+/-- IEEE-754 binary64 absolute value (v1.19, issue #984): clear the sign
+    bit (bit 63): if x < 0x8000000000000000 then x else x - 0x8000000000000000.
+    Mirrors the Nim leg's rustF64AbsExpr byte-for-byte. -/
+private def f64AbsExpr (x : IRExpr) : IRExpr :=
+  IRExpr.ifThenElse
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808))
+    x
+    (IRExpr.binOp BinOp.sub x (IRExpr.lit 9223372036854775808))
+
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
     compared values are equal, i.e. bit-identical patterns OR both are zeros
@@ -915,6 +931,12 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64IsSubnormalPredicate oe, RType.boolT)
+  | .f64Abs op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64AbsExpr oe, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -1043,10 +1065,12 @@ private def encodeIRType : IRType → Option ByteArray
   -- list/string/enum/variant: outside the Rust certified subset
   | _ => none
 
-/-- Nim BinOpKind ordinals (axiom_ir.nim): boAdd = 0, boLt = 9, boAnd = 13,
-    boOr = 14, boEq = 15. The Rust subset produces only these forms. -/
+/-- Nim BinOpKind ordinals (axiom_ir.nim): boAdd = 0, boSub = 1, boLt = 9,
+    boAnd = 13, boOr = 14, boEq = 15. The Rust subset produces only these
+    forms. -/
 private def binOpNum : BinOp → Option UInt64
   | .add => some 0
+  | .sub => some 1
   | .lt => some 9
   | .and_ => some 13
   | .or_ => some 14

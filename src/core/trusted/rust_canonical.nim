@@ -84,6 +84,9 @@ axiomLayer "domain"
 ##                                                 f64::is_subnormal intrinsic
 ##                                                 call; one f64 operand,
 ##                                                 bool result)
+##   Call (v1.19)     RustRvalueKind.rrvF64Abs      (the measured f64::abs
+##                                                 intrinsic call; one f64
+##                                                 operand, f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -244,6 +247,12 @@ type
                      ## place; result bool. Semantics: exponent bits all zero
                      ## and fraction non-zero (rustF64IsSubnormalPredicate):
                      ## excludes zero, normals, infinity and NaN.
+    rrvF64Abs        ## v1.19 (issue #984) IEEE-754 binary64 absolute value:
+                     ## the measured `f64::abs(x)` intrinsic call.
+                     ## `absOperand` is an rtyFloat place; result f64.
+                     ## Semantics: sign bit 63 cleared (the identity on the
+                     ## non-negative half, 2^63-pattern subtraction on the
+                     ## negative half; rustF64AbsExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -289,6 +298,8 @@ type
       normalOperand*: RustOperand
     of rrvIsSubnormal:
       subnormalOperand*: RustOperand
+    of rrvF64Abs:
+      absOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -468,8 +479,10 @@ func rustF64Type*(): RustType {.inline.} =
   ## predicates as the v1.15 spec ordering). v1.18 adds the exponent-class
   ## predicates `is_normal` and `is_subnormal` (rtyBool result), each
   ## admitted in the closed spec grammar and as an rvalue lowered from its
-  ## measured f64 intrinsic call. Every other float predicate and operation
-  ## stays fail-closed.
+  ## measured f64 intrinsic call. v1.19 adds the absolute-value intrinsic
+  ## `abs` (rtyFloat result), admitted as the `rrvF64Abs` rvalue lowered
+  ## from the measured `f64::abs` intrinsic call: sign bit 63 cleared.
+  ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -562,6 +575,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.18: the operand is an f64 place only; constants are rejected here.
     if rv.subnormalOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.subnormalOperand)
+  of rrvF64Abs:
+    ## v1.19: the operand is an f64 place only; constants are rejected here.
+    if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.absOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

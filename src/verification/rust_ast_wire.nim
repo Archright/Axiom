@@ -37,7 +37,9 @@ axiomLayer "infrastructure"
 ##               additive tag, older readers fail closed on it), IsNormal
 ##               (0x2D) and IsSubnormal (0x2E) - one operand each, the v1.18
 ##               f64::is_normal / is_subnormal lowerings; additive tags,
-##               older readers fail closed on them
+##               older readers fail closed on them), F64Abs (0x2F - one
+##               operand, the v1.19 f64::abs lowering; additive tag, older
+##               readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -104,6 +106,8 @@ axiomLayer "infrastructure"
 ##               f64::is_normal intrinsic call; additive)
 ##   isSubnormal := 0x2E + operand (v1.18, issue #984 - the measured
 ##               f64::is_subnormal intrinsic call; additive)
+##   f64Abs     := 0x2F + operand (v1.19, issue #984 - the measured f64::abs
+##               intrinsic call; additive)
 
 import core/trusted/rust_canonical
 
@@ -190,6 +194,12 @@ const
   rwIsSubnormal* = 0x2E'u8
   ## v1.18 (issue #984): the measured `f64::is_subnormal` intrinsic call
   ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsNormal).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwF64Abs* = 0x2F'u8
+  ## v1.19 (issue #984): the measured `f64::abs` intrinsic call lowered to
+  ## ONE operand (payload = operand, same shape as rwUse/rwIsSubnormal).
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
@@ -441,6 +451,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsSubnormal:
     writeTagAligned(buf, rwIsSubnormal)
     serializeOperandWire(buf, rv.subnormalOperand)
+  of rrvF64Abs:
+    writeTagAligned(buf, rwF64Abs)
+    serializeOperandWire(buf, rv.absOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -781,6 +794,12 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvIsSubnormal, subnormalOperand: operand)
+    true
+  of uint64(rwF64Abs):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64Abs, absOperand: operand)
     true
   else:
     err = rweUnsupportedKind

@@ -53,3 +53,7 @@ pub fn is_normal_f(x: f64) -> bool {
 pub fn is_subnormal_f(x: f64) -> bool {
     x.is_subnormal()
 }
+
+pub fn abs_f(x: f64) -> f64 {
+    x.abs()
+}
