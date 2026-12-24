@@ -1,8 +1,9 @@
 ## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
 ## `is_infinite`, v1.12 IEEE-754 binary64 equality, v1.13 f64
 ## `is_sign_negative`, v1.14 f64-returning identity proof attempt, v1.15
-## IEEE-754 f64 spec ordering, v1.16 f64 `is_sign_positive`, and v1.17
-## IEEE-754 f64 body ordering capability slices.
+## IEEE-754 f64 spec ordering, v1.16 f64 `is_sign_positive`, v1.17
+## IEEE-754 f64 body ordering, and v1.18 f64 `is_normal` / `is_subnormal`
+## capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
@@ -34,6 +35,11 @@
 ##     Lt/Le/Gt/Ge on two f64 operands (bool destination) lowers to
 ##     rrvBinaryOp rboLt/rboLe/rboGt/rboGe -> wire form codes 5/6/7 ->
 ##     rustF64LtPredicate / rustF64LePredicate (Gt/Ge swap the operands).
+##   v1.18 adds the exponent-class predicates `is_normal` (exponent bits
+##     neither all zeros nor all ones) and `is_subnormal` (exponent bits all
+##     zeros, fraction non-zero): measured intrinsic Call -> rrvIsNormal /
+##     rrvIsSubnormal -> wire 0x2D / 0x2E -> rustF64IsNormalPredicate /
+##     rustF64IsSubnormalPredicate.
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -513,6 +519,23 @@ proc z3QueryEq(aBits, bBits: uint64; expected: bool): string =
   result.add("(assert (not (= (eq_f x y) " & want & ")))\n")
   result.add("(check-sat)\n")
 
+proc z3QueryExpClass(bits: uint64; predName: string; expected: bool): string =
+  ## Negated-claim SMT query for the v1.18 exponent-class predicates.
+  let bv = irTypeBitVec64()
+  let x = irVar("x", bv)
+  let pred = if predName == "is_normal": rustF64IsNormalPredicate(x)
+             else: rustF64IsSubnormalPredicate(x)
+  let hex = "#x" & toHex(cast[int64](bits), 16)
+  let want = if expected: "#x0000000000000001" else: "#x0000000000000000"
+  result = "(set-logic QF_BV)\n"
+  result.add("(declare-fun x () (_ BitVec 64))\n")
+  result.add("(define-fun " & predName & "_f ((x (_ BitVec 64))) (_ BitVec 64)\n")
+  result.add("  (ite " & irExprToSmt(pred) &
+    " #x0000000000000001 #x0000000000000000))\n")
+  result.add("(assert (= x " & hex & "))\n")
+  result.add("(assert (not (= (" & predName & "_f x) " & want & ")))\n")
+  result.add("(check-sat)\n")
+
 proc runZ3(script: string): string =
   let z3 = (if findExe("z3").len > 0: findExe("z3")
             else: getHomeDir() / ".local" / "bin" / "z3")
@@ -822,6 +845,94 @@ suite "issue #984 v1.16 - the IEEE-754 is_sign_positive predicate lowering":
     check runZ3(z3QuerySignPositive(BitsNegInf, true)) == "sat"
 
 # ---------------------------------------------------------------------------
+# Suite 1h: the v1.18 exponent-class predicates (pure, always runs)
+# ---------------------------------------------------------------------------
+
+const
+  ExpNormalCases = [
+    ("1.0", BitsOne),
+    ("max finite (+)", BitsMaxFinite),
+    ("max finite (-)", BitsMaxFiniteNeg),
+    ("smallest positive normal", 0x0010000000000000'u64),
+    ("smallest negative normal", 0x8010000000000000'u64),
+    ("largest negative normal magnitude", 0xFFEFFFFFFFFFFFFF'u64),
+    ("pi-ish normal", 0x400921FB54442D18'u64),
+    ("negative 1.0", 0xBFF0000000000000'u64)
+  ]
+
+  ExpSubnormalCases = [
+    ("smallest positive subnormal", BitsSubnormalMin),
+    ("largest positive subnormal", BitsSubnormalMax),
+    ("largest negative subnormal magnitude", 0x800FFFFFFFFFFFFF'u64),
+    ("smallest negative subnormal", 0x8000000000000001'u64)
+  ]
+
+  ExpNeitherCases = [
+    ("+0.0", BitsPosZero),
+    ("-0.0", BitsNegZero),
+    ("+infinity", BitsPosInf),
+    ("-infinity", BitsNegInf),
+    ("quiet NaN (+)", BitsQNaN),
+    ("quiet NaN (-)", BitsNegQNaN),
+    ("signaling NaN (+)", BitsSNaN),
+    ("signaling NaN (-)", BitsNegSNaN),
+    ("all-ones pattern", BitsMaxPattern)
+  ]
+
+suite "issue #984 v1.18 - the IEEE-754 is_normal / is_subnormal predicate lowering":
+
+  test "is_subnormal is the exact 0 < x < min-normal or negative-band test":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsSubnormalPredicate(x)
+    check pred.kind == irBinOp and pred.binOp == boOr
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt.contains("(bvult x #x0010000000000000)")
+    check smt.contains("(not (bvult x #x0000000000000001))")
+    check smt.contains("(bvult x #x8010000000000000)")
+    check smt.contains("(bvult x #x8000000000000001)")
+
+  test "is_normal is finite and exponent-not-zero (not the bare is_finite)":
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let pred = rustF64IsNormalPredicate(x)
+    check pred.kind == irBinOp and pred.binOp == boAnd
+    check pred.typ != nil and pred.typ.kind == irtBool
+    let smt = irExprToSmt(pred)
+    check smt.contains("bvult x #x0010000000000000")
+    check smt.contains("bvult x #x8010000000000000")
+    # strictly stronger than finiteness alone: is_normal implies is_finite
+    check canonicalizePredicate(pred) !=
+      canonicalizePredicate(rustF64IsFinitePredicate(x))
+
+  test "SMT semantics: class partition over 20 measured patterns (real z3)":
+    if not z3Present:
+      skip()
+    for (name, bits) in ExpNormalCases:
+      check runZ3(z3QueryExpClass(bits, "is_normal", true)) == "unsat"
+      check runZ3(z3QueryExpClass(bits, "is_subnormal", false)) == "unsat"
+    for (name, bits) in ExpSubnormalCases:
+      check runZ3(z3QueryExpClass(bits, "is_subnormal", true)) == "unsat"
+      check runZ3(z3QueryExpClass(bits, "is_normal", false)) == "unsat"
+    for (name, bits) in ExpNeitherCases:
+      check runZ3(z3QueryExpClass(bits, "is_normal", false)) == "unsat"
+      check runZ3(z3QueryExpClass(bits, "is_subnormal", false)) == "unsat"
+
+  test "SMT negative control: a WRONG class expectation is SAT":
+    if not z3Present:
+      skip()
+    # +0.0 is neither normal nor subnormal.
+    check runZ3(z3QueryExpClass(BitsPosZero, "is_normal", true)) == "sat"
+    check runZ3(z3QueryExpClass(BitsPosZero, "is_subnormal", true)) == "sat"
+    # smallest subnormal is not normal; 1.0 is not subnormal.
+    check runZ3(z3QueryExpClass(BitsSubnormalMin, "is_normal", true)) == "sat"
+    check runZ3(z3QueryExpClass(BitsOne, "is_subnormal", true)) == "sat"
+    # NaN and infinity are neither.
+    check runZ3(z3QueryExpClass(BitsQNaN, "is_normal", true)) == "sat"
+    check runZ3(z3QueryExpClass(BitsNegInf, "is_subnormal", true)) == "sat"
+
+# ---------------------------------------------------------------------------
 # Suite 2: spec grammar - `is_finite(...)` admitted only on f64
 # ---------------------------------------------------------------------------
 
@@ -883,7 +994,7 @@ suite "issue #984 v1.9 - spec grammar is_finite(<f64 term>)":
     check not parseClosedSpecPost("result <= 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check not parseClosedSpecPost("result == 0", envF, f).ok
-    check not parseClosedSpecPost("is_normal(x)", envF,
+    check not parseClosedSpecPost("is_positive(x)", envF,
       rustBoolType()).ok
     # bitwise identity equality is UNCHANGED by this slice
     check parseClosedSpecPost("result == x", envF, f).ok
@@ -943,8 +1054,8 @@ suite "issue #984 v1.10 - spec grammar is_nan(<f64 term>)":
     check not parseClosedSpecPost("is_nan(x", envF, rustBoolType()).ok
     check not parseClosedSpecPost("is_nan()", envF, rustBoolType()).ok
 
-  test "still-unsupported float predicate is_normal stays fail-closed":
-    check not parseClosedSpecPost("is_normal(x)", envF,
+  test "still-unsupported float predicate is_positive stays fail-closed":
+    check not parseClosedSpecPost("is_positive(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
@@ -1008,8 +1119,8 @@ suite "issue #984 v1.11 - spec grammar is_infinite(<f64 term>)":
     check not parseClosedSpecPost("is_infinite()", envF,
       rustBoolType()).ok
 
-  test "still-unsupported float predicate is_normal stays fail-closed":
-    check not parseClosedSpecPost("is_normal(x)", envF,
+  test "still-unsupported float predicate is_positive stays fail-closed":
+    check not parseClosedSpecPost("is_positive(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
@@ -1121,7 +1232,7 @@ suite "issue #984 v1.13 - spec grammar is_sign_negative(<f64 term>)":
       rustBoolType()).ok
 
   test "still-unsupported float predicates stay fail-closed":
-    check not parseClosedSpecPost("is_normal(x)", envF,
+    check not parseClosedSpecPost("is_positive(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result < 1", envF, f).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
@@ -1184,7 +1295,7 @@ suite "issue #984 v1.15 - spec grammar IEEE-754 f64 ordering":
     let ri = parseClosedSpecPost("x <= y", envU, rustBoolType())
     check ri.ok
     check ri.expr.kind == irBinOp and ri.expr.binOp == boLe
-    check not parseClosedSpecPost("is_normal(x)", envF,
+    check not parseClosedSpecPost("is_positive(x)", envF,
       rustBoolType()).ok
 
 # ---------------------------------------------------------------------------
@@ -1249,7 +1360,76 @@ suite "issue #984 v1.16 - spec grammar is_sign_positive(<f64 term>)":
       rustBoolType()).ok
 
   test "still-unsupported float predicates stay fail-closed":
-    check not parseClosedSpecPost("is_normal(x)", envF,
+    check not parseClosedSpecPost("is_positive(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
+    check parseClosedSpecPost("result == x", envF, f).ok
+    check parseClosedSpecPost("result != x", envF, f).ok
+
+# ---------------------------------------------------------------------------
+# Suite 2h: spec grammar - `is_normal(...)` / `is_subnormal(...)` (v1.18)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.18 - spec grammar is_normal / is_subnormal(<f64 term>)":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f)]
+  let bv = irTypeBitVec64()
+
+  test "both predicates parse to the exact predicate on an f64 operand":
+    let rn = parseClosedSpecPost("is_normal(x)", envF, rustBoolType())
+    check rn.ok
+    check rn.isProp
+    check rn.sort.kind == rtyBool
+    check canonicalizePredicate(rn.expr) ==
+      canonicalizePredicate(rustF64IsNormalPredicate(irVar("x", bv)))
+    let rs = parseClosedSpecPost("is_subnormal(x)", envF, rustBoolType())
+    check rs.ok
+    check rs.isProp
+    check rs.sort.kind == rtyBool
+    check canonicalizePredicate(rs.expr) ==
+      canonicalizePredicate(rustF64IsSubnormalPredicate(irVar("x", bv)))
+
+  test "they compose with equality, ordering, predicates, !, &&, ||, parens":
+    check parseClosedSpecPost("result == is_normal(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("result == is_subnormal(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("!(is_normal(x) || is_subnormal(x))", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_normal(x) && is_finite(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("(is_subnormal(x))", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_normal( (x) )", envF, rustBoolType()).ok
+    check parseClosedSpecPost("is_normal(x) == is_subnormal(x)", envF,
+      rustBoolType()).ok
+    check parseClosedSpecPost("is_normal(x) || is_sign_positive(x)", envF,
+      rustBoolType()).ok
+
+  test "is_normal / is_subnormal on a non-f64 operand fail closed":
+    let envU64 = @[(name: "x", ty: rustU64Type())]
+    let envBool = @[(name: "x", ty: rustBoolType())]
+    for pred in ["is_normal", "is_subnormal"]:
+      check not parseClosedSpecPost(pred & "(x)", envU64,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "(x)", envBool,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "(1)", envF,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "(true)", envF,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "()", envF,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "(x", envF,
+        rustBoolType()).ok
+      check not parseClosedSpecPost(pred & "(y)", envF,
+        rustBoolType()).ok
+
+  test "still-unsupported float predicates stay fail-closed":
+    check not parseClosedSpecPost("is_positive(x)", envF,
+      rustBoolType()).ok
+    check not parseClosedSpecPost("is_negative(x)", envF,
       rustBoolType()).ok
     check not parseClosedSpecPost("result + x == x", envF, f).ok
     check parseClosedSpecPost("result == x", envF, f).ok
@@ -1923,6 +2103,142 @@ suite "issue #984 v1.16 - canonical rrvIsSignPositive + wire codec":
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 3h: canonical rrvIsNormal / rrvIsSubnormal + wire codec (v1.18)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.18 - canonical rrvIsNormal / rrvIsSubnormal + wire codec":
+
+  proc mkCanonical(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvIsNormal round-trips through the wire (tag 0x2D, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsNormal,
+      normalOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsNormal
+    check dec.canonical.body[0].rvalue.normalOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "rrvIsSubnormal round-trips through the wire (tag 0x2E, additive)":
+    let c = mkCanonical(RustRvalue(kind: rrvIsSubnormal,
+      subnormalOperand: RustOperand(kind: ropCopy, place: "x")))
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvIsSubnormal
+    check dec.canonical.body[0].rvalue.subnormalOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x2D and 0x2E tags are present and an unknown tag fails closed":
+    for tag in [0x2D'u8, 0x2Eu8]:
+      let rv = if tag == 0x2D'u8:
+                 RustRvalue(kind: rrvIsNormal,
+                   normalOperand: RustOperand(kind: ropCopy, place: "x"))
+               else:
+                 RustRvalue(kind: rrvIsSubnormal,
+                   subnormalOperand: RustOperand(kind: ropCopy, place: "x"))
+      let w = serializeCanonicalWire(mkCanonical(rv))
+      check w.ok
+      var buf = w.bytes
+      var flipped = false
+      for i in 0 ..< buf.len:
+        if buf[i] == tag and (i mod 8) == 0:
+          buf[i] = 0x7F'u8
+          flipped = true
+          break
+      check flipped
+      let dec = deserializeCanonicalWire(buf)
+      check not dec.ok
+      check dec.error == rweUnsupportedKind
+
+  test "rrvIsNormal / rrvIsSubnormal derivation yields the exact predicates":
+    let cN = mkCanonical(RustRvalue(kind: rrvIsNormal,
+      normalOperand: RustOperand(kind: ropCopy, place: "x")))
+    let dN = rustCanonicalToIr(cN)
+    check dN.ok
+    check dN.body.kind == irIf
+    check canonicalizePredicate(dN.body.ifCond) ==
+      canonicalizePredicate(rustF64IsNormalPredicate(irVar("x",
+        irTypeBitVec64())))
+    let cS = mkCanonical(RustRvalue(kind: rrvIsSubnormal,
+      subnormalOperand: RustOperand(kind: ropCopy, place: "x")))
+    let dS = rustCanonicalToIr(cS)
+    check dS.ok
+    check dS.body.kind == irIf
+    check canonicalizePredicate(dS.body.ifCond) ==
+      canonicalizePredicate(rustF64IsSubnormalPredicate(irVar("x",
+        irTypeBitVec64())))
+
+  test "is_normal / is_subnormal on a non-f64 operand are refused":
+    for (label, errNeedle) in [("is_normal", "is_normal on non-f64 operand"),
+                               ("is_subnormal",
+                                "is_subnormal on non-f64 operand")]:
+      let c = RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "f",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: if label == "is_normal":
+                      RustRvalue(kind: rrvIsNormal,
+                        normalOperand: RustOperand(kind: ropCopy, place: "x"))
+                    else:
+                      RustRvalue(kind: rrvIsSubnormal,
+                        subnormalOperand: RustOperand(kind: ropCopy,
+                          place: "x"))),
+          RustStmt(kind: rskReturn)
+        ])
+      let der = rustCanonicalToIr(c)
+      check not der.ok
+      check der.error.contains(errNeedle)
+
+  test "a constant operand is refused at canonical validation":
+    for (label, rv) in [
+        ("is_normal", RustRvalue(kind: rrvIsNormal,
+          normalOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type()))),
+        ("is_subnormal", RustRvalue(kind: rrvIsSubnormal,
+          subnormalOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type())))]:
+      checkpoint(label)
+      let c = RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "f",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+          RustStmt(kind: rskReturn)
+        ])
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -2172,6 +2488,78 @@ suite "issue #984 v1.17 - closed-template Lean obligation rendering (f64 orderin
     let r = renderRustObligationLean(cLt, "0".repeat(64), post.expr)
     check r.ok
     check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4h: closed-template renderer for is_normal / is_subnormal (v1.18)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.18 - closed-template Lean obligation rendering (exponent class)":
+
+  let cNormal = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_normal_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsNormal,
+          normalOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  let cSubnormal = RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: "is_subnormal_f",
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: rustF64Type())],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvIsSubnormal,
+          subnormalOperand: RustOperand(kind: ropCopy, place: "x"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+  test "renders is_normal in the closed template family with the exponent test":
+    let post = parseClosedSpecPost("result == is_normal(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cNormal, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def is_normal_f : Int \u2192 Int :=")
+    check r.leanSource.contains(
+      "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+    check r.leanSource.endsWith("  unfold is_normal_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "renders is_subnormal in the closed template family with the band test":
+    let post = parseClosedSpecPost("result == is_subnormal(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cSubnormal, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def is_subnormal_f : Int \u2192 Int :=")
+    check r.leanSource.contains("(x < 4503599627370496)")
+    check r.leanSource.contains("(x < 9227875636482146304)")
+    check r.leanSource.endsWith("  unfold is_subnormal_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the predicates themselves are rendered spec postconditions":
+    let pn = parseClosedSpecPost("is_normal(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check pn.ok
+    check renderRustObligationLean(cNormal, "0".repeat(64), pn.expr).ok
+    let ps = parseClosedSpecPost("is_subnormal(x)",
+      @[(name: "x", ty: rustF64Type())], rustBoolType())
+    check ps.ok
+    check renderRustObligationLean(cSubnormal, "0".repeat(64), ps.expr).ok
 
 # ---------------------------------------------------------------------------
 # Suite 4e: the closed-template renderer for an is_sign_negative subject (v1.13)
@@ -2722,6 +3110,61 @@ if fixturePresent:
       check r.reason ==
         "BinaryOp form 'Ne' outside the closed v1 grammar (AddChecked and Eq only)"
 
+    test "is_normal_f / is_subnormal_f: the Call lowers to the exponent rvalues":
+      for (expFn, expLag) in [("is_normal_f", 0), ("is_subnormal_f", 1)]:
+        checkpoint(expFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & expFn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason: ", r.reason
+        else:
+          check r.error == rceNone
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.params.len == 1
+          check r.canonical.retType.kind == rtyBool
+          if r.canonical.params.len == 1:
+            check r.canonical.params[0].ty.kind == rtyFloat
+          var sawExp = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and
+                ((expLag == 0 and s.rvalue.kind == rrvIsNormal) or
+                 (expLag == 1 and s.rvalue.kind == rrvIsSubnormal)):
+              sawExp = true
+          check sawExp
+          let w = serializeCanonicalWire(r.canonical)
+          check w.ok
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+
+    test "is_normal_f / is_subnormal_f INV-4 differential: eaAgree":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      for expFn in ["is_normal_f", "is_subnormal_f"]:
+        checkpoint(expFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & expFn)
+        check r.ok
+        let verdict = runRustExtractionAgreement(r.canonical,
+          projectRoot = RepoRoot)
+        check verdict.verdict == eaAgree
+        check verdict.nimDigest.len == 64
+        check verdict.nimDigest == verdict.leanDigest
+
+    test "is_normal_f / is_subnormal_f obligations render in the family":
+      for expFn in ["is_normal_f", "is_subnormal_f"]:
+        checkpoint(expFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & expFn)
+        check r.ok
+        let predName = if expFn == "is_normal_f": "is_normal" else: "is_subnormal"
+        let post = parseClosedSpecPost("result == " & predName & "(x)",
+          @[(name: "x", ty: r.canonical.params[0].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rend.leanSource.contains("def " & expFn & " : Int \u2192 Int :=")
+
     test "id_f: the f64-returning identity lowers to rrvUse and validates":
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
       check r.ok
@@ -3270,6 +3713,66 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let post = parseClosedSpecPost("result == (x < y)",
         @[(name: "x", ty: r.canonical.params[0].ty),
           (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6h: v1.18 - real Lean kernel check of the rendered exponent-class artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.18 - real Lean kernel check of the rendered is_normal_f / is_subnormal_f artifacts":
+
+    test "the rendered is_normal_f / is_subnormal_f obligations are kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      for expFn in ["is_normal_f", "is_subnormal_f"]:
+        checkpoint(expFn)
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::" & expFn)
+        check r.ok
+        let predName = if expFn == "is_normal_f": "is_normal" else: "is_subnormal"
+        let post = parseClosedSpecPost("result == " & predName & "(x)",
+          @[(name: "x", ty: r.canonical.params[0].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+          timeoutMs = 180_000)
+        check kernelResult.isOk
+
+    test "negative control: is_normal_f with the is_finite spec is NOT proved":
+      # is_normal is strictly stronger than is_finite (0.0, subnormals, inf
+      # and NaN are finite but not normal), so the kernel must REFUSE it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_normal_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_finite(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "negative control: is_subnormal_f with the result == true spec is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_subnormal_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == is_normal(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
         r.canonical.retType)
       check post.ok
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64),

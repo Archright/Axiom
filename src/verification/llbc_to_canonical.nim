@@ -51,6 +51,11 @@ axiomLayer "infrastructure"
 ##                                core::f64::<impl f64>::is_sign_positive,
 ##                                same measured shape) - lowered to
 ##                                RustRvalueKind.rrvIsSignPositive.
+##   ADMITTED (v1.18, issue #984) the measured `f64::is_normal` and
+##                                `f64::is_subnormal` intrinsic calls (same
+##                                measured shape) - lowered to
+##                                RustRvalueKind.rrvIsNormal /
+##                                rrvIsSubnormal.
 ##   REJECTED (fail-closed)    every other statement kind (SwitchInt, Call,
 ##                             Loop, Drop, Abort, UnwindResume at body level,
 ##                             …), every other rvalue/operand kind, every
@@ -1783,9 +1788,10 @@ func isInherentF64ImplElem(elem: JsonNode; interns: LlbcInternTables;
 
 func isCoreF64IntrinsicCallee(w: StmtWalker; fd: JsonNode;
                               intrinsic: string): bool =
-  ## The opaque std intrinsics the v1.9-v1.16 Call admission recognizes
+  ## The opaque std intrinsics the v1.9-v1.18 Call admission recognizes
   ## (issue #984): core::f64::<impl f64>::<intrinsic> for the closed set
-  ## {is_finite, is_nan, is_infinite, is_sign_negative, is_sign_positive}.
+  ## {is_finite, is_nan, is_infinite, is_sign_negative, is_sign_positive,
+  ## is_normal, is_subnormal}.
   ## Measured charon 0.1.281 name
   ## path:
   ## [Ident core, Ident f64, Impl{Ty InherentImplBlock f64}, Ident intrinsic],
@@ -1840,10 +1846,19 @@ func isCoreF64IsSignPositiveCallee(w: StmtWalker; fd: JsonNode): bool =
   ## v1.16 (issue #984): the measured f64::is_sign_positive intrinsic callee.
   isCoreF64IntrinsicCallee(w, fd, "is_sign_positive")
 
+func isCoreF64IsNormalCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.18 (issue #984): the measured f64::is_normal intrinsic callee.
+  isCoreF64IntrinsicCallee(w, fd, "is_normal")
+
+func isCoreF64IsSubnormalCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.18 (issue #984): the measured f64::is_subnormal intrinsic callee.
+  isCoreF64IntrinsicCallee(w, fd, "is_subnormal")
+
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
-  ## v1.9-v1.16 (issue #984): the ONLY admitted `Call` statements - the
+  ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
   ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
-  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()`
+  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
+  ## `x.is_normal()` / `x.is_subnormal()`
   ## (charon 0.1.281, f64 probe):
   ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
   ##                  args: [<one Move/Copy operand of f64 type>],
@@ -1851,13 +1866,16 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ##          on_unwind: [UnwindResume] }
   ## where fun_decls[i] is the opaque core::f64::<impl f64>::is_finite,
   ## core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite,
-  ## core::f64::<impl f64>::is_sign_negative, or
-  ## core::f64::<impl f64>::is_sign_positive. It lowers to
+  ## core::f64::<impl f64>::is_sign_negative,
+  ## core::f64::<impl f64>::is_sign_positive,
+  ## core::f64::<impl f64>::is_normal, or
+  ## core::f64::<impl f64>::is_subnormal. It lowers to
   ## rrvIsFinite(operand), rrvIsNan(operand), rrvIsInfinite(operand),
-  ## rrvIsSignNegative(operand), or rrvIsSignPositive(operand). EVERY other
-  ## Call (any other callee, arity, generic arguments, safety, unwind shape)
-  ## stays fail-closed with the historical "statement kind 'Call'" reason
-  ## prefix.
+  ## rrvIsSignNegative(operand), rrvIsSignPositive(operand),
+  ## rrvIsNormal(operand), or rrvIsSubnormal(operand).
+  ## EVERY other Call (any other callee, arity, generic arguments, safety,
+  ## unwind shape) stays fail-closed with the historical "statement kind
+  ## 'Call'" reason prefix.
   if w.pending.active:
     return malformed("Call between the checked-add tuple assign and its " &
       "overflow assert/extraction")
@@ -1865,8 +1883,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     "(the only admitted calls are the opaque intrinsics " &
     "core::f64::<impl f64>::is_finite, core::f64::<impl f64>::is_nan, " &
     "core::f64::<impl f64>::is_infinite, " &
-    "core::f64::<impl f64>::is_sign_negative, and " &
-    "core::f64::<impl f64>::is_sign_positive on one f64 operand; never " &
+    "core::f64::<impl f64>::is_sign_negative, " &
+    "core::f64::<impl f64>::is_sign_positive, " &
+    "core::f64::<impl f64>::is_normal, and " &
+    "core::f64::<impl f64>::is_subnormal on one f64 operand; never " &
     "silently dropped): "
   if node.isNil or node.kind != JObject:
     return malformed("malformed Call payload")
@@ -1915,8 +1935,16 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let signPositiveCallee = not finiteCallee and not nanCallee and
     not infiniteCallee and not signNegativeCallee and
     isCoreF64IsSignPositiveCallee(w, calleeDecl)
+  let normalCallee = not finiteCallee and not nanCallee and
+    not infiniteCallee and not signNegativeCallee and
+    not signPositiveCallee and isCoreF64IsNormalCallee(w, calleeDecl)
+  let subnormalCallee = not finiteCallee and not nanCallee and
+    not infiniteCallee and not signNegativeCallee and
+    not signPositiveCallee and not normalCallee and
+    isCoreF64IsSubnormalCallee(w, calleeDecl)
   if not finiteCallee and not nanCallee and not infiniteCallee and
-      not signNegativeCallee and not signPositiveCallee:
+      not signNegativeCallee and not signPositiveCallee and
+      not normalCallee and not subnormalCallee:
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
@@ -1948,7 +1976,12 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     return malformed("Call destination type: " & dte.reason)
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
-  if signPositiveCallee:
+  if subnormalCallee:
+    emitAssign(w, dest, RustRvalue(kind: rrvIsSubnormal,
+      subnormalOperand: argOp))
+  elif normalCallee:
+    emitAssign(w, dest, RustRvalue(kind: rrvIsNormal, normalOperand: argOp))
+  elif signPositiveCallee:
     emitAssign(w, dest, RustRvalue(kind: rrvIsSignPositive,
       signPositiveOperand: argOp))
   elif signNegativeCallee:

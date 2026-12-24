@@ -302,6 +302,70 @@ const
   RustF64ZeroHigh = 0x8000000000000001'u64
     ## the pattern immediately above -0.0 (sign bit + 1): the single-point
     ## upper bound that makes isZero cover exactly {+0.0, -0.0}.
+  RustF64SubnormalLo = 0x0010000000000000'u64
+    ## lowest positive normal pattern: patterns below it (excluding zero)
+    ## are positive subnormals.
+  RustF64NegSubnormalHi = 0x8010000000000000'u64
+    ## lowest negative normal pattern: patterns from ZeroHigh up to (not
+    ## including) it are negative subnormals.
+
+# IEEE-754 binary64 exponent-class predicates (v1.18, issue #984) over the
+# width-64 bit-pattern token:
+#   isSubnormal(x) = (0 < x < 0x0010000000000000)
+#                    or (0x8000000000000001 <= x < 0x8010000000000000)
+#   isNormal(x)    = isFinite(x) and not (x < 0x0010000000000000
+#                                          or 0x8000000000000000 <= x
+#                                             < 0x8010000000000000)
+# i.e. isSubnormal: exponent bits all zero and fraction non-zero (zeroes,
+# normals, infinity and NaN are false); isNormal: exponent bits neither all
+# zeros nor all ones (zeroes, subnormals, infinity and NaN are false).
+# Unsigned less-than and boolean connectives only (linear integer arithmetic),
+# so the rendered obligation stays inside the closed omega template family.
+func rustF64IsSubnormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 subnormal predicate over the bit-pattern token
+  ## `x`. Comparison nodes carry typ Bool explicitly, so the SMT encoder reads
+  ## the and/or/not operands as Bool and emits and/or/not, never bvand/bvor.
+  let boolT = irTypeBool()
+  let posAboveZero = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLit(1)))
+  let posSub = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLit(cast[int64](RustF64SubnormalLo))),
+    binRhs: posAboveZero)
+  let negBelow = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64SignBit))),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLitU64(RustF64NegSubnormalHi)))
+  let negSub = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: negBelow,
+    binRhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64ZeroHigh))))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posSub,
+    binRhs: negSub)
+
+func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
+  ## token `x`: TRUE iff exponent bits 52..62 are neither all zeros nor all
+  ## ones. Comparison nodes carry typ Bool explicitly.
+  let boolT = irTypeBool()
+  let finite = rustF64IsFinitePredicate(x)
+  let tinyPos = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLit(cast[int64](RustF64SubnormalLo)))
+  let tinyNeg = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64SignBit))),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLitU64(RustF64NegSubnormalHi)))
+  let allZeroExp = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: tinyPos, binRhs: tinyNeg)
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: finite,
+    binRhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: allZeroExp))
 
 func rustF64EqPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 equality predicate (v1.12, issue #984) over two
@@ -566,6 +630,10 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##   IsSignPositive -> rustF64IsSignPositivePredicate(operand); result bool
   ##                  (v1.16, issue #984: the measured f64::is_sign_positive
   ##                  intrinsic call; operand MUST be an rtyFloat place)
+  ##   IsNormal     -> rustF64IsNormalPredicate(operand); result bool (v1.18,
+  ##                  issue #984: the measured f64::is_normal intrinsic call)
+  ##   IsSubnormal  -> rustF64IsSubnormalPredicate(operand); result bool
+  ##                  (v1.18, issue #984: the measured f64::is_subnormal call)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -661,6 +729,22 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "is_sign_positive on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64IsSignPositivePredicate(o.expr), rustBoolType(), "")
+  of rrvIsNormal:
+    let o = operandExpr(env, rv.normalOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(),
+              "is_normal on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsNormalPredicate(o.expr), rustBoolType(), "")
+  of rrvIsSubnormal:
+    let o = operandExpr(env, rv.subnormalOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(),
+              "is_subnormal on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSubnormalPredicate(o.expr), rustBoolType(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

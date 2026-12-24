@@ -36,7 +36,9 @@
                 operand; the v1.11 f64::is_infinite lowering), IsSignNegative
                 (0x2B - one operand; the v1.13 f64::is_sign_negative
                 lowering), IsSignPositive (0x2C - one operand; the v1.16
-                f64::is_sign_positive lowering)
+                f64::is_sign_positive lowering), IsNormal (0x2D - one
+                operand; the v1.18 f64::is_normal lowering), IsSubnormal
+                (0x2E - one operand; the v1.18 f64::is_subnormal lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -136,6 +138,8 @@ inductive RRvalue where
   | isInfinite (op : ROperand)
   | isSignNegative (op : ROperand)
   | isSignPositive (op : ROperand)
+  | isNormal (op : ROperand)
+  | isSubnormal (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -420,6 +424,16 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.isSignPositive op, off1)
         | none => none
+    -- 0x2D IsNormal (v1.18, issue #984): one operand (the f64 place)
+    | 0x2D =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.isNormal op, off1)
+        | none => none
+    -- 0x2E IsSubnormal (v1.18, issue #984): one operand (the f64 place)
+    | 0x2E =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.isSubnormal op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -635,6 +649,39 @@ private def f64IsSignNegativePredicate (x : IRExpr) : IRExpr :=
     byte-for-byte. -/
 private def f64IsSignPositivePredicate (x : IRExpr) : IRExpr :=
   IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+
+/-- IEEE-754 binary64 subnormal predicate (v1.18, issue #984) over the
+    width-64 bit-pattern token: true iff exponent bits 52..62 are all zero
+    AND the fraction is non-zero, i.e. 0 < x < 0x0010000000000000 or
+    0x8000000000000001 <= x < 0x8010000000000000. Mirrors the Nim leg's
+    rustF64IsSubnormalPredicate byte-for-byte. -/
+private def f64IsSubnormalPredicate (x : IRExpr) : IRExpr :=
+  let posSub := IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 4503599627370496))
+    (IRExpr.unaryOp UnaryOp.not_
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 1)))
+  let negSub := IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.and_
+      (IRExpr.unaryOp UnaryOp.not_
+        (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)))
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9227875636482146304)))
+    (IRExpr.unaryOp UnaryOp.not_
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775809)))
+  IRExpr.binOp BinOp.or_ posSub negSub
+
+/-- IEEE-754 binary64 normal-number predicate (v1.18, issue #984) over the
+    width-64 bit-pattern token: true iff exponent bits 52..62 are neither all
+    zeros nor all ones (zeroes, subnormals, infinity and NaN are false).
+    Mirrors the Nim leg's rustF64IsNormalPredicate byte-for-byte. -/
+private def f64IsNormalPredicate (x : IRExpr) : IRExpr :=
+  let tinyPos := IRExpr.binOp BinOp.ltU x (IRExpr.lit 4503599627370496)
+  let tinyNeg := IRExpr.binOp BinOp.and_
+    (IRExpr.unaryOp UnaryOp.not_
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)))
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9227875636482146304))
+  let allZeroExp := IRExpr.binOp BinOp.or_ tinyPos tinyNeg
+  IRExpr.binOp BinOp.and_ (f64IsFinitePredicate x)
+    (IRExpr.unaryOp UnaryOp.not_ allZeroExp)
 
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
@@ -856,6 +903,18 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64IsSignPositivePredicate oe, RType.boolT)
+  | .isNormal op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64IsNormalPredicate oe, RType.boolT)
+  | .isSubnormal op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64IsSubnormalPredicate oe, RType.boolT)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

@@ -45,3 +45,11 @@ pub fn gt_f(x: f64, y: f64) -> bool {
 pub fn ge_f(x: f64, y: f64) -> bool {
     x >= y
 }
+
+pub fn is_normal_f(x: f64) -> bool {
+    x.is_normal()
+}
+
+pub fn is_subnormal_f(x: f64) -> bool {
+    x.is_subnormal()
+}

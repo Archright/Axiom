@@ -87,6 +87,20 @@
         "0 <= y",
         "y <= 18446744073709551615"
       ]
+    },
+    "axiom_f64_probe::is_normal_f": {
+      "post": "result == is_normal(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::is_subnormal_f": {
+      "post": "result == is_subnormal(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
     }
   }
 }
