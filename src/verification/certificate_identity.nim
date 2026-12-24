@@ -73,6 +73,25 @@ type V3IdentityState* = object
   policyId*: string = ""
   subjectCommit*: string = ""
   witnessDigest*: string = ""
+  ## Issue #1176 subject language identity extension: participates in the
+  ## identity ONLY when `languageIdentityContract == "lang-v1"`, so legacy
+  ## certificates keep their stored identityDigest valid. Binds the declared
+  ## subject language, measured language toolchain version, and target triple.
+  languageIdentityContract*: string = ""
+  language*: string = ""
+  languageVersion*: string = ""
+  languageTarget*: string = ""
+
+type
+  LanguageIdentity* = object
+    ## Subject language identity recorded in a v3 certificate (#1176): the
+    ## language name ("nim" or "rust"), the measured toolchain version line,
+    ## and the declared/measured target triple. Language-neutral: the same
+    ## extension shape carries either language, so cross-language adoption
+    ## can never be implicit in the certificate identity.
+    language*: string
+    version*: string
+    target*: string
 
 const canonicalV3FieldKeys*: array[13, string] = [
   "schemaVersion", "modulePath", "functionName", "sourceHash", "irHash",
@@ -84,6 +103,7 @@ const CompletenessContractStrictV1* = "strict-v1"
 const WorkUnitReuseContractV1* = "workunit-v1"
 const CargoFeaturesContractV1* = "cargofeatures-v1"
 const ClaimBindingContractV1* = "claim-v1"
+const LanguageIdentityContractV1* = "lang-v1"
 
 func claimWitnessSubjectCommit*(payload: seq[string]): string {.raises: [].} =
   ## Extract the subject commit recorded in a validated PROPOSITION_DISPROVED
@@ -210,6 +230,37 @@ func featureScopeProblem*(cert: JsonNode): string {.raises: [].} =
                 first = false
   problem
 
+func languageIdentityProblem*(cert: JsonNode): string {.raises: [].} =
+  ## Fail-closed shape check for the optional subject language identity
+  ## extension (#1176). Absent marker requires absent language fields (legacy
+  ## certificates unchanged). A present marker requires the exact contract
+  ## marker, language in {nim, rust}, non-empty version, and non-empty target.
+  result = ""
+  if cert.isNil or cert.kind != JObject:
+    result = "certificate is not an object"
+  elif not cert.hasKey("languageIdentityContract"):
+    for key in ["language", "languageVersion", "languageTarget"]:
+      if result.len == 0 and cert.hasKey(key):
+        result = key & " present without languageIdentityContract"
+  else:
+    let marker = cert.getOrDefault("languageIdentityContract")
+    if marker.isNil or marker.kind != JString or
+        marker.str != LanguageIdentityContractV1:
+      result = "languageIdentityContract is not '" &
+        LanguageIdentityContractV1 & "'"
+    else:
+      let lang = cert.getOrDefault("language")
+      if lang.isNil or lang.kind != JString or
+          (lang.str != "nim" and lang.str != "rust"):
+        result = "language must be nim or rust under languageIdentityContract"
+      else:
+        for key in ["languageVersion", "languageTarget"]:
+          let v = cert.getOrDefault(key)
+          if result.len == 0 and
+              (v.isNil or v.kind != JString or v.str.len == 0):
+            result = key &
+              " must be a non-empty string under languageIdentityContract"
+
 func compV3Identity*(state: V3IdentityState): string =
   ## Canonical v3 identity projection (order-sensitive, joined with "\n" → SHA-256).
   ## THE single identity formula for v3 certificates — writer and verifier both
@@ -244,6 +295,11 @@ func compV3Identity*(state: V3IdentityState): string =
     fields.add(state.policyId)
     fields.add(state.subjectCommit)
     fields.add(state.witnessDigest)
+  if state.languageIdentityContract == LanguageIdentityContractV1:
+    fields.add(state.languageIdentityContract)
+    fields.add(state.language)
+    fields.add(state.languageVersion)
+    fields.add(state.languageTarget)
   computeCertificateIdentity(fields)
 
 func v3IdentityFromJson*(cert: JsonNode): string =
@@ -286,7 +342,14 @@ func v3IdentityFromJson*(cert: JsonNode): string =
     policyId: cert.getOrDefault("policyId").getStr(""),
     subjectCommit: cert.getOrDefault("subjectCommit").getStr(""),
     witnessDigest: (if cert.getOrDefault("claimBindingContract").getStr("") == ClaimBindingContractV1:
-      claimWitnessDigest(cert) else: "")
+      claimWitnessDigest(cert) else: ""),
+    languageIdentityContract: cert.getOrDefault("languageIdentityContract").getStr(""),
+    language: (if cert.getOrDefault("languageIdentityContract").getStr("") == LanguageIdentityContractV1:
+      cert.getOrDefault("language").getStr("") else: ""),
+    languageVersion: (if cert.getOrDefault("languageIdentityContract").getStr("") == LanguageIdentityContractV1:
+      cert.getOrDefault("languageVersion").getStr("") else: ""),
+    languageTarget: (if cert.getOrDefault("languageIdentityContract").getStr("") == LanguageIdentityContractV1:
+      cert.getOrDefault("languageTarget").getStr("") else: "")
   ))
 
 func reuseIdentityFromCert*(cert: JsonNode): Option[WorkUnitIdentity] {.axiomDecision.} =
