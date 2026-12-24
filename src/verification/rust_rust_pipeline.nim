@@ -101,6 +101,7 @@ import infrastructure/external_ir_materializer
 import verification/attestation_orchestrator
 import verification/canonical_json
 import verification/cert_writer
+import verification/certificate_identity
 import verification/counterexample_replay  # ConcreteValue / parseConcreteLiteral / evaluatePostconditions — the sibling attribution check
 import verification/extraction_agreement
 import verification/extraction_provenance
@@ -734,6 +735,61 @@ proc rustGuardObligationAttempt*(llbcText: string; funcName: string;
 ## (attestation_orchestrator.nim): irHash := agreement.nimDigest (the
 ## RustCanonical wire sha256) when the differential agreed.
 
+proc measureRustLanguageIdentity*(llbcText: string): LanguageIdentity {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Measured Rust subject language identity (#1176): language name, measured
+  ## rustc version line, and the LLBC declared target triple(s). Absent
+  ## measurements stay empty and the caller fails closed.
+  let fp = rustToolchainFingerprint("")
+  var targets: seq[string] = @[]
+  let f = parseLlbcText(llbcText)
+  if f.ok and not f.root.isNil and f.root.kind == JObject:
+    let tr = f.root{"translated"}
+    if not tr.isNil and tr.kind == JObject:
+      let ti = tr{"target_information"}
+      if not ti.isNil and ti.kind == JArray:
+        for item in ti:
+          if not item.isNil and item.kind == JObject:
+            let k = item{"key"}
+            if not k.isNil and k.kind == JString and k.getStr("").len > 0:
+              targets.add(k.getStr(""))
+  targets.sort()
+  var uniq: seq[string] = @[]
+  for t in targets:
+    if uniq.len == 0 or uniq[uniq.len - 1] != t:
+      uniq.add(t)
+  LanguageIdentity(language: "rust", version: fp.rustVersion,
+    target: uniq.join(","))
+
+proc resolveRustLanguageIdentity(llbcText: string;
+    explicit: Option[LanguageIdentity]):
+    tuple[ok: bool; identity: LanguageIdentity; detail: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Resolve the subject language identity recorded in a Rust certificate:
+  ## an explicit identity wins after validation; otherwise measure the rustc
+  ## version and the LLBC target triple. Incomplete identity fails closed.
+  if explicit.isSome:
+    let li = explicit.get()
+    if li.language.len > 0 and li.version.len > 0 and li.target.len > 0:
+      return (true, li, "")
+    return (false, li,
+      "explicit language identity incomplete (requires language, version, target)")
+  let measured = measureRustLanguageIdentity(llbcText)
+  if measured.language.len == 0 or measured.version.len == 0 or
+      measured.target.len == 0:
+    return (false, measured,
+      "Rust language identity measurement incomplete (requires language, version, target): version='" &
+      measured.version & "' target='" & measured.target & "'")
+  (true, measured, "")
+
+func lastLogLine(lines: seq[string]): string {.raises: [].} =
+  ## The last writer log line names the refusal; "" when none was logged.
+  result = ""
+  for line in lines:
+    result = line
+
 type RustIssuanceRecord* = object
   ## The mechanical trace of ONE issuance attempt. `attempted` = the case
   ## reached the obligation stage (eaAgree); `issued` = the existing writer
@@ -812,6 +868,14 @@ proc captureIssuedAxioms(leanSource, theoremName: string): Result[seq[string], s
   let probeSource = leanSource & "\n#print axioms " & theoremName & "\n"
   let (probeOutput, probeExit) = runLeanProbe(probeSource, "_axioms", 120_000)
   axiomProbeOutcome(probeExit, probeOutput, theoremName)
+
+proc captureIssuedAxiomsSafe(leanSource, theoremName: string):
+    Result[seq[string], string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  try:
+    captureIssuedAxioms(leanSource, theoremName)
+  except CatchableError as e:
+    Result[seq[string], string](ok: false, err: "axiom probe error: " & e.msg)
 
 proc bindRustSubjectProvenance(
     subjectRoot, llbcPath, modulePath, llbcText: string;
@@ -987,7 +1051,8 @@ proc writeRustDisproofCertificate(
     counterExample: seq[string];
     cargoFeatures: Option[seq[string]];
     axiomVersion: string;
-    logLines: var seq[string]):
+    logLines: var seq[string];
+    languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity)):
     tuple[wroteOk: bool; modulePath: string; functionName: string;
           irHash: string] {.
     raises: [CatchableError], axiomEffect: IOEffect,
@@ -1042,13 +1107,15 @@ proc writeRustDisproofCertificate(
     semanticProfileId = claim.semanticProfileId,
     axiomVersion = axiomVersion,
     cargoFeatures = cargoFeatures,
-    counterExample = counterExample)
+    counterExample = counterExample,
+    languageIdentity = languageIdentity)
 
 proc recordConfirmedRustDisproof(rec: var RustIssuanceRecord;
     canonical: RustCanonical; specPost: IRExpr;
     certDir, subjectRoot, modulePath, funcName, sourceCode: string;
     payload: seq[string]; smtlib2: string;
-    cargoFeatures: Option[seq[string]]; axiomVersion: string) {.
+    cargoFeatures: Option[seq[string]]; axiomVersion: string;
+    languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity)) {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## #1174 replay/disproof claim binding: derive the clDisproved claim through
@@ -1075,7 +1142,8 @@ proc recordConfirmedRustDisproof(rec: var RustIssuanceRecord;
     counterExample = payload,
     cargoFeatures = cargoFeatures,
     axiomVersion = axiomVersion,
-    logLines = disproofLog)
+    logLines = disproofLog,
+    languageIdentity = languageIdentity)
   if wrote.wroteOk:
     rec.disproofCertPath = joinPath(certDir, wrote.irHash & ".json")
     return
@@ -1098,7 +1166,8 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           extractionLedgerRepo: string = "";
                           precomputedOutcome: Option[RustSubjectOutcome] = none(RustSubjectOutcome);
                           precomputedLlbcRoot: JsonNode = nil;
-                          cargoFeatures: Option[seq[string]] = none(seq[string])): RustIssuanceRecord {.
+                          cargoFeatures: Option[seq[string]] = none(seq[string]);
+                          languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity)): RustIssuanceRecord {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Drive ONE (llbcText, funcName, specPost) request through the existing
@@ -1129,6 +1198,9 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   if outcome.agreement.verdict != eaAgree:
     blockHere("extraction", outcome.agreement.reason)
   result.attempted = true
+
+  let identityResult = resolveRustLanguageIdentity(llbcText, languageIdentity)
+  if not identityResult.ok: blockHere("writer", identityResult.detail)
 
   # Stage: extraction provenance (Phase 2-D integration - see the module
   # docstring). Armed by the same opt-in as the input contract; eaAgree above
@@ -1163,7 +1235,8 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     if conf.confirmed:
       recordConfirmedRustDisproof(result, outcome.producer.canonical, specPost,
         certDir, subjectRoot, modulePath, funcName, sourceCode,
-        conf.payload, conf.script, cargoFeatures, axiomVersion)
+        conf.payload, conf.script, cargoFeatures, axiomVersion,
+        some(identityResult.identity))
     blockHere("kernel", conf.blockReason)
   let receipt = kernelResult.get()
 
@@ -1171,10 +1244,7 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   # honest record of the kernel's own observation (a missing or unrecognized
   # probe observation is UNKNOWN and fails closed; an observed empty set is
   # valid and is recorded as such).
-  let probeOutcome = try:
-    captureIssuedAxioms(rendered.leanSource, receipt.receiptTheoremIdentity)
-  except CatchableError as e:
-    Result[seq[string], string](ok: false, err: "axiom probe error: " & e.msg)
+  let probeOutcome = captureIssuedAxiomsSafe(rendered.leanSource, receipt.receiptTheoremIdentity)
   if probeOutcome.isErr:
     blockHere("kaa", probeOutcome.error)
   let axioms = probeOutcome.get()
@@ -1279,12 +1349,9 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
       verifiedClaim.get().semanticProfileId else: ""),
     rustBoundedClaim = some(claim),
     cargoFeatures = cargoFeatures,
-    axiomVersion = axiomVersion)
-  if not wrote:
-    var detail = ""
-    for line in logLines:
-      detail = line  # the last log line names the writer's refusal
-    blockHere("writer", detail)
+    axiomVersion = axiomVersion,
+    languageIdentity = some(identityResult.identity))
+  if not wrote: blockHere("writer", lastLogLine(logLines))
   result.issued = true
   result.certPath = joinPath(certDir, result.irHash & ".json")
 

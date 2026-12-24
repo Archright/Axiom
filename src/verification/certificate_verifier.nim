@@ -496,6 +496,11 @@ proc verifyCertificateClosureNode*(
     return CertClosureResult(status: ccsIdentityDigestMismatch,
       detail: "claim binding extension invalid (fail-closed): " & claimProblem)
 
+  let languageProblem = languageIdentityProblem(certNode)
+  if languageProblem.len > 0:
+    return CertClosureResult(status: ccsIdentityDigestMismatch,
+      detail: "language identity extension invalid (fail-closed): " & languageProblem)
+
   # Recompute identityDigest via the SHARED canonical semantic-state function
   # (START-D). v3IdentityFromJson reads the 12 identity fields from the JSON and
   # projects them through the same compV3Identity/V3IdentityState the writer uses,
