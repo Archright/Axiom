@@ -1046,9 +1046,13 @@ jobs:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
 
-      # Restore-only cache reader — same A/B key formula as shard (cache key semantics unchanged).
+      # Restore-only cache reader. This job compiles only (no Lean/ax prove),
+      # so provision-scope 'nim' keeps the Nim/Nimble/z3/jq supply while
+      # skipping the ~/.elan restore and elan installer. The B-layer key is
+      # unchanged; only the A-layer uses the nim-scope key namespace.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
+          provision-scope: 'nim'
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
@@ -1187,6 +1191,9 @@ jobs:
       # arm A/B-key includes the image → x64 entry miss = composite's arm path
       # (tarball/jq-arm/z3-arm, fix #250/#253/#254) + skip-nimble + in-tree deps for
       # self-provision (same as the h4-r3 demonstrated path).
+      # Full scope is load-bearing here: the landing gateway tests run
+      # `bin/ax prove`, whose Phase-3B lean-verify shells out to `lake build`
+      # in the proofs/ sandbox (same Lake requirement as ci-bootstrap's smoke).
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           cache-save-enabled: 'false'
@@ -1341,9 +1348,12 @@ jobs:
       # ci/checker.mk resolves the DEBT#509 Nimble package paths at parse time
       # for EVERY target — including this pure-shell one (the recipe compiles
       # nothing). The job therefore needs the package closure even though it
-      # never invokes Nim; timeouts cover a cold A-layer install.
+      # never invokes Nim, but it never runs Lean either: provision-scope 'nim'
+      # restores only ~/.nimble + ~/.choosenim + ~/.local/bin instead of the
+      # ~1.1 GB full payload that carries ~/.elan.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
+          provision-scope: 'nim'
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
@@ -1422,20 +1432,10 @@ jobs:
           ref: ${{ inputs.target_sha || github.sha }}
           clean: false
 
-      # Same DEBT#509 parse-time closure as gateway-identity-gate: the
-      # verifier binary itself is the select job's B-compile artifact, but
-      # ci/checker.mk still resolves the package paths while parsing.
-      - uses: ./.github/actions/setup-axiom-toolchain
-        with:
-          cache-save-enabled: 'false'
-          cache-build-source: ${{ inputs.target_sha || github.sha }}
-          skip-nimble-install: 'true'
-
-      - name: 'Project deps (DEBT#509 parse-time closure — no Nim build)'
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
-          nimble install -y --depsOnly
+      # No toolchain provisioning is required here: the verifier binary is the
+      # select job's B-compile artifact, this job parses no Makefile and runs
+      # no nim/make/Lean, and its runtime tools (git, python3, sha256sum,
+      # chmod) come from the standard runner image.
 
       - name: Download decision record
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
