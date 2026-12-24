@@ -86,10 +86,10 @@ attempt's run `51625979692` (16:35:04Z to 16:40:18Z, success) and 228 s in
 the second attempt's run `51633130117` (17:19:32Z to 17:23:20Z, success).
 Both logs record `lean-verify: running sandbox verification of proofs/...`
 followed by `[lean-verify] PASS`, with no `Lean verify skipped` message, so
-the verification path was executed in both attempts. `gateway /
-gateway-shard (3)` (`provision-scope: full`) took 82 s in the first attempt's
-run `51625980589` (16:39:50Z to 16:41:12Z) and 89 s in the second; its JUnit
-artifact recorded `ALL GATEWAY TESTS PASSED (2 tests)` in both.
+the verification path was executed in both attempts. `gateway / gateway-shard (3)` (`provision-scope: full`) took 82 s in the
+first attempt's run `51625980589` (16:39:50Z to 16:41:12Z) and 89 s in the
+second; the first attempt's job log and the second attempt's JUnit artifact
+both record two passing gateway tests for the shard.
 
 ## 5. Notes
 
