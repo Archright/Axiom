@@ -250,6 +250,71 @@ func rustF64IsInfinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posInf,
          binRhs: negInf)
 
+# IEEE-754 binary64 equality (v1.12, issue #984) over two width-64 bit-pattern
+# tokens. TRUE iff neither operand is NaN and the compared values are equal:
+# bit-identical patterns OR both are zeros (+0.0 == -0.0). Over the unsigned
+# token domain [0, 2^64-1]:
+#     sameBits(a, b) = not (a < b) and not (b < a)      (unsigned ltU)
+#     isZero(z)      = z < 1  or  (not (z < 0x8000000000000000) and
+#                                  z < 0x8000000000000001)
+#     eqIEEE(a, b)   = notNaN(a) and notNaN(b) and
+#                      (sameBits(a, b) or (isZero(a) and isZero(b)))
+# NaN patterns compare UNEQUAL even to themselves; +0.0 and -0.0 compare
+# EQUAL; +-infinity compare equal to themselves and unequal to each other;
+# every other pair compares by its bits. Unsigned less-than and boolean
+# connectives only (linear integer arithmetic), so the SMT lowering is the
+# exact bit-pattern test and the rendered obligation stays inside the closed
+# omega template family.
+const
+  RustF64ZeroHigh = 0x8000000000000001'u64
+    ## the pattern immediately above -0.0 (sign bit + 1): the single-point
+    ## upper bound that makes isZero cover exactly {+0.0, -0.0}.
+
+func rustF64EqPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 equality predicate (v1.12, issue #984) over two
+  ## width-64 bit-pattern tokens `a` and `b`. Comparison nodes carry typ Bool
+  ## explicitly, so the SMT encoder reads the and/or operands as Bool and
+  ## emits and/or, never bvand/bvor.
+  let boolT = irTypeBool()
+  let ltAB = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: a, binRhs: b)
+  let ltBA = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: b, binRhs: a)
+  let sameBits = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: ltAB),
+    binRhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+      unaryArg: ltBA))
+  let aZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: a, binRhs: irLit(1)),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+          binLhs: a, binRhs: irLitU64(RustF64SignBit))),
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+        binLhs: a, binRhs: irLitU64(RustF64ZeroHigh))))
+  let bZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: b, binRhs: irLit(1)),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+          binLhs: b, binRhs: irLitU64(RustF64SignBit))),
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+        binLhs: b, binRhs: irLitU64(RustF64ZeroHigh))))
+  let notNanA = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: rustF64IsNanPredicate(a))
+  let notNanB = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: rustF64IsNanPredicate(b))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: notNanA, binRhs: notNanB),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+      binLhs: sameBits,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+        binLhs: aZero, binRhs: bZero)))
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -285,14 +350,19 @@ func asBoolProp(e: IRExpr; ty: RustType; isProp: bool): IRExpr {.raises: [].} =
 func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
   ## BinaryOp forms over already-evaluated operands. Scalar pairs admit every
-  ## form; opaque handles and the f64 bit-pattern token admit ONLY identity Eq
-  ## between the same sort (ordering stays scalar-only).
+  ## form; opaque handles admit ONLY identity Eq between the same sort
+  ## (ordering stays scalar-only); f64 pairs admit ONLY Eq, lowered to the
+  ## IEEE-754 binary64 equality predicate (v1.12, issue #984: NaN unequal to
+  ## everything including itself, +0.0 == -0.0).
   case form
   of rboEq, rboLt:
     if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
       if form != rboEq or not sameRustSort(l.ty, r.ty):
         return (false, nil, rustBoolType(), true,
                 "non-scalar handle comparison outside the closed grammar")
+    if form == rboEq and l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
+      return (true, rustF64EqPredicate(l.expr, r.expr), rustBoolType(), true,
+              "")
     let op = if form == rboEq: boEq else: boLt
     (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), true, "")
   of rboAnd, rboOr:
@@ -348,7 +418,9 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
-  ##   BinaryOp(Eq) → irBinOp(boEq, l, r); result bool
+  ##   BinaryOp(Eq) -> irBinOp(boEq, l, r) for scalar/opaque operands; for two
+  ##                  f64 operands (v1.12, issue #984) the exact IEEE-754
+  ##                  equality predicate rustF64EqPredicate(l, r); result bool
   ##   IsFinite     -> rustF64IsFinitePredicate(operand); result bool (v1.9,
   ##                  issue #984: the measured f64::is_finite intrinsic call;
   ##                  operand MUST be an rtyFloat place)
@@ -376,6 +448,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
         not sameRustSort(l.ty, r.ty):
       return (false, nil, rustBoolType(),
               "non-scalar handle BinaryOp outside the closed grammar")
+    if rv.form == rboEq and l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
+      return (true, rustF64EqPredicate(l.expr, r.expr), rustBoolType(), "")
     (true, irBinOpRust(boEq, l.expr, r.expr),
      RustType(kind: rtyBool, widthBits: 1, signedness: rsgUnsigned), "")
   of rrvAddChecked:

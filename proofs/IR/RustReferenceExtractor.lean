@@ -543,57 +543,6 @@ private def sameRTypeKind (a b : RType) : Bool :=
   | .f64T, .f64T => true
   | _, _ => false
 
-/-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
-    Prop-valued bool node (comparison/combinator) from a bool VALUE
-    (operand/ite, Int 0/1). -/
-private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
-  | .operand op =>
-      match operandExpr env op with
-      | some (e, t) => some (e, t, false)
-      | none => none
-  | .binaryOp form l r =>
-      match exprToIR env l with
-      | none => none
-      | some (le, lt, lp) =>
-        match exprToIR env r with
-        | none => none
-        | some (re, rt, rp) =>
-          match form with
-          | .eq =>
-              if (!isScalarRType lt || !isScalarRType rt) &&
-                  !sameRTypeKind lt rt then none
-              else some (IRExpr.binOp BinOp.eq le re, RType.boolT, true)
-          | .lt =>
-              if !isScalarRType lt || !isScalarRType rt then none
-              else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
-          | .and_ =>
-              some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
-                      (asBoolProp re rt rp), RType.boolT, true)
-          | .or_ =>
-              some (IRExpr.binOp BinOp.or_ (asBoolProp le lt lp)
-                      (asBoolProp re rt rp), RType.boolT, true)
-  | .ite c t e =>
-      match exprToIR env c with
-      | none => none
-      | some (ce, ct, cp) =>
-        match exprToIR env t with
-        | none => none
-        | some (te, tt, tp) =>
-          match exprToIR env e with
-          | none => none
-          | some (ee, et, ep) =>
-            if ct != RType.boolT then none
-            else if !sameRTypeKind tt et then none
-            else
-              let cond := asBoolProp ce ct cp
-              let tv := if tt == RType.boolT && tp then
-                          IRExpr.ifThenElse te (IRExpr.lit 1) (IRExpr.lit 0)
-                        else te
-              let ev := if et == RType.boolT && ep then
-                          IRExpr.ifThenElse ee (IRExpr.lit 1) (IRExpr.lit 0)
-                        else ee
-              some (IRExpr.ifThenElse cond tv ev, tt, false)
-
 /-- IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64
     bit-pattern token: true iff exponent bits 52..62 are not all ones. Over
     the unsigned token domain [0, 2^64-1] the finite patterns are exactly
@@ -641,6 +590,95 @@ private def f64IsInfinitePredicate (x : IRExpr) : IRExpr :=
     (IRExpr.binOp BinOp.ltU x (IRExpr.lit 18442240474082181121))
   IRExpr.binOp BinOp.or_ posInf negInf
 
+/-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
+    bit-pattern tokens a and b: true iff neither operand is NaN and the
+    compared values are equal, i.e. bit-identical patterns OR both are zeros
+    (+0.0 == -0.0). Over the unsigned token domain [0, 2^64-1]:
+      sameBits(a,b) = not (a < b) and not (b < a)   (BinOp.ltU)
+      isZero(z)     = z < 1 or (not (z < 0x8000000000000000) and
+                                z < 0x8000000000000001)
+      eq(a,b)       = notNaN(a) and notNaN(b) and
+                      (sameBits(a,b) or (isZero(a) and isZero(b)))
+    NaN patterns compare unequal even to themselves; +-infinity compare equal
+    to themselves and unequal to each other. Mirrors the Nim leg's
+    rustF64EqPredicate byte-for-byte. -/
+private def f64EqPredicate (a b : IRExpr) : IRExpr :=
+  let ltAB := IRExpr.binOp BinOp.ltU a b
+  let ltBA := IRExpr.binOp BinOp.ltU b a
+  let sameBits := IRExpr.binOp BinOp.and_
+    (IRExpr.unaryOp UnaryOp.not_ ltAB) (IRExpr.unaryOp UnaryOp.not_ ltBA)
+  let aZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU a (IRExpr.lit 1))
+    (IRExpr.binOp BinOp.and_
+      (IRExpr.unaryOp UnaryOp.not_
+        (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775808)))
+      (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775809)))
+  let bZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU b (IRExpr.lit 1))
+    (IRExpr.binOp BinOp.and_
+      (IRExpr.unaryOp UnaryOp.not_
+        (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775808)))
+      (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775809)))
+  let notNanA := IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate a)
+  let notNanB := IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate b)
+  IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.and_ notNanA notNanB)
+    (IRExpr.binOp BinOp.or_ sameBits
+      (IRExpr.binOp BinOp.and_ aZero bZero))
+
+/-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
+    Prop-valued bool node (comparison/combinator) from a bool VALUE
+    (operand/ite, Int 0/1). -/
+private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
+  | .operand op =>
+      match operandExpr env op with
+      | some (e, t) => some (e, t, false)
+      | none => none
+  | .binaryOp form l r =>
+      match exprToIR env l with
+      | none => none
+      | some (le, lt, lp) =>
+        match exprToIR env r with
+        | none => none
+        | some (re, rt, rp) =>
+          match form with
+          | .eq =>
+              if (!isScalarRType lt || !isScalarRType rt) &&
+                  !sameRTypeKind lt rt then none
+              else if lt == RType.f64T && rt == RType.f64T then
+                some (f64EqPredicate le re, RType.boolT, true)
+              else some (IRExpr.binOp BinOp.eq le re, RType.boolT, true)
+          | .lt =>
+              if !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
+          | .and_ =>
+              some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
+                      (asBoolProp re rt rp), RType.boolT, true)
+          | .or_ =>
+              some (IRExpr.binOp BinOp.or_ (asBoolProp le lt lp)
+                      (asBoolProp re rt rp), RType.boolT, true)
+  | .ite c t e =>
+      match exprToIR env c with
+      | none => none
+      | some (ce, ct, cp) =>
+        match exprToIR env t with
+        | none => none
+        | some (te, tt, tp) =>
+          match exprToIR env e with
+          | none => none
+          | some (ee, et, ep) =>
+            if ct != RType.boolT then none
+            else if !sameRTypeKind tt et then none
+            else
+              let cond := asBoolProp ce ct cp
+              let tv := if tt == RType.boolT && tp then
+                          IRExpr.ifThenElse te (IRExpr.lit 1) (IRExpr.lit 0)
+                        else te
+              let ev := if et == RType.boolT && ep then
+                          IRExpr.ifThenElse ee (IRExpr.lit 1) (IRExpr.lit 0)
+                        else ee
+              some (IRExpr.ifThenElse cond tv ev, tt, false)
+
 /-- Rvalue → IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
     BinaryOp(And/Or) → binOp on the Prop forms of both operands, result bool.
@@ -661,6 +699,8 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
           | .eq =>
               if (!isScalarRType lt || !isScalarRType rt) &&
                   !sameRTypeKind lt rt then none
+              else if lt == RType.f64T && rt == RType.f64T then
+                some (f64EqPredicate le re, RType.boolT)
               else some (IRExpr.binOp BinOp.eq le re, RType.boolT)
           | .lt =>
               if !isScalarRType lt || !isScalarRType rt then none

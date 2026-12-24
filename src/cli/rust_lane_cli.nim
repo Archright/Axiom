@@ -360,7 +360,10 @@ proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
 func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
     raises: [].} =
   ## Equality family (== / !=, issue #977): int, bool, opaque same-tag handles,
-  ## and the v1.8 f64 bit-pattern token. `!=` is the irNot of the same Eq.
+  ## and f64. `!=` is the irNot of the same Eq. f64 equality (v1.12, issue
+  ## #984) is the exact IEEE-754 binary64 equality predicate
+  ## rustF64EqPredicate (NaN unequal to everything including itself, +0.0
+  ## equal to -0.0), so `!=` is IEEE inequality.
   var expr: IRExpr
   if lhs.sort.kind == rtyInt and rhs.sort.kind == rtyInt:
     expr = irEq(lhs.expr, rhs.expr)
@@ -372,7 +375,7 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
       lhs.sort.typeTag == rhs.sort.typeTag:
     expr = irEq(lhs.expr, rhs.expr)
   elif lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
-    expr = irEq(lhs.expr, rhs.expr)
+    expr = rustF64EqPredicate(lhs.expr, rhs.expr)
   else:
     return SpecParseResult(ok: false, reason:
       "spec 'post' equality compares incompatible sorts - outside the closed grammar")

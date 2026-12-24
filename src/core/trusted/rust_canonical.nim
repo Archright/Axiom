@@ -379,8 +379,8 @@ func rustAdtType*(tag: string): RustType {.inline.} =
 
 func rustF64Type*(): RustType {.inline.} =
   ## v1.8 opaque IEEE-754 binary64 bit-pattern token (issue #984): width-64
-  ## token, bitwise identity equality only; no arithmetic, ordering, rounding,
-  ## or float-literal semantics. v1.9 adds the IEEE-754 finiteness predicate
+  ## token, bitwise identity equality in v1.8 and IEEE-754 equality since
+  ## v1.12; no arithmetic, ordering, rounding, or float-literal semantics. v1.9 adds the IEEE-754 finiteness predicate
   ## `is_finite` (exponent bits 52..62 not all ones): admitted in the closed
   ## spec grammar and as the `rrvIsFinite` rvalue lowered from the measured
   ## `f64::is_finite` intrinsic call. v1.10 adds the IEEE-754 NaN predicate
@@ -390,8 +390,11 @@ func rustF64Type*(): RustType {.inline.} =
   ## infinity predicate `is_infinite` (the two patterns 0x7FF0000000000000
   ## and 0xFFF0000000000000): admitted in the closed spec grammar and as the
   ## `rrvIsInfinite` rvalue lowered from the measured `f64::is_infinite`
-  ## intrinsic call. Every other float predicate and operation stays
-  ## fail-closed.
+  ## intrinsic call. v1.12 gives f64 equality its IEEE-754 semantics: `==`
+  ## on two f64 operands (body BinaryOp(Eq) and the closed spec grammar)
+  ## lowers to rustF64EqPredicate (NaN unequal to every value including
+  ## itself, +0.0 equal to -0.0); ordering, arithmetic, conversions, literals
+  ## and body `!=`/`UnaryOp Not` stay fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64

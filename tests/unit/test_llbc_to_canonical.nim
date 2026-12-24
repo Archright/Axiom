@@ -2601,7 +2601,7 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check rustTemplateInFamily(holdRender.leanSource)
     check holdRender.proposition.contains("f64_hold")
 
-  test "f64 spec grammar admits identity equality ==/!= and fails closed elsewhere":
+  test "f64 spec grammar admits IEEE-754 equality ==/!= and fails closed elsewhere":
     let f = rustF64Type()
     check parseClosedSpecPost("result == x",
       @[(name: "x", ty: f)], f).ok
