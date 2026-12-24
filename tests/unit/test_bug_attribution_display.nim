@@ -1256,7 +1256,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, crr,
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, findingEvidence)
@@ -1293,7 +1293,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, crr,
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil)
@@ -1343,7 +1343,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, unitEvidenceRefs)
@@ -1365,7 +1365,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil)
@@ -1387,7 +1387,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil, runSubject)
@@ -1404,7 +1404,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil)
@@ -1426,7 +1426,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil, nil, claimOutputs)
@@ -1440,7 +1440,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath2)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted2 = renderPersist(statePath2, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil)
@@ -1537,7 +1537,7 @@ suite "proposition capability rollup — two-axis display projection":
         propositionUnknownSpelling]
 
 # ---------------------------------------------------------------------------
-# §14.2 claim-form (axiom-claim-ir-v2) proposition verdict projection
+# section 14.2 claim-form (axiom-claim-ir-v2) proposition verdict projection
 # ---------------------------------------------------------------------------
 
 suite "claim-form proposition verdict projection (claimPropositionVerdictOf)":

@@ -613,7 +613,7 @@ suite "structured claim IR (axiom-claim-ir-v1) reason codes":
 
 
 # ---------------------------------------------------------------------------
-# Suite 5 — structured claim IR v2 (axiom-claim-ir-v2): relational /
+# Suite 5 - structured claim IR v2 (axiom-claim-ir-v2): relational /
 # cross-function claim lowering, deterministic solver evaluation, and the
 # machine-readable unsupported-reason taxonomy (#1172).
 # ---------------------------------------------------------------------------
@@ -812,7 +812,7 @@ suite "structured claim IR v2 (axiom-claim-ir-v2) reason codes":
 suite "structured claim IR v2 evaluation (solver-backed)":
   test "ticket-shaped width claim is DISPROVED with a machine-checkable model":
     if findExe("z3").len == 0:
-      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
     else:
       let intake = intakeClaimV2($(v2TicketWidthClaim()), "width_defect")
       check intake.incapableSeeds.len == 0
@@ -843,7 +843,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
 
   test "known-good control and seeded negative control behave correctly in one document":
     if findExe("z3").len == 0:
-      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
     else:
       let stateDir = freshStateDir("claim_v2_controls")
       createDir(stateDir)
@@ -876,7 +876,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
 
   test "relational claim yields a witness, and a proved precondition rules it out":
     if findExe("z3").len == 0:
-      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
     else:
       let witness = intakeClaimV2($(v2RelationalWitnessClaim()), "rel_witness")
       check witness.incapableSeeds.len == 0
@@ -899,7 +899,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
 
   test "claim output is deterministic across clean reruns":
     if findExe("z3").len == 0:
-      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
     else:
       let first = intakeClaimV2($(v2TicketWidthClaim()), "det_a")
       let second = intakeClaimV2($(v2TicketWidthClaim()), "det_b")
@@ -920,7 +920,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
 
   test "Rust claim fixture reaches the same schema, verdict and certificate path":
     if findExe("z3").len == 0:
-      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
     else:
       let intake = intakeClaimV2($(v2RustClaim()), "rust_fixture",
         target = "serde_json::de::parse_u32")

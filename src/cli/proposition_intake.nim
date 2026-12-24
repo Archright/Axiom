@@ -423,8 +423,8 @@ proc structuredClaimIrReason(p: PropositionInput): PropositionCapabilityReason {
   pcrClaimLaneNotEquipped
 
 # ---------------------------------------------------------------------------
-# Structured claim IR v2 (`axiom-claim-ir-v2`) — relational / cross-function
-# claims (#1172). Contract: docs/spec/byo_agent_proposition_contract.md §14.2;
+# Structured claim IR v2 (`axiom-claim-ir-v2`) - relational / cross-function
+# claims (#1172). Contract: docs/spec/byo_agent_proposition_contract.md section 14.2;
 # design: docs/adr/0118-claim-ir-v2-relational-lowering.md.
 #
 # Closed expression schema: {version: 2, targets, functions?, pre?, post,
