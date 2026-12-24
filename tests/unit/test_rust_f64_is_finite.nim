@@ -2416,6 +2416,112 @@ suite "issue #984 v1.19 - canonical rrvF64Abs + wire codec":
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 3k: canonical rrvF64CopySign + wire codec (v1.23)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.23 - canonical rrvF64CopySign + wire codec":
+
+  proc mkCopySignCanonical(mag, sgn: RustOperand; paramTy: RustType;
+                           retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "copysign_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: paramTy),
+                RustParam(name: "y", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvF64CopySign,
+            copySignMagnitudeOperand: mag, copySignSignOperand: sgn)),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvF64CopySign round-trips through the wire (tag 0x35, additive)":
+    check rwF64CopySign == 0x35'u8
+    let c = mkCopySignCanonical(
+      RustOperand(kind: ropCopy, place: "x"),
+      RustOperand(kind: ropCopy, place: "y"),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64CopySign
+    check dec.canonical.body[0].rvalue.copySignMagnitudeOperand.place == "x"
+    check dec.canonical.body[0].rvalue.copySignSignOperand.place == "y"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x35 tag byte is present and an unknown tag fails closed":
+    let c = mkCopySignCanonical(
+      RustOperand(kind: ropCopy, place: "x"),
+      RustOperand(kind: ropCopy, place: "y"),
+      rustF64Type(), rustF64Type())
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x35'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvF64CopySign derivation yields the exact expression (Nim leg)":
+    let c = mkCopySignCanonical(
+      RustOperand(kind: ropCopy, place: "x"),
+      RustOperand(kind: ropCopy, place: "y"),
+      rustF64Type(), rustF64Type())
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check canonicalizePredicate(der.body) ==
+      canonicalizePredicate(rustF64CopySignExpr(irVar("x", irTypeBitVec64()),
+        irVar("y", irTypeBitVec64())))
+
+  test "copysign on a non-f64 operand is refused by the derivation":
+    let c = mkCopySignCanonical(
+      RustOperand(kind: ropCopy, place: "x"),
+      RustOperand(kind: ropCopy, place: "y"),
+      rustU64Type(), rustF64Type())
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("copysign magnitude on non-f64 operand")
+    let cConst = mkCopySignCanonical(
+      RustOperand(kind: ropConstant, value: 0, ty: rustF64Type()),
+      RustOperand(kind: ropCopy, place: "y"),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+  test "copysign sign operand typed u64 is refused by the derivation":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "copysign_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type()),
+                RustParam(name: "y", ty: rustU64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvF64CopySign,
+            copySignMagnitudeOperand: RustOperand(kind: ropCopy, place: "x"),
+            copySignSignOperand: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("copysign sign on non-f64 operand")
+
+# ---------------------------------------------------------------------------
 # Suite 3j: canonical rrvF64ToBits / rrvF64FromBits + wire codec (v1.20)
 # ---------------------------------------------------------------------------
 
@@ -4977,3 +5083,163 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
         timeoutMs = 180_000)
       check not kernelResult.isOk
+
+
+# ---------------------------------------------------------------------------
+# Suite 5c: v1.23 - measured copysign_f through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.23 - measured f64::copysign (fixture end-to-end)":
+
+    test "copysign_f: the intrinsic Call lowers to rrvF64CopySign (f64 result)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 2
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 2:
+          check r.canonical.params[0].ty.kind == rtyFloat
+          check r.canonical.params[1].ty.kind == rtyFloat
+        var sawCopySign = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64CopySign:
+            sawCopySign = true
+            check s.rvalue.copySignMagnitudeOperand.kind in {ropCopy, ropMove}
+            check s.rvalue.copySignSignOperand.kind in {ropCopy, ropMove}
+        check sawCopySign
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "copysign_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLet
+        check d.body.typ.kind == irtBitVec64
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the copysign_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::copysign_f")
+        let post = parseClosedSpecPost(
+          specs["axiom_f64_probe::copysign_f"]["post"].getStr(),
+          @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())],
+          rustF64Type())
+        check post.ok
+
+# ---------------------------------------------------------------------------
+# Suite 4k: v1.23 - closed-template rendering for a copysign subject
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.23 - closed-template Lean obligation rendering (f64 copysign)":
+
+    test "copysign_f renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      if r.ok:
+        let post = parseClosedSpecPost(
+          "(is_sign_positive(y) && is_sign_positive(result)) || " &
+          "(is_sign_negative(y) && is_sign_negative(result))",
+          @[(name: "x", ty: r.canonical.params[0].ty),
+            (name: "y", ty: r.canonical.params[1].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6m: v1.23 - real Lean kernel check of the rendered copysign artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.23 - real Lean kernel check of the rendered copysign artifact":
+
+    test "the rendered copysign_f sign-concordance obligation is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      let post = parseClosedSpecPost(
+        "(is_sign_positive(y) && is_sign_positive(result)) || " &
+        "(is_sign_negative(y) && is_sign_negative(result))",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000).isOk
+
+    test "negative control: copysign_f with 'is_sign_positive(result) == is_sign_positive(y)' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      let post = parseClosedSpecPost(
+        "is_sign_positive(result) == is_sign_positive(y)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check not canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000).isOk
+
+    test "negative control: copysign_f with sign-flip claim is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      let post = parseClosedSpecPost(
+        "(is_sign_negative(y) && is_sign_positive(result)) || " &
+        "(is_sign_positive(y) && is_sign_negative(result))",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check not canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000).isOk
+
+    test "negative control: copysign_f with 'is_sign_positive(result) == is_sign_positive(x)' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_f")
+      check r.ok
+      let post = parseClosedSpecPost(
+        "is_sign_positive(result) == is_sign_positive(x)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check not canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000).isOk

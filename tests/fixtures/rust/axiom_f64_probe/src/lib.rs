@@ -97,3 +97,7 @@ pub fn tenth_f(x: f64) -> f64 {
 pub fn big_f(x: f64) -> f64 {
     1e308
 }
+
+pub fn copysign_f(x: f64, y: f64) -> f64 {
+    x.copysign(y)
+}
