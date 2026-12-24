@@ -138147,6 +138147,21 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/llbc_to_canonical.nim",
+      "name": "isCoreF64IsSignNegativeCallee",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/llbc_to_canonical.nim",
       "name": "isInherentF64ImplElem",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
@@ -149791,6 +149806,20 @@
       "leanType": "IRExpr",
       "module": "src/verification/rust_extraction_agreement.nim",
       "name": "rustF64IsNanPredicate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "rustF64IsSignNegativePredicate",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],

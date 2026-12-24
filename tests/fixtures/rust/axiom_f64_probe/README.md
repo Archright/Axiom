@@ -1,23 +1,23 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.12)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.13)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
-`is_infinite` (v1.11), and IEEE-754 equality (v1.12) capability slices. This
-tree is a MEASURED Charon 0.1.281 extraction of a five-function probe crate -
-nothing here is invented; `src/lib.rs` carries the measured source exactly as
-extracted.
+`is_infinite` (v1.11), IEEE-754 equality (v1.12), and `is_sign_negative`
+(v1.13) capability slices. This tree is a MEASURED Charon 0.1.281 extraction
+of a six-function probe crate - nothing here is invented; `src/lib.rs` carries
+the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (5 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `eq_f`, `is_finite_then_id`) |
+| `src/lib.rs` | the subject source (6 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `eq_f`, `is_finite_then_id`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-24 (re-measured for the v1.11 `is_infinite_f` and v1.12 `eq_f` functions; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-24 (re-measured for the v1.11 `is_infinite_f`, v1.12 `eq_f`, and v1.13 `is_sign_negative_f` functions; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -36,9 +36,9 @@ extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `3c50df516c50fba39e828910c81601aa9bfee63ad0cb48ff6ff35c063dfc3beb`
+  `bf29ddac3c065c3a461341bd00f77a7048ef0ae1427148c887baa7cad37d830b`
 - `axiom_f64_probe.llbc` sha256:
-  `1961de67a6c35d0e9a28c782f4aa54e7b23304448aba02c08db08bcb9799a679`
+  `ee71e8201cf744cd635545621624dcfc76542f022e41b6b7af9d6676a891b1d1`
 
 ## Exact regeneration command
 
@@ -65,8 +65,10 @@ reads): `post` + `conditions` per fully-qualified subject function. The
 f64 bit-pattern token; the `is_nan_f` entry uses the v1.10 `is_nan(...)`
 spec predicate (`result == is_nan(x)`); the `is_infinite_f` entry uses the
 v1.11 `is_infinite(...)` spec predicate (`result == is_infinite(x)`) and is
-admitted by the v1.11 slice; the `eq_f` entry uses the v1.12 IEEE-754 f64
-equality semantics (`result == (x == y)`, `x == y` lowered to the exact
-IEEE-754 equality predicate over both f64 operands). The remaining measured
-function `is_finite_then_id` is the fail-closed negative control (a
-float-literal `Switch` still fails closed on `0.0`).
+admitted by the v1.11 slice; the `is_sign_negative_f` entry uses the v1.13
+`is_sign_negative(...)` spec predicate (`result == is_sign_negative(x)`);
+the `eq_f` entry uses the v1.12 IEEE-754 f64 equality semantics
+(`result == (x == y)`, `x == y` lowered to the exact IEEE-754 equality
+predicate over both f64 operands). The remaining measured function
+`is_finite_then_id` is the fail-closed negative control (a float-literal
+`Switch` still fails closed on `0.0`).
