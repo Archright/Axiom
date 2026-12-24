@@ -96,7 +96,7 @@ existed for the service-binding property.
 
 ## Measured claim identities (Z3 4.13.3, 2026-12-24)
 
-| Proposition | Outcome | Solver | claimId | specDigest |
+| Claim | Result | SMT status | Claim identity | Spec identity |
 |---|---|---|---|---|
 | `sb-defect` | `clDisproved` | `sat` | `46f77cb00fa5cda8995f8984a9b2708ebf6c3b8ae7dcc4663f02b91f137766f7` | `e7e89fb37619e94e6cac32d669afcb04cc2c6862b58ad400e59724b0df1f8b41` |
 | `sb-unreachable` | `clProved` | `unsat` | `aa7100ebc577b2ee5f60de274ec391b2bed2c7f2cdacbdf007fdf5b6940e0986` | `0ef7dcbddcd0d9895f7d4969c9f4c1c448c0f1e84e2d8c2c9ea91f0d18083219` |

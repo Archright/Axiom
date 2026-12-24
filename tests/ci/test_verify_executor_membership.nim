@@ -16,7 +16,7 @@ const
   E1Blob = "65a3c58f305baf46dd9e044316b46a19ccd01ba7"
   E2Blob = "b1561094dd557c800d5e4a65f4e5fc70000621d0"
   AttackerBlob = "e7414d7b9835fa8c163579efb6867ee11c41c182"
-  LiveActionBlob = "72523a3a4ae8b1ab6644c9927306fb98d86501af"
+  LiveActionBlob = "0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642"
   LiveActionRel = ".github/actions/setup-axiom-toolchain/action.yml"
 
 proc repoRootOf(): string =

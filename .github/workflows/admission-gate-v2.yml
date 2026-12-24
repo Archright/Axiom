@@ -336,11 +336,15 @@ jobs:
         # `git rev-parse d6cf8a61:.github/actions/setup-axiom-toolchain/action.yml`.
         # #692 A_VERIFY Nimble-closure cutover rotated the pin to 70eb6f01.
         # 2026-12-15 arch-scoped cache keys rotated it to c73be35b (the commit
-        # that binds RUNNER_ARCH into every A-layer key scope). The pin is
-        # judged as a blob at that SHA, not against a moving origin/main; it is
-        # a bounded same-PR rotation, accepted while main still carries the
-        # previous action body (verify_trusted_writer_set bounded-rotation rule).
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@c73be35b01041528e0e0882a4bc4b89377466472
+        # that binds RUNNER_ARCH into every A-layer key scope). 2026-12-24
+        # nim-scope deferred deps ordering rotated it to 22ef4398b (the commit
+        # that materializes the locked Nimble closure with --depsOnly before
+        # the nim verification stamp when skip-nimble-install is 'true'; action
+        # blob 0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642). The pin is judged as
+        # a blob at that SHA, not against a moving origin/main; it is a bounded
+        # same-PR rotation, accepted while main still carries the previous
+        # action body (verify_trusted_writer_set bounded-rotation rule).
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@22ef4398b833e45862366ffa489d55b67e030ed6
         with:
           provision-scope: 'nim'
           cache-save-enabled: 'false'
@@ -693,7 +697,7 @@ jobs:
     if: ${{ !cancelled() && needs.closure-deriver.result == 'success' }}
     permissions:
       contents: read
-    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@f0886ff2649606e425e464fe20e912c56388f4dd
+    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@22ef4398b833e45862366ffa489d55b67e030ed6
     with:
       target_sha: ${{ github.sha }}
       force_full: false
