@@ -965,3 +965,128 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check targets.len == 2
       check targets[0].getStr("") == "serde_json::de::parse_u32"
       check targets[1].getStr("") == "serde_json::ser::format_u32"
+
+# ---------------------------------------------------------------------------
+# Suite 6 - committed ticket claim artifacts (#1163)
+# ---------------------------------------------------------------------------
+
+const committedTicketWaitProposalsRel =
+  "config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json"
+const committedTicketServiceProposalsRel =
+  "config/proposals/nim_libp2p_ticket_service_binding_583f2c2e.proposals.json"
+const committedTicketSubjectRepository = "Archright/nim-libp2p"
+const committedTicketSubjectCommit =
+  "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+
+proc committedTicketProposals(relPath: string): JsonNode {.raises: [CatchableError].} =
+  parseJson(readFile(repoRootConst() / relPath))
+
+suite "committed ticket claim artifacts (#1163)":
+  test "committed lane-form ticket-wait proposals document is admitted with the overlay":
+    let raw = committedTicketProposals(committedTicketWaitProposalsRel)
+    let docRes = parsePropositionsSchema(raw)
+    check docRes.ok
+    check docRes.value.subjectRepository == committedTicketSubjectRepository
+    check docRes.value.subjectCommit == committedTicketSubjectCommit
+    check docRes.value.propositions.len == 1
+    check docRes.value.propositions[0].id == "tw-1"
+    check docRes.value.propositions[0].form == pfLane
+    check docRes.value.propositions[0].specId == "SPEC-LIBP2P-TICKET-WAIT"
+    check docRes.value.propositions[0].target ==
+      "libp2p/protocols/kademlia/protobuf.nim::toBytes"
+    let stateDir = freshStateDir("committed_ticket_wait")
+    let res = ingestPropositionsFile(repoRootConst() / committedTicketWaitProposalsRel,
+      specDir = repoRootConst() / "config" / "spec", stateDirOverride = stateDir)
+    removeDir(stateDir)
+    check res.isOk
+    let intake = res.get
+    check intake.incapableSeeds.len == 0
+    check intake.overlaySpecRelPaths == @["nim_libp2p_ticket_wait_truncation.json"]
+    check intake.claimOutputs.len == 0
+
+  test "committed service-binding claim document is admitted as three v2 claims":
+    let raw = committedTicketProposals(committedTicketServiceProposalsRel)
+    let docRes = parsePropositionsSchema(raw)
+    check docRes.ok
+    check docRes.value.subjectRepository == committedTicketSubjectRepository
+    check docRes.value.subjectCommit == committedTicketSubjectCommit
+    check docRes.value.propositions.len == 3
+    for p in docRes.value.propositions:
+      check p.form == pfClaim
+      check p.logic == "axiom-claim-ir-v2"
+      check p.target ==
+        "libp2p/protocols/service_discovery/registrar.nim::isValidTicket"
+    check docRes.value.propositions[0].id == "sb-defect"
+    check docRes.value.propositions[1].id == "sb-unreachable"
+    check docRes.value.propositions[2].id == "sb-bound-control"
+
+  test "service-binding defect is DISPROVED with a model and controls are PROVED":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let stateDir = freshStateDir("committed_ticket_service")
+      defer: removeDir(stateDir)
+      let res = ingestPropositionsFile(
+        repoRootConst() / committedTicketServiceProposalsRel,
+        specDir = repoRootConst() / "config" / "spec", stateDirOverride = stateDir)
+      check res.isOk
+      let intake = res.get
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 3
+      var defect, unreachable, control: JsonNode
+      for co in intake.claimOutputs:
+        let coId = co{"id"}.getStr("")
+        if coId == "sb-defect":
+          defect = co
+        elif coId == "sb-unreachable":
+          unreachable = co
+        elif coId == "sb-bound-control":
+          control = co
+      check not defect.isNil and not unreachable.isNil and not control.isNil
+      check defect{"claimOutcome"}.getStr("") == "clDisproved"
+      check defect{"solverStatus"}.getStr("") == "sat"
+      check defect{"modelComplete"}.getBool(false) == true
+      check defect{"subjectRepository"}.getStr("") == committedTicketSubjectRepository
+      check defect{"subjectCommit"}.getStr("") == committedTicketSubjectCommit
+      check defect{"claimId"}.getStr("").isLowerHexLen(64)
+      check defect{"specDigest"}.getStr("").isLowerHexLen(64)
+      check defect{"adoptionProvenance"}{"adopted"}.getBool(true) == false
+      var requestService = ""
+      var ticketService = ""
+      for b in defect{"model"}.items:
+        if b{"name"}.getStr("") == "requestService":
+          requestService = b{"value"}.getStr("")
+        elif b{"name"}.getStr("") == "ticketService":
+          ticketService = b{"value"}.getStr("")
+      check requestService.len > 0 and ticketService.len > 0
+      check requestService != ticketService
+      check defect{"replayWitness"}{"observed"}.getBool(true) == false
+      check defect{"replayWitness"}{"replayResult"}.getStr("") == "unavailable"
+      check defect{"replayWitness"}{"unsupportedReason"}.getStr("") == "no-adapter"
+      check defect{"claimCertificate"}{"outcome"}.getStr("") == "clDisproved"
+      for entry in [unreachable, control]:
+        check entry{"claimOutcome"}.getStr("") == "clProved"
+        check entry{"solverStatus"}.getStr("") == "unsat"
+        check entry{"modelComplete"}.getBool(true) == false
+        check not entry.hasKey("replayWitness")
+        check entry{"claimId"}.getStr("").isLowerHexLen(64)
+      check defect{"claimId"}.getStr("") != unreachable{"claimId"}.getStr("")
+      check unreachable{"claimId"}.getStr("") != control{"claimId"}.getStr("")
+
+  test "service-binding claim outputs are byte-identical across clean reruns":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let stateA = freshStateDir("committed_ticket_service_a")
+      let stateB = freshStateDir("committed_ticket_service_b")
+      defer:
+        removeDir(stateA)
+        removeDir(stateB)
+      let first = ingestPropositionsFile(
+        repoRootConst() / committedTicketServiceProposalsRel,
+        specDir = repoRootConst() / "config" / "spec", stateDirOverride = stateA)
+      let second = ingestPropositionsFile(
+        repoRootConst() / committedTicketServiceProposalsRel,
+        specDir = repoRootConst() / "config" / "spec", stateDirOverride = stateB)
+      check first.isOk and second.isOk
+      check first.get.claimOutputs == second.get.claimOutputs

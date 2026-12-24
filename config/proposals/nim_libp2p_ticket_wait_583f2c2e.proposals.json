@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "Archright/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+  },
+  "agent": {
+    "id": "axiom-ticket-claim",
+    "version": "1.0.0"
+  },
+  "propositions": [
+    {
+      "id": "tw-1",
+      "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+      "specId": "SPEC-LIBP2P-TICKET-WAIT",
+      "source_location": {
+        "file": "libp2p/protocols/kademlia/protobuf.nim",
+        "line": 186
+      },
+      "explanation": "the ticket wait signing input is claimed to preserve semantic wait values"
+    }
+  ]
+}

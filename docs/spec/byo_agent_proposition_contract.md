@@ -522,3 +522,55 @@ binding counts disagree), `translation-loss`, `symbol-not-found`,
 `constructRustCarrier` delegates to the shared constructed-record path with
 fixed `language = rust` and `rust-charon-llbc-v1`: mandatory model boundary,
 caveats, non-claims, and replay contract, and never an extraction seal.
+
+## 17. Committed ticket claim artifacts (2026-12-24, #1163)
+
+Two committed proposals documents under `config/proposals/` are the formal
+artifacts for the nim-libp2p ticket case
+(`Archright/nim-libp2p@583f2c2e0bb005a82af40eed73d1dbb6ea798227`). Both are
+proposal documents only: they are input data, never an adoption, and no
+certificate is minted by committing them.
+
+### 17.1 Lane-form ticket-wait proposals
+
+`config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json` is the
+`schema_version: 2` lane-form document (agent `axiom-ticket-claim/1.0.0`)
+with one proposition `tw-1`, target
+`libp2p/protocols/kademlia/protobuf.nim::toBytes`, `specId`
+`SPEC-LIBP2P-TICKET-WAIT`, and `source_location`
+`libp2p/protocols/kademlia/protobuf.nim:186`. Intake resolves the committed
+overlay `nim_libp2p_ticket_wait_truncation.json` from the catalog, installs
+it under the state root, and yields zero `INCAPABLE` seeds and zero claim
+outputs; the ticket-wait lane remains the `soExplicit` adopted overlay
+(ADR-0109, ADR-0121).
+
+### 17.2 Service-binding claim IR v2 proposals
+
+`config/proposals/nim_libp2p_ticket_service_binding_583f2c2e.proposals.json`
+is the `schema_version: 2` claim-form document (agent
+`axiom-ticket-claim/1.0.0`) with three `logic = "axiom-claim-ir-v2"`
+propositions over the targets
+`libp2p/protocols/service_discovery/registrar.nim::isValidTicket` and
+`libp2p/protocols/kademlia/protobuf.nim::toBytes`:
+
+- `sb-defect`: fixture `advertisementMatches = signatureValid = windowValid = 1`;
+  the claim says an accepted ticket validation binds the request service to
+  the ticket service (`ticketValidationAccepts` implies
+  `serviceBoundBySigningInput`). Z3 returns `sat` (`clDisproved`) with a
+  complete model where the validation inputs hold and `requestService` differs
+  from `ticketService`.
+- `sb-unreachable`: the same claim with the precondition
+  `requestService == ticketService`; Z3 returns `unsat` (`clProved`), so the
+  binding precondition makes the violation unreachable.
+- `sb-bound-control`: known-good control where the validation predicate itself
+  binds `requestService == ticketService`; Z3 returns `unsat` (`clProved`).
+
+These claims are constructed predicates over free `BV64` variables (no
+extraction of the registrar body). The claim outputs retain `claimId`,
+`specDigest`, `subjectRepository`, `subjectCommit`, `adoptionProvenance`
+(`adopted = false`), `claimOutcome`, `solverStatus`, the model, and the
+`replayWitness` record with `unsupportedReason = "no-adapter"` for
+`sb-defect` (claim IR v2 targets are opaque labels with no bound replay
+adapter, section 14.2). A service-binding disproof therefore yields a
+machine-checkable model and an explicit replay-unsupported reason, never a
+fabricated observation and never `PROVED`.
