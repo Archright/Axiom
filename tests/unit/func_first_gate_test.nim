@@ -733,13 +733,13 @@ suite "func first gate — scoped claim and dependency scope":
         @["docs/spec/certified_patterns/add_loop_invariant.lean"])
       check s3f.fallback ==
         "non-compile-input-change:docs/spec/certified_patterns/add_loop_invariant.lean"
-      # a docs/spec markdown named in module code text falls back (fail-closed)
+      # a docs/spec markdown named in module code text adds the referencing
+      # module to the probed scope (B/G paired probe judges the compile input)
       writeTreeFile(cand, "src/a.nim",
         "proc a(): int = 1\nconst docRef = \"docs/spec/ci_admission_budget_contract.md\"\n")
       let s3d = computeAffectedScope(base, cand, @["src"],
         @["docs/spec/ci_admission_budget_contract.md"])
-      check s3d.fallback ==
-        "compile-input-referenced-doc:docs/spec/ci_admission_budget_contract.md"
+      check s3d.fallback == "" and s3d.affected == @["src/a.nim"]
       # a comment-only mention is not a compile input and still narrows
       writeTreeFile(cand, "src/a.nim",
         "proc a(): int = 1\n# see docs/spec/ci_admission_budget_contract.md\n")
@@ -754,6 +754,65 @@ suite "func first gate — scoped claim and dependency scope":
       writeTreeFile(cand, "src/y.nim", "# changed\nproc y(): int = 1\n")
       let s4 = computeAffectedScope(base, cand, @["src"], @["src/y.nim"], 1)
       check s4.fallback == "affected-scope-too-large:2/4"
+    finally:
+      removeDir(base)
+      removeDir(cand)
+
+  test "scope narrowing: audited runtime policy records, generated metadata, non-oracle workflows":
+    # runtime-only policy/rotation records are non-compile inputs
+    check scopedFallbackReason("config/trusted_checker_closure.json") == ""
+    check scopedFallbackReason("config/trusted_writer_set.json") == ""
+    check scopedFallbackReason("config/executor_authority.json") == ""
+    check scopedFallbackReason("config/decision_binding.waiver.json") == ""
+    check scopedFallbackReason("config/policy/merge_admission.json") == ""
+    check scopedFallbackReason("config/policy/epoch_manifest.json") == ""
+    # compile-time config inputs and unknown config paths stay conservative
+    check scopedFallbackReason("config/gates.manifest.toml").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("config/gates.waiver.toml").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("config/templates/good_plan.md").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("config/policy/contract_layer.schema.json").startsWith("global-compile-input-change:")
+    check scopedFallbackReason("config/unclassified-record.json").startsWith("global-compile-input-change:")
+    # non-oracle .github files are CI config; the oracle lane itself stays pinned
+    check scopedFallbackReason(".github/workflows/admission-gate-v2.yml") == ""
+    check scopedFallbackReason(".github/workflows/runner-pool-acceptance.yml") == ""
+    check scopedFallbackReason(".github/workflows/axiom-operational-slice.yml").startsWith("global-config-or-gate-change:")
+    check scopedFallbackReason(".github/actions/setup-axiom-toolchain/action.yml").startsWith("global-config-or-gate-change:")
+    let base = createTempDir("axiom_ff_narrow_b_", "")
+    let cand = createTempDir("axiom_ff_narrow_g_", "")
+    try:
+      for t in [base, cand]:
+        writeTreeFile(t, "src/a.nim", "import b\nproc a(): int = 1\n")
+        writeTreeFile(t, "src/b.nim", "proc b(): int = 1\n")
+        writeTreeFile(t, "src/generated/type_registry_metadata.json", "{\"entries\":{}}\n")
+        writeTreeFile(t, "config/trusted_checker_closure.json", "{\"schemaVersion\":\"v1\"}\n")
+      # runtime closure record + generated metadata narrow with the module change
+      writeTreeFile(cand, "src/b.nim", "# changed\nproc b(): int = 1\n")
+      writeTreeFile(cand, "config/trusted_checker_closure.json", "{\"schemaVersion\":\"v1\",\"x\":1}\n")
+      writeTreeFile(cand, "src/generated/type_registry_metadata.json", "{\"entries\":{\"x\":{}}}\n")
+      let d1 = diffTrees(base, cand)
+      check d1.changed == @["config/trusted_checker_closure.json",
+                            "src/b.nim", "src/generated/type_registry_metadata.json"]
+      let s1 = computeAffectedScope(base, cand, @["src"], d1.changed)
+      check s1.error == "" and s1.fallback == ""
+      check s1.affected == @["src/a.nim", "src/b.nim"]
+      # a non-oracle workflow change narrows with empty scope
+      writeTreeFile(cand, "src/b.nim", "proc b(): int = 1\n")
+      writeTreeFile(cand, "src/generated/type_registry_metadata.json", "{\"entries\":{}}\n")
+      writeTreeFile(cand, "config/trusted_checker_closure.json", "{\"schemaVersion\":\"v1\"}\n")
+      writeTreeFile(cand, ".github/workflows/admission-gate-v2.yml", "# changed\n")
+      let d2 = diffTrees(base, cand)
+      check d2.changed == @[".github/workflows/admission-gate-v2.yml"]
+      let s2 = computeAffectedScope(base, cand, @["src"], d2.changed)
+      check s2.error == "" and s2.fallback == "" and s2.affected.len == 0
+      # the oracle lane workflow remains pinned even though .github/ narrows
+      let s3 = computeAffectedScope(base, cand, @["src"],
+        @[".github/workflows/axiom-operational-slice.yml"])
+      check s3.fallback ==
+        "global-config-or-gate-change:.github/workflows/axiom-operational-slice.yml"
+      # the compile-time build_metadata slurp under src/generated still falls back
+      let s4 = computeAffectedScope(base, cand, @["src"],
+        @["src/generated/build_metadata.json"])
+      check s4.fallback == "non-module-change-under-scan-root:src/generated/build_metadata.json"
     finally:
       removeDir(base)
       removeDir(cand)
