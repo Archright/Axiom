@@ -347,6 +347,30 @@ func rustF64IsSubnormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posSub,
     binRhs: negSub)
 
+# IEEE-754 binary64 absolute value (v1.19, issue #984) over the width-64
+# bit-pattern token: clear the sign bit (bit 63).
+#   abs(x) = if x < 0x8000000000000000 then x else x - 0x8000000000000000
+# i.e. the identity on the non-negative half (sign bit clear: +0.0, positive
+# finite values, +infinity, positive NaN payloads) and the 2^63-pattern
+# subtraction on the negative half (-0.0 -> +0.0, -1.0 -> +1.0, -infinity ->
+# +infinity, negative NaN payloads -> the same payload with the sign bit
+# clear), matching the measured hardware f64::abs bit semantics on every
+# one of the 2^64 tokens. Unsigned less-than, linear subtraction and
+# if-then-else only, so the rendered obligation stays inside the closed
+# omega template family.
+func rustF64AbsExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 absolute value over the bit-pattern token `x`:
+  ## the token with bit 63 cleared. The comparison node carries typ Bool
+  ## explicitly; both branches are width-64 tokens.
+  let boolT = irTypeBool()
+  let bvT = irTypeBitVec64()
+  IRExpr(typ: bvT, kind: irIf,
+    ifCond: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: x, binRhs: irLitU64(RustF64SignBit)),
+    ifThen: x,
+    ifElse: IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+      binLhs: x, binRhs: irLitU64(RustF64SignBit)))
+
 func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
   ## token `x`: TRUE iff exponent bits 52..62 are neither all zeros nor all
@@ -634,6 +658,9 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##                  issue #984: the measured f64::is_normal intrinsic call)
   ##   IsSubnormal  -> rustF64IsSubnormalPredicate(operand); result bool
   ##                  (v1.18, issue #984: the measured f64::is_subnormal call)
+  ##   F64Abs       -> rustF64AbsExpr(operand); result f64 (v1.19, issue
+  ##                  #984: the measured f64::abs intrinsic call; operand
+  ##                  MUST be an rtyFloat place; sign bit 63 cleared)
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -745,6 +772,14 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "is_subnormal on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64IsSubnormalPredicate(o.expr), rustBoolType(), "")
+  of rrvF64Abs:
+    let o = operandExpr(env, rv.absOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustF64Type(),
+              "abs on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, rustF64AbsExpr(o.expr), rustF64Type(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

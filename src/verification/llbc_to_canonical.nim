@@ -56,6 +56,9 @@ axiomLayer "infrastructure"
 ##                                measured shape) - lowered to
 ##                                RustRvalueKind.rrvIsNormal /
 ##                                rrvIsSubnormal.
+##   ADMITTED (v1.19, issue #984) the measured `f64::abs` intrinsic call
+##                                (same measured shape, f64 result) -
+##                                lowered to RustRvalueKind.rrvF64Abs.
 ##   REJECTED (fail-closed)    every other statement kind (SwitchInt, Call,
 ##                             Loop, Drop, Abort, UnwindResume at body level,
 ##                             …), every other rvalue/operand kind, every
@@ -1791,7 +1794,9 @@ func isCoreF64IntrinsicCallee(w: StmtWalker; fd: JsonNode;
   ## The opaque std intrinsics the v1.9-v1.18 Call admission recognizes
   ## (issue #984): core::f64::<impl f64>::<intrinsic> for the closed set
   ## {is_finite, is_nan, is_infinite, is_sign_negative, is_sign_positive,
-  ## is_normal, is_subnormal}.
+  ## is_normal, is_subnormal}. v1.19 adds the measured f64::abs through the
+  ## separate isCoreF64AbsCallee (same name path, f64 output instead of
+  ## bool).
   ## Measured charon 0.1.281 name
   ## path:
   ## [Ident core, Ident f64, Impl{Ty InherentImplBlock f64}, Ident intrinsic],
@@ -1854,11 +1859,42 @@ func isCoreF64IsSubnormalCallee(w: StmtWalker; fd: JsonNode): bool =
   ## v1.18 (issue #984): the measured f64::is_subnormal intrinsic callee.
   isCoreF64IntrinsicCallee(w, fd, "is_subnormal")
 
+func isCoreF64AbsCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.19 (issue #984): the measured f64::abs intrinsic callee: the same
+  ## opaque shape as the bool-returning intrinsics, but the measured output
+  ## type is F64 (not Bool), so this is a separate closed predicate.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "abs": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
   ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
   ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
-  ## `x.is_normal()` / `x.is_subnormal()`
+  ## `x.is_normal()` / `x.is_subnormal()` / `x.abs()`
   ## (charon 0.1.281, f64 probe):
   ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
   ##                  args: [<one Move/Copy operand of f64 type>],
@@ -1868,11 +1904,12 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite,
   ## core::f64::<impl f64>::is_sign_negative,
   ## core::f64::<impl f64>::is_sign_positive,
-  ## core::f64::<impl f64>::is_normal, or
-  ## core::f64::<impl f64>::is_subnormal. It lowers to
+  ## core::f64::<impl f64>::is_normal,
+  ## core::f64::<impl f64>::is_subnormal, or
+  ## core::f64::<impl f64>::abs (v1.19, f64-returning). It lowers to
   ## rrvIsFinite(operand), rrvIsNan(operand), rrvIsInfinite(operand),
   ## rrvIsSignNegative(operand), rrvIsSignPositive(operand),
-  ## rrvIsNormal(operand), or rrvIsSubnormal(operand).
+  ## rrvIsNormal(operand), rrvIsSubnormal(operand), or rrvF64Abs(operand).
   ## EVERY other Call (any other callee, arity, generic arguments, safety,
   ## unwind shape) stays fail-closed with the historical "statement kind
   ## 'Call'" reason prefix.
@@ -1885,8 +1922,9 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     "core::f64::<impl f64>::is_infinite, " &
     "core::f64::<impl f64>::is_sign_negative, " &
     "core::f64::<impl f64>::is_sign_positive, " &
-    "core::f64::<impl f64>::is_normal, and " &
-    "core::f64::<impl f64>::is_subnormal on one f64 operand; never " &
+    "core::f64::<impl f64>::is_normal, " &
+    "core::f64::<impl f64>::is_subnormal, and " &
+    "core::f64::<impl f64>::abs on one f64 operand; never " &
     "silently dropped): "
   if node.isNil or node.kind != JObject:
     return malformed("malformed Call payload")
@@ -1942,9 +1980,13 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     not infiniteCallee and not signNegativeCallee and
     not signPositiveCallee and not normalCallee and
     isCoreF64IsSubnormalCallee(w, calleeDecl)
+  let absCallee = not finiteCallee and not nanCallee and
+    not infiniteCallee and not signNegativeCallee and
+    not signPositiveCallee and not normalCallee and
+    not subnormalCallee and isCoreF64AbsCallee(w, calleeDecl)
   if not finiteCallee and not nanCallee and not infiniteCallee and
       not signNegativeCallee and not signPositiveCallee and
-      not normalCallee and not subnormalCallee:
+      not normalCallee and not subnormalCallee and not absCallee:
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
@@ -1974,6 +2016,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
   if dte.err != rceNone:
     return malformed("Call destination type: " & dte.reason)
+  if absCallee:
+    if destTy.kind != rtyFloat:
+      return unsupported(notAdmitted & "destination type is not f64")
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64Abs, absOperand: argOp))
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
   if subnormalCallee:
