@@ -27,12 +27,18 @@ authority `authority=true scope=nim exact-hit=`, and
 on 2026-12-24 returned six entries for the key, all under ephemeral merge-queue
 refs and none under `refs/heads/main`:
 
-- `refs/heads/gh-readonly-queue/main/pr-1544-ecb61c39e...` 47,285,788 bytes, 07:13:19Z
-- `refs/heads/gh-readonly-queue/main/pr-1548-51cdab8fc...` 47,290,228 bytes, 07:50:00Z
-- `refs/heads/gh-readonly-queue/main/pr-1549-7d26a0317...` 47,289,345 bytes, 08:50:57Z
-- `refs/heads/gh-readonly-queue/main/pr-1550-c7e577a61...` 47,288,848 bytes, 09:27:07Z
-- `refs/heads/gh-readonly-queue/main/pr-1551-4484f2518...` 47,284,906 bytes, 09:55:36Z
-- `refs/heads/gh-readonly-queue/main/pr-1552-15d7d93b9...` 47,284,802 bytes, 10:35:05Z
+Each entry is listed with the queue reference name, its size in bytes, and the
+creation time. The first entry belongs to the queue reference for pull request
+1544 on base ecb61c39e: the stored payload is 47,285,788 bytes and it was
+created at 07:13:19Z. The second entry is for pull request 1548 on base
+51cdab8fc: the payload is 47,290,228 bytes and it was created at 07:50:00Z.
+The third entry is for pull request 1549 on base 7d26a0317: the payload is
+47,289,345 bytes and it was created at 08:50:57Z. The fourth entry is for pull
+request 1550 on base c7e577a61: the payload is 47,288,848 bytes and it was
+created at 09:27:07Z. The fifth entry is for pull request 1551 on base
+4484f2518: the payload is 47,284,906 bytes and it was created at 09:55:36Z.
+The sixth entry is for pull request 1552 on base 15d7d93b9: the payload is
+47,284,802 bytes and it was created at 10:35:05Z.
 
 GitHub cache restore scope is the current branch union the default branch (the
 same contract documented in the `ci-cache-publisher.yml` header). Each
@@ -88,10 +94,12 @@ model.
   and `continue-on-error: true` (J3: cache failure never turns the publisher
   red); emits `[seed-toolchain-arm64]` observation lines.
 
-Local validation: YAML parse shows jobs `publish`, `skip-report`,
-`seed-toolchain`, `seed-toolchain-arm64-nim`; `tools/ci/validate_workflow_shell.sh`
-reports PASS with 311 run blocks, 0 failures, 0 lane-guard, 0 required-context
-and 0 libpcre violations (this includes the publisher exec-boundary rule).
+Local validation parsed the workflow YAML file and found four jobs named
+`publish`, `skip-report`, `seed-toolchain`, and `seed-toolchain-arm64-nim`.
+The shell validator script `tools/ci/validate_workflow_shell.sh` reported PASS
+for 311 run blocks and zero failures, with zero lane-guard violations, zero
+required-context violations, and zero libpcre violations; this check includes
+the publisher execution-boundary rule.
 
 PR 1553 checks on head `b0254a67f`: all six required contexts success
 (`admission-check` App 5795152 and 15368, `bsec-integrity`,
