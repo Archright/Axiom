@@ -62,7 +62,7 @@
 ## Runs standalone (not in the gateway feature glob):
 ##   nim c -r --hints:off tests/unit/test_rust_f64_is_finite.nim
 
-import std/[json, os, strutils, unittest, sets]
+import std/[json, os, strutils, tables, unittest, sets]
 import std/osproc
 import core/results
 
@@ -5243,3 +5243,342 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check rend.ok
       check not canonicalLeanKernelCheck(rend.leanSource,
         timeoutMs = 180_000).isOk
+
+
+# ---------------------------------------------------------------------------
+# Suite 5d: v1.24 - named f64 associated constants through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.24 - measured named f64 constants (fixture end-to-end)":
+
+    test "the seven named constants lower to their exact IEEE-754 bit patterns":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let cases = [
+        ("inf_const_f", 0x7FF0000000000000'u64),
+        ("neg_inf_const_f", 0xFFF0000000000000'u64),
+        ("nan_const_f", 0x7FF8000000000000'u64),
+        ("max_const_f", 0x7FEFFFFFFFFFFFFF'u64),
+        ("min_const_f", 0xFFEFFFFFFFFFFFFF'u64),
+        ("min_pos_const_f", 0x0010000000000000'u64),
+        ("eps_const_f", 0x3CB0000000000000'u64)]
+      for (fn, bits) in cases:
+        checkpoint(fn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason: ", r.reason
+        else:
+          check r.error == rceNone
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.retType.kind == rtyFloat
+          var sawConst = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+                s.rvalue.operand.kind == ropConstant:
+              sawConst = true
+              check s.rvalue.operand.ty.kind == rtyFloat
+              let got = if s.rvalue.operand.valueU64 != 0'u64:
+                          s.rvalue.operand.valueU64
+                        else:
+                          cast[uint64](s.rvalue.operand.value)
+              check got == bits
+          check sawConst
+          let d = rustCanonicalToIr(r.canonical)
+          check d.ok
+          check d.body.kind == irLit
+          check d.body.typ.kind == irtBitVec64
+          let w = serializeCanonicalWire(r.canonical)
+          check w.ok
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+
+    test "eq_inf_const_f: the named constant is a BinaryOp Eq operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_inf_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawEq = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+              s.rvalue.form == rboEq:
+            sawEq = true
+            check s.rvalue.rhs.kind == ropConstant
+            check s.rvalue.rhs.ty.kind == rtyFloat
+            check cast[uint64](s.rvalue.rhs.value) == 0x7FF0000000000000'u64
+        check sawEq
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "copysign_inf_const_f stays fail-closed (constant operand of copysign)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::copysign_inf_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("produced canonical failed validation")
+
+    test "INV-4 differential: the named-constant subjects agree byte-for-byte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      if lakePresent and leanProjectBuilt:
+        for fn in ["inf_const_f", "neg_inf_const_f", "nan_const_f",
+                   "max_const_f", "min_const_f", "min_pos_const_f",
+                   "eps_const_f", "eq_inf_const_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the eight v1.24 specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for fn in ["inf_const_f", "neg_inf_const_f", "nan_const_f",
+                   "max_const_f", "min_const_f", "min_pos_const_f",
+                   "eps_const_f"]:
+          checkpoint(fn)
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check parseClosedSpecPost(
+            specs["axiom_f64_probe::" & fn]["post"].getStr(),
+            f64, rustF64Type()).ok
+        check specs.hasKey("axiom_f64_probe::eq_inf_const_f")
+        check parseClosedSpecPost(
+          specs["axiom_f64_probe::eq_inf_const_f"]["post"].getStr(),
+          f64, rustBoolType()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 4l: v1.24 - closed-template rendering for named-constant subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.24 - closed-template Lean obligation rendering (named constants)":
+
+    test "the named-constant subjects render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for (fn, retTy) in [("inf_const_f", rustF64Type()),
+                            ("neg_inf_const_f", rustF64Type()),
+                            ("nan_const_f", rustF64Type()),
+                            ("max_const_f", rustF64Type()),
+                            ("min_const_f", rustF64Type()),
+                            ("min_pos_const_f", rustF64Type()),
+                            ("eps_const_f", rustF64Type()),
+                            ("eq_inf_const_f", rustBoolType())]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 6n: v1.24 - real Lean kernel check of the rendered named-constant artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.24 - real Lean kernel check of the rendered named-constant artifacts":
+
+    proc kernelAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 180_000).isOk
+
+    test "inf_const_f: is_infinite(result) && is_sign_positive(result) accepted":
+      check kernelAccepts("inf_const_f",
+        "is_infinite(result) && is_sign_positive(result)")
+
+    test "neg_inf_const_f: is_infinite(result) && is_sign_negative(result) accepted":
+      check kernelAccepts("neg_inf_const_f",
+        "is_infinite(result) && is_sign_negative(result)")
+
+    test "nan_const_f: is_nan(result) accepted":
+      check kernelAccepts("nan_const_f", "is_nan(result)")
+
+    test "max_const_f: is_finite(result) && is_normal(result) && is_sign_positive(result) accepted":
+      check kernelAccepts("max_const_f",
+        "is_finite(result) && is_normal(result) && is_sign_positive(result)")
+
+    test "min_const_f: is_finite(result) && is_normal(result) && is_sign_negative(result) accepted":
+      check kernelAccepts("min_const_f",
+        "is_finite(result) && is_normal(result) && is_sign_negative(result)")
+
+    test "min_pos_const_f: is_normal(result) && is_finite(result) && is_sign_positive(result) accepted":
+      check kernelAccepts("min_pos_const_f",
+        "is_normal(result) && is_finite(result) && is_sign_positive(result)")
+
+    test "eps_const_f: is_normal(result) && is_sign_positive(result) accepted":
+      check kernelAccepts("eps_const_f",
+        "is_normal(result) && is_sign_positive(result)")
+
+    test "eq_inf_const_f: result == (is_infinite(x) && is_sign_positive(x)) accepted":
+      check kernelAccepts("eq_inf_const_f",
+        "result == (is_infinite(x) && is_sign_positive(x))")
+
+    test "negative control: inf_const_f is not finite (is_finite(result) refused)":
+      check not kernelAccepts("inf_const_f", "is_finite(result)")
+
+    test "negative control: inf_const_f is not NaN (is_nan(result) refused)":
+      check not kernelAccepts("inf_const_f", "is_nan(result)")
+
+    test "negative control: neg_inf_const_f is not sign-positive":
+      check not kernelAccepts("neg_inf_const_f", "is_sign_positive(result)")
+
+    test "negative control: nan_const_f does not equal itself":
+      check not kernelAccepts("nan_const_f", "result == result")
+
+    test "negative control: max_const_f is not infinite":
+      check not kernelAccepts("max_const_f", "is_infinite(result)")
+
+    test "negative control: min_pos_const_f is not zero":
+      check not kernelAccepts("min_pos_const_f", "result == 0.0")
+
+    test "negative control: eq_inf_const_f is NOT plain is_infinite(x)":
+      check not kernelAccepts("eq_inf_const_f",
+        "result == is_infinite(x)")
+
+# ---------------------------------------------------------------------------
+# Suite 3l: v1.24 - named-constant operand producer fail-closed controls
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.24 - named f64 constant operand fail-closed controls":
+
+    proc mutateGlobal(fn: string; mutator: proc(t: JsonNode): bool): tuple[ok, mutated: bool, reason: string] =
+      var g = parseLlbcFile(FixturePath)
+      if not g.ok: return (false, false, "parse")
+      let tr = g.root["translated"]
+      var mutated = false
+      for i in 0 ..< tr["fun_decls"].len:
+        let nm = tr["fun_decls"][i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fn:
+          mutated = mutator(tr)
+          break
+      if not mutated: return (false, false, "not mutated")
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+      (r.ok, true, r.reason)
+
+    test "a mutated unknown named constant name fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let g = t["global_decls"][0]
+        let nm = g["item_meta"]["name"]
+        let el = nm[3]["Ident"]
+        el.elems[0] = %*"TAU"
+        true)
+      check mut
+      check not ok
+      check reason.contains("outside the closed v1.24 set")
+
+    test "a mutated non-NamedConst global kind fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        t["global_decls"][0]["global_kind"] = %*"Static"
+        true)
+      check mut
+      check not ok
+      check reason.contains("global_kind")
+
+    test "a mutated nonzero-argument initializer fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let g = t["global_decls"][0]
+        let v = g["value"]["Value"][1]
+        v[0]["Call"].elems[1] = %*[{"Const": {"Value": [0, [{"Integer": {"Unsigned": ["U64", "1"]}}, {"Deduplicated": 0}]]}}]
+        true)
+      check mut
+      check not ok
+      check reason.contains("with arguments")
+
+    test "a mutated non-empty initializer generics fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let g = t["global_decls"][0]
+        let v = g["value"]["Value"][1]
+        let gen = v[0]["Call"].elems[0]["generics"]
+        gen.fields["types"] = %*[{"Deduplicated": 0}]
+        true)
+      check mut
+      check not ok
+      check reason.contains("generics")
+
+    proc infStmts(t: JsonNode): JsonNode =
+      for i in 0 ..< t["fun_decls"].len:
+        let nm = t["fun_decls"][i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "inf_const_f":
+          return t["fun_decls"][i]["body"]["Structured"]["body"]["statements"]
+      nil
+
+    test "an out-of-range Global id fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let st = infStmts(t)
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy"):
+              rv["Use"][0]["Copy"]["kind"]["Global"]["id"] = %*99
+              return true
+        false)
+      check mut
+      check not ok
+      check reason.contains("not a translated.global_decls entry")
+
+    test "a mutated non-f64 operand annotation fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let st = infStmts(t)
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy"):
+              rv["Use"][0]["Copy"]["ty"] = %*{"Value": [99999, {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}
+              return true
+        false)
+      check mut
+      check not ok
+      check reason.contains("not f64")
+
+    test "a mutated Move of a Global fails closed":
+      let (ok, mut, reason) = mutateGlobal("inf_const_f", proc(t: JsonNode): bool =
+        let st = infStmts(t)
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy"):
+              let payload = rv["Use"][0]["Copy"]
+              let useArr = rv["Use"]
+              useArr.elems[0] = %*{"Move": payload}
+              return true
+        false)
+      check mut
+      check not ok
+      check reason.contains("measured Copy only")

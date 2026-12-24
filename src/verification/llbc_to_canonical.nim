@@ -21,7 +21,12 @@ axiomLayer "infrastructure"
 ##                             ordering forms Lt/Le/Gt/Ge on two f64 operands
 ##   accepted operand kinds    Copy, Move (plain Local places; Move
 ##                             Projection only inside the AddChecked
-##                             collapse), Const
+##                             collapse), Const, plus (v1.24, issue #984) the
+##                             measured Copy of a Global named f64 associated
+##                             constant (INFINITY, NEG_INFINITY, NAN, MAX,
+##                             MIN, MIN_POSITIVE, EPSILON) - lowered to the
+##                             same ropConstant f64 bit-pattern operand a
+##                             v1.21 exact float literal lowers to
 ##   accepted types            u8 (8, unsigned), u32 (32, unsigned),
 ##                             bool (1, unsigned) — via LLBC type interning
 ##                             {"Deduplicated": id} / {"Value": [id, ty]}
@@ -64,6 +69,16 @@ axiomLayer "infrastructure"
 ##                                calls - lowered to
 ##                                RustRvalueKind.rrvF64ToBits /
 ##                                rrvF64FromBits.
+##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
+##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
+##                                `EPSILON` named associated constants: a
+##                                Copy of a Global operand whose
+##                                translated.global_decls entry is a
+##                                NamedConst initialized by the opaque
+##                                zero-argument core::f64::<impl f64>::<NAME>
+##                                call - lowered to an exact ropConstant f64
+##                                bit-pattern operand (same two-part form as
+##                                v1.21 float literals).
 ##   REJECTED (fail-closed)    every other statement kind (SwitchInt, Call,
 ##                             Loop, Drop, Abort, UnwindResume at body level,
 ##                             …), every other rvalue/operand kind, every
@@ -194,6 +209,15 @@ type
     ## Document-order streaming interning (see QUIRK NOTE 2).
     types: Table[int, JsonNode]
     consts: Table[int, tuple[kind: JsonNode, ty: JsonNode]]
+    globals: Table[int, JsonNode]
+      ## v1.24: translated.global_decls indexed by def_id (named constant
+      ## decls); resolved lazily when a Global operand is decoded.
+    funDecls: JsonNode
+      ## v1.24: translated.fun_decls (the named-constant initializer call
+      ## target resolves through this array).
+    typeDecls: JsonNode
+      ## v1.24: translated.type_decls (type-tag resolution for the global and
+      ## initializer annotations; nil is tolerated by decodeTypeRef).
 
   LlbcDeclCtx = object
     interns: LlbcInternTables
@@ -457,6 +481,24 @@ func collectInterns(n: JsonNode; t: var LlbcInternTables) =
       collectInterns(n.elems[i], t)
   else:
     discard
+
+func collectGlobalDecls(translated: JsonNode; t: var LlbcInternTables) =
+  ## v1.24 (issue #984): index translated.global_decls by def_id (the measured
+  ## charon 0.1.281 shape: array of GlobalDecl objects; entries are indexed by
+  ## their own def_id, which is the {"Global": {"id": i}} operand id).
+  ## fun_decls and type_decls travel alongside so a Global operand can resolve
+  ## its named-constant initializer (an opaque zero-argument f64::<NAME> call)
+  ## without threading extra walker fields through every decoder.
+  t.funDecls = jField(translated, "fun_decls")
+  t.typeDecls = jField(translated, "type_decls")
+  let gds = jField(translated, "global_decls")
+  if gds.isNil or gds.kind != JArray: return
+  for i in 0 ..< gds.elems.len:
+    let g = gds.elems[i]
+    if g.isNil or g.kind != JObject: continue
+    let defId = jIdx(jField(g, "def_id"))
+    if defId >= 0:
+      t.globals[defId] = g
 
 # type resolution - closed scalar types + opaque Ref/ADT/f64 handles (#977/#984)
 # ---------------------------------------------------------------------------
@@ -1152,9 +1194,200 @@ func decodeTagPlace(place: JsonNode; localNames: Table[int, string]):
     return (malformed("tag projection on unknown local index " & $idx), "")
   (okErr(), name)
 
+func calleeNameIdent(elem: JsonNode): string
+func isInherentF64ImplElem(elem: JsonNode; interns: LlbcInternTables;
+                           typeDecls: JsonNode): bool
+
+func f64NamedConstBits(name: string): tuple[found: bool, bits: uint64] =
+  ## v1.24 (issue #984): the EXACT IEEE-754 binary64 bit pattern of each
+  ## named Rust f64 associated constant (verified by the fixture crate's own
+  ## `to_bits()` test printout: INFINITY 7ff0..., NEG_INFINITY fff0...,
+  ## NAN 7ff8..., MAX 7fefffffffffffff, MIN ffefffffffffffff,
+  ## MIN_POSITIVE 0010000000000000, EPSILON 3cb0000000000000).
+  case name
+  of "INFINITY": (true, 0x7FF0000000000000'u64)
+  of "NEG_INFINITY": (true, 0xFFF0000000000000'u64)
+  of "NAN": (true, 0x7FF8000000000000'u64)
+  of "MAX": (true, 0x7FEFFFFFFFFFFFFF'u64)
+  of "MIN": (true, 0xFFEFFFFFFFFFFFFF'u64)
+  of "MIN_POSITIVE": (true, 0x0010000000000000'u64)
+  of "EPSILON": (true, 0x3CB0000000000000'u64)
+  else: (false, 0'u64)
+
+func isClosedEmptyGenerics(gen: JsonNode): bool =
+  ## The measured empty-generics object of a call target / Global operand:
+  ## all four arrays present and empty.
+  if gen.isNil or gen.kind != JObject: return false
+  for k in ["regions", "types", "const_generics", "trait_refs"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray or arr.elems.len != 0: return false
+  true
+
+func isCoreF64NamedConstInitCallee(interns: LlbcInternTables; fd: JsonNode;
+                                   constName: string): bool =
+  ## v1.24 (issue #984): the measured named-constant initializer target:
+  ## opaque core::f64::<impl f64>::<NAME>, safe Rust ABI, non-variadic,
+  ## ZERO inputs, f64 output.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], interns, interns.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != constName: return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque": return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 0:
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), interns,
+                                  interns.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
+func resolveNamedF64GlobalConst(opPayload: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, bits: uint64] =
+  ## v1.24 (issue #984): resolve a measured `Copy{kind: {Global: {id, generics}}}`
+  ## operand to the exact bit pattern of a named f64 associated constant.
+  ## Measured charon 0.1.281 shape (named probe):
+  ##   operand Copy{kind: Global{id: 0, generics: {empty}}, ty: <f64>}
+  ##   translated.global_decls[0]:
+  ##     global_kind "NamedConst", src "Normal",
+  ##     item_meta.name [core, f64, Impl{Ty InherentImplBlock f64}, <NAME>],
+  ##     ty <f64>,
+  ##     value {"Value": [n, [Call{func: Regular{kind: Fun k,
+  ##            generics: {empty}}, args: []}, <f64>]]}
+  ##   fun_decls[k] = opaque core::f64::<impl f64>::<NAME>, inputs [],
+  ##   output f64 (safe Rust ABI, non-variadic).
+  ## Every other Global shape (unknown name, non-NamedConst, args,
+  ## generics, non-opaque or mismatched initializer, non-f64 type) fails
+  ## closed with the named prefix below.
+  let notAdmitted = "named f64 constant operand outside the closed v1.24 " &
+    "grammar: "
+  let kindNode = jField(opPayload, "kind")
+  let g = jField(kindNode, "Global")
+  if g.isNil or g.kind != JObject:
+    return (unsupported(notAdmitted & "place kind " & shapeName(kindNode) &
+      " (measured Global only)"), 0'u64)
+  if not isClosedEmptyGenerics(jField(g, "generics")):
+    return (unsupported(notAdmitted & "Global generics outside the measured " &
+      "empty shape"), 0'u64)
+  let gid = jIdx(jField(g, "id"))
+  if gid < 0:
+    return (malformed("malformed Global id " & shapeName(jField(g, "id"))),
+            0'u64)
+  let gd = interns.globals.getOrDefault(gid)
+  if gd.isNil:
+    return (unsupported(notAdmitted & "Global id " & $gid &
+      " is not a translated.global_decls entry"), 0'u64)
+  if jStr(jField(gd, "global_kind"), "") != "NamedConst":
+    return (unsupported(notAdmitted & "global_kind " &
+      shapeName(jField(gd, "global_kind")) & " (measured NamedConst only)"),
+      0'u64)
+  let srcNode = jField(gd, "src")
+  if srcNode.isNil or srcNode.kind != JString or srcNode.str != "Normal":
+    return (unsupported(notAdmitted & "global src " & shapeName(srcNode) &
+      " (measured Normal only)"), 0'u64)
+  let name = jField(jField(gd, "item_meta"), "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4:
+    return (unsupported(notAdmitted & "global name path is not the measured " &
+      "four-element core::f64::<impl f64>::<NAME> shape"), 0'u64)
+  if calleeNameIdent(name.elems[0]) != "core" or
+      calleeNameIdent(name.elems[1]) != "f64":
+    return (unsupported(notAdmitted & "global name path is not under " &
+      "core::f64"), 0'u64)
+  if not isInherentF64ImplElem(name.elems[2], interns, interns.typeDecls):
+    return (unsupported(notAdmitted & "global name path is not an inherent " &
+      "impl f64 element"), 0'u64)
+  let constName = calleeNameIdent(name.elems[3])
+  let (known, bits) = f64NamedConstBits(constName)
+  if not known:
+    return (unsupported(notAdmitted & "named constant '" & constName &
+      "' outside the closed v1.24 set (INFINITY, NEG_INFINITY, NAN, MAX, " &
+      "MIN, MIN_POSITIVE, EPSILON only)"), 0'u64)
+  let (gtyE, gty) = decodeTypeRef(jField(gd, "ty"), interns, interns.typeDecls)
+  if gtyE.err != rceNone or gty.kind != rtyFloat:
+    return (unsupported(notAdmitted & "global type is not f64"), 0'u64)
+  let valNode = jField(gd, "value")
+  let v = jField(valNode, "Value")
+  if valNode.isNil or valNode.kind != JObject or valNode.fields.len != 1 or
+      v.isNil or v.kind != JArray or v.elems.len != 2 or
+      v.elems[1].kind != JArray or v.elems[1].elems.len != 2:
+    return (unsupported(notAdmitted & "global value is not a measured " &
+      "Value[id, [init, ty]] pair"), 0'u64)
+  let initNode = v.elems[1].elems[0]
+  if soleKey(initNode) != "Call":
+    return (unsupported(notAdmitted & "global initializer " &
+      shapeName(initNode) & " (measured Call only)"), 0'u64)
+  let callNode = jField(initNode, "Call")
+  if callNode.isNil or callNode.kind != JArray or callNode.elems.len != 2:
+    return (unsupported(notAdmitted & "global initializer Call payload " &
+      "outside the measured [func, args] pair"), 0'u64)
+  let args = callNode.elems[1]
+  if args.isNil or args.kind != JArray or args.elems.len != 0:
+    return (unsupported(notAdmitted & "global initializer Call with " &
+      "arguments (measured zero-argument named constants only)"), 0'u64)
+  let funcNode = callNode.elems[0]
+  if funcNode.isNil or funcNode.kind != JObject:
+    return (unsupported(notAdmitted & "global initializer callee " &
+      shapeName(funcNode) & " is not an object"), 0'u64)
+  if not isClosedEmptyGenerics(jField(funcNode, "generics")):
+    return (unsupported(notAdmitted & "global initializer callee generics " &
+      "outside the measured empty shape"), 0'u64)
+  let calleeKind = jField(funcNode, "kind")
+  if soleKey(calleeKind) != "Fun":
+    return (unsupported(notAdmitted & "global initializer callee kind " &
+      shapeName(calleeKind) & " is not Fun"), 0'u64)
+  let fidx = jIdx(jField(calleeKind, "Fun"))
+  if fidx < 0 or interns.funDecls.isNil or
+      interns.funDecls.kind != JArray or fidx >= interns.funDecls.elems.len:
+    return (malformed("malformed global initializer Fun index " & $fidx),
+            0'u64)
+  if not isCoreF64NamedConstInitCallee(interns, interns.funDecls.elems[fidx],
+                                       constName):
+    return (unsupported(notAdmitted & "global initializer is not the opaque " &
+      "zero-argument core::f64::<impl f64>::" & constName & " function"),
+      0'u64)
+  (okErr(), bits)
+
+func decodeGlobalFnOperand(key: string; opPayload: JsonNode;
+                           interns: LlbcInternTables):
+    tuple[e: Err, o: RustOperand] =
+  ## v1.24 (issue #984): the measured `Copy{kind: {Global: {id, generics}}, ty: f64}`
+  ## operand of a named f64 associated constant lowers to the same
+  ## ropConstant f64 bit pattern a v1.21 decimal float literal lowers to
+  ## (the one two-part value/valueU64 form). Only Copy is admitted (the
+  ## measured spelling); Move of a Global stays fail-closed.
+  let bad = RustOperand(kind: ropCopy, place: "")
+  if key != "Copy":
+    return (unsupported("named f64 constant operand via '" & key &
+      "' outside the closed v1.24 grammar (measured Copy only)"), bad)
+  let (ge, bits) = resolveNamedF64GlobalConst(opPayload, interns)
+  if ge.err != rceNone: return (ge, bad)
+  let tyRef = jField(opPayload, "ty")
+  if tyRef.isNil or tyRef.kind != JObject:
+    return (malformed("named f64 constant operand without a type annotation"),
+            bad)
+  let (te, ty) = decodeTypeRef(tyRef, interns, interns.typeDecls)
+  if te.err != rceNone: return (malformed("named f64 constant operand type: " &
+    te.reason), bad)
+  if ty.kind != rtyFloat:
+    return (unsupported("named f64 constant operand type is not f64"), bad)
+  if bits >= u64DomainLow:
+    return (okErr(), RustOperand(kind: ropConstant, valueU64: bits, ty: ty))
+  (okErr(), RustOperand(kind: ropConstant, value: cast[int64](bits), ty: ty))
+
 func decodeOperand(op: JsonNode; localNames: Table[int, string];
                    interns: LlbcInternTables): tuple[e: Err, o: RustOperand] =
-  ## Copy / Move (plain Local) / Const operands ONLY.
+  ## Copy / Move (plain Local) / Const operands ONLY, plus (v1.24, issue
+  ## #984) the measured Copy of a Global named f64 associated constant.
   let bad = RustOperand(kind: ropCopy, place: "")
   if op.isNil or op.kind != JObject or op.fields.len != 1:
     return (malformed("malformed operand " & shapeName(op)), bad)
@@ -1162,16 +1395,21 @@ func decodeOperand(op: JsonNode; localNames: Table[int, string];
   let operandPayload = jField(op, key)
   case key
   of "Copy", "Move":
-    let (e, name) = plainPlace(operandPayload, localNames)
-    if e.err != rceNone: return (e, bad)
-    if key == "Copy":
-      (okErr(), RustOperand(kind: ropCopy, place: name))
-    else:
-      (okErr(), RustOperand(kind: ropMove, place: name))
+    let kindNode = jField(operandPayload, "kind")
+    if kindNode.isNil or kindNode.kind != JObject or
+        not kindNode.fields.hasKey("Global"):
+      let (e, name) = plainPlace(operandPayload, localNames)
+      if e.err != rceNone: return (e, bad)
+      if key == "Copy":
+        return (okErr(), RustOperand(kind: ropCopy, place: name))
+      return (okErr(), RustOperand(kind: ropMove, place: name))
+    let (ge, go) = decodeGlobalFnOperand(key, operandPayload, interns)
+    return (ge, go)
   of "Const", "Constant":
-    decodeConstOperand(operandPayload, interns)
+    let (ce, co) = decodeConstOperand(operandPayload, interns)
+    return (ce, co)
   else:
-    (unsupported("operand kind '" & key &
+    return (unsupported("operand kind '" & key &
       "' outside the closed v1 grammar (Copy/Move/Const only)"), bad)
 
 # ---------------------------------------------------------------------------
@@ -3414,6 +3652,7 @@ func buildDeclCtx(translated: JsonNode;
   ## structured-name owner resolution (Q11).
   var ctx: LlbcDeclCtx
   collectInterns(translated, ctx.interns)
+  collectGlobalDecls(translated, ctx.interns)
   var ownerInterns: LlbcInternTables
   collectInterns(jField(translated, "item_names"), ownerInterns)
   ctx.ownerTypes = ownerInterns.types
@@ -3522,6 +3761,7 @@ proc llbcFunDeclCoverage*(root: JsonNode): LlbcFunDeclCoverage {.
   collectInterns(jField(translated, "item_names"), ownerInterns)
   ctx.ownerTypes = ownerInterns.types
   collectInterns(translated, ctx.interns)
+  collectGlobalDecls(translated, ctx.interns)
   result.measured = true
   result.funDecls = decls.elems.len
   var tally: array[LlbcSkipReasons.len, int]
