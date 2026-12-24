@@ -12,6 +12,7 @@ axiomLayer "infrastructure"
 
 import std/options
 import std/strutils
+import std/json
 import std/tables
 import std/sequtils
 import core/parser_utils
@@ -24,6 +25,7 @@ import core/trusted/binding_inventory
 import core/trusted/semantic_fact_types
 import core/trusted/completeness_binding
 import core/crypto/hash_kernel
+import core/utils/canonical_projection
 import infrastructure/evidence_artifact_io
 import core/deterministic_cas_key
 import verification/obligation/canonical_verification
@@ -730,5 +732,1029 @@ proc materializeExternalIR*(symRef: SubjectSymbolRef; resolver: ModuleContentRes
     return (outcome: core.outcome, entry: core.entry)
   except CatchableError:
     return (outcome: moParseFailure, entry: default(ExternalIrEntry))
+
+
+# ---------------------------------------------------------------------------
+# Source-to-IR extraction and carrier synthesis (#1173)
+# ---------------------------------------------------------------------------
+#
+# A reusable, language-neutral carrier record with a Nim adapter. The record
+# schema (`axiom.extraction-carrier.v1`) is the cross-language boundary: the
+# Nim adapter produces it below and the Rust adapter contract is documented in
+# docs/adr/0119-nim-source-extraction-carrier.md (#1176 owns the Rust
+# implementation). The record distinguishes an extracted source body from a
+# constructed model; constructed carriers must carry an explicit model caveat
+# and a replay contract, and must never carry an extraction seal.
+#
+# The layer performs no subject-tree writes: source bytes arrive as a string
+# (or through the resolver in the legacy materializer) and extraction only
+# inspects them.
+
+const
+  ExtractionCarrierSchemaVersion* = "axiom.extraction-carrier.v1"
+  ExtractionRefinementSchemaVersion* = "axiom.extraction-refinement.v1"
+  ExtractionSubjectBindingDomain = "axiom.subject-binding.v1"
+  ExtractionRefinementDomain = "axiom.extraction-refinement.v1"
+  ExtractionCompletenessDomain = "axiom.extraction-completeness.v1"
+  ExtractionRefinementKind = "source-ir-correspondence"
+  NimExtractionAdapterId* = "nim-pnode-canon-v1"
+  ConstructedModelOpaqueStatus = "constructed-model"
+
+type
+  ExtractionStatus* = enum
+    xsExtracted = "extracted"
+    xsConstructed = "constructed"
+    xsRefined = "refined"
+    xsUnsupported = "unsupported"
+
+  ExtractionUnsupportedCode* = enum
+    eucNone = "none"
+    eucParseFailure = "parse-failure"
+    eucSymbolNotFound = "symbol-not-found"
+    eucAmbiguousOverload = "ambiguous-overload"
+    eucUnsupportedDeclKind = "unsupported-decl-kind"
+    eucUnsupportedForLoop = "unsupported-for-loop"
+    eucUnsupportedWhileLoop = "unsupported-while-loop"
+    eucUnsupportedObjectConstructor = "unsupported-object-constructor"
+    eucUnsupportedCast = "unsupported-cast"
+    eucUnsupportedOperator = "unsupported-operator"
+    eucUnsupportedPrefix = "unsupported-prefix-operator"
+    eucUnsupportedCasePattern = "unsupported-case-pattern"
+    eucUnsupportedLayoutIntrinsic = "unsupported-layout-intrinsic"
+    eucUnsupportedConstruct = "unsupported-construct"
+    eucUnsupportedRecursion = "unsupported-recursion"
+    eucUnsupportedSpecExpression = "unsupported-spec-expression"
+    eucTranslationLoss = "translation-loss"
+    eucLossFreeContradiction = "loss-free-contradiction"
+    eucBindingUniverseIncomplete = "binding-universe-incomplete"
+    eucBlobPinMismatch = "blob-pin-mismatch"
+    eucInvalidSubjectBinding = "invalid-subject-binding"
+    eucInvalidClaimIdentity = "invalid-claim-identity"
+    eucConstructedBoundaryMissing = "constructed-boundary-missing"
+    eucConstructedCaveatMissing = "constructed-caveat-missing"
+    eucConstructedReplayMissing = "constructed-replay-missing"
+
+  ExtractionSourceMap* = object
+    language*: string
+    adapterId*: string
+    module*: string
+    symbol*: string
+    declaredSourceLines*: string
+    measuredStartLine*: int
+    measuredEndLine*: int
+    blobSha256*: string
+
+  ReplayContract* = object
+    templateId*: string
+    importModule*: string
+    observationKind*: string
+    slots*: seq[string]
+
+  ExtractionCompleteness* = object
+    translationLossFree*: bool
+    bindingUniverseComplete*: bool
+    opaqueExpansionStatus*: string
+    sourceBindingCount*: int
+    irBindingCount*: int
+    completenessDigest*: string
+
+  ExtractionRefinementObligation* = object
+    schemaVersion*: string
+    kind*: string
+    claimSpecDigest*: string
+    subjectBindingDigest*: string
+    module*: string
+    symbol*: string
+    measuredStartLine*: int
+    measuredEndLine*: int
+    blobSha256*: string
+    irDigest*: string
+    completenessDigest*: string
+    sealDigest*: string
+
+  ExtractionCarrierRecord* = object
+    schemaVersion*: string
+    status*: ExtractionStatus
+    unsupportedCode*: ExtractionUnsupportedCode
+    unsupportedDetail*: string
+    carrierName*: string
+    sourceMap*: ExtractionSourceMap
+    subjectBindingDigest*: string
+    irDigest*: string
+    modelBoundary*: string
+    completeness*: ExtractionCompleteness
+    refinement*: ExtractionRefinementObligation
+    modelCaveats*: seq[string]
+    nonClaims*: seq[string]
+    replay*: ReplayContract
+    derivedFromExtraction*: bool
+    derivationDigest*: string
+
+  ExtractionCarrierOutcome* = object
+    record*: ExtractionCarrierRecord
+    funcDef*: IRFuncDef
+    hasFuncDef*: bool
+
+const
+  SupportedExtractionInfix = ["+", "-", "*", "/", "div", "mod", "%%",
+    "<", "<=", ">", ">=", "==", "and", "or"]
+  LayoutIntrinsicNames = ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
+  AllowedExtractionNodeKinds: set[TNodeKind] = {
+    nkEmpty, nkIdent, nkSym, nkCharLit,
+    nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
+    nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit, nkNilLit,
+    nkStmtList, nkStmtListExpr, nkPar, nkDotExpr, nkBracketExpr, nkCall,
+    nkInfix, nkPrefix, nkIfExpr, nkElifExpr, nkElseExpr, nkIfStmt,
+    nkElifBranch, nkElse, nkCaseStmt, nkOfBranch, nkLetSection, nkVarSection,
+    nkConstSection, nkIdentDefs, nkConstDef, nkAsgn, nkReturnStmt,
+    nkDiscardStmt}
+
+# -- small JSON / digest helpers --------------------------------------------
+
+func jObjField(node: JsonNode; key: string): JsonNode =
+  if node.isNil or node.kind != JObject: return nil
+  let v = node{key}
+  if not v.isNil and v.kind == JObject: v else: nil
+
+func jArrField(node: JsonNode; key: string): JsonNode =
+  if node.isNil or node.kind != JObject: return nil
+  let v = node{key}
+  if not v.isNil and v.kind == JArray: v else: nil
+
+func jStrField(node: JsonNode; key: string): string =
+  if node.isNil or node.kind != JObject: return ""
+  let v = node{key}
+  if not v.isNil and v.kind == JString: v.getStr("") else: ""
+
+func jIntField(node: JsonNode; key: string): int =
+  if node.isNil or node.kind != JObject: return 0
+  let v = node{key}
+  if not v.isNil and v.kind == JInt: int(v.getInt()) else: 0
+
+func jBoolField(node: JsonNode; key: string): bool =
+  if node.isNil or node.kind != JObject: return false
+  let v = node{key}
+  if not v.isNil and v.kind == JBool: v.getBool() else: false
+
+func jHasStringField(node: JsonNode; key: string): bool =
+  if node.isNil or node.kind != JObject or not node.hasKey(key): return false
+  let v = node{key}
+  not v.isNil and v.kind == JString
+
+func isLowerHexOf(s: string; n: int): bool =
+  if s.len != n: return false
+  for ch in s:
+    if ch notin {'0'..'9', 'a'..'f'}: return false
+  true
+
+func validRelativeModulePath(path: string): bool =
+  if path.len == 0 or path[0] == '/' or path[0] == '\\': return false
+  for ch in path:
+    if ord(ch) < 0x20 or ord(ch) == 0x7f or ch == '\\': return false
+  for seg in path.split('/'):
+    if seg.len == 0 or seg == "." or seg == "..": return false
+  true
+
+func jsonStringArray(values: seq[string]): JsonNode =
+  result = newJArray()
+  for v in values:
+    result.add(%v)
+
+func isNonEmptyStringArray(node: JsonNode; requireItems: bool): bool =
+  if node.isNil or node.kind != JArray: return false
+  if requireItems and node.len < 1: return false
+  for item in node:
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return false
+  true
+
+func stringArrayProblem(node: JsonNode; fieldName: string;
+    minItems: int): string =
+  if node.isNil or node.kind != JArray:
+    return fieldName & " must be a JSON array"
+  if node.len < minItems:
+    return fieldName & " must carry at least " & $minItems & " entry"
+  for i in 0 ..< node.len:
+    let item = node[i]
+    if item.isNil or item.kind != JString or item.getStr("").len == 0:
+      return fieldName & "[" & $i & "] must be a non-empty string"
+  ""
+
+# -- declared SubjectBinding consumption (contract Sec. 2) ------------------
+
+func validateDeclaredSubjectBinding(binding: JsonNode): string =
+  ## Consumer validation for the shared declared SubjectBinding contract
+  ## (docs/spec/subject_binding_contract.md). The extraction layer reads the
+  ## `axiom.subject-binding.v1` domain and requires every non-optional field.
+  if binding.isNil or binding.kind != JObject:
+    return "declared subject binding must be a JSON object"
+  if jStrField(binding, "schemaVersion") != ExtractionSubjectBindingDomain:
+    return "declared subject binding schemaVersion must be " &
+      ExtractionSubjectBindingDomain
+  if jStrField(binding, "repository").len == 0:
+    return "declared subject binding repository is required"
+  let commit = jStrField(binding, "commit")
+  if not (isLowerHexOf(commit, 40) or isLowerHexOf(commit, 64)):
+    return "declared subject binding commit must be 40 or 64 lowercase hex"
+  if binding.hasKey("tree"):
+    let tree = jStrField(binding, "tree")
+    if not (isLowerHexOf(tree, 40) or isLowerHexOf(tree, 64)):
+      return "declared subject binding tree, when present, must be 40 or 64 lowercase hex"
+  let language = jStrField(binding, "language")
+  if language != "nim" and language != "rust":
+    return "declared subject binding language must be nim or rust"
+  if jStrField(binding, "version").len == 0:
+    return "declared subject binding version is required"
+  if not jHasStringField(binding, "target"):
+    return "declared subject binding target string is required (empty is legal)"
+  let features = jArrField(binding, "features")
+  if features.isNil:
+    return "declared subject binding features array is required"
+  for i in 0 ..< features.len:
+    let f = features[i]
+    if f.isNil or f.kind != JString or f.getStr("").len == 0:
+      return "declared subject binding features entries must be non-empty strings"
+    if i > 0 and features[i - 1].getStr("") >= f.getStr(""):
+      return "declared subject binding features must be sorted ascending and duplicate-free"
+  let modules = jArrField(binding, "modules")
+  if modules.isNil or modules.len < 1:
+    return "declared subject binding modules must be a non-empty array"
+  var prevModule = ""
+  for mi in 0 ..< modules.len:
+    let m = modules[mi]
+    if m.isNil or m.kind != JObject:
+      return "declared subject binding modules[" & $mi & "] must be an object"
+    let modulePath = jStrField(m, "module")
+    if not validRelativeModulePath(modulePath):
+      return "declared subject binding modules[" & $mi & "].module must be a relative POSIX path"
+    if mi > 0 and prevModule >= modulePath:
+      return "declared subject binding modules must be sorted ascending by module"
+    prevModule = modulePath
+    if not isLowerHexOf(jStrField(m, "blobSha256"), 64):
+      return "declared subject binding modules[" & $mi & "].blobSha256 must be 64 lowercase hex"
+    let symbols = jArrField(m, "symbols")
+    if symbols.isNil or symbols.len < 1:
+      return "declared subject binding modules[" & $mi & "].symbols must be a non-empty array"
+    var prevSymbol = ""
+    for si in 0 ..< symbols.len:
+      let s = symbols[si]
+      if s.isNil or s.kind != JObject:
+        return "declared subject binding modules[" & $mi & "].symbols[" & $si & "] must be an object"
+      let name = jStrField(s, "name")
+      if name.len == 0:
+        return "declared subject binding symbol name is required"
+      if si > 0 and prevSymbol >= name:
+        return "declared subject binding symbols must be sorted ascending by name"
+      prevSymbol = name
+      if not jHasStringField(s, "sourceLines"):
+        return "declared subject binding symbol sourceLines string is required"
+  ""
+
+func declaredSubjectBindingDigest*(binding: JsonNode): string =
+  sha256Hex(ExtractionSubjectBindingDomain & "|" & sortedCanonicalJson(binding))
+
+func bindingModuleNode(binding: JsonNode; modulePath: string): JsonNode =
+  let modules = jArrField(binding, "modules")
+  if modules.isNil: return nil
+  for i in 0 ..< modules.len:
+    let m = modules[i]
+    if not m.isNil and jStrField(m, "module") == modulePath: return m
+  nil
+
+func bindingSymbolNode(moduleNode: JsonNode; symbolName: string): JsonNode =
+  let symbols = jArrField(moduleNode, "symbols")
+  if symbols.isNil: return nil
+  for i in 0 ..< symbols.len:
+    let s = symbols[i]
+    if not s.isNil and jStrField(s, "name") == symbolName: return s
+  nil
+
+# -- PNode observation helpers ----------------------------------------------
+
+func pnodeOpName(n: PNode): string =
+  if n.isNil or n.len == 0: return ""
+  let op = n[0]
+  if op.isNil: return ""
+  if op.kind == nkIdent: op.ident.s
+  elif op.kind == nkSym: op.sym.name.s
+  else: ""
+
+func pnodeCalleeName(call: PNode): string =
+  if call.isNil or call.len == 0: return ""
+  let callee = call[0]
+  if callee.isNil: return ""
+  if callee.kind == nkIdent: callee.ident.s
+  elif callee.kind == nkSym: callee.sym.name.s
+  elif callee.kind == nkDotExpr and callee.len >= 2:
+    let fieldNode = callee[1]
+    if not fieldNode.isNil and fieldNode.kind == nkIdent: fieldNode.ident.s
+    elif not fieldNode.isNil and fieldNode.kind == nkSym: fieldNode.sym.name.s
+    else: ""
+  elif callee.kind in {nkClosedSymChoice, nkOpenSymChoice} and callee.len > 0:
+    pnodeCalleeName(callee[0])
+  else: ""
+
+func measureSymbolSpanP(node: PNode): tuple[startLine, endLine: int] =
+  ## Measured 1-based inclusive line span. The compiler keeps only start
+  ## positions on PNodes, so the end line is the deepest descendant line.
+  if node.isNil: return (0, 0)
+  result.startLine = max(int(node.info.line), 1)
+  result.endLine = result.startLine
+  var stack: seq[PNode] = @[node]
+  while stack.len > 0:
+    let n = stack.pop()
+    if n.isNil: continue
+    let lineNo = int(n.info.line)
+    if lineNo > result.endLine: result.endLine = lineNo
+    if n.kind in {nkEmpty, nkIdent, nkSym, nkCharLit,
+        nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
+        nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit,
+        nkNilLit}:
+      continue
+    for i in countdown(n.len - 1, 0):
+      if not n[i].isNil: stack.add(n[i])
+
+func preScanUnsupported(root: PNode; symbolName: string):
+    tuple[code: ExtractionUnsupportedCode; detail: string] =
+  ## Language-neutral fail-closed pre-scan: every construct outside the
+  ## extraction subset is named before translation can turn it into a lossy
+  ## placeholder. Returns eucNone when no unsupported construct is present.
+  if root.isNil: return (eucNone, "")
+  var stack: seq[PNode] = @[root]
+  while stack.len > 0:
+    let n = stack.pop()
+    if n.isNil: continue
+    if n.kind == nkForStmt:
+      return (eucUnsupportedForLoop,
+        "for-loop (nkForStmt): the Canon extraction path has no loop arm")
+    if n.kind == nkWhileStmt:
+      return (eucUnsupportedWhileLoop,
+        "while-loop (nkWhileStmt): loops are outside the extraction subset")
+    if n.kind == nkObjConstr:
+      return (eucUnsupportedObjectConstructor,
+        "object constructor (nkObjConstr): no IR translation")
+    if n.kind in {nkCast, nkConv, nkHiddenStdConv, nkHiddenSubConv}:
+      return (eucUnsupportedCast, "conversion node " & $n.kind & ": no IR translation")
+    if n.kind == nkPrefix:
+      let op = pnodeOpName(n)
+      if op != "-" and op != "not":
+        return (eucUnsupportedPrefix,
+          "prefix operator " & (if op.len > 0: op else: "<unknown>"))
+    if n.kind == nkInfix:
+      let op = pnodeOpName(n)
+      if op notin SupportedExtractionInfix:
+        return (eucUnsupportedOperator,
+          "infix operator " & (if op.len > 0: op else: "<unknown>"))
+    if n.kind == nkCall:
+      let callee = pnodeCalleeName(n)
+      if callee in LayoutIntrinsicNames:
+        return (eucUnsupportedLayoutIntrinsic,
+          "layout intrinsic " & callee & " is not extracted")
+      if symbolName.len > 0 and callee == symbolName:
+        return (eucUnsupportedRecursion,
+          "recursive call to " & symbolName & " is outside the extraction subset")
+    if n.kind == nkCaseStmt:
+      for bi in 1 ..< n.len:
+        let br = n[bi]
+        if br.isNil: continue
+        if br.kind == nkOfBranch:
+          if br.len != 2:
+            return (eucUnsupportedCasePattern,
+              "case of-branch with " & $(br.len - 1) & " patterns; only single integer literal patterns are extracted")
+          let pat = br[0]
+          if pat.isNil or pat.kind notin {nkIntLit, nkInt64Lit}:
+            let pk = if pat.isNil: "nil" else: $pat.kind
+            return (eucUnsupportedCasePattern,
+              "case pattern " & pk & "; only integer literal patterns are extracted")
+    if n.kind == nkPar and n.len != 1:
+      return (eucUnsupportedConstruct, "tuple/parenthesized node with " & $n.len & " children")
+    if n.kind == nkBracketExpr and n.len < 2:
+      return (eucUnsupportedConstruct, "index expression without an index")
+    if n.kind == nkDotExpr and n.len < 2:
+      return (eucUnsupportedConstruct, "field access without a field")
+    if n.kind notin AllowedExtractionNodeKinds:
+      return (eucUnsupportedConstruct, "node kind " & $n.kind)
+    if n.kind in {nkEmpty, nkIdent, nkSym, nkCharLit,
+        nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
+        nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit,
+        nkNilLit}:
+      continue
+    for i in countdown(n.len - 1, 0):
+      if not n[i].isNil: stack.add(n[i])
+  (eucNone, "")
+
+# -- completeness / refinement seal helpers --------------------------------
+
+func completenessCoreJson(translationLossFree, bindingUniverseComplete: bool;
+    opaqueStatus: string; sourceBindingCount, irBindingCount: int): JsonNode =
+  result = newJObject()
+  result["translationLossFree"] = %translationLossFree
+  result["bindingUniverseComplete"] = %bindingUniverseComplete
+  result["opaqueExpansionStatus"] = %opaqueStatus
+  result["sourceBindingCount"] = %sourceBindingCount
+  result["irBindingCount"] = %irBindingCount
+
+func buildExtractionCompleteness(ev: CompletenessEvidence): ExtractionCompleteness =
+  result = ExtractionCompleteness(
+    translationLossFree: ev.translationLossFree,
+    bindingUniverseComplete: ev.bindingUniverseComplete,
+    opaqueExpansionStatus: ev.opaqueExpansionStatus,
+    sourceBindingCount: ev.sourceBindingCount,
+    irBindingCount: ev.irBindingCount)
+  let core = completenessCoreJson(ev.translationLossFree,
+    ev.bindingUniverseComplete, ev.opaqueExpansionStatus,
+    ev.sourceBindingCount, ev.irBindingCount)
+  result.completenessDigest = sha256Hex(ExtractionCompletenessDomain & "|" &
+    sortedCanonicalJson(core))
+
+func recomputeCompletenessDigest(c: ExtractionCompleteness): string =
+  let core = completenessCoreJson(c.translationLossFree,
+    c.bindingUniverseComplete, c.opaqueExpansionStatus,
+    c.sourceBindingCount, c.irBindingCount)
+  sha256Hex(ExtractionCompletenessDomain & "|" & sortedCanonicalJson(core))
+
+func refinementFieldsJson(schemaVersion, kind, claimSpecDigest,
+    subjectBindingDigest, modulePath, symbolName: string;
+    startLine, endLine: int; blobSha256, irDigest,
+    completenessDigest: string): JsonNode =
+  result = newJObject()
+  result["schemaVersion"] = %schemaVersion
+  result["kind"] = %kind
+  result["claimSpecDigest"] = %claimSpecDigest
+  result["subjectBindingDigest"] = %subjectBindingDigest
+  result["module"] = %modulePath
+  result["symbol"] = %symbolName
+  result["measuredStartLine"] = %startLine
+  result["measuredEndLine"] = %endLine
+  result["blobSha256"] = %blobSha256
+  result["irDigest"] = %irDigest
+  result["completenessDigest"] = %completenessDigest
+
+func refinementSealForFields(fields: JsonNode): string =
+  sha256Hex(ExtractionRefinementDomain & "|" & sortedCanonicalJson(fields))
+
+func buildRefinementObligation(claimSpecDigest, subjectBindingDigest: string;
+    sourceMap: ExtractionSourceMap; irDigest,
+    completenessDigest: string): ExtractionRefinementObligation =
+  let fields = refinementFieldsJson(ExtractionRefinementSchemaVersion,
+    ExtractionRefinementKind, claimSpecDigest, subjectBindingDigest,
+    sourceMap.module, sourceMap.symbol, sourceMap.measuredStartLine,
+    sourceMap.measuredEndLine, sourceMap.blobSha256, irDigest,
+    completenessDigest)
+  result = ExtractionRefinementObligation(
+    schemaVersion: ExtractionRefinementSchemaVersion,
+    kind: ExtractionRefinementKind,
+    claimSpecDigest: claimSpecDigest,
+    subjectBindingDigest: subjectBindingDigest,
+    module: sourceMap.module,
+    symbol: sourceMap.symbol,
+    measuredStartLine: sourceMap.measuredStartLine,
+    measuredEndLine: sourceMap.measuredEndLine,
+    blobSha256: sourceMap.blobSha256,
+    irDigest: irDigest,
+    completenessDigest: completenessDigest,
+    sealDigest: refinementSealForFields(fields))
+
+func baseSourceMap(modulePath, symbolName, source: string): ExtractionSourceMap =
+  ExtractionSourceMap(language: "nim", adapterId: NimExtractionAdapterId,
+    module: modulePath, symbol: symbolName, declaredSourceLines: "",
+    measuredStartLine: 0, measuredEndLine: 0, blobSha256: sha256Hex(source))
+
+func unsupportedOutcome(code: ExtractionUnsupportedCode; detail: string;
+    carrierName: string; sourceMap: ExtractionSourceMap;
+    subjectBindingDigest: string): ExtractionCarrierOutcome =
+  ## An unsupported outcome never claims a measured extraction span: the
+  ## source map keeps the module identity and blob digest only.
+  var sm = sourceMap
+  sm.measuredStartLine = 0
+  sm.measuredEndLine = 0
+  let record = ExtractionCarrierRecord(
+    schemaVersion: ExtractionCarrierSchemaVersion,
+    status: xsUnsupported,
+    unsupportedCode: code,
+    unsupportedDetail: detail,
+    carrierName: carrierName,
+    sourceMap: sm,
+    subjectBindingDigest: subjectBindingDigest)
+  ExtractionCarrierOutcome(record: record)
+
+func mapCoreOutcome(core: MaterializationCore; declReason: string):
+    tuple[code: ExtractionUnsupportedCode; detail: string] =
+  if core.outcome == moMaterialized:
+    return (eucNone, "")
+  if core.outcome == moNotFound:
+    return (eucSymbolNotFound, "symbol was not found in the module")
+  if core.outcome == moAmbiguousOverload:
+    return (eucAmbiguousOverload,
+      "multiple declarations with the requested symbol name")
+  if core.outcome == moParseFailure:
+    return (eucParseFailure, "source parse or canonical IR production failed")
+  if core.outcome == moUnsupportedDeclKind:
+    if declReason.len > 0:
+      return (eucUnsupportedDeclKind, declReason)
+    if core.entry.unsupportedReason.contains("axiom spec expression"):
+      return (eucUnsupportedSpecExpression, core.entry.unsupportedReason)
+    return (eucUnsupportedDeclKind, core.entry.unsupportedReason)
+  (eucUnsupportedDeclKind, "unsupported materialization outcome")
+
+proc extractNimCarrierImpl(modulePath, symbolName, source, claimSpecDigest: string;
+    binding: JsonNode): ExtractionCarrierOutcome =
+  let observedBlob = sha256Hex(source)
+  var sourceMap = baseSourceMap(modulePath, symbolName, source)
+  let bindingProblem = validateDeclaredSubjectBinding(binding)
+  if bindingProblem.len > 0:
+    return unsupportedOutcome(eucInvalidSubjectBinding, bindingProblem,
+      symbolName, sourceMap, "")
+  let bindingDigest = declaredSubjectBindingDigest(binding)
+  if jStrField(binding, "language") != "nim":
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "Nim extraction adapter requires declared binding language nim",
+      symbolName, sourceMap, bindingDigest)
+  let moduleNode = bindingModuleNode(binding, modulePath)
+  if moduleNode.isNil:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding has no module entry for " & modulePath,
+      symbolName, sourceMap, bindingDigest)
+  let symbolNode = bindingSymbolNode(moduleNode, symbolName)
+  if symbolNode.isNil:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding module " & modulePath & " has no symbol " & symbolName,
+      symbolName, sourceMap, bindingDigest)
+  sourceMap.declaredSourceLines = jStrField(symbolNode, "sourceLines")
+  let declaredBlob = jStrField(moduleNode, "blobSha256")
+  if declaredBlob != observedBlob:
+    return unsupportedOutcome(eucBlobPinMismatch,
+      "declared blobSha256 " & declaredBlob & " != measured " & observedBlob,
+      symbolName, sourceMap, bindingDigest)
+  if not isLowerHexOf(claimSpecDigest, 64):
+    return unsupportedOutcome(eucInvalidClaimIdentity,
+      "claimSpecDigest must be a 64-hex sha256 identity",
+      symbolName, sourceMap, bindingDigest)
+  let ast = parseStringAST(source)
+  if ast.isNil:
+    return unsupportedOutcome(eucParseFailure, "parseStringAST returned nil",
+      symbolName, sourceMap, bindingDigest)
+  let matches = findAllFuncDefsP(ast, symbolName, headNameExtractors)
+  if matches.len == 0:
+    return unsupportedOutcome(eucSymbolNotFound,
+      "no declaration named " & symbolName, symbolName, sourceMap, bindingDigest)
+  let declReason = declKindReason(matches)
+  if declReason.len > 0:
+    return unsupportedOutcome(eucUnsupportedDeclKind, declReason,
+      symbolName, sourceMap, bindingDigest)
+  if matches.len > 1:
+    return unsupportedOutcome(eucAmbiguousOverload,
+      $matches.len & " declarations named " & symbolName,
+      symbolName, sourceMap, bindingDigest)
+  let defNode = matches[0]
+  let span = measureSymbolSpanP(defNode)
+  sourceMap.measuredStartLine = span.startLine
+  sourceMap.measuredEndLine = span.endLine
+  let bodyNode = if defNode.len > 6: defNode[6] else: nil
+  let preScan = preScanUnsupported(bodyNode, symbolName)
+  if preScan.code != eucNone:
+    return unsupportedOutcome(preScan.code, preScan.detail, symbolName,
+      sourceMap, bindingDigest)
+  let symRef = SubjectSymbolRef(relativeModulePath: modulePath,
+    functionName: symbolName)
+  let core = materializeExternalIRCore(symRef, ast, source,
+    headNameExtractors, specTagHandlers)
+  let coreProblem = mapCoreOutcome(core, declReason)
+  if coreProblem.code != eucNone:
+    return unsupportedOutcome(coreProblem.code, coreProblem.detail,
+      symbolName, sourceMap, bindingDigest)
+  let funcDef = core.entry.funcDef
+  if lossFreeTranslationContradictsBody(funcDef):
+    return unsupportedOutcome(eucLossFreeContradiction,
+      LossFreeContradictionReason, funcDef.name, sourceMap, bindingDigest)
+  if funcDef.isRecursive:
+    return unsupportedOutcome(eucUnsupportedRecursion,
+      "recursive function " & funcDef.name & " is outside the extraction subset",
+      funcDef.name, sourceMap, bindingDigest)
+  if not funcDef.translationLossFree:
+    return unsupportedOutcome(eucTranslationLoss,
+      "translator marked the body lossy (construct outside the extraction subset)",
+      funcDef.name, sourceMap, bindingDigest)
+  if not (core.evidence.translationLossFree and
+      core.evidence.bindingUniverseComplete and
+      core.evidence.opaqueExpansionStatus == "none"):
+    return unsupportedOutcome(eucBindingUniverseIncomplete,
+      "translationLossFree=" & $core.evidence.translationLossFree &
+      ";bindingUniverseComplete=" & $core.evidence.bindingUniverseComplete &
+      ";opaqueExpansionStatus=" & core.evidence.opaqueExpansionStatus,
+      funcDef.name, sourceMap, bindingDigest)
+  let completeness = buildExtractionCompleteness(core.evidence)
+  let irDigest = computeIrDigest(funcDef)
+  let modelBoundary = "extracted-from-source|module=" & modulePath &
+    "|symbol=" & symbolName & "|lines=" & $sourceMap.measuredStartLine & "-" &
+    $sourceMap.measuredEndLine & "|blob=" & observedBlob &
+    "|adapter=" & NimExtractionAdapterId
+  let refinement = buildRefinementObligation(claimSpecDigest, bindingDigest,
+    sourceMap, irDigest, completeness.completenessDigest)
+  let record = ExtractionCarrierRecord(
+    schemaVersion: ExtractionCarrierSchemaVersion,
+    status: xsExtracted,
+    unsupportedCode: eucNone,
+    unsupportedDetail: "",
+    carrierName: funcDef.name,
+    sourceMap: sourceMap,
+    subjectBindingDigest: bindingDigest,
+    irDigest: irDigest,
+    modelBoundary: modelBoundary,
+    completeness: completeness,
+    refinement: refinement)
+  ExtractionCarrierOutcome(record: record, funcDef: funcDef, hasFuncDef: true)
+
+proc extractNimCarrier*(modulePath, symbolName, source, claimSpecDigest: string;
+    binding: JsonNode): ExtractionCarrierOutcome {.raises: [].} =
+  extractNimCarrierImpl(modulePath, symbolName, source, claimSpecDigest, binding)
+
+func constructCarrierRecordImpl(funcDef: IRFuncDef; binding: JsonNode;
+    modulePath, groundingSymbol, declaredSourceLines, source, modelBoundary: string;
+    modelCaveats, nonClaims: seq[string]; replay: ReplayContract;
+    claimSpecDigest, language, adapterId: string): ExtractionCarrierOutcome =
+  ## Construct an explicit constructed-model carrier record. The model-to-source
+  ## boundary, model caveat, and replay contract are mandatory; an extraction
+  ## seal is NEVER populated for a constructed carrier.
+  let observedBlob = sha256Hex(source)
+  var sourceMap = ExtractionSourceMap(language: language, adapterId: adapterId,
+    module: modulePath, symbol: groundingSymbol,
+    declaredSourceLines: declaredSourceLines, measuredStartLine: 0,
+    measuredEndLine: 0, blobSha256: observedBlob)
+  let carrierName = funcDef.name
+  let bindingProblem = validateDeclaredSubjectBinding(binding)
+  if bindingProblem.len > 0:
+    return unsupportedOutcome(eucInvalidSubjectBinding, bindingProblem,
+      carrierName, sourceMap, "")
+  let bindingDigest = declaredSubjectBindingDigest(binding)
+  if language.len == 0 or jStrField(binding, "language") != language:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "constructed carrier language " & language &
+      " must match declared binding language " & jStrField(binding, "language"),
+      carrierName, sourceMap, bindingDigest)
+  let moduleNode = bindingModuleNode(binding, modulePath)
+  if moduleNode.isNil:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding has no module entry for " & modulePath,
+      carrierName, sourceMap, bindingDigest)
+  let declaredBlob = jStrField(moduleNode, "blobSha256")
+  if declaredBlob != observedBlob:
+    return unsupportedOutcome(eucBlobPinMismatch,
+      "declared blobSha256 " & declaredBlob & " != measured " & observedBlob,
+      carrierName, sourceMap, bindingDigest)
+  if not isLowerHexOf(claimSpecDigest, 64):
+    return unsupportedOutcome(eucInvalidClaimIdentity,
+      "claimSpecDigest must be a 64-hex sha256 identity",
+      carrierName, sourceMap, bindingDigest)
+  if adapterId.len == 0 or groundingSymbol.len == 0 or carrierName.len == 0:
+    return unsupportedOutcome(eucConstructedBoundaryMissing,
+      "constructed carrier requires carrierName, adapterId and groundingSymbol",
+      carrierName, sourceMap, bindingDigest)
+  if modelBoundary.len == 0:
+    return unsupportedOutcome(eucConstructedBoundaryMissing,
+      "constructed carrier requires an explicit model-to-source boundary",
+      carrierName, sourceMap, bindingDigest)
+  var caveatsValid = modelCaveats.len > 0
+  for c in modelCaveats:
+    if c.len == 0: caveatsValid = false
+  if not caveatsValid:
+    return unsupportedOutcome(eucConstructedCaveatMissing,
+      "constructed carrier requires at least one non-empty model caveat",
+      carrierName, sourceMap, bindingDigest)
+  var nonClaimsValid = nonClaims.len > 0
+  for n in nonClaims:
+    if n.len == 0: nonClaimsValid = false
+  if not nonClaimsValid:
+    return unsupportedOutcome(eucConstructedCaveatMissing,
+      "constructed carrier requires at least one non-empty non-claim",
+      carrierName, sourceMap, bindingDigest)
+  var slotsValid = replay.slots.len > 0
+  for s in replay.slots:
+    if s.len == 0: slotsValid = false
+  if replay.templateId.len == 0 or replay.importModule.len == 0 or
+      replay.observationKind.len == 0 or not slotsValid:
+    return unsupportedOutcome(eucConstructedReplayMissing,
+      "constructed carrier requires replay templateId, importModule, observationKind and slots",
+      carrierName, sourceMap, bindingDigest)
+  let completeness = ExtractionCompleteness(
+    translationLossFree: false,
+    bindingUniverseComplete: false,
+    opaqueExpansionStatus: ConstructedModelOpaqueStatus,
+    sourceBindingCount: 0,
+    irBindingCount: 0,
+    completenessDigest: "")
+  let record = ExtractionCarrierRecord(
+    schemaVersion: ExtractionCarrierSchemaVersion,
+    status: xsConstructed,
+    unsupportedCode: eucNone,
+    unsupportedDetail: "",
+    carrierName: carrierName,
+    sourceMap: sourceMap,
+    subjectBindingDigest: bindingDigest,
+    irDigest: computeIrDigest(funcDef),
+    modelBoundary: modelBoundary,
+    completeness: completeness,
+    refinement: ExtractionRefinementObligation(),
+    modelCaveats: modelCaveats,
+    nonClaims: nonClaims,
+    replay: replay,
+    derivedFromExtraction: false,
+    derivationDigest: "")
+  ExtractionCarrierOutcome(record: record, funcDef: funcDef, hasFuncDef: true)
+
+func constructCarrierRecord*(funcDef: IRFuncDef; binding: JsonNode;
+    modulePath, groundingSymbol, declaredSourceLines, source, modelBoundary: string;
+    modelCaveats, nonClaims: seq[string]; replay: ReplayContract;
+    claimSpecDigest, language, adapterId: string): ExtractionCarrierOutcome {.
+    raises: [].} =
+  constructCarrierRecordImpl(funcDef, binding, modulePath, groundingSymbol,
+    declaredSourceLines, source, modelBoundary, modelCaveats, nonClaims,
+    replay, claimSpecDigest, language, adapterId)
+
+# -- canonical JSON serialization + fail-closed record validation -----------
+
+func extractionCarrierToJson*(record: ExtractionCarrierRecord): JsonNode =
+  result = newJObject()
+  result["schemaVersion"] = %record.schemaVersion
+  result["status"] = %($record.status)
+  result["unsupportedCode"] = %($record.unsupportedCode)
+  result["unsupportedDetail"] = %record.unsupportedDetail
+  result["carrierName"] = %record.carrierName
+  result["subjectBindingDigest"] = %record.subjectBindingDigest
+  result["irDigest"] = %record.irDigest
+  result["modelBoundary"] = %record.modelBoundary
+  var sm = newJObject()
+  sm["language"] = %record.sourceMap.language
+  sm["adapterId"] = %record.sourceMap.adapterId
+  sm["module"] = %record.sourceMap.module
+  sm["symbol"] = %record.sourceMap.symbol
+  sm["declaredSourceLines"] = %record.sourceMap.declaredSourceLines
+  sm["measuredStartLine"] = %record.sourceMap.measuredStartLine
+  sm["measuredEndLine"] = %record.sourceMap.measuredEndLine
+  sm["blobSha256"] = %record.sourceMap.blobSha256
+  result["sourceMap"] = sm
+  var comp = newJObject()
+  comp["translationLossFree"] = %record.completeness.translationLossFree
+  comp["bindingUniverseComplete"] = %record.completeness.bindingUniverseComplete
+  comp["opaqueExpansionStatus"] = %record.completeness.opaqueExpansionStatus
+  comp["sourceBindingCount"] = %record.completeness.sourceBindingCount
+  comp["irBindingCount"] = %record.completeness.irBindingCount
+  comp["completenessDigest"] = %record.completeness.completenessDigest
+  result["completeness"] = comp
+  var refn = newJObject()
+  refn["schemaVersion"] = %record.refinement.schemaVersion
+  refn["kind"] = %record.refinement.kind
+  refn["claimSpecDigest"] = %record.refinement.claimSpecDigest
+  refn["subjectBindingDigest"] = %record.refinement.subjectBindingDigest
+  refn["module"] = %record.refinement.module
+  refn["symbol"] = %record.refinement.symbol
+  refn["measuredStartLine"] = %record.refinement.measuredStartLine
+  refn["measuredEndLine"] = %record.refinement.measuredEndLine
+  refn["blobSha256"] = %record.refinement.blobSha256
+  refn["irDigest"] = %record.refinement.irDigest
+  refn["completenessDigest"] = %record.refinement.completenessDigest
+  refn["sealDigest"] = %record.refinement.sealDigest
+  result["refinement"] = refn
+  result["modelCaveats"] = jsonStringArray(record.modelCaveats)
+  result["nonClaims"] = jsonStringArray(record.nonClaims)
+  var replay = newJObject()
+  replay["templateId"] = %record.replay.templateId
+  replay["importModule"] = %record.replay.importModule
+  replay["observationKind"] = %record.replay.observationKind
+  replay["slots"] = jsonStringArray(record.replay.slots)
+  result["replay"] = replay
+  result["derivedFromExtraction"] = %record.derivedFromExtraction
+  result["derivationDigest"] = %record.derivationDigest
+
+func parseExtractionStatusCode(text: string): Option[ExtractionUnsupportedCode] =
+  for code in ExtractionUnsupportedCode:
+    if $code == text: return some(code)
+  none(ExtractionUnsupportedCode)
+
+func extractionSourceMapProblem(sm: JsonNode; requireMeasured: bool): string =
+  if sm.isNil or sm.kind != JObject:
+    return "sourceMap object is required"
+  let language = jStrField(sm, "language")
+  if language != "nim" and language != "rust":
+    return "sourceMap.language must be nim or rust"
+  if jStrField(sm, "adapterId").len == 0:
+    return "sourceMap.adapterId is required"
+  if not validRelativeModulePath(jStrField(sm, "module")):
+    return "sourceMap.module must be a relative POSIX path"
+  if jStrField(sm, "symbol").len == 0:
+    return "sourceMap.symbol is required"
+  if not jHasStringField(sm, "declaredSourceLines"):
+    return "sourceMap.declaredSourceLines string is required"
+  if not isLowerHexOf(jStrField(sm, "blobSha256"), 64):
+    return "sourceMap.blobSha256 must be 64 lowercase hex"
+  let startLine = jIntField(sm, "measuredStartLine")
+  let endLine = jIntField(sm, "measuredEndLine")
+  if requireMeasured:
+    if startLine < 1 or endLine < startLine:
+      return "extracted sourceMap requires measuredStartLine>=1 and measuredEndLine>=measuredStartLine"
+  else:
+    if startLine != 0 or endLine != 0:
+      return "non-extracted sourceMap must not claim measured source lines"
+  ""
+
+func extractionCompletenessProblem(comp: JsonNode; status: ExtractionStatus): string =
+  if comp.isNil or comp.kind != JObject:
+    return "completeness object is required"
+  if not comp.hasKey("translationLossFree") or not comp.hasKey("bindingUniverseComplete") or
+      not comp.hasKey("opaqueExpansionStatus") or not comp.hasKey("sourceBindingCount") or
+      not comp.hasKey("irBindingCount") or not comp.hasKey("completenessDigest"):
+    return "completeness object is missing required fields"
+  let lossFree = jBoolField(comp, "translationLossFree")
+  let bindingComplete = jBoolField(comp, "bindingUniverseComplete")
+  let opaqueStatus = jStrField(comp, "opaqueExpansionStatus")
+  let srcCount = jIntField(comp, "sourceBindingCount")
+  let irCount = jIntField(comp, "irBindingCount")
+  let digest = jStrField(comp, "completenessDigest")
+  if status == xsExtracted or status == xsRefined:
+    if not lossFree or not bindingComplete or opaqueStatus != "none":
+      return "extracted carrier completeness must be loss-free and binding-complete with no opaque boundary"
+    if srcCount < 0 or irCount < 0:
+      return "extracted carrier binding counts must be non-negative"
+    if not isLowerHexOf(digest, 64):
+      return "extracted carrier completenessDigest must be 64 lowercase hex"
+    let measured = recomputeCompletenessDigest(ExtractionCompleteness(
+      translationLossFree: lossFree, bindingUniverseComplete: bindingComplete,
+      opaqueExpansionStatus: opaqueStatus, sourceBindingCount: srcCount,
+      irBindingCount: irCount))
+    if measured != digest:
+      return "extracted carrier completenessDigest mismatch"
+    return ""
+  if status == xsConstructed:
+    if lossFree or bindingComplete or opaqueStatus != ConstructedModelOpaqueStatus or
+        srcCount != 0 or irCount != 0 or digest.len != 0:
+      return "constructed carrier completeness must declare constructed-model and no extraction measurements"
+    return ""
+  if lossFree or bindingComplete or opaqueStatus.len > 0 or srcCount != 0 or
+      irCount != 0 or digest.len != 0:
+    return "unsupported carrier completeness must be empty"
+  ""
+
+func extractionRefinementProblem(refn: JsonNode; root: JsonNode;
+    status: ExtractionStatus): string =
+  if refn.isNil or refn.kind != JObject:
+    return "refinement object is required"
+  let requiredKeys = ["schemaVersion", "kind", "claimSpecDigest",
+    "subjectBindingDigest", "module", "symbol", "measuredStartLine",
+    "measuredEndLine", "blobSha256", "irDigest", "completenessDigest",
+    "sealDigest"]
+  for key in requiredKeys:
+    if not refn.hasKey(key):
+      return "refinement is missing required field " & key
+  let schema = jStrField(refn, "schemaVersion")
+  let seal = jStrField(refn, "sealDigest")
+  if status == xsConstructed or status == xsUnsupported:
+    if seal.len != 0 or schema.len != 0 or jStrField(refn, "kind").len != 0 or
+        jStrField(refn, "claimSpecDigest").len != 0 or
+        jStrField(refn, "irDigest").len != 0:
+      return "constructed/unsupported carrier must not carry an extraction refinement or seal"
+    return ""
+  if schema != ExtractionRefinementSchemaVersion:
+    return "refinement schemaVersion mismatch"
+  if jStrField(refn, "kind") != ExtractionRefinementKind:
+    return "refinement kind mismatch"
+  if not isLowerHexOf(jStrField(refn, "claimSpecDigest"), 64):
+    return "refinement claimSpecDigest must be 64 lowercase hex"
+  if jStrField(refn, "subjectBindingDigest") != jStrField(root, "subjectBindingDigest"):
+    return "refinement subjectBindingDigest does not match the record"
+  let sm = jObjField(root, "sourceMap")
+  if jStrField(refn, "module") != jStrField(sm, "module") or
+      jStrField(refn, "symbol") != jStrField(sm, "symbol") or
+      jIntField(refn, "measuredStartLine") != jIntField(sm, "measuredStartLine") or
+      jIntField(refn, "measuredEndLine") != jIntField(sm, "measuredEndLine") or
+      jStrField(refn, "blobSha256") != jStrField(sm, "blobSha256"):
+    return "refinement source-map fields do not match the record"
+  if jStrField(refn, "irDigest") != jStrField(root, "irDigest"):
+    return "refinement irDigest does not match the record"
+  let comp = jObjField(root, "completeness")
+  if jStrField(refn, "completenessDigest") != jStrField(comp, "completenessDigest"):
+    return "refinement completenessDigest does not match the record"
+  let fields = refinementFieldsJson(schema, jStrField(refn, "kind"),
+    jStrField(refn, "claimSpecDigest"), jStrField(refn, "subjectBindingDigest"),
+    jStrField(refn, "module"), jStrField(refn, "symbol"),
+    jIntField(refn, "measuredStartLine"), jIntField(refn, "measuredEndLine"),
+    jStrField(refn, "blobSha256"), jStrField(refn, "irDigest"),
+    jStrField(refn, "completenessDigest"))
+  if not isLowerHexOf(seal, 64) or refinementSealForFields(fields) != seal:
+    return "refinement sealDigest mismatch"
+  ""
+
+func extractionReplayProblem(replay: JsonNode; status: ExtractionStatus): string =
+  if replay.isNil or replay.kind != JObject:
+    return "replay object is required"
+  let templateId = jStrField(replay, "templateId")
+  let importModule = jStrField(replay, "importModule")
+  let observationKind = jStrField(replay, "observationKind")
+  let slots = jArrField(replay, "slots")
+  if status == xsConstructed:
+    if templateId.len == 0 or importModule.len == 0 or observationKind.len == 0:
+      return "constructed carrier requires replay templateId, importModule and observationKind"
+    if slots.isNil or slots.len < 1:
+      return "constructed carrier requires replay slots"
+    for i in 0 ..< slots.len:
+      if slots[i].kind != JString or slots[i].getStr("").len == 0:
+        return "constructed carrier replay slots must be non-empty strings"
+    return ""
+  if templateId.len != 0 or importModule.len != 0 or observationKind.len != 0 or
+      not slots.isNil and slots.len != 0:
+    return "non-constructed carrier must not carry a replay contract"
+  ""
+
+func extractionCarrierRecordProblemImpl(node: JsonNode): string =
+  if node.isNil or node.kind != JObject:
+    return "extraction carrier record must be a JSON object"
+  if jStrField(node, "schemaVersion") != ExtractionCarrierSchemaVersion:
+    return "schemaVersion must be " & ExtractionCarrierSchemaVersion
+  let statusText = jStrField(node, "status")
+  var status: ExtractionStatus
+  var statusOk = false
+  for candidate in ExtractionStatus:
+    if $candidate == statusText:
+      status = candidate
+      statusOk = true
+  if not statusOk:
+    return "status must be extracted, constructed, refined or unsupported"
+  let codeText = jStrField(node, "unsupportedCode")
+  let parsedCode = parseExtractionStatusCode(codeText)
+  if parsedCode.isNone:
+    return "unsupportedCode is not a known extraction reason code"
+  let code = parsedCode.get
+  let detail = jStrField(node, "unsupportedDetail")
+  if status == xsUnsupported:
+    if code == eucNone:
+      return "unsupported carrier must name a non-none unsupportedCode"
+    if detail.len == 0:
+      return "unsupported carrier must carry an unsupportedDetail"
+  else:
+    if code != eucNone:
+      return "non-unsupported carrier must set unsupportedCode to none"
+  for key in ["carrierName", "subjectBindingDigest", "irDigest", "modelBoundary",
+      "sourceMap", "completeness", "refinement", "modelCaveats", "nonClaims",
+      "replay", "derivedFromExtraction", "derivationDigest"]:
+    if not node.hasKey(key):
+      return "record is missing required field " & key
+  let sm = jObjField(node, "sourceMap")
+  let requireMeasured = status == xsExtracted or status == xsRefined
+  let smProblem = extractionSourceMapProblem(sm, requireMeasured)
+  if smProblem.len > 0: return smProblem
+  let comp = jObjField(node, "completeness")
+  let compProblem = extractionCompletenessProblem(comp, status)
+  if compProblem.len > 0: return compProblem
+  let refn = jObjField(node, "refinement")
+  let refProblem = extractionRefinementProblem(refn, node, status)
+  if refProblem.len > 0: return refProblem
+  let replay = jObjField(node, "replay")
+  let replayProblem = extractionReplayProblem(replay, status)
+  if replayProblem.len > 0: return replayProblem
+  let caveats = jArrField(node, "modelCaveats")
+  let nonClaims = jArrField(node, "nonClaims")
+  let carrierName = jStrField(node, "carrierName")
+  let bindingDigest = jStrField(node, "subjectBindingDigest")
+  let irDigest = jStrField(node, "irDigest")
+  let boundary = jStrField(node, "modelBoundary")
+  let derived = jBoolField(node, "derivedFromExtraction")
+  let derivationDigest = jStrField(node, "derivationDigest")
+  if status == xsUnsupported:
+    if bindingDigest.len > 0 and not isLowerHexOf(bindingDigest, 64):
+      return "unsupported carrier subjectBindingDigest must be empty or 64 lowercase hex"
+    if irDigest.len != 0 or boundary.len != 0 or derived or derivationDigest.len != 0:
+      return "unsupported carrier must not carry an IR digest, boundary, or derivation"
+    if not isNonEmptyStringArray(caveats, false) or not isNonEmptyStringArray(nonClaims, false):
+      return "unsupported carrier caveats/nonClaims must be arrays of non-empty strings"
+    return ""
+  if carrierName.len == 0:
+    return "carrierName is required"
+  if not isLowerHexOf(bindingDigest, 64):
+    return "subjectBindingDigest must be 64 lowercase hex"
+  if not isLowerHexOf(irDigest, 64):
+    return "irDigest must be 64 lowercase hex"
+  if boundary.len == 0:
+    return "modelBoundary is required"
+  if status == xsConstructed:
+    let caveatProblem = stringArrayProblem(caveats, "modelCaveats", 1)
+    if caveatProblem.len > 0: return caveatProblem
+    let nonClaimProblem = stringArrayProblem(nonClaims, "nonClaims", 1)
+    if nonClaimProblem.len > 0: return nonClaimProblem
+    if derived or derivationDigest.len != 0:
+      return "constructed carrier must not claim derivedFromExtraction"
+    return ""
+  if caveats.len != 0:
+    return "extracted/refined carrier must not carry modelCaveats"
+  if not isNonEmptyStringArray(nonClaims, false):
+    return "nonClaims must be an array of non-empty strings"
+  if status == xsExtracted:
+    if derived or derivationDigest.len != 0:
+      return "extracted carrier must not claim a derivation"
+    return ""
+  if not derived or not isLowerHexOf(derivationDigest, 64):
+    return "refined carrier requires derivedFromExtraction=true and 64-hex derivationDigest"
+  ""
+
+func extractionCarrierRecordProblem*(node: JsonNode): string =
+  extractionCarrierRecordProblemImpl(node)
 
 {.pop.}

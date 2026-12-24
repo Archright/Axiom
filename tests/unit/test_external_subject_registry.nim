@@ -38,10 +38,11 @@
 ## introduces — accepts the fixture names (group 1/2). The name
 ## parameterization is the PR-2 adapter work.
 
-import std/[json, os, options, strutils, unittest]
+import std/[algorithm, json, os, options, strutils, unittest]
 import ../../src/core/results
 import ../../src/core/crypto/hash_kernel
 import ../../src/core/utils/repo_root
+import ../../src/core/utils/canonical_projection
 import ../../src/core/trusted/axiom_ir
 import ../../src/core/trusted/axiom_ir_helpers
 import ../../src/core/trusted/axiom_pragmas
@@ -834,3 +835,592 @@ suite "PreparedRun.adoptedSpecRefs — per-unit first-wins recording":
     prepared.adoptedSpecRefs.add((unitKey: "m::f",
       specRelPath: "config/spec/a.json", specId: "SPEC-A"))
     check adoptedSpecRefFor(prepared, "m::g").isNone()
+
+
+# ---------------------------------------------------------------------------
+# #1173 source-to-IR extraction and carrier synthesis
+# ---------------------------------------------------------------------------
+
+proc carrierBinding(modulePath, symbolName, sourceLines, source: string;
+    language = "nim"; repository = "test/subject";
+    commit = "0123456789abcdef0123456789abcdef01234567";
+    blobOverride = ""): JsonNode =
+  let blob = if blobOverride.len > 0: blobOverride else: sha256Hex(source)
+  result = newJObject()
+  result["schemaVersion"] = %"axiom.subject-binding.v1"
+  result["repository"] = %repository
+  result["commit"] = %commit
+  result["language"] = %language
+  result["version"] = %"test-toolchain-v1"
+  result["target"] = %""
+  result["features"] = newJArray()
+  var sym = newJObject()
+  sym["name"] = %symbolName
+  sym["sourceLines"] = %sourceLines
+  var syms = newJArray()
+  syms.add(sym)
+  var modNode = newJObject()
+  modNode["module"] = %modulePath
+  modNode["symbols"] = syms
+  modNode["blobSha256"] = %blob
+  var mods = newJArray()
+  mods.add(modNode)
+  result["modules"] = mods
+
+proc carrierTreeDigest(root: string): string =
+  var files: seq[string] = @[]
+  if dirExists(root):
+    var stack: seq[string] = @[root]
+    while stack.len > 0:
+      let dir = stack.pop()
+      for kind, path in walkDir(dir):
+        if kind == pcDir:
+          stack.add(path)
+        elif kind == pcFile:
+          files.add(path)
+  files.sort()
+  var acc = ""
+  for f in files:
+    let rel = relativePath(f, root).replace('\\', '/')
+    acc.add(rel & "|" & sha256Hex(readFile(f)) & "\n")
+  sha256Hex(acc)
+
+const ExtractBranchSource = """
+func pick(flag, a, b: int): int =
+  if flag == 0:
+    return a
+  else:
+    return b
+"""
+
+const ExtractArithSource = """
+func scaled(x: int): int =
+  let y = x * 3 + 1
+  return int(uint32(y) div 2)
+"""
+
+const ExtractOptionSource = """
+func optionOr(opt: Option[int], fallback: int): int =
+  if opt.isSome:
+    return opt.get
+  else:
+    return fallback
+"""
+
+const ExtractSeqByteSource = """
+func secondByte(data: seq[byte]): int =
+  if data.len > 1:
+    return int(data[1])
+  else:
+    return 0
+"""
+
+const ExtractFieldSource = """
+type Pair = object
+  left, right: int
+func leftOf(p: Pair): int =
+  return p.left
+"""
+
+const ExtractCaseSource = """
+func classify(x: int): int =
+  return (case x
+    of 1: 10
+    else: 20)
+"""
+
+const ExtractClampAlpha = """
+func clampTo(x, hi: int): int =
+  if x > hi:
+    return hi
+  else:
+    return x
+"""
+
+const ExtractClampBeta = """
+func clampTo(x, hi: int): int =
+  if x > hi:
+    return hi
+  else:
+    return x + 0
+"""
+
+const ExtractLoopSource = """
+func sumTo(n: int): int =
+  var total = 0
+  for i in 0 ..< n:
+    total = total + i
+  return total
+"""
+
+const ExtractWhileSource = """
+func firstPositive(n: int): int =
+  while n > 0:
+    return 1
+  return 0
+"""
+
+const ExtractObjSource = """
+type Point = object
+  x, y: int
+func mkPoint(x: int): Point =
+  return Point(x: x, y: 0)
+"""
+
+const ExtractCastSource = """
+func asInt(x: int64): int =
+  return cast[int](x)
+"""
+
+const ExtractShiftSource = """
+func shiftLeft(x: int): int =
+  return x shl 1
+"""
+
+const ExtractSliceSource = """
+func sliceAt(data: seq[int], a, b: int): int =
+  return data[a .. b]
+"""
+
+const ExtractSizeofSource = """
+func sizeBytes(x: int): int =
+  return sizeof(x)
+"""
+
+const ExtractRecSource = """
+func fact(n: int): int =
+  if n == 0:
+    return 1
+  else:
+    return n * fact(n - 1)
+"""
+
+const ExtractTemplateSource = """
+template twice(x: int): int =
+  x + x
+"""
+
+const ExtractAmbiguousSource = """
+func dup(x: int): int =
+  return x
+
+func dup(x: string): string =
+  return x
+"""
+
+const ExtractEnumCaseSource = """
+type Color = enum red, green
+func label(c: Color): int =
+  return (case c
+    of red: 1
+    else: 2)
+"""
+
+const ExtractNumMismatchSource = """
+func f(x: int): int =
+  return x
+"""
+
+proc constructedTestFuncDef(name: string): IRFuncDef =
+  let x = irVar("x", irTypeBitVec64())
+  IRFuncDef(name: name,
+    params: @[IRFuncParam(name: "x", ty: irTypeBitVec64())],
+    retType: irTypeBitVec64(),
+    body: irAdd(x, irLit(1)))
+
+proc constructedReplay(): ReplayContract =
+  ReplayContract(templateId: "single-call-int", importModule: "subjects/constructed",
+    observationKind: "single-call-int", slots: @["<module>", "<lit>"])
+
+suite "source extraction carrier - extracted records (#1173)":
+
+  test "declared SubjectBinding digest follows the contract domain and pin changes":
+    let src = ExtractBranchSource
+    let b1 = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5", src)
+    let b2 = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5", src,
+      commit = "fedcba9876543210fedcba9876543210fedcba98")
+    let expected = sha256Hex("axiom.subject-binding.v1|" & sortedCanonicalJson(b1))
+    check declaredSubjectBindingDigest(b1) == expected
+    check declaredSubjectBindingDigest(b1).len == 64
+    check declaredSubjectBindingDigest(b1) != declaredSubjectBindingDigest(b2)
+
+  test "supported common constructs extract loss-free with source map and seal":
+    let claim = sha256Hex("claim:common-constructs-v1")
+    let cases = @[
+      ("subjects/branch.nim", "pick", ExtractBranchSource, "1-5", "a", "BIN(boEq"),
+      ("subjects/arith.nim", "scaled", ExtractArithSource, "1-3", "y", "uint32"),
+      ("subjects/option.nim", "optionOr", ExtractOptionSource, "1-5", "opt", "isSome"),
+      ("subjects/seqbyte.nim", "secondByte", ExtractSeqByteSource, "1-5", "data", "CALL([]"),
+      ("subjects/field.nim", "leftOf", ExtractFieldSource, "3-4", "p", "CALL(left"),
+      ("subjects/case.nim", "classify", ExtractCaseSource, "1-4", "x", "CASE(")
+    ]
+    for c in cases:
+      let binding = carrierBinding(c[0], c[1], c[3], c[2])
+      let outcome = extractNimCarrier(c[0], c[1], c[2], claim, binding)
+      check outcome.record.status == xsExtracted
+      check outcome.record.unsupportedCode == eucNone
+      check outcome.hasFuncDef
+      check outcome.funcDef.translationLossFree
+      check outcome.funcDef.name == c[1]
+      check outcome.record.carrierName == c[1]
+      check outcome.record.sourceMap.module == c[0]
+      check outcome.record.sourceMap.symbol == c[1]
+      check outcome.record.sourceMap.language == "nim"
+      check outcome.record.sourceMap.adapterId == NimExtractionAdapterId
+      check outcome.record.sourceMap.declaredSourceLines == c[3]
+      check outcome.record.sourceMap.measuredStartLine >= 1
+      check outcome.record.sourceMap.measuredEndLine >= outcome.record.sourceMap.measuredStartLine
+      check outcome.record.sourceMap.blobSha256 == sha256Hex(c[2])
+      check outcome.record.subjectBindingDigest == declaredSubjectBindingDigest(binding)
+      check outcome.record.completeness.translationLossFree
+      check outcome.record.completeness.bindingUniverseComplete
+      check outcome.record.completeness.opaqueExpansionStatus == "none"
+      check outcome.record.completeness.completenessDigest.len == 64
+      check outcome.record.irDigest.len == 64
+      check outcome.record.refinement.schemaVersion == ExtractionRefinementSchemaVersion
+      check outcome.record.refinement.kind == "source-ir-correspondence"
+      check outcome.record.refinement.claimSpecDigest == claim
+      check outcome.record.refinement.subjectBindingDigest == outcome.record.subjectBindingDigest
+      check outcome.record.refinement.irDigest == outcome.record.irDigest
+      check outcome.record.refinement.sealDigest.len == 64
+      check outcome.record.modelBoundary.startsWith("extracted-from-source|")
+      check not lossFreeTranslationContradictsBody(outcome.funcDef)
+      let serialized = serializeIRFuncDef(outcome.funcDef)
+      check serialized.contains(c[4])
+      check serialized.contains(c[5])
+      let json = extractionCarrierToJson(outcome.record)
+      check json["status"].getStr("") == "extracted"
+      check extractionCarrierRecordProblem(json).len == 0
+
+  test "the same claim instantiates on two subjects with only the pin changed":
+    let claim = sha256Hex("claim:clamp-law-v1")
+    let bA = carrierBinding("subjects/alpha/clamp.nim", "clampTo", "1-5",
+      ExtractClampAlpha, repository = "test/alpha")
+    let bB = carrierBinding("subjects/beta/clamp.nim", "clampTo", "1-5",
+      ExtractClampBeta, repository = "test/beta",
+      commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+    let a = extractNimCarrier("subjects/alpha/clamp.nim", "clampTo",
+      ExtractClampAlpha, claim, bA)
+    let b = extractNimCarrier("subjects/beta/clamp.nim", "clampTo",
+      ExtractClampBeta, claim, bB)
+    check a.record.status == xsExtracted
+    check b.record.status == xsExtracted
+    check a.record.refinement.claimSpecDigest == claim
+    check b.record.refinement.claimSpecDigest == claim
+    check a.record.subjectBindingDigest != b.record.subjectBindingDigest
+    check a.record.refinement.sealDigest != b.record.refinement.sealDigest
+    check a.record.irDigest != b.record.irDigest
+    check a.record.sourceMap.module == "subjects/alpha/clamp.nim"
+    check b.record.sourceMap.module == "subjects/beta/clamp.nim"
+    check extractionCarrierRecordProblem(extractionCarrierToJson(a.record)).len == 0
+    check extractionCarrierRecordProblem(extractionCarrierToJson(b.record)).len == 0
+
+  test "blob pin mismatch, invalid binding and invalid claim fail closed":
+    let claim = sha256Hex("claim:fail-closed-v1")
+    let wrongBlob = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5",
+      ExtractBranchSource, blobOverride =
+      "0000000000000000000000000000000000000000000000000000000000000000")
+    let mism = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+      ExtractBranchSource, claim, wrongBlob)
+    check mism.record.status == xsUnsupported
+    check mism.record.unsupportedCode == eucBlobPinMismatch
+    check mism.record.unsupportedDetail.contains("declared blobSha256")
+    check not mism.hasFuncDef
+    check mism.record.refinement.sealDigest.len == 0
+    check extractionCarrierRecordProblem(extractionCarrierToJson(mism.record)).len == 0
+
+    let wrongModule = carrierBinding("subjects/other.nim", "pick", "1-5",
+      ExtractBranchSource)
+    let badMod = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+      ExtractBranchSource, claim, wrongModule)
+    check badMod.record.unsupportedCode == eucInvalidSubjectBinding
+    check badMod.record.unsupportedDetail.contains("no module entry")
+
+    let wrongSymbol = carrierBinding("subjects/alpha/pick.nim", "other", "1-5",
+      ExtractBranchSource)
+    let badSym = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+      ExtractBranchSource, claim, wrongSymbol)
+    check badSym.record.unsupportedCode == eucInvalidSubjectBinding
+    check badSym.record.unsupportedDetail.contains("no symbol")
+
+    let goodBinding = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5",
+      ExtractBranchSource)
+    let badClaim = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+      ExtractBranchSource, "not-a-sha256", goodBinding)
+    check badClaim.record.unsupportedCode == eucInvalidClaimIdentity
+
+    let rustBinding = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5",
+      ExtractBranchSource, language = "rust")
+    let langMismatch = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+      ExtractBranchSource, claim, rustBinding)
+    check langMismatch.record.unsupportedCode == eucInvalidSubjectBinding
+    check langMismatch.record.unsupportedDetail.contains("language nim")
+
+  test "unsupported constructs fail closed with specific reason codes":
+    let claim = sha256Hex("claim:unsupported-v1")
+    let cases = @[
+      ("subjects/loop.nim", "sumTo", ExtractLoopSource, eucUnsupportedForLoop),
+      ("subjects/while.nim", "firstPositive", ExtractWhileSource, eucUnsupportedWhileLoop),
+      ("subjects/obj.nim", "mkPoint", ExtractObjSource, eucUnsupportedObjectConstructor),
+      ("subjects/cast.nim", "asInt", ExtractCastSource, eucUnsupportedCast),
+      ("subjects/shift.nim", "shiftLeft", ExtractShiftSource, eucUnsupportedOperator),
+      ("subjects/slice.nim", "sliceAt", ExtractSliceSource, eucUnsupportedOperator),
+      ("subjects/sizeof.nim", "sizeBytes", ExtractSizeofSource, eucUnsupportedLayoutIntrinsic),
+      ("subjects/rec.nim", "fact", ExtractRecSource, eucUnsupportedRecursion),
+      ("subjects/tmpl.nim", "twice", ExtractTemplateSource, eucUnsupportedDeclKind),
+      ("subjects/dup.nim", "dup", ExtractAmbiguousSource, eucAmbiguousOverload),
+      ("subjects/enumcase.nim", "label", ExtractEnumCaseSource, eucUnsupportedCasePattern)
+    ]
+    for c in cases:
+      let binding = carrierBinding(c[0], c[1], "1-5", c[2])
+      let outcome = extractNimCarrier(c[0], c[1], c[2], claim, binding)
+      check outcome.record.status == xsUnsupported
+      check outcome.record.unsupportedCode == c[3]
+      check outcome.record.unsupportedDetail.len > 0
+      check not outcome.hasFuncDef
+      check outcome.record.irDigest.len == 0
+      check outcome.record.modelBoundary.len == 0
+      check outcome.record.refinement.sealDigest.len == 0
+      check extractionCarrierRecordProblem(extractionCarrierToJson(outcome.record)).len == 0
+
+    let missingBinding = carrierBinding("subjects/loop.nim", "missing", "1-5",
+      ExtractLoopSource)
+    let missing = extractNimCarrier("subjects/loop.nim", "missing",
+      ExtractLoopSource, claim, missingBinding)
+    check missing.record.unsupportedCode == eucSymbolNotFound
+
+  test "constructed carrier requires caveat, replay and boundary and cannot carry a seal":
+    let claim = sha256Hex("claim:constructed-v1")
+    let src = "template gate(x: int): bool = x == 1\n"
+    let binding = carrierBinding("subjects/gate.nim", "gate", "1", src)
+    let funcDef = constructedTestFuncDef("constructedGate")
+    let replay = constructedReplay()
+    let valid = constructCarrierRecord(funcDef, binding, "subjects/gate.nim",
+      "gate", "1", src, "constructed-model:grounding=subjects/gate.nim:1",
+      @["the carrier is a constructed model, not extracted source"],
+      @["not a source extraction claim"], replay, claim, "nim", "nim-constructed-v1")
+    check valid.record.status == xsConstructed
+    check valid.record.unsupportedCode == eucNone
+    check valid.hasFuncDef
+    check valid.record.carrierName == "constructedGate"
+    check valid.record.modelBoundary.contains("constructed-model")
+    check valid.record.modelCaveats.len == 1
+    check valid.record.nonClaims.len == 1
+    check valid.record.replay == replay
+    check valid.record.refinement.sealDigest.len == 0
+    check valid.record.completeness.opaqueExpansionStatus == "constructed-model"
+    check not valid.record.completeness.translationLossFree
+    check not valid.record.completeness.bindingUniverseComplete
+    check valid.record.completeness.completenessDigest.len == 0
+    let validJson = extractionCarrierToJson(valid.record)
+    check validJson["status"].getStr("") == "constructed"
+    check extractionCarrierRecordProblem(validJson).len == 0
+
+    let noCaveat = constructCarrierRecord(funcDef, binding, "subjects/gate.nim",
+      "gate", "1", src, "constructed-model:grounding=subjects/gate.nim:1",
+      @[], @["not a source extraction claim"], replay, claim, "nim", "nim-constructed-v1")
+    check noCaveat.record.unsupportedCode == eucConstructedCaveatMissing
+
+    let noNonClaim = constructCarrierRecord(funcDef, binding, "subjects/gate.nim",
+      "gate", "1", src, "constructed-model:grounding=subjects/gate.nim:1",
+      @["constructed model caveat"], @[], replay, claim, "nim", "nim-constructed-v1")
+    check noNonClaim.record.unsupportedCode == eucConstructedCaveatMissing
+
+    let noBoundary = constructCarrierRecord(funcDef, binding, "subjects/gate.nim",
+      "gate", "1", src, "",
+      @["constructed model caveat"], @["not a source extraction claim"], replay,
+      claim, "nim", "nim-constructed-v1")
+    check noBoundary.record.unsupportedCode == eucConstructedBoundaryMissing
+
+    let badReplay = ReplayContract(templateId: "", importModule: "subjects/gate",
+      observationKind: "single-call-int", slots: @["<module>", "<lit>"])
+    let noReplay = constructCarrierRecord(funcDef, binding, "subjects/gate.nim",
+      "gate", "1", src, "constructed-model:grounding=subjects/gate.nim:1",
+      @["constructed model caveat"], @["not a source extraction claim"], badReplay,
+      claim, "nim", "nim-constructed-v1")
+    check noReplay.record.unsupportedCode == eucConstructedReplayMissing
+
+    let tamperedSeal = extractionCarrierToJson(valid.record)
+    tamperedSeal["refinement"]["sealDigest"] = %"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let sealProblem = extractionCarrierRecordProblem(tamperedSeal)
+    check sealProblem.len > 0
+    check sealProblem.contains("must not carry")
+
+    let tamperedStatus = extractionCarrierToJson(valid.record)
+    tamperedStatus["status"] = %"extracted"
+    check extractionCarrierRecordProblem(tamperedStatus).len > 0
+
+    let tamperedReplay = extractionCarrierToJson(valid.record)
+    tamperedReplay["replay"]["templateId"] = %""
+    check extractionCarrierRecordProblem(tamperedReplay).len > 0
+
+    let tamperedCaveat = extractionCarrierToJson(valid.record)
+    tamperedCaveat["modelCaveats"] = newJArray()
+    check extractionCarrierRecordProblem(tamperedCaveat).contains("modelCaveats")
+
+  test "extraction seal and record validation are tamper-evident":
+    let claim = sha256Hex("claim:tamper-v1")
+    let src = ExtractBranchSource
+    let binding = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5", src)
+    let outcome = extractNimCarrier("subjects/alpha/pick.nim", "pick", src,
+      claim, binding)
+    check outcome.record.status == xsExtracted
+    let base = extractionCarrierToJson(outcome.record)
+    check extractionCarrierRecordProblem(base).len == 0
+
+    var badSeal = extractionCarrierToJson(outcome.record)
+    var seal = badSeal["refinement"]["sealDigest"].getStr("")
+    seal[0] = if seal[0] == 'a': 'b' else: 'a'
+    badSeal["refinement"]["sealDigest"] = %seal
+    let sealProblem = extractionCarrierRecordProblem(badSeal)
+    check sealProblem.contains("sealDigest")
+
+    var badMap = extractionCarrierToJson(outcome.record)
+    badMap["sourceMap"]["blobSha256"] = %sha256Hex("other")
+    check extractionCarrierRecordProblem(badMap).len > 0
+
+    var badComp = extractionCarrierToJson(outcome.record)
+    badComp["completeness"]["translationLossFree"] = %false
+    check extractionCarrierRecordProblem(badComp).len > 0
+
+    var badBinding = extractionCarrierToJson(outcome.record)
+    badBinding["subjectBindingDigest"] = %sha256Hex("other-binding")
+    check extractionCarrierRecordProblem(badBinding).len > 0
+
+    var badStatus = extractionCarrierToJson(outcome.record)
+    badStatus["status"] = %"constructed"
+    check extractionCarrierRecordProblem(badStatus).len > 0
+
+  test "language-neutral record interface exercises a Rust adapter-shaped carrier":
+    let claim = sha256Hex("claim:rust-adapter-shape-v1")
+    let src = "pub fn checked_add(a: u32, b: u32) -> u32 { a + b }\n"
+    let binding = carrierBinding("src/lib.rs", "checked_add", "", src,
+      language = "rust", repository = "rust/adapter-subject",
+      commit = "1111111111111111111111111111111111111111")
+    let funcDef = constructedTestFuncDef("rust_checked_add")
+    let replay = ReplayContract(templateId: "single-call-int",
+      importModule: "axiom_rust_probe", observationKind: "single-call-int",
+      slots: @["<module>", "<lit>"])
+    let rustRecord = constructCarrierRecord(funcDef, binding, "src/lib.rs",
+      "checked_add", "", src, "constructed-model:grounding=src/lib.rs:1",
+      @["Rust adapter contract exercise; extraction owned by #1176"],
+      @["not a Rust extraction implementation"], replay, claim, "rust",
+      "rust-charon-llbc-v1")
+    check rustRecord.record.status == xsConstructed
+    check rustRecord.record.sourceMap.language == "rust"
+    check rustRecord.record.sourceMap.adapterId == "rust-charon-llbc-v1"
+    let rustJson = extractionCarrierToJson(rustRecord.record)
+    check extractionCarrierRecordProblem(rustJson).len == 0
+    check rustJson["schemaVersion"].getStr("") == ExtractionCarrierSchemaVersion
+    check rustJson["status"].getStr("") == "constructed"
+
+    # The Nim constructed record uses the exact same schema and rules; only the
+    # adapter identity, language and binding differ.
+    let nimSrc = "template gate(x: int): bool = x == 1\n"
+    let nimBinding = carrierBinding("subjects/gate.nim", "gate", "1", nimSrc)
+    let nimRecord = constructCarrierRecord(constructedTestFuncDef("nimGate"),
+      nimBinding, "subjects/gate.nim", "gate", "1", nimSrc,
+      "constructed-model:grounding=subjects/gate.nim:1",
+      @["constructed Nim carrier"], @["not a source extraction claim"],
+      constructedReplay(), claim, "nim", "nim-constructed-v1")
+    let nimJson = extractionCarrierToJson(nimRecord.record)
+    check extractionCarrierRecordProblem(nimJson).len == 0
+    var rustKeys: seq[string] = @[]
+    var nimKeys: seq[string] = @[]
+    for k, v in rustJson: rustKeys.add(k)
+    for k, v in nimJson: nimKeys.add(k)
+    rustKeys.sort()
+    nimKeys.sort()
+    check rustKeys == nimKeys
+
+  test "Zero-Footprint: extraction and constructed synthesis do not write the subject tree":
+    let root = getTempDir() / "ax_1173_zero_footprint"
+    if dirExists(root):
+      removeDir(root)
+    let subjectDir = root / "subjects" / "alpha"
+    createDir(subjectDir)
+    let moduleFile = subjectDir / "pick.nim"
+    writeFile(moduleFile, ExtractBranchSource)
+    try:
+      let before = carrierTreeDigest(root)
+      let src = readFile(moduleFile)
+      let binding = carrierBinding("subjects/alpha/pick.nim", "pick", "1-5", src)
+      let extracted = extractNimCarrier("subjects/alpha/pick.nim", "pick",
+        src, sha256Hex("claim:zero-footprint-v1"), binding)
+      check extracted.record.status == xsExtracted
+      let replay = constructedReplay()
+      let constructed = constructCarrierRecord(constructedTestFuncDef("zeroFootprint"),
+        binding, "subjects/alpha/pick.nim", "pick", "1-5", src,
+        "constructed-model:grounding=subjects/alpha/pick.nim:1-5",
+        @["constructed carrier"], @["not a source extraction claim"], replay,
+        sha256Hex("claim:zero-footprint-v1"), "nim", "nim-constructed-v1")
+      check constructed.record.status == xsConstructed
+      let after = carrierTreeDigest(root)
+      check after == before
+      check readFile(moduleFile) == ExtractBranchSource
+    finally:
+      if dirExists(root):
+        removeDir(root)
+
+suite "constructed carrier overlay envelope (#1173)":
+
+  test "TOML and BytesView remain constructed carriers with caveat and replay contract":
+    let regRes = loadExternalSubjectRegistry(repoRootConst() / "config" / "spec")
+    check regRes.isOk()
+    let reg = regRes.get
+    var sawToml = false
+    var sawBv = false
+    for entry in reg.entries:
+      if entry.specRelPath == "toml_d2_agent_spec.json":
+        sawToml = true
+        check entry.capability == capConstructedGate
+        check entry.constructed.isSome
+        check entry.constructed.get.symbols == @["d2StringGateReject", "d2CommentGateReject"]
+        check entry.replay.isSome
+        check entry.replay.get.templateId == "d2-gate-reject-v1"
+        check entry.raw{"semanticCaveats"}.kind == JArray
+        check entry.raw{"semanticCaveats"}.len >= 1
+        check entry.raw{"nonClaims"}.kind == JArray
+        check entry.raw{"nonClaims"}.len >= 1
+      elif entry.specRelPath == "nim_libp2p_bytesview_slice.json":
+        sawBv = true
+        check entry.capability == capArithmeticLaw
+        check entry.constructed.isSome
+        check entry.constructed.get.symbols == @["bvSliceLenActual", "bvSliceLenControl"]
+        check entry.replay.isSome
+        check entry.replay.get.templateId == "bv-slice-len-v1"
+        check entry.raw{"semanticCaveats"}.kind == JArray
+        check entry.raw{"semanticCaveats"}.len >= 1
+        check entry.raw{"nonClaims"}.kind == JArray
+        check entry.raw{"nonClaims"}.len >= 1
+    check sawToml
+    check sawBv
+
+  test "explicit constructed capability envelope rejects missing caveat or replay":
+    let docText = readFile(repoRootConst() / "config" / "spec" /
+      "toml_d2_agent_spec.json")
+    let baseDoc = parseJson(docText)
+    var noCaveat = baseDoc.copy()
+    noCaveat.delete("semanticCaveats")
+    let dirA = writeTempSpecDir("constructed_no_caveat",
+      @[(n: "toml_d2_agent_spec.json", c: $noCaveat)])
+    let resA = loadExternalSubjectRegistry(dirA)
+    check resA.isErr()
+    check resA.error.contains("semanticCaveats")
+
+    var noReplay = baseDoc.copy()
+    noReplay.delete("replay")
+    let dirB = writeTempSpecDir("constructed_no_replay",
+      @[(n: "toml_d2_agent_spec.json", c: $noReplay)])
+    let resB = loadExternalSubjectRegistry(dirB)
+    check resB.isErr()
+    check resB.error.contains("replay contract")
+
+    var noClaims = baseDoc.copy()
+    noClaims.delete("nonClaims")
+    let dirC = writeTempSpecDir("constructed_no_nonclaims",
+      @[(n: "toml_d2_agent_spec.json", c: $noClaims)])
+    let resC = loadExternalSubjectRegistry(dirC)
+    check resC.isErr()
+    check resC.error.contains("nonClaims")
+
