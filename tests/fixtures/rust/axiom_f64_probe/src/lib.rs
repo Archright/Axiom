@@ -57,3 +57,11 @@ pub fn is_subnormal_f(x: f64) -> bool {
 pub fn abs_f(x: f64) -> f64 {
     x.abs()
 }
+
+pub fn to_bits_f(x: f64) -> u64 {
+    x.to_bits()
+}
+
+pub fn from_bits_f(x: u64) -> f64 {
+    f64::from_bits(x)
+}

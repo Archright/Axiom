@@ -39,7 +39,10 @@
                 f64::is_sign_positive lowering), IsNormal (0x2D - one
                 operand; the v1.18 f64::is_normal lowering), IsSubnormal
                 (0x2E - one operand; the v1.18 f64::is_subnormal lowering),
-                F64Abs (0x2F - one operand; the v1.19 f64::abs lowering)
+                F64Abs (0x2F - one operand; the v1.19 f64::abs lowering),
+                ToBits (0x30 - one operand; the v1.20 f64::to_bits
+                lowering), FromBits (0x34 - one operand; the v1.20
+                f64::from_bits lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -142,6 +145,8 @@ inductive RRvalue where
   | isNormal (op : ROperand)
   | isSubnormal (op : ROperand)
   | f64Abs (op : ROperand)
+  | f64ToBits (op : ROperand)
+  | f64FromBits (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -440,6 +445,16 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
     | 0x2F =>
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.f64Abs op, off1)
+        | none => none
+    -- 0x30 F64ToBits (v1.20, issue #984): one operand (the f64 place)
+    | 0x30 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64ToBits op, off1)
+        | none => none
+    -- 0x34 F64FromBits (v1.20, issue #984): one operand (the u64 place)
+    | 0x34 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64FromBits op, off1)
         | none => none
     | _ => none
 
@@ -937,6 +952,18 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64AbsExpr oe, RType.f64T)
+  | .f64ToBits op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (oe, RType.int 64 false)
+  | .f64FromBits op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.int 64 false then none
+        else some (oe, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

@@ -661,6 +661,15 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   ##   F64Abs       -> rustF64AbsExpr(operand); result f64 (v1.19, issue
   ##                  #984: the measured f64::abs intrinsic call; operand
   ##                  MUST be an rtyFloat place; sign bit 63 cleared)
+  ##   F64ToBits    -> the operand expression itself; result u64 (v1.20,
+  ##                  issue #984: the measured f64::to_bits intrinsic call;
+  ##                  operand MUST be an rtyFloat place). The IR token of an
+  ##                  f64 IS its width-64 bit pattern, so the reinterpretation
+  ##                  has no IR image beyond the sort change.
+  ##   F64FromBits  -> the operand expression itself; result f64 (v1.20,
+  ##                  issue #984: the measured f64::from_bits intrinsic call;
+  ##                  operand MUST be a u64 place). Exact inverse of to_bits
+  ##                  on every one of the 2^64 tokens (no NaN canonicalization).
   ##   AddChecked   → irBinOp(boAdd, l, r); result = lhs type. The checked
   ##                  operation form is preserved by the canonical/wire tag;
   ##                  its overflow→Panic edge is the tool-layer failureMode
@@ -780,6 +789,22 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "abs on non-f64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, rustF64AbsExpr(o.expr), rustF64Type(), "")
+  of rrvF64ToBits:
+    let o = operandExpr(env, rv.toBitsOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyFloat:
+      return (false, nil, rustU64Type(),
+              "to_bits on non-f64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, o.expr, rustU64Type(), "")
+  of rrvF64FromBits:
+    let o = operandExpr(env, rv.fromBitsOperand)
+    if not o.ok: return o
+    if o.ty.kind != rtyInt or o.ty.widthBits != 64:
+      return (false, nil, rustF64Type(),
+              "from_bits on non-u64 operand " &
+              $o.ty.kind & " outside the closed grammar")
+    (true, o.expr, rustF64Type(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
