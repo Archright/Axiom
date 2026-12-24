@@ -1,20 +1,20 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.20)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.21)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
 the `f64`-returning identity subject (v1.14), `is_sign_positive` (v1.16),
 IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
-value `abs` (v1.19), and the bit-pattern reinterpretations `to_bits` /
-`from_bits` (v1.20) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-seventeen-function probe crate - nothing here is invented; `src/lib.rs` carries
+value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
+`from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
+twenty-five-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (17 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`) |
+| `src/lib.rs` | the subject source (25 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `c10f6a9bb267ebb312b9e18ab08006a4545958bcb9fd3bd308a59111fbd0998b`
+  `c8da9df3891bca54f699a53391884c0d002d1b3205b75506260843bed9c5b52f`
 - `axiom_f64_probe.llbc` sha256:
-  `63e33c6048ec7e89bfdaad68191372e96bbc07e3bfc7768478d90d7954b92651`
+  `2731461fa20433dad893f45da21fa9cabf576bb2ba0f5cbfeeb97f2913d684f7`
 
 ## Exact regeneration command
 
@@ -80,4 +80,8 @@ entry is the v1.14
 `is_nan(result) || result == x` (NaN inputs satisfy the disjunct because IEEE
 equality is not reflexive on NaN). The remaining measured function
 `is_finite_then_id` is the fail-closed negative control (a float-literal
-`Switch` still fails closed on `0.0`).
+`Switch` still fails closed on `0.0`). The v1.21 exact-literal subjects are `half_f` (0.5),
+`neg_one_half_f` (-1.5), `neg_zero_f` (-0.0), `lt_half_f` (x < 0.5),
+`eq_half_f` (x == 0.5), and `pick_half_f` (if x == 0.5 { 0.5 } else { 1.5 });
+`tenth_f` (0.1) and `big_f` (1e308) are the fail-closed negative controls
+whose decimal literals need rounding and are NOT exactly binary64.

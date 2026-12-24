@@ -2638,7 +2638,7 @@ suite "issue #984 - f64 bit-pattern token signatures":
       check verdict.nimDigest.len == 64
       check verdict.nimDigest == verdict.leanDigest
 
-  test "F32 and float constants fail closed with named reasons":
+  test "F32 and non-exact or malformed float constants fail closed with named reasons":
     let idBody = %*[
       {"kind": {"Assign": [{"kind": {"Local": 0}},
         {"Use": [{"Copy": {"kind": {"Local": 1}}}, "Yes"]}]}},
@@ -2655,21 +2655,57 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check f32R.reason.contains("float type 'F32'")
 
     let f64Ref = opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})
-    let floatConst = %*{"Const": {"Value": [151, [
-      {"Float": "1.5"}, opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})]]}}
-    let constBody = %*[
+    let f64TypeRef = opaqueTypeValue(140, %*{"Scalar": {"Float": "F64"}})
+    # v1.21: the measured float constant shape is {"Float": {"value": ...,
+    # "ty": "F64"}}; the legacy bare string form is malformed.
+    let bareStringConst = %*{"Const": {"Value": [151, [
+      {"Float": "1.5"}, f64TypeRef]]}}
+    let bareBody = %*[
       {"kind": {"Assign": [{"kind": {"Local": 0}},
-        {"Use": [floatConst, "Yes"]}]}},
+        {"Use": [bareStringConst, "Yes"]}]}},
       {"kind": "Return"}
     ]
-    var constDoc = parseJson(AddFixture)
-    constDoc["translated"]["fun_decls"] = %*[
-      opaqueFunDecl("f64_const", f64Ref, f64Ref, "x", constBody)
+    var bareDoc = parseJson(AddFixture)
+    bareDoc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f64_bare", f64Ref, f64Ref, "x", bareBody)
     ]
-    let constR = llbcFunctionToCanonical(constDoc, "synth::f64_const")
-    check not constR.ok
-    check constR.error == rceUnsupportedGrammar
-    check constR.reason.contains("outside the closed v1 set")
+    let bareR = llbcFunctionToCanonical(bareDoc, "synth::f64_bare")
+    check not bareR.ok
+    check bareR.error == rceMalformed
+
+    # A >= 19-significant-digit decimal whose value is not on the binary64
+    # grid (0.1) stays fail-closed: rounding is outside the closed grammar.
+    let inexactConst = %*{"Const": {"Value": [152, [
+      {"Float": {"value": "0.10000000000000001", "ty": "F64"}},
+      f64TypeRef]]}}
+    let inexactBody = %*[
+      {"kind": {"Assign": [{"kind": {"Local": 0}},
+        {"Use": [inexactConst, "Yes"]}]}},
+      {"kind": "Return"}
+    ]
+    var inexactDoc = parseJson(AddFixture)
+    inexactDoc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f64_inexact", f64Ref, f64Ref, "x", inexactBody)
+    ]
+    let inexactR = llbcFunctionToCanonical(inexactDoc, "synth::f64_inexact")
+    check not inexactR.ok
+    check inexactR.error == rceUnsupportedGrammar
+    check inexactR.reason.contains("not exactly representable as binary64")
+
+    # The measured exact shape ("1.5" = 0x3FF8000000000000) is admitted.
+    let exactConst = %*{"Const": {"Value": [153, [
+      {"Float": {"value": "1.5", "ty": "F64"}}, f64TypeRef]]}}
+    let exactBody = %*[
+      {"kind": {"Assign": [{"kind": {"Local": 0}},
+        {"Use": [exactConst, "Yes"]}]}},
+      {"kind": "Return"}
+    ]
+    var exactDoc = parseJson(AddFixture)
+    exactDoc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f64_exact", f64Ref, f64Ref, "x", exactBody)
+    ]
+    let exactR = llbcFunctionToCanonical(exactDoc, "synth::f64_exact")
+    check exactR.ok
 
 # --- issue #977: relational spec operators (!, !=, <=, >=, >) ----------------
 

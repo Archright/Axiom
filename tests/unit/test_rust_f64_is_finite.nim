@@ -2538,6 +2538,88 @@ suite "issue #984 v1.20 - canonical rrvF64ToBits / rrvF64FromBits + wire codec":
       check validateRustCanonical(c) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
+# Suite 4d3: the closed-template renderer for f64 literal-returning subjects (v1.21)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.21 - canonical f64 literal constants + wire codec":
+
+  test "the two-part literal form carries the f64 bit pattern":
+    # 0.5 = 0x3FE0000000000000 rides `value`; -0.0 = 0x8000000000000000 rides
+    # `valueU64` (the u64-domain half of the disjoint split).
+    let posHalf = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "half_f", returnPlace: "_0", failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvUse,
+            operand: RustOperand(kind: ropConstant,
+              value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(posHalf) == rceNone
+    let w = serializeCanonicalWire(posHalf)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    let op = dec.canonical.body[0].rvalue.operand
+    check op.kind == ropConstant
+    check op.ty.kind == rtyFloat
+    check cast[uint64](op.value) == 0x3FE0000000000000'u64
+    let negZero = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "neg_zero_f", returnPlace: "_0", failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvUse,
+            operand: RustOperand(kind: ropConstant,
+              valueU64: 0x8000000000000000'u64, ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(negZero) == rceNone
+    let w2 = serializeCanonicalWire(negZero)
+    check w2.ok
+    let dec2 = deserializeCanonicalWire(w2.bytes)
+    check dec2.ok
+    check dec2.canonical.body[0].rvalue.operand.valueU64 ==
+      0x8000000000000000'u64
+    check dec2.canonical.body[0].rvalue.operand.ty.kind == rtyFloat
+
+  test "an f64 constant carries its exact pattern into the IR token":
+    let bv = irTypeBitVec64()
+    let c = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "half_f", returnPlace: "_0", failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvUse,
+            operand: RustOperand(kind: ropConstant,
+              value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    let d = rustCanonicalToIr(c)
+    check d.ok
+    check d.body.kind == irLit
+    check cast[uint64](d.body.litVal) == 0x3FE0000000000000'u64
+    check d.body.typ.kind == irtBitVec64
+
+  test "an f64 constant with the wrong interned type is refused":
+    let bad = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "bad", returnPlace: "_0", failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustU64Type())],
+      retType: rustU64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvUse,
+            operand: RustOperand(kind: ropConstant, value: 0,
+              ty: rustAdtType("core::option::Option")))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 4: the closed-template renderer for an is_finite subject
 # ---------------------------------------------------------------------------
 
@@ -3069,6 +3151,88 @@ suite "issue #984 v1.9 - regression: spec lowering renders u64-domain literals":
 
 # ---------------------------------------------------------------------------
 # Suite 5: the committed measured fixture (producer end-to-end)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.21 - measured exact f64 literals (fixture end-to-end)":
+
+    let f = parseLlbcFile(FixturePath)
+    check f.ok
+
+    test "half_f: the exact literal 0.5 lowers to the token 0x3FE0000000000000":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::half_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check cast[uint64](d.body.litVal) == 0x3FE0000000000000'u64
+        check d.body.typ.kind == irtBitVec64
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "neg_one_half_f: -1.5 lowers to 0xBFF8000000000000 and -0.0 to 0x800...":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_one_half_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        # 0xBFF8000000000000 >= 2^63 rides the u64-domain half of the
+        # two-part literal form (never reinterpreted into signed litVal).
+        check d.body.litU64 == 0xBFF8000000000000'u64
+      let z = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_zero_f")
+      check z.ok
+      if z.ok:
+        let d = rustCanonicalToIr(z.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check d.body.litU64 == 0x8000000000000000'u64
+
+    test "lt_half_f / eq_half_f: an exact literal ordering operand is admitted":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::lt_half_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+      let e = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_half_f")
+      check e.ok
+      if e.ok:
+        let d = rustCanonicalToIr(e.canonical)
+        check d.ok
+
+    test "pick_half_f: both collapsed arms carry exact literals":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::pick_half_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+
+    test "tenth_f / big_f: non-exact decimal literals stay fail-closed":
+      let t = llbcFunctionToCanonical(f.root, "axiom_f64_probe::tenth_f")
+      check not t.ok
+      check t.error == rceUnsupportedGrammar
+      check t.reason.contains("not exactly representable as binary64")
+      let b = llbcFunctionToCanonical(f.root, "axiom_f64_probe::big_f")
+      check not b.ok
+      check b.error == rceUnsupportedGrammar
+      check b.reason.contains("not exactly representable as binary64")
+
+    test "is_finite_then_id: the exact literal 0.0 now decodes, then fails closed":
+      # v1.21 admits the exact 0.0 literal, so the float-literal Switch no
+      # longer fails at the constant: it fails closed at the statement kind
+      # 'Call' inside the boolean Switch collapse (the Call is admitted on
+      # the straight-line path only) - still fail-closed, different reason.
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5b: the committed measured fixture (producer end-to-end)
 # ---------------------------------------------------------------------------
 
 if fixturePresent:
@@ -3770,15 +3934,16 @@ if fixturePresent:
         "statement kind 'Call' outside the closed v1 grammar " &
         "(never silently dropped)"
 
-    test "is_finite_then_id: the admitted Call does not rescue a float-literal Switch":
-      # The measured `if x.is_finite() { x } else { 0.0 }` body: the Call is
-      # admitted, then the Switch collapse rejects the float constant 0.0
-      # (float literals remain outside the closed grammar) - the honest
-      # fail-closed boundary of this slice.
+    test "is_finite_then_id: the admitted Call does not rescue a Switch body":
+      # The measured `if x.is_finite() { x } else { 0.0 }` body: v1.21 admits
+      # the exact 0.0 literal, so the rejection moved to the statement kind
+      # 'Call' inside the collapse path (Call admission is straight-line
+      # only) - still fail-closed, now with the historical Call reason.
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::is_finite_then_id")
       check not r.ok
       check r.error == rceUnsupportedGrammar
+      check r.reason.contains("statement kind 'Call'")
 
     test "is_finite_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
       if not (lakePresent and leanProjectBuilt):
@@ -4439,3 +4604,106 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
         timeoutMs = 180_000)
       check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6k: v1.21 - real Lean kernel check of the rendered exact-literal artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.21 - real Lean kernel check of the rendered exact-literal artifacts":
+
+    test "the rendered half_f obligation 'is_sign_positive(result)' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::half_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_sign_positive(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: half_f with 'is_sign_negative(result)' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::half_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_sign_negative(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered neg_one_half_f obligation 'is_sign_negative(result)' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::neg_one_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_sign_negative(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "the rendered neg_zero_f obligation 'is_sign_negative(result)' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_zero_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_sign_negative(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: neg_zero_f with 'is_sign_positive(result)' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_zero_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_sign_positive(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered pick_half_f obligation 'is_finite(result)' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::pick_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_finite(result)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "lt_half_f / eq_half_f enter the INV-4 differential against Lean":
+      let f = parseLlbcFile(FixturePath)
+      for name in ["lt_half_f", "eq_half_f"]:
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & name)
+        check r.ok
+        let verdict = runRustExtractionAgreement(r.canonical,
+          projectRoot = RepoRoot)
+        check verdict.verdict == eaAgree
+        check verdict.nimDigest.len == 64
+        check verdict.nimDigest == verdict.leanDigest

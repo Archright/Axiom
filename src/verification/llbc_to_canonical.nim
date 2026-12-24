@@ -797,6 +797,172 @@ func constKindAndTyRef(payload: JsonNode; interns: LlbcInternTables):
     return (okErr(), v.elems[1].elems[0], v.elems[1].elems[1])
   (malformed("constant operand shape " & shapeName(payload)), nil, nil)
 
+type
+  F64DecimalParts = object
+    ## A decimal floating literal in exact integer form:
+    ## value = (neg ? -1 : 1) * significand * 10^exp10. Parsed from the
+    ## measured charon decimal strings ("0.5", "-1.5", "4.9406564584124654E-324",
+    ## "1.0E+308", "-0", "0.10000000000000001", ...).
+    neg: bool
+    significand: uint64
+    exp10: int64
+
+const F64ExactRejectReason =
+  "float literal not exactly representable as binary64 " &
+  "(rounding is outside the closed v1.21 grammar)"
+
+func parseDecimalF64Parts(s: string):
+    tuple[e: Err, parts: F64DecimalParts] =
+  ## Parse a decimal floating literal into sign + integer significand + base-10
+  ## exponent. Grammar (closed): [+-]? digits [ "." digits ]? [ (e|E) [+-]? digits ]?.
+  ## Leading zeros are stripped; trailing zeros fold into exp10 (value-preserving).
+  ## After that normalization the significand must fit in 19 significant digits
+  ## (a longer one is rejected: it cannot be exactly representable as binary64).
+  var i = 0
+  var p = F64DecimalParts()
+  if i < s.len and (s[i] == '+' or s[i] == '-'):
+    p.neg = s[i] == '-'
+    inc i
+  var digits: seq[char] = @[]
+  var sawDigit = false
+  while i < s.len and s[i] in {'0'..'9'}:
+    sawDigit = true
+    digits.add(s[i]); inc i
+  if i < s.len and s[i] == '.':
+    inc i
+    while i < s.len and s[i] in {'0'..'9'}:
+      sawDigit = true
+      digits.add(s[i]); dec p.exp10; inc i
+  if not sawDigit:
+    return (malformed("float literal '" & s & "' has no digits"), p)
+  if i < s.len and (s[i] == 'e' or s[i] == 'E'):
+    inc i
+    var expSign = 1'i64
+    if i < s.len and (s[i] == '+' or s[i] == '-'):
+      if s[i] == '-': expSign = -1
+      inc i
+    var expAcc = 0'i64
+    var expDigit = false
+    while i < s.len and s[i] in {'0'..'9'}:
+      expDigit = true
+      if expAcc > 10000:
+        return (malformed("float literal '" & s & "' exponent out of range"), p)
+      expAcc = expAcc * 10 + int64(s[i].ord - '0'.ord)
+      inc i
+    if not expDigit:
+      return (malformed("float literal '" & s & "' exponent has no digits"), p)
+    p.exp10 += expSign * expAcc
+  if i != s.len:
+    return (malformed("float literal '" & s & "' has trailing characters"), p)
+  var st = 0
+  while st < digits.len and digits[st] == '0': inc st
+  digits = digits[st .. ^1]
+  while digits.len > 0 and digits[^1] == '0':
+    digits.setLen(digits.len - 1)
+    inc p.exp10
+  if digits.len > 19:
+    return (unsupported(F64ExactRejectReason &
+      ": significand exceeds 19 significant digits"), p)
+  var acc = 0'u64
+  for ch in digits:
+    acc = acc * 10 + uint64(ch.ord - '0'.ord)
+  p.significand = acc
+  (okErr(), p)
+
+func exactBinary64Bits(p: F64DecimalParts):
+    tuple[e: Err, bits: uint64] =
+  ## EXACT IEEE-754 binary64 encoding of a decimal literal (no rounding is
+  ## ever performed). Let the value be N * 2^E with N odd: strip the powers of
+  ## two from the significand, then absorb the 10^exp10 factor - for a
+  ## non-negative exponent multiply N by 5^exp10; for a negative exponent the
+  ## 5^(-exp10) denominator must divide N (a binary64 value has no factor 5 in
+  ## its denominator). The result is accepted only when it lands exactly on
+  ## the binary64 grid: a normal with N fitting 53 bits and a biased exponent
+  ## in [1, 2046], or a subnormal whose scaled integer fits the 52-bit
+  ## fraction. Everything else returns the named unsupported reason.
+  const
+    signBit = 0x8000000000000000'u64
+    fracUnit = 1'u64 shl 52
+  if p.significand == 0'u64:
+    return (okErr(), if p.neg: signBit else: 0'u64)
+  var n = p.significand
+  var e2 = p.exp10
+  while (n and 1'u64) == 0'u64:
+    n = n shr 1
+    inc e2
+  if p.exp10 >= 0:
+    if p.exp10 > 27:
+      return (unsupported(F64ExactRejectReason), 0'u64)
+    for _ in 0 ..< int(p.exp10):
+      if n > high(uint64) div 5'u64:
+        return (unsupported(F64ExactRejectReason), 0'u64)
+      n = n * 5'u64
+  else:
+    let k = -p.exp10
+    if k > 27:
+      return (unsupported(F64ExactRejectReason), 0'u64)
+    for _ in 0 ..< int(k):
+      if n mod 5'u64 != 0'u64:
+        return (unsupported(F64ExactRejectReason), 0'u64)
+      n = n div 5'u64
+  var b = 0
+  var t = n
+  while t != 0'u64:
+    inc b
+    t = t shr 1
+  let topBit = int64(b - 1) + e2
+  if topBit > 1023:
+    return (unsupported(F64ExactRejectReason), 0'u64)
+  if topBit >= -1022:
+    if b > 53:
+      return (unsupported(F64ExactRejectReason), 0'u64)
+    let mant = n shl (53 - b)
+    let biased = uint64(topBit + 1023)
+    let bits = (if p.neg: signBit else: 0'u64) or (biased shl 52) or
+      (mant and 0x000FFFFFFFFFFFFF'u64)
+    return (okErr(), bits)
+  let sh = e2 + 1074
+  if sh < 0:
+    return (unsupported(F64ExactRejectReason), 0'u64)
+  if sh > 0:
+    if sh >= 64 or n > (high(uint64) shr sh):
+      return (unsupported(F64ExactRejectReason), 0'u64)
+    n = n shl sh
+  if n >= fracUnit:
+    return (unsupported(F64ExactRejectReason), 0'u64)
+  (okErr(), (if p.neg: signBit else: 0'u64) or n)
+
+func decodeFloatConst(floatNode: JsonNode; ty: RustType; bad: RustOperand):
+    tuple[e: Err, op: RustOperand] =
+  ## v1.21 (issue #984): the measured LLBC float constant kind
+  ## {"Float": {"value": "<decimal>", "ty": "F64"}}. The decimal literal is
+  ## converted EXACTLY to its width-64 IEEE-754 binary64 bit pattern (no
+  ## rounding: a literal that would need rounding is rejected fail-closed).
+  ## The bit pattern then rides the two-part literal form (`value`/`valueU64`).
+  if floatNode.isNil or floatNode.kind != JObject:
+    return (malformed("float constant shape " & shapeName(floatNode)), bad)
+  let valueNode = jField(floatNode, "value")
+  let tyNode = jField(floatNode, "ty")
+  if valueNode.isNil or valueNode.kind != JString or tyNode.isNil or
+      tyNode.kind != JString:
+    return (malformed("float constant shape " & shapeName(valueNode)), bad)
+  if tyNode.str != "F64":
+    return (unsupported("float constant type '" & tyNode.str &
+      "' outside the closed v1 set (F64 only)"), bad)
+  if ty.kind != rtyFloat or ty.widthBits != 64:
+    return (malformed("float constant F64 but its interned type is not the " &
+      "f64 bit-pattern token"), bad)
+  let parsed = parseDecimalF64Parts(valueNode.str)
+  if parsed.e.err != rceNone:
+    return (parsed.e, bad)
+  let exact = exactBinary64Bits(parsed.parts)
+  if exact.e.err != rceNone:
+    return (exact.e, bad)
+  let bits = exact.bits
+  if bits >= u64DomainLow:
+    return (okErr(), RustOperand(kind: ropConstant, valueU64: bits, ty: ty))
+  (okErr(), RustOperand(kind: ropConstant, value: cast[int64](bits), ty: ty))
+
 func decodeIntegerConst(integer: JsonNode; ty: RustType; bad: RustOperand):
     tuple[e: Err, op: RustOperand] =
   if integer.isNil or integer.kind != JObject or integer.fields.len != 1:
@@ -858,8 +1024,11 @@ func decodeConstOperand(payload: JsonNode; interns: LlbcInternTables):
       return (malformed("bool constant with non-bool interned type"), bad)
     let value: int64 = if b.bval: 1 else: 0
     return (okErr(), RustOperand(kind: ropConstant, value: value, ty: ty))
+  let fl = jField(kindExpr, "Float")
+  if not fl.isNil:
+    return decodeFloatConst(fl, ty, bad)
   (unsupported("constant kind " & shapeName(kindExpr) &
-    " outside the closed v1 set (integer/bool literals only)"), bad)
+    " outside the closed v1 set (integer/bool/float literals only)"), bad)
 
 func matchMoveProjField(op: JsonNode; tupleLocal, fieldIdx: int): bool =
   ## Structural matcher for the collapse pattern's operands:
@@ -1667,14 +1836,20 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
       let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
       if oe.err != rceNone: return oe
       let argKey = soleKey(argNode)
-      if argKey != "Copy" and argKey != "Move":
+      if argKey == "Copy" or argKey == "Move":
+        let argTyRef = jField(jField(argNode, argKey), "ty")
+        if argTyRef.isNil or argTyRef.kind != JObject:
+          return malformed("BinaryOp operand without a type annotation")
+        let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+        if ate.err != rceNone or argTy.kind != rtyFloat:
+          return unsupported(notOrdering & "operand type is not f64")
+      elif argKey == "Const":
+        # v1.21 (issue #984): an exact f64 literal (admitted by
+        # decodeConstOperand) is an ordering operand too.
+        if argOp.ty.kind != rtyFloat:
+          return unsupported(notOrdering & "operand type is not f64")
+      else:
         return unsupported(notOrdering & "operand kind is not a typed place")
-      let argTyRef = jField(jField(argNode, argKey), "ty")
-      if argTyRef.isNil or argTyRef.kind != JObject:
-        return malformed("BinaryOp operand without a type annotation")
-      let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
-      if ate.err != rceNone or argTy.kind != rtyFloat:
-        return unsupported(notOrdering & "operand type is not f64")
       ops[i] = argOp
     let destTyRef = jField(destNode, "ty")
     if destTyRef.isNil or destTyRef.kind != JObject:
@@ -2274,6 +2449,9 @@ func isBoolConstExpr(e: RustExpr; v: bool): bool =
   if e == nil or e.kind != rexOperand: return false
   let op = e.operand
   if op.kind != ropConstant: return false
+  # v1.21 (issue #984): an f64 constant carries its bit pattern in the same
+  # two-part literal form, so +0.0 would otherwise look like bool false.
+  if op.ty.kind != rtyBool: return false
   if op.valueU64 != 0'u64: return false
   op.value == (if v: 1'i64 else: 0'i64)
 

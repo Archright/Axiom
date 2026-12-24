@@ -536,9 +536,12 @@ func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExp
     ## u64-domain carrier [2^63, 2^64−1] rides litU64, the signed carrier
     ## [−2^63, 2^63−1] rides litVal — the Lean extractor decodes the identical
     ## split, so byte agreement requires the same IR image here. v1.7 opaque
-    ## handle kinds and the v1.8 f64 bit-pattern token never carry a constant
-    ## value (fail-closed, both legs).
-    if not isScalarRustType(op.ty):
+    ## handle kinds never carry a constant value (fail-closed, both legs).
+    ## v1.21 (issue #984): the f64 bit-pattern token DOES carry a constant -
+    ## its EXACT binary64 bit pattern in the same two-part literal form; the
+    ## IR image is the token value itself (the IR representation of f64 IS the
+    ## width-64 bit pattern).
+    if not isScalarRustType(op.ty) and op.ty.kind != rtyFloat:
       return (false, nil, op.ty, "constant operand with non-scalar type " &
               $op.ty.kind & " is outside the closed grammar")
     (true, if op.valueU64 != 0'u64: irLitU64(op.valueU64)
