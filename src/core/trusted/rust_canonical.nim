@@ -76,6 +76,14 @@ axiomLayer "domain"
 ##                                                 f64::is_sign_positive
 ##                                                 intrinsic call; one f64
 ##                                                 operand, bool result)
+##   Call (v1.18)     RustRvalueKind.rrvIsNormal    (the measured
+##                                                 f64::is_normal intrinsic
+##                                                 call; one f64 operand,
+##                                                 bool result)
+##   Call (v1.18)     RustRvalueKind.rrvIsSubnormal (the measured
+##                                                 f64::is_subnormal intrinsic
+##                                                 call; one f64 operand,
+##                                                 bool result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -224,6 +232,18 @@ type
                      ## token is below 0x8000000000000000
                      ## (rustF64IsSignPositivePredicate,
                      ## rust_extraction_agreement)
+    rrvIsNormal      ## v1.18 (issue #984) IEEE-754 binary64 normal-number
+                     ## predicate: the measured `f64::is_normal(x)` intrinsic
+                     ## call. `normalOperand` is an rtyFloat place; result
+                     ## bool. Semantics: exponent bits 52..62 neither all
+                     ## zeros nor all ones (rustF64IsNormalPredicate):
+                     ## excludes zero, subnormals, infinity and NaN.
+    rrvIsSubnormal   ## v1.18 (issue #984) IEEE-754 binary64 subnormal-number
+                     ## predicate: the measured `f64::is_subnormal(x)`
+                     ## intrinsic call. `subnormalOperand` is an rtyFloat
+                     ## place; result bool. Semantics: exponent bits all zero
+                     ## and fraction non-zero (rustF64IsSubnormalPredicate):
+                     ## excludes zero, normals, infinity and NaN.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -265,6 +285,10 @@ type
       signNegativeOperand*: RustOperand
     of rrvIsSignPositive:
       signPositiveOperand*: RustOperand
+    of rrvIsNormal:
+      normalOperand*: RustOperand
+    of rrvIsSubnormal:
+      subnormalOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -441,8 +465,11 @@ func rustF64Type*(): RustType {.inline.} =
   ## ordering IEEE-754 semantics in the body as well: the measured body
   ## BinaryOp Lt/Le/Gt/Ge on two f64 operands with a bool destination
   ## lowers to rustF64LtPredicate / rustF64LePredicate (the same exact
-  ## predicates as the v1.15 spec ordering). Every other float predicate
-  ## and operation stays fail-closed.
+  ## predicates as the v1.15 spec ordering). v1.18 adds the exponent-class
+  ## predicates `is_normal` and `is_subnormal` (rtyBool result), each
+  ## admitted in the closed spec grammar and as an rvalue lowered from its
+  ## measured f64 intrinsic call. Every other float predicate and operation
+  ## stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
@@ -527,6 +554,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the kind of the place is enforced by both IR derivations).
     if rv.signPositiveOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.signPositiveOperand)
+  of rrvIsNormal:
+    ## v1.18: the operand is an f64 place only; constants are rejected here.
+    if rv.normalOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.normalOperand)
+  of rrvIsSubnormal:
+    ## v1.18: the operand is an f64 place only; constants are rejected here.
+    if rv.subnormalOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.subnormalOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

@@ -271,11 +271,13 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   ## negative literals, no user function calls. The predicate calls are the
   ## v1.9 `is_finite(<f64 term>)`, the v1.10 `is_nan(<f64 term>)`, the v1.11
   ## `is_infinite(<f64 term>)`, the v1.13 `is_sign_negative(<f64 term>)`, and
-  ## the v1.16 `is_sign_positive(<f64 term>)` (issue #984), lowered to the
-  ## exact IEEE-754 bit-pattern tests rustF64IsFinitePredicate /
-  ## rustF64IsNanPredicate / rustF64IsInfinitePredicate /
-  ## rustF64IsSignNegativePredicate / rustF64IsSignPositivePredicate.
-  ## Anything else is an explicit not-ok.
+  ## the v1.16 `is_sign_positive(<f64 term>)` (issue #984), and the v1.18
+  ## `is_normal(<f64 term>)` / `is_subnormal(<f64 term>)` (issue #984),
+  ## lowered to the exact IEEE-754 bit-pattern tests
+  ## rustF64IsFinitePredicate / rustF64IsNanPredicate /
+  ## rustF64IsInfinitePredicate / rustF64IsSignNegativePredicate /
+  ## rustF64IsSignPositivePredicate / rustF64IsNormalPredicate /
+  ## rustF64IsSubnormalPredicate. Anything else is an explicit not-ok.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
@@ -310,7 +312,8 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     while pos < s.len and isSpecIdentChar(s[pos]): inc pos
     let name = s[start ..< pos]
     if name == "is_finite" or name == "is_nan" or name == "is_infinite" or
-        name == "is_sign_negative" or name == "is_sign_positive":
+        name == "is_sign_negative" or name == "is_sign_positive" or
+        name == "is_normal" or name == "is_subnormal":
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
@@ -332,13 +335,17 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                      rustF64IsSignNegativePredicate(arg.expr)
                    elif name == "is_sign_positive":
                      rustF64IsSignPositivePredicate(arg.expr)
+                   elif name == "is_normal":
+                     rustF64IsNormalPredicate(arg.expr)
+                   elif name == "is_subnormal":
+                     rustF64IsSubnormalPredicate(arg.expr)
                    else: rustF64IsFinitePredicate(arg.expr)
         return SpecParseResult(ok: true, expr: pred,
           sort: rustBoolType(), isProp: true, reason: "")
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
-    "(identifiers, non-negative integer literals, is_finite(...), is_nan(...), is_infinite(...), is_sign_negative(...), is_sign_positive(...), '+', " &
+    "(identifiers, non-negative integer literals, is_finite(...), is_nan(...), is_infinite(...), is_sign_negative(...), is_sign_positive(...), is_normal(...), is_subnormal(...), '+', " &
     "'==', '!=', '<', '<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
@@ -516,7 +523,9 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## is_infinite(<f64 term>) -> rustF64IsInfinitePredicate (v1.11, issue #984);
   ## is_sign_negative(<f64 term>) -> rustF64IsSignNegativePredicate (v1.13,
   ## issue #984); is_sign_positive(<f64 term>) ->
-  ## rustF64IsSignPositivePredicate (v1.16, issue #984); f64 ordering
+  ## rustF64IsSignPositivePredicate (v1.16, issue #984); is_normal(<f64
+  ## term>) -> rustF64IsNormalPredicate and is_subnormal(<f64 term>) ->
+  ## rustF64IsSubnormalPredicate (v1.18, issue #984); f64 ordering
   ## `<`/`<=`/`>`/`>=` between two f64 terms lowers to rustF64LtPredicate /
   ## rustF64LePredicate (v1.15, issue #984). Bool typing is
   ## explicit (sort + isProp) so `result == (ch == 34 || …)` lowers to

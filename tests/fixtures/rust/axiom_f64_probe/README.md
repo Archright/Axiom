@@ -1,17 +1,18 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.17)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.18)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
 the `f64`-returning identity subject (v1.14), `is_sign_positive` (v1.16),
-and IEEE-754 f64 body ordering (v1.17) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-twelve-function probe crate - nothing here is invented; `src/lib.rs` carries
+IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
+`is_normal`/`is_subnormal` (v1.18) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
+fourteen-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (12 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`) |
+| `src/lib.rs` | the subject source (14 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
@@ -37,9 +38,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `4d0eac2605cdc6a425410bd29619263e69eeb2493e565ee7dcbdeb4abb7cad8f`
+  `b95ccee4600c357c1247b115823d23c0d596c479ed0d669b1bdfffc739cffd2c`
 - `axiom_f64_probe.llbc` sha256:
-  `6b0bd1c99f891f28c4c42b89d061637d629b8f84bcb741a33d3f9aa74246ab4c`
+  `4167c74fdc3ef26c64fe4de9a4a58a4a2a8265f49f426dab9fb1d07800d68f17`
 
 ## Exact regeneration command
 

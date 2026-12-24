@@ -34,7 +34,10 @@ axiomLayer "infrastructure"
 ##               operand, the v1.13 f64::is_sign_negative lowering; additive
 ##               tag, older readers fail closed on it), IsSignPositive (0x2C -
 ##               one operand, the v1.16 f64::is_sign_positive lowering;
-##               additive tag, older readers fail closed on it)
+##               additive tag, older readers fail closed on it), IsNormal
+##               (0x2D) and IsSubnormal (0x2E) - one operand each, the v1.18
+##               f64::is_normal / is_subnormal lowerings; additive tags,
+##               older readers fail closed on them
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -97,6 +100,10 @@ axiomLayer "infrastructure"
 ##   isSignPositive := 0x2C + operand (v1.16, issue #984 - the measured
 ##               f64::is_sign_positive intrinsic call; additive, older
 ##               readers fail closed on the unknown tag)
+##   isNormal   := 0x2D + operand (v1.18, issue #984 - the measured
+##               f64::is_normal intrinsic call; additive)
+##   isSubnormal := 0x2E + operand (v1.18, issue #984 - the measured
+##               f64::is_subnormal intrinsic call; additive)
 
 import core/trusted/rust_canonical
 
@@ -171,6 +178,18 @@ const
   rwIsSignPositive* = 0x2C'u8
   ## v1.16 (issue #984): the measured `f64::is_sign_positive` intrinsic call
   ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsSignNegative).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwIsNormal* = 0x2D'u8
+  ## v1.18 (issue #984): the measured `f64::is_normal` intrinsic call lowered
+  ## to ONE operand (payload = operand, same shape as rwUse/rwIsSignPositive).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwIsSubnormal* = 0x2E'u8
+  ## v1.18 (issue #984): the measured `f64::is_subnormal` intrinsic call
+  ## lowered to ONE operand (payload = operand, same shape as rwUse/rwIsNormal).
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
@@ -416,6 +435,12 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvIsSignPositive:
     writeTagAligned(buf, rwIsSignPositive)
     serializeOperandWire(buf, rv.signPositiveOperand)
+  of rrvIsNormal:
+    writeTagAligned(buf, rwIsNormal)
+    serializeOperandWire(buf, rv.normalOperand)
+  of rrvIsSubnormal:
+    writeTagAligned(buf, rwIsSubnormal)
+    serializeOperandWire(buf, rv.subnormalOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -744,6 +769,18 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
       return false
     outRv = RustRvalue(kind: rrvIsSignPositive,
       signPositiveOperand: operand)
+    true
+  of uint64(rwIsNormal):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsNormal, normalOperand: operand)
+    true
+  of uint64(rwIsSubnormal):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvIsSubnormal, subnormalOperand: operand)
     true
   else:
     err = rweUnsupportedKind
