@@ -164,6 +164,9 @@ type
     apProject = "--project"
     apPlan = "--plan"
     apProposals = "--proposals"
+    apSubject = "--subject"
+    apSpec = "--spec"
+    apWitness = "--witness"
     apFresh = "--fresh"
     apRunId = "--run-id"
     apRunAttempt = "--run-attempt"
@@ -184,6 +187,9 @@ type
     backend*: string = ""             ## --backend <charon|kani> — explicit Rust backend; empty = default Charon lane
     features*: string = ""            ## --features <csv> — cargo features for the explicit Kani backend only
     proposals*: string = ""           ## --proposals <path> — BYO-Agent propositions intake JSON (fail-closed: schema/reason exit 3)
+    subject*: string = ""             ## --subject <owner/repo>@<commit> - pinned subject claim cross-checked against the formal artifact and workflow subject authority
+    spec*: string = ""                ## --spec <path> - formal claim artifact (proposals v2 document); requires --subject and is an alternative to --proposals
+    witness*: bool = false            ## --witness - require the witness-bearing result: claim replayWitness record, or the evidence capsule for lane-form propositions
     capsuleOut*: string = ""          ## --capsule-out <dir> - opt-in portable evidence capsule emission (fresh replay pair + claim-v1 cert)
     fresh*: bool = false               ## --fresh — no prior verification result may satisfy a unit: vault verified-set hydration, vault spec priming, certificate hydration and the summary cache are all bypassed; every frontier candidate is executed in this invocation
     runId*: string = ""

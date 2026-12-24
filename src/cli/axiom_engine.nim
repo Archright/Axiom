@@ -5372,17 +5372,37 @@ proc persistExternalReplayClaimDisplay*(stateRoot, sourceRoot: string):
   ok(true)
 
 proc ingestCliPropositions(
-    proposals: string; target: var string
+    flags: AxProveFlags; target: var string
 ): tuple[ok: bool, err: CliError, intake: PropositionIntake]
     {.raises: [Exception, IOEffect], axiomEffect: IOEffect,
       tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
-  ## Validate proposition intake, log its summary, and project its target.
+  ## Validate proposition intake, apply --subject/--witness gates, log its
+  ## summary, and project its target.
   var intake = PropositionIntake()
+  let proposals = flags.proposals
+  let subjectArg = flags.subject.strip()
+  if subjectArg.len > 0:
+    let pinProblem = subjectPinProblem(subjectArg)
+    if pinProblem.len > 0:
+      return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: pinProblem), intake)
   if proposals.len > 0:
     let intakeRes = ingestPropositionsFile(proposals)
     if intakeRes.isErr():
       return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: intakeRes.error), intake)
     intake = intakeRes.get()
+    if subjectArg.len > 0:
+      let pinRepo = subjectPinRepository(subjectArg)
+      let pinCommit = subjectPinCommit(subjectArg)
+      if pinRepo != intake.subjectRepository or
+          pinCommit != intake.subjectCommit.toLowerAscii():
+        return (false, CliError(kind: CliOutcome.INVALID_INPUT,
+          msg: "SUBJECT_MISMATCH: --subject \"" & subjectArg &
+            "\" != propositions subject \"" & intake.subjectRepository & "@" &
+            intake.subjectCommit & "\""), intake)
+    let witnessProblem = witnessRequirementProblem(flags.witness,
+      flags.capsuleOut, intake.claimOutputs, intake.overlaySpecRelPaths.len)
+    if witnessProblem.len > 0:
+      return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: witnessProblem), intake)
     var incapableLines: seq[string] = @[]
     for seed in intake.incapableSeeds:
       incapableLines.add(seed.id & "=" & $seed.reason)
@@ -5391,6 +5411,16 @@ proc ingestCliPropositions(
       "@" & intake.subjectCommit & " specs=" & intake.overlaySpecRelPaths.join(",") &
       " propositions=" & $intake.propositions.len &
       " incapable=[" & incapableLines.join(",") & "]")
+    if flags.witness and intake.claimOutputs.len > 0:
+      for co in intake.claimOutputs:
+        let rw = co{"replayWitness"}
+        var witnessLine = "no-counterexample-witness"
+        if not rw.isNil and rw.kind == JObject:
+          witnessLine = "modelDigest=" & rw{"modelDigest"}.getStr("") &
+            " replay=" & rw{"unsupportedReason"}.getStr("")
+        logInfo("axiom_engine", "PROPOSITION_WITNESS: id=" & co{"id"}.getStr("") &
+          " outcome=" & co{"claimOutcome"}.getStr("") &
+          " claimId=" & co{"claimId"}.getStr("") & " " & witnessLine)
     if target.len == 0:
       target = intake.target
     elif target != intake.target:
@@ -5579,6 +5609,17 @@ proc runAxiomEngineCli*(
   if flagsRes.isErr():
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: flagsRes.error))
   var flags = flagsRes.get()
+  if flags.spec.len > 0:
+    if flags.proposals.len > 0:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "[AXIOM] pass either --proposals or --spec, not both"))
+    if flags.subject.strip().len == 0:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT,
+        msg: "[AXIOM] --spec requires --subject <owner/repo>@<commit>"))
+    flags.proposals = flags.spec
+  if flags.subject.strip().len > 0 and flags.proposals.len == 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT,
+      msg: "[AXIOM] --subject requires --spec or --proposals"))
   var capture: AttemptCapture
   var receiptRoot: string
   let runIdCount = args.count("--run-id")
@@ -5618,7 +5659,7 @@ proc runAxiomEngineCli*(
   # document-level rejection is INVALID_INPUT (exit 3); per-proposition
   # INCAPABLE facts ride the intake result into the report's
   # display.propositions[] rollup and the run completes in-contract.
-  let propositionResult = ingestCliPropositions(flags.proposals, flags.target)
+  let propositionResult = ingestCliPropositions(flags, flags.target)
   if not propositionResult.ok:
     return err(propositionResult.err)
   var propositionIntake = propositionResult.intake
