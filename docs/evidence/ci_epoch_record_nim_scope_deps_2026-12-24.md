@@ -78,15 +78,79 @@ The deploy used Wrangler 4.173.1 and produced version
 
 ## 5. Fresh-head re-evaluation
 
-This docs-only commit adds no producer blob and touches no trust-surface path.
-Per section 8.1 step 5 it is pushed to the same PR branch so a fresh
-`pull_request` event evaluates the same candidate producer under the rotated
-App generation. The expected App result is `auto_admitted=true` with only
-`mismatch:` reasons (`tws_main_previous=1` while main still carries the old
-action body).
+The transition deploy does not create a `pull_request` event by itself. Per
+section 8.1 step 5, the executor pushed docs-only commits to the same PR branch
+(no producer blob and no trust-surface path). The first docs-only head
+`9432c960484f658a00d522bf03c6ed5be0757ff9` triggered run `51521246188`: its App
+trust-surface judgment was already `PASS` with `auto_admitted=true`,
+`tws_main_previous=1`, and only the three `mismatch:` reasons, but the
+underlying Actions workflow failed at `gateway/ci-bootstrap`'s
+synthetic-merge-parent check because `main` had advanced (#1540, #1541) while
+the PR base was stale; the App therefore recorded `conclusion=failure` and did
+not admit that run. The executor merged `origin/main`
+(`fcdb115bf25cffb2f1136ba6ad79c0cac76105bb`) into the PR branch. The resulting
+head `3c9b20bc954ddb29fd3f2c39bd02b6839bd5ec94` produced run `51526407974` and
+App check-run `159242099967` completed `success` at 2026-12-24T06:30:00Z:
+`trust_surface=PASS`, `auto_admitted=true`, `tws_main_previous=1`, reasons = the
+three `mismatch:` paths only (`mismatch:.github/actions/setup-axiom-toolchain/action.yml`,
+`mismatch:.github/workflows/admission-gate-v2.yml`,
+`mismatch:.github/workflows/runner-pool-acceptance.yml`), `reasons=none` after
+auto-admission. All six required contexts were green and the PR became clean.
 
 ## 6. Landing and window closure
 
-To be recorded in the follow-up evidence update after the merge-group run and
-the post-merge cleanup deploy (`TWS_PREVIOUS_PINS` back to empty,
-`TWS_TRANSITION_NOT_AFTER = 0`, rev bump).
+PR 1542 entered the merge queue at 2026-12-24T06:40:46Z (position 2 behind PR
+1543). After PR 1543 landed, the queue built merge group G
+`ecb61c39ea58ddcd6e76579cc2e59e608568c140` (base
+`288d213b9964560e838d4abcc2f3e3be7c105394`, PR head
+`3c9b20bc954ddb29fd3f2c39bd02b6839bd5ec94`) at 06:44:08Z; queue wait to MG
+created 202s.
+
+- `admission-gate` run `51529250102` completed success (updated 06:49:52Z);
+  App merge-group check-run `159251361164` completed success at 06:49:57Z with
+  `trust_surface=PASS`, `auto_admitted=true`, `tws_main_previous=1`, reasons =
+  the three `mismatch:` paths only, `ledger=PASS` (one entry bound to
+  `(base, pr_head)`), `reasons=none`. All six required contexts on G were
+  success. `closure-deriver` (32s) and `gateway-identity-gate` (20s) both
+  restored an exact-hit on x64 key
+  `axiom-a-nim-Linux-X64-nim2.2.10-8497f84b2b8334c4-f3590395c77ccf34-82f073afd6b7ce3c9f1afd7f005b7eb98971fe67`
+  under the new action body; `Nim-scope verification stamp`, `a-complete`, and
+  `A-layer save authority` semantics were observed (the save step was skipped
+  because the restore was an exact hit). `candidate-build-arm`,
+  `gateway-shard`, and `ci-bootstrap` were skipped for this
+  workflow/config/tests/docs-only delta, so the arm64 cold-save observation is
+  deferred to the next source-changing merge group (recorded as a follow-up
+  observation, not claimed here).
+- `axiom-operational-slice` run `51529249792` completed success:
+  `func-first-oracle` 636s `scope_mode=full-fallback` with
+  `fallback_reason=global-config-or-gate-change:.github/actions/setup-axiom-toolchain/action.yml`
+  (`claimed changed files: 8`, tree digest
+  `bd387f46360ae4429eecde9cd06f96222d842c86381dbec2b39771ccfa70294c`,
+  `selftest_rc=0 oracle_rc=0`), `readiness-verdict` success at 06:55:18Z.
+  Other MG runs success: `bsec-integrity` `51529249790`, `generation-acceptance`
+  `51529249725`, `publication-integrity` `51529249684`, `trusted-writer-set`
+  `51529249738`.
+- Merged at 2026-12-24T06:55:45Z with merge commit
+  `ecb61c39ea58ddcd6e76579cc2e59e608568c140`; MG wall to merge 697s. No
+  break-glass, no `--admin`, and no manual merge were used.
+
+Window closure: at 2026-12-24T06:56:19Z (version created 06:56:18.657Z) the
+executor deployed cleanup version
+`a6b6a696-40f0-4448-981e-288cd916b697` (previous transition version
+`9e4880d7-f7c2-4d97-9cdc-5cbf2626aa69`), setting `TWS_PREVIOUS_PINS` back to an
+empty map, `TWS_TRANSITION_NOT_AFTER = 0`, and `rev =
+2026-12-24.2-nim-scope-deps-1542-cleanup`, with `index.js` sha256
+`e3051e5466ebc5cb4a8736ad7e0622e008e6174650fec00f291888ae18b770d2`. The Worker
+`npm test` suite passed. `GET /health` returned `ok=true`, `app_id=5795152`,
+`mode=base-anchored`, `rev=2026-12-24.2-nim-scope-deps-1542-cleanup`.
+
+## 7. What does not change
+
+Ruleset `27097366` readback: `enforcement=active`, `bypass_actors=[]`, six
+required contexts (`admission-check`, `bsec-integrity`, `generation-acceptance`,
+`publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set`),
+merge queue `MERGE`/`ALLGREEN`/`max_entries_to_build=1`/`max_entries_to_merge=1`.
+`config/trusted_writer_set.json`, the trust-surface manifest, the other three
+TWS producer pins, and the `ciEpochId` are unchanged. Main now carries action
+blob `0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642`, the rotated cache-publisher and
+admission-gate pins pointing at S `22ef4398b...`, and the E7 executor entry.
