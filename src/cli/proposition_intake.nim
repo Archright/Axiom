@@ -1111,6 +1111,38 @@ func claimV2FreeVarsJson(draft: ClaimV2Draft): JsonNode =
   for v in draft.freeVars:
     result.add(%*{"name": v.name, "sort": claimV2SortName(v.sort)})
 
+func claimV2ModelDigest(model: JsonNode): string {.raises: [].} =
+  "sha256:" & sha256Hex($model)
+
+func claimV2ReplayWitness(claim: VerifiedClaim;
+    spec: SpecificationArtifact; doc: PropositionsDocument;
+    model: JsonNode; modelComplete: bool; solverStatus: string): JsonNode {.
+    raises: [].} =
+  ## Explicit claim-path witness record bound to the claim identity
+  ## (observation envelope contract section 7.3). Claim IR v2 targets are
+  ## opaque labels with no bound subject replay adapter, so a clDisproved
+  ## result records replay-unsupported with the closed reason
+  ## `model-incomplete` (incomplete solver model) or `no-adapter` (complete
+  ## model, no replay adapter). No adapter observation is fabricated and no
+  ## missing replay is silent. Deterministic: no timing or path fields.
+  let reason = if modelComplete: "no-adapter" else: "model-incomplete"
+  result = %*{
+    "schemaVersion": "axiom.claim-replay-witness.v1",
+    "claimId": claim.claimId,
+    "specDigest": spec.specIdentity,
+    "subjectRepository": doc.subjectRepository,
+    "subjectCommit": doc.subjectCommit,
+    "claimOutcome": $claim.outcome,
+    "solverStatus": solverStatus,
+    "modelComplete": modelComplete,
+    "modelDigest": claimV2ModelDigest(model),
+    "observed": false,
+    "replayResult": "unavailable",
+    "unsupportedReason": reason,
+    "witnessDigest": "",
+    "witnessPayload": newJArray()
+  }
+
 proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
     doc: PropositionsDocument): JsonNode {.raises: [].} =
   ## Evaluate one admitted claim v2 through the single solver adapter and the
@@ -1139,6 +1171,8 @@ proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
   let claim = deriveClaim(ctx, apV1)
   let bindings = claimV2ModelBindings(draft, outcome.modelBindings)
   let modelComplete = claimV2ModelComplete(draft, outcome.modelBindings, status)
+  let modelNode = claimV2ModelJson(bindings)
+  let solverStatusName = claimV2SolverStatusName(status)
   var certNode = v2Projection(claim, claimV2SemanticProfileId)
   certNode["claimId"] = %claim.claimId
   certNode["legacyStatus"] = legacyProjection(claim).getOrDefault("status")
@@ -1167,13 +1201,16 @@ proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
       "sourceFile": p.sourceFile,
       "sourceLine": p.sourceLine},
     "claimOutcome": $claim.outcome,
-    "solverStatus": claimV2SolverStatusName(status),
+    "solverStatus": solverStatusName,
     "claimReason": claimV2UnknownReason(status),
     "modelComplete": modelComplete,
-    "model": claimV2ModelJson(bindings),
+    "model": modelNode,
     "smtScript": draft.script,
     "smtScriptDigest": sha256Hex(draft.script),
     "claimCertificate": certNode}
+  if claim.outcome == clDisproved:
+    result["replayWitness"] = claimV2ReplayWitness(claim, spec, doc,
+      modelNode, modelComplete, solverStatusName)
 
 proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
   ## Claim-form intake remains INCAPABLE (never an adopted specification).

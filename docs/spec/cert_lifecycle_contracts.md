@@ -1807,3 +1807,24 @@ report entry for a non-issued target carries `disproofCertPath` when present
 No new certificate field, wire digest, gate, verdict, or authority is added;
 the negative certificate is projected through the existing writer and closure
 verifier.
+
+### 12.29 Claim-path replay witness record for DISPROVED claim IR v2 results
+
+`src/cli/proposition_intake.nim` adds an additive `replayWitness` object to
+the `claim-output-v1` record when the derived claim outcome is `clDisproved`
+(ADR-0120). The record binds `claimId`, `specDigest`, `subjectRepository`,
+`subjectCommit`, `claimOutcome`, `solverStatus`, `modelComplete`, and
+`modelDigest` (`sha256:` followed by the SHA-256 of the deterministic sorted
+model JSON), plus `observed`, `replayResult`, `unsupportedReason`,
+`witnessDigest`, and `witnessPayload`. Claim IR v2 targets are opaque labels
+with no bound subject replay adapter, so the record carries
+`observed=false`, `replayResult="unavailable"`, `unsupportedReason` equal to
+the closed token `model-incomplete` when `modelComplete` is false or
+`no-adapter` when the model is complete, an empty `witnessDigest`, and an
+empty `witnessPayload`; no adapter observation is fabricated and missing
+replay is never silent. A future adapter that observes a replay supplies
+`observed=true`, `replayResult="agreed"`, the shared
+`axiom.proposition-disproved.v1` payload, and its digest; disagreed or
+unavailable replay stays `replay-unsupported`. Non-disproved outputs omit the
+field. The record is deterministic (no timing or path fields) and leaves the
+existing `claimCertificate`, verdict display, and lane replay wires unchanged.
