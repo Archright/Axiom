@@ -4,7 +4,7 @@
     "ci/checker.mk": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fbf3221320b1f3f50bf83ec71f1f34037f4fee2b"
+      "sha": "f32f8f75ad14042be6cdf6d12b80d7a4a513bba5"
     },
     "config.nims": {
       "mode": "100644",
@@ -4364,7 +4364,7 @@
     "tools/ci/impact_closure_selector.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5c3b78be93550b4b70712c2cb0ddfd438b875036"
+      "sha": "80d5091185f1318da469fba5fd40ff34dc94d215"
     },
     "tools/ci/proof_reconcile_gate.nim": {
       "mode": "100644",

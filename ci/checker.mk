@@ -366,7 +366,8 @@ test-gateway-shard-audit: gateway-provision
 	echo "[shard-audit] policy_total=$$total shards_sum=$$sum duplicate_files=$$dups"; \
 	test "$$sum" -eq "$$total" && test "$$dups" -eq 0 || { echo "[shard-audit] FAIL — partition identity violated (landing policy set)"; rm -f $$union; exit 1; }; \
 	echo "[shard-audit] OK — union == landing policy set ($$total tests), pairwise disjoint ($(SHARD_COUNT) shards)"; \
-	rm -f $$union
+	rm -f $$union; \
+	bin/impact_closure_selector --shard-scope-audit "$(LANDING_POLICY)" ".github/workflows/runner-pool-acceptance.yml" $(SHARD_COUNT) || { echo "[shard-audit] FAIL — per-shard toolchainScope audit failed"; exit 1; }
 
 # Post-execution identity-set gate: verifies that the JUnit output from
 # all shard runs covers the LANDING POLICY SET (union == policy set,

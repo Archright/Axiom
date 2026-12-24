@@ -1052,7 +1052,7 @@ jobs:
       # 'true' the action materializes the locked Nimble closure itself
       # (nimble install -y --depsOnly) before the nim verification stamp, so a
       # cold A-layer restore saves a complete nim payload (arm axiom-a-nim-*)
-      # instead of failing the stamp before the caller's Project deps step.
+      # instead of failing the stamp. No caller Project deps step is needed.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           provision-scope: 'nim'
@@ -1060,12 +1060,11 @@ jobs:
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
-      - name: 'Project deps (warm-equivalent in-tree — arm A-miss assumption)'
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
-          nimble install -y --depsOnly
-          echo "deps installed (warm-equivalent)"
+      # No caller Project deps step: the nim-scope action already materializes
+      # the locked Nimble closure (exact A-layer hit: lock closure verified by
+      # a-nimble; cold miss: nimble install -y --depsOnly before the nim
+      # verification stamp). A second `nimble install -y --depsOnly` here
+      # would only duplicate that provisioning.
 
       # Single-authority compile — 8 shards consume this artifact (regeneration 0).
       # B1 hoist: ci-compile(4) + gateway-binaries(9) + gateway-hook-binary(1)
@@ -1174,7 +1173,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Per-shard toolchainScope (config/policy/landing_required_gateway_tests.json):
+        # Scope(shard) = max_{t in Tests(shard)} Requirement(t), nim < full, over
+        # the sorted testPath list partitioned by NR % 8 == SHARD_INDEX. Only
+        # shard 3 carries the single full-scope test (LG-012
+        # productization_start_vertical_slice_feature_test runs bin/ax prove ->
+        # lake build -> ~/.elan); the other seven shards need nim scope only.
+        # The include entries augment the base shard matrix (job names stay
+        # gateway-shard (N)) and are audited fail-closed by
+        # `make test-gateway-shard-audit` (--shard-scope-audit).
         shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        include:
+          - shard: 0
+            provision_scope: nim
+          - shard: 1
+            provision_scope: nim
+          - shard: 2
+            provision_scope: nim
+          - shard: 3
+            provision_scope: full
+          - shard: 4
+            provision_scope: nim
+          - shard: 5
+            provision_scope: nim
+          - shard: 6
+            provision_scope: nim
+          - shard: 7
+            provision_scope: nim
     env:
       AXIOM_PROVE_WORKERS: "1"
       # B1: this leg is a pure CONSUMER of candidate-arm64. It compiles none of
@@ -1194,16 +1219,23 @@ jobs:
       # arm A/B-key includes the image → x64 entry miss = composite's arm path
       # (tarball/jq-arm/z3-arm, fix #250/#253/#254) + skip-nimble + in-tree deps for
       # self-provision (same as the h4-r3 demonstrated path).
-      # Full scope is load-bearing here: the landing gateway tests run
-      # `bin/ax prove`, whose Phase-3B lean-verify shells out to `lake build`
-      # in the proofs/ sandbox (same Lake requirement as ci-bootstrap's smoke).
+      # Per-shard scope is load-bearing: shard 3 carries the one full-scope test
+      # (LG-012, bin/ax prove -> lake build -> ~/.elan), and the other seven
+      # shards run nim scope only (no ~/.elan payload). The matrix entry is
+      # audited fail-closed by make test-gateway-shard-audit.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
+          provision-scope: ${{ matrix.provision_scope }}
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
-      - name: 'Project deps (warm-equivalent in-tree — arm A-miss assumption)'
+      # Only the full-scope shard needs the manual in-tree dependency step.
+      # nim-scope shards are already materialized by
+      # the action (exact A-layer hit: lock closure verified; cold miss:
+      # --depsOnly before the nim stamp), so this step is skipped for them.
+      - name: 'Project deps (full scope only)'
+        if: matrix.provision_scope == 'full'
         run: |
           set -euo pipefail
           export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
@@ -1354,7 +1386,7 @@ jobs:
       # never invokes Nim; timeouts cover a cold A-layer install. provision-scope
       # 'nim' drops ~/.elan (no lean use here); the action materializes the
       # locked Nimble closure (--depsOnly) before the nim stamp even with
-      # skip-nimble-install 'true'.
+      # skip-nimble-install 'true'. No caller Project deps step is needed.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
           provision-scope: 'nim'
@@ -1362,11 +1394,11 @@ jobs:
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
-      - name: 'Project deps (DEBT#509 parse-time closure — no Nim build)'
-        run: |
-          set -euo pipefail
-          export PATH="$HOME/.choosenim/toolchains/nim-2.2.10/bin:$PATH"
-          nimble install -y --depsOnly
+      # No caller Project deps step: the nim-scope action already materializes
+      # the locked Nimble closure (exact A-layer hit: lock closure verified by
+      # a-nimble; cold miss: nimble install -y --depsOnly before the nim
+      # verification stamp), and ci/checker.mk's parse-time package paths are
+      # resolved from that same ~/.nimble closure.
 
       - name: Download all shard junit artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
