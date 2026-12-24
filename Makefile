@@ -1108,9 +1108,9 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 # logs/ax_proof_state.json, logs/run-manifest.json + receipt). G7-consume then
 # re-derives the projection from those artifacts and byte-compares it against the
 # sealed manifest — it never re-proves. Because consume REQUIRES fresh evidence
-# from the same checkout, verify-contract runs full BEFORE consume, serially;
-# there is no fallback prove path (a missing/!= receipt is a hard FAIL, not a
-# silent re-run). Duplication record + artifact contract:
+# from the same checkout, verify-contract runs full BEFORE consume; there is no
+# fallback prove path (a missing/!= receipt is a hard FAIL, not a silent
+# re-run). Duplication record + artifact contract:
 # docs/spec/execution_accounting_contract.md §16.
 # verify-contract is the single canonical entrypoint and the ONLY execution
 # path for all four GO-contract buckets (G1, G2, G6·G4, G7). It is NOT
@@ -1122,11 +1122,13 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 #
 # Execution order is fixed and fail-closed:
 #   1. verify-contract-artifacts  (serial prebuild; fails the whole run if it fails)
-#   2. g2 / g1 / g6g4             (parallel fan-out; every .status must read exactly "0")
-#   3. verify-contract-release-e2e-full     (G7 producer: the single prove)
-#   4. verify-contract-release-e2e-consume  (G7 consumer: re-derives + byte-compares)
-# Step 4 requires step 3's sealed evidence from THIS run, so it can never be a
-# parallel sibling of steps 2 — the producer has to finish before the consumer
+#   2. g2 / g1 / g6g4 / g7        (parallel fan-out; every .status must read exactly "0")
+#   3. verify-contract-release-e2e-consume  (G7 consumer: re-derives + byte-compares)
+# G7-full is a fan-out lane because its only prerequisite is the serial prebuild
+# (bin/ax provenance + frozen helpers). It writes only logs/ evidence, its own
+# nimcaches and build/tmp/r5_failure, none of which the other lanes touch. The
+# consumer requires step 2's sealed G7 evidence from THIS run, so it can never be
+# a parallel sibling of step 2 — the producer has to finish before the consumer
 # starts, or the consumer degrades into a second prove (PRUNE #1 violation).
 # Contract fan-out membership — ONE list drives both the backgrounding and the
 # status-verification loop. G2 (verify-contract-unit) and G6/G4
@@ -1135,9 +1137,10 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 # "Permission denied") is closed by verify-contract-artifacts, which prewarms
 # hermetic_build/sync_topology/decision_binding_checker serially before the
 # fan-out; under AXIOM_VERIFY_CONTRACT_FANOUT=1 feature_manifest_generator and
-# sync_certs are frozen read-only. G1 is a separate lane: it runs in an isolated
-# worktree.
-CONTRACT_FANOUT_TARGETS := g2 g6g4 g1
+# sync_certs are frozen read-only. G7 (verify-contract-release-e2e-full) carries
+# the same freeze so its nim compiles never relink the frozen helpers while
+# g2/g6g4 execute them. G1 is a separate lane: it runs in an isolated worktree.
+CONTRACT_FANOUT_TARGETS := g2 g6g4 g1 g7
 
 # verify-contract fan-out nimcache isolation (DEBT#481).
 # MUST NOT live under build/nimcache/: reason it was isolated in the first place
@@ -1183,7 +1186,7 @@ endef
 .PHONY: verify-contract verify-contract-artifacts verify-contract-serial \
         verify-contract-unit verify-invariant-mutation verify-scenario-oracles \
         verify-contract-g2-g6g4
-verify-contract: verify-contract-artifacts ## Productization Contract Preservation — the only canonical entrypoint (artifacts -> parallel G1/G2/G6G4 -> G7-full -> G7-consume)
+verify-contract: verify-contract-artifacts ## Productization Contract Preservation — the only canonical entrypoint (artifacts -> parallel G1/G2/G6G4/G7-full -> G7-consume)
 	@echo "=== [verify-contract] Productization Contract Preservation (GO contract regression defense) ==="
 	@rm -rf .verify-contract-logs
 	@mkdir -p .verify-contract-logs
@@ -1191,6 +1194,7 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	$(call contract_fanout,g1,verify-invariant-mutation,) \
+	$(call contract_fanout,g7,verify-contract-release-e2e-full,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
 	wait; \
 	FAIL=0; \
 	for target in $(CONTRACT_FANOUT_TARGETS); do \
@@ -1214,11 +1218,10 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	done; \
 	rm -rf .verify-contract-logs; \
 	if [ "$$FAIL" -gt 0 ]; then echo "❌ verify-contract: $$FAIL subtarget(s) failed"; exit 1; fi
-	@$(MAKE) --no-print-directory verify-contract-release-e2e-full
 	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
 	@echo "✅ verify-contract PASSED — Productization Contract Preservation ENFORCED (G1·G2·G6G4·G7)"
 
-# verify-contract fans out g2, g6g4 and g1 as independent lanes. G2 and G6/G4
+# verify-contract fans out g2, g6g4, g1 and g7 as independent lanes. G2 and G6/G4
 # used to share one serial lane because every `nim c` evaluates config.nims'
 # hermeticPreBuild, which relinked bin/sync_topology and
 # bin/decision_binding_checker on a cold checkout; two concurrent members then
@@ -1318,9 +1321,10 @@ verify-contract-release-e2e: verify-e2e-reset-evidence ## G7 — build, run G7-f
 	@$(MAKE) --no-print-directory verify-contract-release-e2e-consume
 	@echo "✅ verify-contract-release-e2e PASSED"
 
-# The aggregate must finish all bin/ax writers before G7-full and schedule
-# this target after G7-full in the same checkout. Status is a separate CLI
-# observability contract (tests/cli/test_axiom_status.nim), not proof evidence.
+# The aggregate must finish all bin/ax writers before G7-full starts (the serial
+# artifact prebuild is the last writer) and schedule this target after G7-full
+# in the same checkout. Status is a separate CLI observability contract
+# (tests/cli/test_axiom_status.nim), not proof evidence.
 .PHONY: verify-contract-release-e2e-consume
 build/verify_g7_evidence: tools/ci/verify_g7_evidence.nim $(SRC_LINKED_TOOL_SRCS) config.nims ci/checker.mk Makefile
 	$(NIM) c $(NIM_TOOL_FLAGS) --skipUserCfg -d:release --nimcache:$(VC_NIMCACHE_g7)/evidence -o:$@ $<
