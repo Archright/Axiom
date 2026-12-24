@@ -1089,6 +1089,13 @@ check-push-admissibility-integrity: bin/push_admission_integrity_gate ## Declare
 # the pair would cost more). AXIOM_HERMETIC_BUILDING=1 makes these compiles skip
 # the prebuild (no recursion); sync_topology and the decision checker are then
 # executed once so config.nims' mtime guard sees fresh binaries in every lane.
+# Because that prewarm (plus the producer's ci-compile-hermetic-measure step,
+# which materializes a measured VerifierBuildId in build_env.nim) has already
+# done the per-compile hermetic work serially, every fan-out lane additionally
+# carries AXIOM_SKIP_HERMETIC_PREBUILD=1: config.nims skips hermeticPreBuild
+# (~1.0 s per `nim c`, measured) but config/integrity.nims hooks stay active
+# through AXIOM_VERIFY_CONTRACT_FANOUT=1 for g2/g6g4/g7. The flag fails closed
+# unless the prewarmed binaries and measured VerifierBuildId are present.
 verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT#457) + release bin/ax seed (DEBT#481)
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/feature_manifest_generator tools/feature_manifest_generator.nim ensure
 	$(NIM) c -r --hints:off -d:AXIOM_GATE_BOND=1 -d:skipImportLint --skipUserCfg --out:bin/sync_certs tools/sync_certs.nim --ensure
@@ -1118,6 +1125,13 @@ verify-contract-artifacts: ## serial prebuild of shared contract artifacts (DEBT
 	@AXIOM_HERMETIC_BUILDING=1 $(NIM) c --hints:off -o:bin/decision_binding_checker tools/decision_binding_checker.nim
 	@bin/sync_topology >/dev/null
 	@bin/decision_binding_checker >/dev/null
+	@# The fan-out freeze (AXIOM_SKIP_HERMETIC_PREBUILD=1) is fail-closed on a
+	@# measured VerifierBuildId. CI's ci-compile-hermetic-measure already wrote
+	@# it; self-heal the unmeasured seed locally, serially, at zero CI cost.
+	@if ! grep -qE 'VerifierBuildId\* = "[0-9a-f]{64}"' src/generated/build_env.nim 2>/dev/null; then \
+	  echo "artifacts: build_env.nim unmeasured — running bin/hermetic_build serially"; \
+	  bin/hermetic_build; \
+	fi
 
 # verify-contract fan-out (PRUNE #1 — shared canonical proof artifact): G7-full
 # is the producer. It runs the single --target normalizeMaxWorkers prove and
@@ -1188,7 +1202,12 @@ VC_NIMCACHE_pb := $(VERIFY_CONTRACT_NIMCACHE_ROOT)/pb-direct-proof-boundary
 # manifestBootstrap / certManifestBootstrap) so parallel subtargets consume
 # bin/feature_manifest_generator + bin/sync_certs read-only instead of relinking
 # them concurrently (DEBT#457). g1 runs the mutation harness in an isolated
-# worktree and was never part of that freeze.
+# worktree and was never part of that freeze. Every member also carries
+# AXIOM_SKIP_HERMETIC_PREBUILD=1: the serial verify-contract-artifacts prewarm
+# already built bin/hermetic_build + bin/sync_topology +
+# bin/decision_binding_checker and ran sync_topology + the decision-binding
+# ratchet once, so the lanes skip config.nims' per-compile hermeticPreBuild
+# (~1.0 s per `nim c`) while keeping their integrity hooks active.
 #
 # Each member also stamps its own start/end epoch. The report loop deletes
 # .verify-contract-logs on success, so without these the per-lane duration is
@@ -1208,10 +1227,10 @@ verify-contract: verify-contract-artifacts ## Productization Contract Preservati
 	@rm -rf .verify-contract-logs
 	@mkdir -p .verify-contract-logs
 	@echo "--- parallel fan-out: $(CONTRACT_FANOUT_TARGETS) ---"
-	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
-	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
-	$(call contract_fanout,g1,verify-invariant-mutation,) \
-	$(call contract_fanout,g7,verify-contract-release-e2e-full,AXIOM_VERIFY_CONTRACT_FANOUT=1 ) \
+	$(call contract_fanout,g2,verify-contract-unit,AXIOM_VERIFY_CONTRACT_FANOUT=1 AXIOM_SKIP_HERMETIC_PREBUILD=1 ) \
+	$(call contract_fanout,g6g4,verify-scenario-oracles,AXIOM_VERIFY_CONTRACT_FANOUT=1 AXIOM_SKIP_HERMETIC_PREBUILD=1 ) \
+	$(call contract_fanout,g1,verify-invariant-mutation,AXIOM_SKIP_HERMETIC_PREBUILD=1 ) \
+	$(call contract_fanout,g7,verify-contract-release-e2e-full,AXIOM_VERIFY_CONTRACT_FANOUT=1 AXIOM_SKIP_HERMETIC_PREBUILD=1 ) \
 	wait; \
 	FAIL=0; \
 	for target in $(CONTRACT_FANOUT_TARGETS); do \

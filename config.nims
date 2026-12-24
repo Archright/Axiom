@@ -412,12 +412,47 @@ proc nativeSourceTreeHash(): string =
 # staleness checks.
 # Guard env var AXIOM_HERMETIC_BUILDING prevents recursive re-entry when this
 # block invokes `nim c` (e.g., to self-build bin/hermetic_build).
+# AXIOM_SKIP_HERMETIC_PREBUILD=1 is the narrower DEBT#457 fan-out freeze for
+# `make verify-contract`: `verify-contract-artifacts` has already prewarmed
+# bin/hermetic_build, bin/sync_topology, bin/decision_binding_checker and run
+# sync_topology + the decision-binding ratchet serially, and the producer's
+# ci-compile-hermetic-measure step materialized a measured build_env.nim. The
+# parallel lanes g2/g6g4/g1/g7 must not re-run the per-compile tree hash /
+# sync_topology / decision-binding ratchet maintenance on every `nim c`
+# (measured ~1.0 s per compile). Unlike AXIOM_HERMETIC_BUILDING=1 it leaves
+# config/integrity.nims hooks active (`AXIOM_VERIFY_CONTRACT_FANOUT=1` still
+# executes the frozen manifest/cert helpers read-only), so the integrity
+# verdict is preserved. Fail-closed: the flag is honored only when the prewarm
+# left its tool binaries and build_env.nim carries a measured VerifierBuildId.
 # See: docs/spec/nim_effect_system_quirks.md §14
 block hermeticPreBuild:
   # AXIOM_GATE_BOND=1 중첩 nim c(manifestBootstrap의 feature_manifest_generator,
   # 게이트 self-build)는 이 블록을 재진입하지 않음 — env-hash가 2회 계산되어
   # 캐시 게이트가 항상 miss 되는 재귀를 방지.
-  if getEnv("AXIOM_HERMETIC_BUILDING", "") != "1" and not defined(AXIOM_GATE_BOND):
+  let hermeticSkip = getEnv("AXIOM_SKIP_HERMETIC_PREBUILD", "") == "1"
+  if hermeticSkip and getEnv("AXIOM_HERMETIC_BUILDING", "") != "1" and not defined(AXIOM_GATE_BOND):
+    # Fan-out freeze contract: only a tree whose prewarm ran may skip; a bare
+    # fast flag on a cold/unmeasured checkout fails closed instead of silently
+    # skipping the hermetic checks.
+    var verifierBuildIdMeasured = false
+    if fileExists("src/generated/build_env.nim"):
+      for line in readFile("src/generated/build_env.nim").splitLines():
+        if line.startsWith("  VerifierBuildId* = \"") and line.endsWith("\""):
+          let val = line["  VerifierBuildId* = \"".len .. ^2]
+          if val.len == 64:
+            verifierBuildIdMeasured = true
+            for ch in val:
+              if ch notin {'0'..'9', 'a'..'f'}:
+                verifierBuildIdMeasured = false
+                break
+          break
+    if not verifierBuildIdMeasured or
+       not fileExists("bin/hermetic_build") or
+       not fileExists("bin/sync_topology") or
+       not fileExists("bin/decision_binding_checker"):
+      echo "[hermetic] FAIL: AXIOM_SKIP_HERMETIC_PREBUILD=1 requires the serial verify-contract-artifacts prewarm (measured VerifierBuildId in src/generated/build_env.nim + hermetic_build/sync_topology/decision_binding_checker binaries)"
+      quit(1)
+  if not hermeticSkip and getEnv("AXIOM_HERMETIC_BUILDING", "") != "1" and not defined(AXIOM_GATE_BOND):
     putEnv("AXIOM_HERMETIC_BUILDING", "1")
     
     # NOTE: build/nimcache is NEVER cleared by this block. Recompile decisions
