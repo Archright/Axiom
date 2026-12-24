@@ -1977,3 +1977,25 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A39 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A38 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-24. Basis: the owner's session-level authorization on 2026-12-22 and 2026-12-23 to continue completing the remaining open Axiom issues and VS-1 slices by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Amendment A40 (2026-12-25)
+
+**Scope**: finite amendment of A2 (i) for the Lean proof-hash skip removal slice (PR #1564). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure member `src/verification/lean_build_sandbox.nim` (`verifyWithSandbox` no longer consults `.axiom/cache/lean_verify_hash.txt`; every call runs a fresh sandboxed `lake build`) and regenerates the A6 type registry. Already allowed: that closure member, the closure pin and closure document, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), and `tests/cli/test_merge_cli.nim` (A2 companion). The four paths below are the exact remaining companions measured by the PR #1564 merge_group `ROT_ALLOWLIST` verdict (run `51625980589`, candidate `dd070b0e7a`).
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following four paths:
+
+   - `docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md` (the slice evidence record)
+   - `docs/evidence/s2_protocol.md` (superseded erratum for the removed hash-hit path)
+   - `tests/ci/test_lean_verify_no_hash_skip.nim` (new regression contract test)
+   - `tests/verification/test_lean_sandbox.nim` (sandbox contract test fixed to call `createSandboxWithUuid`)
+
+2. **Scope bound**: this authorizes four exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A40 suite in `tests/cli/test_merge_cli.nim` exercises the measured Lean hash-skip removal delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A40 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A39 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-25. Basis: the owner's session-level authorization on 2026-12-22 and 2026-12-23 to continue completing the remaining open Axiom issues and VS-1 slices by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1564 merge_group `ROT_ALLOWLIST` verdict (run `51625980589`, four paths blocked). This approval covers this finite registration only and is not manual-merge authorization.

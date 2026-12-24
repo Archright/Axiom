@@ -1,5 +1,12 @@
 # S2 — AXIOM_JOBS 단일요인 측정 프로토콜 (CI Pareto v13)
 
+> **Erratum (2026-12-25)**: the `verifyWithSandbox` proof-hash fast path
+> (`.axiom/cache/lean_verify_hash.txt`) described in §2.1 item 3, §2.2 and
+> §7 item 6 has been removed: the partial `computeProofsHash` did not cover
+> the full build inputs, so Lean verification is always a fresh `lake build`
+> now. Those sections are retained as the historical measurement record; the
+> removed cache file is no longer produced or honoured.
+
 > Experiment-plane runbook for the approved CI-optimization plan, S2 arm:
 > **"Does raising in-job test parallelism (AXIOM_JOBS) reduce P95 end-to-end
 > latency?"** Configs: **jobs=2 (baseline = current CI) vs 4 vs 8**.

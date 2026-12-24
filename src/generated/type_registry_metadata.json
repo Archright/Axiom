@@ -133842,20 +133842,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/lean_build_sandbox.nim",
-      "name": "computeProofsHash",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/lean_build_sandbox.nim",
       "name": "containsSorry",
@@ -133929,20 +133915,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "String",
-      "module": "src/verification/lean_build_sandbox.nim",
-      "name": "loadProofsHashCache",
-      "negativeConstraints": [
-        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
-      ],
-      "resultConstraintTemplate": "(>= (str.len result) 0)",
-      "returnType": "string",
-      "smtSort": "String",
-      "typeCategory": "string"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "List string",
       "module": "src/verification/lean_build_sandbox.nim",
       "name": "parseAxioms",
@@ -133953,22 +133925,6 @@
       "returnType": "seq[string]",
       "smtSort": "(Seq string)",
       "typeCategory": "seq"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
-      "module": "src/verification/lean_build_sandbox.nim",
-      "name": "saveProofsHashCache",
-      "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
