@@ -101,3 +101,46 @@ pub fn big_f(x: f64) -> f64 {
 pub fn copysign_f(x: f64, y: f64) -> f64 {
     x.copysign(y)
 }
+
+pub fn inf_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::INFINITY
+}
+
+pub fn neg_inf_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::NEG_INFINITY
+}
+
+pub fn nan_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::NAN
+}
+
+pub fn max_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::MAX
+}
+
+pub fn min_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::MIN
+}
+
+pub fn min_pos_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::MIN_POSITIVE
+}
+
+pub fn eps_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::EPSILON
+}
+
+pub fn eq_inf_const_f(x: f64) -> bool {
+    x == f64::INFINITY
+}
+
+pub fn copysign_inf_const_f(x: f64) -> f64 {
+    x.copysign(f64::INFINITY)
+}

@@ -28,7 +28,7 @@
 | Operation | v1 policy |
 |---|---|
 | opaque Ref/ADT handles (**v1.7** - issue #977) | ADMITTED through the signature gate as width-64 opaque handles: `Ref` with `Mut` mutability becomes `rtyRef` tagged `&mut <T>` (the referent type is required; `T` is a closed scalar/ADT tag); an `Adt` type payload becomes `rtyAdt` tagged with its structural nominal name (Ident path with recursive type arguments; builtin Tuple; lifetime/const generics and depth > 6 rejected). `Usize` scalars are admitted as width-64 unsigned on the pinned x86_64 target. Both opaque kinds map to the single Int token sort with a type-derived width-64 range precondition, admit only copy/move/return and identity equality (`==` and its complement `!=`) in specs, and reject constants, arithmetic, ordering, and cross-tag comparison; they carry NO dereference, field/payload, variant, mutation, or aliasing semantics. The v1.5 `Ref Shared -> u64` tag erasure stays unchanged. Measured: `serde_json::error::parse_line_col` passes signature admission and fails closed at the body `Ref` rvalue (its `Call`/`Loop`/String body remains #983/#985/#986); synthetic `Option<(usize, usize)>` and `&mut String` identities reach rendering. Detail below |
-| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return, equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below) and (v1.15 below) IEEE-754 ordering in specs, (v1.17 below) IEEE-754 ordering in the body, (v1.21 below) exactly representable finite decimal float literals, (v1.22 below) exact f64 spec literals, (v1.23 below) the `copysign` intrinsic, and rejects every other float constant, arithmetic, NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, v1.11 `is_infinite(...)`, v1.13 `is_sign_negative(...)`, v1.16 `is_sign_positive(...)`, v1.18 `is_normal(...)`/`is_subnormal(...)`, the v1.17 body ordering forms, the v1.19 `abs(...)` intrinsic, the v1.20 `to_bits`/`from_bits` bit-pattern reinterpretations, and the v1.23 `copysign` copy-sign intrinsic (see the v1.9/v1.10/v1.11/v1.13/v1.15/v1.16/v1.17/v1.18/v1.19/v1.20/v1.21/v1.22/v1.23 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
+| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return, equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below) and (v1.15 below) IEEE-754 ordering in specs, (v1.17 below) IEEE-754 ordering in the body, (v1.21 below) exactly representable finite decimal float literals, (v1.22 below) exact f64 spec literals, (v1.23 below) the `copysign` intrinsic, (v1.24 below) the named f64 associated constants, and rejects every other float constant, arithmetic, NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, v1.11 `is_infinite(...)`, v1.13 `is_sign_negative(...)`, v1.16 `is_sign_positive(...)`, v1.18 `is_normal(...)`/`is_subnormal(...)`, the v1.17 body ordering forms, the v1.19 `abs(...)` intrinsic, the v1.20 `to_bits`/`from_bits` bit-pattern reinterpretations, the v1.23 `copysign` copy-sign intrinsic, and the v1.24 named f64 associated constants (see the v1.9/v1.10/v1.11/v1.13/v1.15/v1.16/v1.17/v1.18/v1.19/v1.20/v1.21/v1.22/v1.23/v1.24 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
 | f64 `is_nan` predicate (**v1.10** - issue #984) | ADMITTED as the measured `f64::is_nan` intrinsic `Call` shape, lowered to canonical `rrvIsNan` and additive wire tag `0x29`; both INV-4 legs lower it to the same exact unsigned bit-pattern NaN test (exponent bits 52..62 all ones and a non-zero fraction); the closed spec grammar admits `is_nan(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, body ordering, conversions, and float literals stay fail-closed (spec ordering is admitted in v1.15 below). Detail below |
 | f64 `is_infinite` predicate (**v1.11** - issue #984) | ADMITTED as the measured `f64::is_infinite` intrinsic `Call` shape, lowered to canonical `rrvIsInfinite` and additive wire tag `0x2A`; both INV-4 legs lower it to the same exact unsigned bit-pattern infinity test (the two patterns `0x7FF0000000000000` and `0xFFF0000000000000`: exponent bits 52..62 all ones and a zero fraction); the closed spec grammar admits `is_infinite(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, body ordering, conversions, and float literals stay fail-closed (spec ordering is admitted in v1.15 below). Detail below |
 | f64 equality (**v1.12** - issue #984) | ADMITTED with IEEE-754 binary64 semantics: `BinaryOp(Eq)` on two `f64` operands (straight-line and Switch-collapse expression) and the closed spec grammar `==`/`!=` between two `f64` terms lower to the exact equality predicate `rustF64EqPredicate` / `f64EqPredicate` (neither operand NaN and bit-identical patterns or both zeros, so `NaN == NaN` is false including a NaN compared with itself and `+0.0 == -0.0` is true; `!=` is its complement). Only unsigned less-than and boolean connectives are used (closed omega template family). Honest limits: equality of bit-pattern tokens, never IEEE-754 ordering/arithmetic/rounding; float constants, conversions, body `!=`/`UnaryOp Not`, and `is_sign_negative` (admitted later as a v1.13 predicate) stay fail-closed in the equality slice; opaque handle equality remains bitwise identity. Detail below |
@@ -43,6 +43,7 @@
 | exact f64 literal constants (**v1.21** - issue #984) | ADMITTED as the measured LLBC float constant kind `{"Float": {"value": "<decimal string>", "ty": "F64"}}`, lowered to canonical `ropConstant` with `rtyFloat` and additive-free wire encoding (operand tag `0x33` with the existing domain code; no tag or version change). The decimal string is converted EXACTLY to its width-64 binary64 bit pattern by integer arithmetic only: a literal that would need IEEE-754 rounding (for example `0.1`, `1e308`) fails closed with `rceUnsupportedGrammar` and the named reason `float literal not exactly representable as binary64 (rounding is outside the closed v1.21 grammar)`. The bit pattern rides the existing two-part literal form (`value` for patterns below 2^63, `valueU64` for patterns at or above 2^63); both INV-4 legs emit the same IR literal token and the closed spec grammar is unchanged. Honest limits: exact literals only, never rounding; non-finite literals (NaN, infinity) and string literals that are not finite decimal numbers stay fail-closed; arithmetic and conversions stay fail-closed. Detail below |
 | exact f64 spec literals (**v1.22** - issue #984) | ADMITTED in the closed spec grammar: a decimal float literal token (digits with a decimal point or an exponent, optionally signed with `-`) lowers to its EXACT binary64 bit pattern in the two-part literal form and has sort `f64`. The conversion is the producer's one shared exact integer conversion (no rounding): a literal whose exact value does not fit the binary64 grid (`0.1`, `1e308`) fails closed at spec decode with the named rounding reason, and `-` is admitted only as the sign of a decimal float literal (negative integer literals stay outside the grammar). Both the spec literal and the producer float constant now carry the same bit pattern, so a spec postcondition can state an exact literal claim such as `result == 0.5` and the Lean kernel accepts or refuses it honestly. Honest limits: exact literals only, never rounding; spec arithmetic, conversions and non-finite literals stay fail-closed; the producer/spec/wire grammars are otherwise unchanged. Detail below |
 | f64 `copysign` (**v1.23** - issue #984) | ADMITTED as the measured `f64::copysign(x, y)` intrinsic `Call` shape (opaque `core::f64::<impl f64>::copysign`, two f64 arguments, f64 result), lowered to canonical `rrvF64CopySign` and additive wire tag `0x35` (two operands: magnitude x then sign y); both INV-4 legs lower it to the same IR tree that keeps the magnitude bits of `x` and takes the sign bit of `y` (unsigned less-than, linear subtraction and if-then-else only, closed `omega` template family). Honest limits: bit-pattern copy-sign only, never IEEE-754 arithmetic or rounding; the closed spec grammar gains no `copysign(...)` term call (the spec states the sign concordance over `result` and `y`). Detail below |
+| named f64 associated constants (**v1.24** - issue #984) | ADMITTED as the measured `Copy` of a `Global` operand that names one of seven opaque zero-argument Rust associated constants under `core::f64::<impl f64>` (charon 0.1.281: `translated.global_decls` entry of kind `NamedConst`, `src` `Normal`, `item_meta.name` `[core, f64, Impl f64, NAME]`, `ty` f64, `value` a zero-argument `Call` to the opaque `core::f64::<impl f64>::NAME` function; operand `Copy{kind: Global{id, empty generics}, ty: f64}`). The seven names and their EXACT binary64 bit patterns are `INFINITY` `0x7FF0000000000000`, `NEG_INFINITY` `0xFFF0000000000000`, `NAN` `0x7FF8000000000000`, `MAX` `0x7FEFFFFFFFFFFFFF`, `MIN` `0xFFEFFFFFFFFFFFFF`, `MIN_POSITIVE` `0x0010000000000000` and `EPSILON` `0x3CB0000000000000`, each lowered to the same canonical `ropConstant` f64 operand and additive-free wire encoding the v1.21 float literal uses. The closed spec grammar, canonical rvalue set and wire tags are unchanged; every other `Global` shape (unknown name, non-`NamedConst` kind, non-`Normal` src, arguments, generics, a non-opaque or mismatched initializer, non-f64 type, `Move` of a `Global`) fails closed with the named `named f64 constant operand outside the closed v1.24 grammar` prefix. Honest limits: the seven named constants only, never user statics, mutable globals or arbitrary `Call` initializers; arithmetic, rounding and conversions stay fail-closed. Detail below |
 | `u8`, `u32`, `bool` | allowed **subject to width representation** (Axiom IR is `irtBitVec64` only — see `src/core/trusted/axiom_ir_types.nim:17`; use width-uniform Int-domain specs with range preconditions) |
 | `bool` expressions (**v1.4** — `feat/rust-escape-slice`) | `bool` parameters/returns ADMITTED; binary forms `Eq`, `Lt`, `And`, `Or` (`rwcBinOpEq=1`/`Lt=2`/`And=3`/`Or=4` — `src/verification/rust_ast_wire.nim:128-131`); `if`/`&&`/`||` ADMITTED only through the measured `Switch` collapse (`src/verification/llbc_to_canonical.nim:1066-1100,:1410`); Bool has no IR sort of its own — it is embedded as the Int value `ite(prop,1,0)` (`proofs/IR/RustReferenceExtractor.lean:450-452,:603-610`; `src/cli/rust_lane_cli.nim:177-195`); `rust_ast_wire` version 3 adds tags `rwExpr=0x24`/`rwExprOperand=0x25`/`rwExprBinaryOp=0x26`/`rwExprIte=0x27` (`src/verification/rust_ast_wire.nim:112-116`, version `3` at `:95`). Honest limit: ONLY the measured `Switch` shapes collapse; every other `Switch`/control-flow shape still fails closed (detail below) |
 | enum tag via anonymous `&self` (**v1.5** — `feat/serde-json-stage2b-grammar`) | ADMITTED only as an opaque discriminant read: an anonymous shared-reference parameter (`Ref` with `Shared` mutability; the measured `&self`) is erased to `u64`; the sole admitted projection is `Deref` then `Field 0` (the measured `self.n`), whose value is `Discriminant(self)` and canonicalizes to a copy of the base local. `PlaceMention`/`Borrowck(FakeRead)` validate the same tag place and emit no value. A non-negative integer `Switch` discriminant (`Isize`/`I8`/`I16`/`I32`/`I64`) collapses to equality conditions grouped per target and nested `ite`; the measured `Borrowck`+`UndefinedBehavior` fallback is bottom and totalized to the continuation (sound refinement; v1.6: a bool `true` continuation totalizes to bool `false`). Honest limits: no payload, pointer/aliasing, `&mut`, named-lifetime, signed/negative-discriminant, or general memory semantics; the certificate claims only the tag/discriminant property, never the reference address. Bool one-pattern `Switch` keeps the v1.4 `and`/`or`/bare-cond shape. Detail below |
@@ -770,7 +771,7 @@ never mistaken for bool false. The closed spec grammar admitted integer
 literals only in v1.21 and is extended by v1.22 below (exact decimal float
 literals). Measured evidence: the
 committed fixture `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281,
-twenty-five functions at this slice, twenty-six since v1.23) drives `half_f` (`0x3FE0000000000000`), `neg_one_half_f`
+twenty-five functions at this slice, twenty-six since v1.23 and thirty-five since v1.24) drives `half_f` (`0x3FE0000000000000`), `neg_one_half_f`
 (`0xBFF8000000000000`), `neg_zero_f` (`0x8000000000000000`), `lt_half_f`,
 `eq_half_f` and `pick_half_f` through producer -> canonical -> wire -> INV-4
 `eaAgree` -> closed-template renderer -> real Lean kernel acceptance of the
@@ -806,7 +807,7 @@ width-64 bit pattern in the existing two-part literal form (`irLit` below
 v1.12 spec equality, the v1.15 spec ordering and every v1.9-v1.18 predicate
 over `f64` terms. Measured evidence: the committed fixture
 `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281, twenty-five functions
-at this slice, twenty-six since v1.23) declares the honest sidecar postconditions `result == 0.5` (`half_f`),
+at this slice, twenty-six since v1.23 and thirty-five since v1.24) declares the honest sidecar postconditions `result == 0.5` (`half_f`),
 `result == -1.5` (`neg_one_half_f`), `result == -0.0` (`neg_zero_f`),
 `result == (x < 0.5)` (`lt_half_f`), `result == (x == 0.5)` (`eq_half_f`) and
 `result == 0.5 || result == 1.5` (`pick_half_f`); the closed-template renderer
@@ -845,8 +846,8 @@ so the rendered obligation stays inside the closed `omega` template family. The
 closed spec grammar is unchanged (no `copysign(...)` term call is added):
 honest postconditions are stated over `result` with the existing sign
 predicates. Measured evidence: the committed fixture
-`tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281, twenty-six functions)
-declares the sidecar postcondition `(is_sign_positive(y) &&
+`tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281, twenty-six functions
+at this slice, thirty-five since v1.24) declares the sidecar postcondition `(is_sign_positive(y) &&
 is_sign_positive(result)) || (is_sign_negative(y) && is_sign_negative(result))`
 (sign concordance with `y`); the producer -> canonical `rrvF64CopySign` -> wire
 `0x35` -> INV-4 `eaAgree` -> closed-template renderer -> real Lean kernel
@@ -856,6 +857,59 @@ acceptance of that obligation and refusal of the wrong claims
 limits: bit-pattern copy-sign only, never an IEEE-754 arithmetic or rounding
 claim; float arithmetic, numeric conversions and non-finite literals stay
 fail-closed. Tests: `tests/unit/test_rust_f64_is_finite.nim`.
+
+**v1.24 named f64 associated constants (issue #984, fifteenth capability
+slice).** The producer admits the measured `Copy` of a `Global` operand that
+names one of seven opaque zero-argument Rust associated constants under
+`core::f64::<impl f64>` (charon 0.1.281). The measured LLBC shape is: operand
+`Copy{kind: {Global: {id, generics: {empty}}}, ty: f64}`; a
+`translated.global_decls` entry whose `def_id` is `id`, `global_kind` is
+`NamedConst`, `src` is `Normal`, `item_meta.name` is
+`[core, f64, Impl f64, NAME]`, `ty` is f64, and `value` is a zero-argument
+`Call` to the opaque zero-argument `core::f64::<impl f64>::NAME` function
+(safe Rust ABI, non-variadic, `inputs=[]`, `output=F64`). The seven admitted
+names and their exact binary64 bit patterns (verified by the fixture crate's
+own `to_bits()` printout) are: `INFINITY` `0x7FF0000000000000`, `NEG_INFINITY`
+`0xFFF0000000000000`, `NAN` `0x7FF8000000000000`, `MAX` `0x7FEFFFFFFFFFFFFF`,
+`MIN` `0xFFEFFFFFFFFFFFFF`, `MIN_POSITIVE` `0x0010000000000000`, and `EPSILON`
+`0x3CB0000000000000`. Each lowers to the same canonical `ropConstant` f64
+operand the v1.21 exact float literal lowers to (the one two-part
+`value`/`valueU64` form; patterns at or above 2^63 ride `valueU64`), so the
+canonical rvalue set, the wire tags and both INV-4 legs are unchanged by this
+slice (the named constant is an additive producer-side admission only). A
+named constant composes with the existing grammar as any other constant:
+straight-line return (`rrvUse`), the f64 equality ordering operands
+(`BinaryOp Eq`), and the collapsed expression tree. Every other `Global` shape
+fails closed with the named prefix `named f64 constant operand outside the
+closed v1.24 grammar`: an unknown name, a non-`NamedConst` global kind, a
+non-`Normal` src, non-empty operand or initializer generics, a non-`Call`
+initializer, an initializer with arguments, a non-opaque or mismatched
+initializer function, a non-f64 global or operand type, a `Global` id outside
+`translated.global_decls`, and `Move` of a `Global` (only the measured `Copy`
+spelling is admitted). Measured evidence: the committed fixture
+`tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281, thirty-five functions)
+adds the eight subjects `inf_const_f`, `neg_inf_const_f`, `nan_const_f`,
+`max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f` and
+`eq_inf_const_f`, and the fail-closed negative control `copysign_inf_const_f`
+(a named constant as a `copysign` argument is still a constant operand refused
+at canonical validation). The sidecar states the honest postconditions:
+`is_infinite(result) && is_sign_positive(result)` for `INFINITY`,
+`is_infinite(result) && is_sign_negative(result)` for `NEG_INFINITY`,
+`is_nan(result)` for `NAN`, `is_finite(result) && is_normal(result) &&
+is_sign_positive(result)` for `MAX`, `is_finite(result) && is_normal(result)
+&& is_sign_negative(result)` for `MIN`, `is_normal(result) &&
+is_finite(result) && is_sign_positive(result)` for `MIN_POSITIVE`,
+`is_normal(result) && is_sign_positive(result)` for `EPSILON`, and
+`result == (is_infinite(x) && is_sign_positive(x))` for `eq_inf_const_f`. The
+producer -> canonical constant -> wire -> INV-4 `eaAgree` -> closed-template
+renderer -> real Lean kernel acceptance of each honest obligation and refusal
+of the wrong claims (`is_finite(result)` and `is_nan(result)` for `INFINITY`,
+`is_sign_positive(result)` for `NEG_INFINITY`, `result == result` for `NAN`,
+`is_infinite(result)` for `MAX`, `result == 0.0` for `MIN_POSITIVE`, and
+`result == is_infinite(x)` for `eq_inf_const_f`) are pinned by tests. Honest
+limits: the seven named constants only, never user statics, mutable globals or
+arbitrary `Call` initializers; float arithmetic, rounding and numeric
+conversions stay fail-closed. Tests: `tests/unit/test_rust_f64_is_finite.nim`.
 
 **Spec relational operators (issue #977).** The closed spec-post grammar now
 also admits unary boolean negation `!`, equality complement `!=`, and the

@@ -7,21 +7,21 @@ IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
 value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
 `from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-twenty-six-function probe crate - nothing here is invented; `src/lib.rs` carries
+thirty-five-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (26 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`) |
+| `src/lib.rs` | the subject source (35 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-24 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-24 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `c40a315b41025cb9b31330df0de0a5d356755f6d0e5740e942c841c9aab4768d`
+  `92b17f6613e67f2f82a202a6c98d0e404dff636e8d3814489595d028d7bffe94`
 - `axiom_f64_probe.llbc` sha256:
-  `03d1378290b31b1450611db9ecfd2c542660609f89525a6a660212bea3311fd1`
+  `27a0d6a2d012d0112a655126c34b6c61e9a1f4e607d8da256bf842d02d63d750`
 
 ## Exact regeneration command
 
@@ -95,3 +95,17 @@ claims (`result == 0.5`, `result == -1.5`, `result == -0.0`,
 subject is added, and the sidecar states its honest sign-concordance
 postcondition `(is_sign_positive(y) && is_sign_positive(result)) ||
 (is_sign_negative(y) && is_sign_negative(result))`.
+ In v1.24 the measured named f64 associated constants are added as eight
+new subjects: `inf_const_f` (f64::INFINITY), `neg_inf_const_f`
+(f64::NEG_INFINITY), `nan_const_f` (f64::NAN), `max_const_f` (f64::MAX),
+`min_const_f` (f64::MIN), `min_pos_const_f` (f64::MIN_POSITIVE),
+`eps_const_f` (f64::EPSILON) and `eq_inf_const_f` (x == f64::INFINITY), plus
+the fail-closed negative control `copysign_inf_const_f`
+(x.copysign(f64::INFINITY)); the sidecar states their honest postconditions
+(`is_infinite(result) && is_sign_positive(result)`,
+`is_infinite(result) && is_sign_negative(result)`, `is_nan(result)`,
+`is_finite(result) && is_normal(result) && is_sign_positive(result)`,
+`is_finite(result) && is_normal(result) && is_sign_negative(result)`,
+`is_normal(result) && is_finite(result) && is_sign_positive(result)`,
+`is_normal(result) && is_sign_positive(result)`, and
+`result == (is_infinite(x) && is_sign_positive(x))`).
