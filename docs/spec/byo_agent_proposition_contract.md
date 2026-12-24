@@ -486,3 +486,39 @@ with two bindings under `config/lane/bindings/` for two commits of the same
 pinned module (`ticket_wait_583f2c2e.binding.json`,
 `ticket_wait_9c69e6c1.binding.json`); existing subject-pinned
 `config/spec/*.json` documents remain valid and unchanged.
+
+
+## 16. Rust extraction carrier adapter (2026-12-24, #1176)
+
+The Rust adapter registers the identity `rust-charon-llbc-v1` for the shared
+`axiom.extraction-carrier.v1` record (ADR-0122, ADR-0119 section 7).
+
+`extractRustCarrier(llbcText, modulePath, symbolName, source, claimSpecDigest,
+binding, ...)` validates the same declared `axiom.subject-binding.v1` as the
+Nim adapter with `language = rust`, requires the module and symbol entries,
+and requires the binding blob pin to equal the measured `sha256` of the
+supplied Rust source bytes. It measures the item span of `fn <symbolName>` in
+the source (comment/string aware; fail-closed) and carries the declared source
+lines verbatim.
+
+`status = extracted` is emitted only when the existing Rust pipeline outcome
+produced the canonical (`producer.ok`), the dual-derivation agreement verdict
+is `eaAgree`, the canonical function and module paths match the request, and
+the canonical-to-IR binding universe corresponds. The shared completeness
+digest domain (`axiom.extraction-completeness.v1`), the
+source-ir-correspondence refinement seal domain
+(`axiom.extraction-refinement.v1`), and the declared SubjectBinding digest
+domain (`axiom.subject-binding.v1`) are the same domains used by the Nim
+adapter; `irDigest` is the differential `nimDigest` (co-bound with the Rust
+lane certificate `irHash`).
+
+Every other outcome is `status = unsupported` with an empty binding universe
+claim and one closed reason code: `unsupported-construct` (producer grammar or
+wire-set rejection), `parse-failure`, `loss-free-contradiction` (derivation
+mismatch), `invalid-subject-binding` (including LLBC-to-source input-contract
+refusal), `binding-universe-incomplete` (reference agreement unavailable or
+binding counts disagree), `translation-loss`, `symbol-not-found`,
+`ambiguous-overload`, `blob-pin-mismatch`, and `invalid-claim-identity`.
+`constructRustCarrier` delegates to the shared constructed-record path with
+fixed `language = rust` and `rust-charon-llbc-v1`: mandatory model boundary,
+caveats, non-claims, and replay contract, and never an extraction seal.

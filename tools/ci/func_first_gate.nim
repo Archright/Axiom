@@ -1642,6 +1642,42 @@ const ScopedFallbackExact = [
   ".github/actions/setup-axiom-toolchain/action.yml",
 ]
 
+const ScopedRuntimeOnlyExact = [
+  # Runtime-read policy/rotation records. They are NOT compile-time inputs of
+  # the `nim check` probes: the compile-time read audit of src modules (literal
+  # and computed staticRead/slurp sites, summarized by
+  # src/verification/semantic_set_derivation.nim ComputedStaticReadTargets)
+  # resolves only config/gates.manifest.toml, config/gates.waiver.toml, the
+  # compile-time config/policy schema/example JSONs and config/templates/*.md
+  # under config/. These records are read at runtime by admission/closure
+  # tooling; a change to them narrows the scope instead of forcing a full-tree
+  # scan. Unknown config/ paths stay on the conservative full-tree path.
+  "config/trusted_checker_closure.json",
+  "config/trusted_writer_set.json",
+  "config/executor_authority.json",
+  "config/decision_binding.waiver.json",
+  "config/decision_binding.waiver.toml",
+  "config/policy/merge_admission.json",
+  "config/policy/epoch_manifest.json",
+  "config/policy/landing_required_gateway_tests.json",
+  "config/policy/trust_surface_manifest.json",
+  "config/policy/metric_specs.json",
+  "config/policy/observation_gates.json",
+  "config/policy/policy_revisions.json",
+  "config/policy/contract_revisions.json",
+  "config/policy/baseline_current.json",
+  "config/policy/baseline_revisions.json",
+]
+
+const ScopedNonCompileExact = [
+  # Runtime-loaded generated type registry metadata (parseFile in
+  # src/core/encoding/type_logic_registry.nim), not a compile-time staticRead
+  # input. The .nim files under src/generated remain scanned modules; the
+  # compile-time `build_metadata.json` slurp stays on the full-tree path via
+  # non-module-change-under-scan-root.
+  "src/generated/type_registry_metadata.json",
+]
+
 func scopedFallbackReason*(path: string): string {.raises: [].} =
   let p = normalizeRel(path)
   for exact in ScopedFallbackExact:
@@ -1649,6 +1685,12 @@ func scopedFallbackReason*(path: string): string {.raises: [].} =
       return "global-config-or-gate-change:" & p
   if p.endsWith(".nims") or p == "nim.cfg" or p.endsWith("/nim.cfg"):
     return "global-config-or-gate-change:" & p
+  # Audited runtime-only policy records are non-compile inputs (the exact
+  # ScopedFallbackExact list above wins first, so a path pinned there can never
+  # be exempted here).
+  for exact in ScopedRuntimeOnlyExact:
+    if p == exact:
+      return ""
   # Compile-time data/config inputs (staticRead/macros/registries) are global
   # for the whole probe universe: any change narrows to a full-tree scan.
   for prefix in ["data/", "proofs/", "config/"]:
@@ -1688,16 +1730,19 @@ func codeTextOfLine(s: string): string {.raises: [].} =
     inc i
   s
 
-func codeTextMentions(files: Table[string, string]; needle: string): bool {.raises: [].} =
-  ## Fail-closed reference guard: true when any scanned module's code text (string
-  ## literals included, comments excluded) names `needle`.
+func codeTextMentioningModules(files: Table[string, string]; needle: string): seq[string] {.raises: [].} =
+  ## Tree-relative scanned modules whose code text (string literals included,
+  ## comments excluded) names `needle`, sorted deterministically. These are the
+  ## modules a changed docs/spec markdown could feed at compile time, so the
+  ## scoped B/G probe must include them.
   if needle.len == 0:
-    return false
-  for src in files.values:
+    return
+  for rel, src in files:
     for line in src.splitLines():
       if needle in codeTextOfLine(line):
-        return true
-  false
+        result.add rel
+        break
+  result.sort()
 
 proc stripImportQualifiers(body: string): string {.raises: [].} =
   ## Drop a top-level `except ...` / `as ...` suffix while leaving bracket
@@ -1961,6 +2006,8 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
     if r.len > 0:
       result.fallback = r
       return
+    if p in ScopedNonCompileExact:
+      continue
     for root in scanRoots:
       if p.startsWith(root & "/") and not p.endsWith(".nim"):
         result.fallback = "non-module-change-under-scan-root:" & p
@@ -1991,13 +2038,19 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   for rel in modulesC: modSetC[rel] = true
   # Changed files that are not scanned modules can still be compile inputs.
   # Only paths that provably never feed `nim check` probes may be ignored
-  # (tests/experiments/compliance/tools plus docs, where docs/spec markdown
-  # narrows only when unreferenced). The doc paths read at compile time are
-  # pinned in ScopedFallbackExact and fall back earlier. A docs/spec markdown
-  # not pinned there is narrowed only when no scanned module's code text names
-  # its file name — a tree-derived fail-closed guard so a new compile-time read
-  # cannot silently fall out of scope. Anything else falls back to the
-  # full-tree scan instead of being silently out of scope.
+  # (tests/experiments/compliance/tools/.github plus docs). The doc paths read
+  # at compile time are pinned in ScopedFallbackExact and fall back earlier. A
+  # docs/spec markdown not pinned there is narrowed; any scanned module whose code text
+  # names its file name is added to the probed scope so the B/G paired probe
+  # judges that compile-time read instead of forcing a full-tree scan. The
+  # audited runtime-only policy records (ScopedRuntimeOnlyExact) and generated
+  # runtime metadata (ScopedNonCompileExact) narrow explicitly; the oracle
+  # lane's own workflow and toolchain action stay pinned in ScopedFallbackExact,
+  # so other .github workflow/action files are CI configuration and not probe
+  # compile inputs. Anything else falls back to the full-tree scan instead of
+  # being silently out of scope.
+  var docSeedsB: seq[string]
+  var docSeedsC: seq[string]
   for p in changed:
     let isModule = p in modSetB or p in modSetC
     if isModule:
@@ -2007,14 +2060,19 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
       return
     var nonCompile = p.startsWith("docs/") and
                      (not p.startsWith("docs/spec/") or p.endsWith(".md"))
-    for pre in ["tests/", "experiments/", "compliance/", "tools/"]:
+    for pre in ["tests/", "experiments/", "compliance/", "tools/", ".github/"]:
       if p.startsWith(pre):
         nonCompile = true
+    if p in ScopedRuntimeOnlyExact or p in ScopedNonCompileExact:
+      nonCompile = true
     if nonCompile and p.startsWith("docs/spec/"):
       let docName = extractFilename(p)
-      if codeTextMentions(filesB, docName) or codeTextMentions(filesC, docName):
-        result.fallback = "compile-input-referenced-doc:" & p
-        return
+      for rel in codeTextMentioningModules(filesB, docName):
+        if rel notin docSeedsB:
+          docSeedsB.add rel
+      for rel in codeTextMentioningModules(filesC, docName):
+        if rel notin docSeedsC:
+          docSeedsC.add rel
     if not nonCompile:
       result.fallback = "non-compile-input-change:" & p
       return
@@ -2023,6 +2081,12 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   for p in changed:
     if p in modSetB: seedsB.add p
     if p in modSetC: seedsC.add p
+  for rel in docSeedsB:
+    if rel notin seedsB:
+      seedsB.add rel
+  for rel in docSeedsC:
+    if rel notin seedsC:
+      seedsC.add rel
   let accB = reverseDependencyClosure(modulesB, edgesB, seedsB)
   let accC = reverseDependencyClosure(modulesC, edgesC, seedsC)
   var affectedSet = initHashSet[string]()

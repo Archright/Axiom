@@ -46,12 +46,19 @@ import ../../src/core/utils/canonical_projection
 import ../../src/core/trusted/axiom_ir
 import ../../src/core/trusted/axiom_ir_helpers
 import ../../src/core/trusted/axiom_pragmas
+import ../../src/core/trusted/rust_canonical
 import ../../src/core/trusted/specification_artifact
 import ../../src/infrastructure/external_ir_materializer
 import ../../src/cli/axiom_engine
 import ../../src/cli/external_subject_registry
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
+import ../../src/verification/extraction_agreement
+import ../../src/verification/llbc_to_canonical
+import ../../src/verification/rust_extraction_agreement
+import ../../src/verification/rust_rust_pipeline
+import ../../src/infrastructure/ir_binary_codec
+import ../../src/cli/lane_definition
 
 putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_vs2_registry_test_state")
 
@@ -1424,3 +1431,305 @@ suite "constructed carrier overlay envelope (#1173)":
     check resC.isErr()
     check resC.error.contains("nonClaims")
 
+
+
+proc rustCarrierBinding(modulePath, symbolName, sourceLines, source: string;
+    language = "rust"; blobOverride = ""): JsonNode =
+  let blob = if blobOverride.len > 0: blobOverride else: sha256Hex(source)
+  result = newJObject()
+  result["schemaVersion"] = %"axiom.subject-binding.v1"
+  result["repository"] = %"fixture/ticket-wait-rs"
+  result["commit"] = %"0123456789abcdef0123456789abcdef01234567"
+  result["language"] = %language
+  result["version"] = %"rustc 1.83.0"
+  result["target"] = %"x86_64-unknown-linux-gnu"
+  result["features"] = %*["std"]
+  var sym = newJObject()
+  sym["name"] = %symbolName
+  sym["sourceLines"] = %sourceLines
+  var syms = newJArray()
+  syms.add(sym)
+  var modNode = newJObject()
+  modNode["module"] = %modulePath
+  modNode["symbols"] = syms
+  modNode["blobSha256"] = %blob
+  var mods = newJArray()
+  mods.add(modNode)
+  result["modules"] = mods
+
+proc rustProbeLlbcText(): string =
+  readFile(repoRootConst() / "tests" / "fixtures" / "rust" /
+    "axiom_rust_probe" / "axiom_rust_probe.llbc")
+
+proc rustProbeLibSource(): string =
+  readFile(repoRootConst() / "tests" / "fixtures" / "rust" /
+    "axiom_rust_probe" / "src" / "lib.rs")
+
+proc bytesAsString(bytes: seq[byte]): string =
+  result = newString(bytes.len)
+  for i in 0 ..< bytes.len:
+    result[i] = char(bytes[i])
+
+proc rustAgreeOutcome(llbcText, funcName: string): RustSubjectOutcome =
+  ## Deterministic eaAgree outcome built from the pure producer leg and the
+  ## canonical->IR derivation; the unit suite never spawns the Lean reference
+  ## worker (the real differential is exercised by the Rust gateway suites).
+  let produced = rustSubjectToCanonical(llbcText, funcName)
+  doAssert produced.ok
+  let derivation = rustCanonicalToIr(produced.canonical)
+  doAssert derivation.ok
+  let digest = sha256Hex(bytesAsString(serializeIRExprAligned(derivation.body)))
+  RustSubjectOutcome(
+    producer: produced,
+    agreement: ExtractionAgreementResult(verdict: eaAgree,
+      reason: "EA_AGREE", nimDigest: digest, leanDigest: digest))
+
+suite "Rust extraction carrier adapter (#1176)":
+
+  test "committed Rust probe add_u8 extracts through the shared carrier schema":
+    let llbc = rustProbeLlbcText()
+    let source = rustProbeLibSource()
+    let binding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source)
+    let claimHex = sha256Hex("claim:rust-add-u8")
+    let outcome = rustAgreeOutcome(llbc, "add_u8")
+    let res = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(outcome))
+    check res.record.status == xsExtracted
+    check res.hasFuncDef
+    check res.funcDef.name == "add_u8"
+    let rec = res.record
+    check rec.sourceMap.language == "rust"
+    check rec.sourceMap.adapterId == "rust-charon-llbc-v1"
+    check rec.sourceMap.module == "src/lib.rs"
+    check rec.sourceMap.symbol == "add_u8"
+    check rec.sourceMap.declaredSourceLines == "3-5"
+    check rec.sourceMap.measuredStartLine == 3
+    check rec.sourceMap.measuredEndLine == 5
+    check rec.sourceMap.blobSha256 == sha256Hex(source)
+    check rec.subjectBindingDigest == declaredSubjectBindingDigest(binding)
+    check rec.irDigest == outcome.agreement.nimDigest
+    check rec.completeness.translationLossFree
+    check rec.completeness.bindingUniverseComplete
+    check rec.completeness.opaqueExpansionStatus == "none"
+    check rec.completeness.sourceBindingCount == 4
+    check rec.completeness.irBindingCount == 4
+    check rec.completeness.completenessDigest.len == 64
+    check rec.refinement.sealDigest.len == 64
+    check rec.refinement.claimSpecDigest == claimHex
+    check rec.refinement.subjectBindingDigest == rec.subjectBindingDigest
+    check rec.modelBoundary.contains("adapter=rust-charon-llbc-v1")
+    check rec.modelCaveats.len == 0
+    check rec.nonClaims.len == 0
+    check rec.replay.templateId == ""
+    check rec.derivedFromExtraction == false
+    let carrierJson = extractionCarrierToJson(rec)
+    check extractionCarrierRecordProblem(carrierJson) == ""
+    check carrierJson["schemaVersion"].getStr("") == "axiom.extraction-carrier.v1"
+
+  test "Rust adapter rejects bad bindings, pins, symbols and claims with closed codes":
+    let llbc = rustProbeLlbcText()
+    let source = rustProbeLibSource()
+    let claimHex = sha256Hex("claim:rust-bad")
+    let outcome = rustAgreeOutcome(llbc, "add_u8")
+
+    let nimBinding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source,
+      language = "nim")
+    let rLang = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, nimBinding, precomputedOutcome = some(outcome))
+    check rLang.record.status == xsUnsupported
+    check $rLang.record.unsupportedCode == "invalid-subject-binding"
+    check rLang.record.sourceMap.measuredStartLine == 0
+    check extractionCarrierRecordProblem(
+      extractionCarrierToJson(rLang.record)) == ""
+
+    let badBlob = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source,
+      blobOverride = "a".repeat(64))
+    let rBlob = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, badBlob, precomputedOutcome = some(outcome))
+    check $rBlob.record.unsupportedCode == "blob-pin-mismatch"
+
+    let wrongSymbol = rustCarrierBinding("src/lib.rs", "is_zero", "12-14", source)
+    let rSym = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, wrongSymbol, precomputedOutcome = some(outcome))
+    check $rSym.record.unsupportedCode == "invalid-subject-binding"
+
+    let rClaim = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      "not-hex", rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source),
+      precomputedOutcome = some(outcome))
+    check $rClaim.record.unsupportedCode == "invalid-claim-identity"
+
+    let missingSource = "pub fn other() -> u8 {\n    0\n}\n"
+    let missingBinding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5",
+      missingSource)
+    let rMissing = extractRustCarrier(llbc, "src/lib.rs", "add_u8",
+      missingSource, claimHex, missingBinding,
+      precomputedOutcome = some(outcome))
+    check $rMissing.record.unsupportedCode == "symbol-not-found"
+
+    let ambiguousSource = "pub fn add_u8(a: u8) -> u8 {\n    a\n}\n\n" &
+      "pub fn add_u8(a: u8, b: u8) -> u8 {\n    a + b\n}\n"
+    let rAmbig = extractRustCarrier(llbc, "src/lib.rs", "add_u8",
+      ambiguousSource, claimHex,
+      rustCarrierBinding("src/lib.rs", "add_u8", "", ambiguousSource),
+      precomputedOutcome = some(outcome))
+    check $rAmbig.record.unsupportedCode == "ambiguous-overload"
+
+    let shiftedSpan = "\n" & source
+    let rSpan = extractRustCarrier(llbc, "src/lib.rs", "add_u8", shiftedSpan,
+      claimHex, rustCarrierBinding("src/lib.rs", "add_u8", "4-6", shiftedSpan),
+      precomputedOutcome = some(outcome))
+    check $rSpan.record.unsupportedCode == "invalid-subject-binding"
+
+    let unbalanced = "pub fn add_u8(a: u8) -> u8 {\n    a\n"
+    let rParse = extractRustCarrier(llbc, "src/lib.rs", "add_u8", unbalanced,
+      claimHex, rustCarrierBinding("src/lib.rs", "add_u8", "", unbalanced),
+      precomputedOutcome = some(outcome))
+    check $rParse.record.unsupportedCode == "parse-failure"
+
+  test "Rust unsupported constructs and failed agreement fail closed, never extracted":
+    let llbc = rustProbeLlbcText()
+    let source = rustProbeLibSource()
+    let binding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source)
+    let claimHex = sha256Hex("claim:rust-failclosed")
+    let base = repoRootConst() / "tests" / "fixtures" / "rust"
+    let implLlbc = readFile(base / "axiom_impl_probe" / "axiom_impl_probe.llbc")
+    let implSource = readFile(base / "axiom_impl_probe" / "src" / "lib.rs")
+    let implBinding = rustCarrierBinding("src/lib.rs", "free_add_u8", "4-6",
+      implSource)
+    let rejected = rustSubjectToCanonical(implLlbc, "free_add_u8")
+    check not rejected.ok
+    check rejected.error == rceUnsupportedGrammar
+    check rejected.reason.contains("Call")
+    let rejectedOutcome = RustSubjectOutcome(
+      producer: rejected,
+      agreement: ExtractionAgreementResult(verdict: eaUnsupported,
+        reason: "out-of-scope subject grammar", nimDigest: "", leanDigest: ""))
+    let unsupported = extractRustCarrier(implLlbc, "src/lib.rs", "free_add_u8",
+      implSource, claimHex, implBinding, precomputedOutcome = some(rejectedOutcome))
+    check unsupported.record.status == xsUnsupported
+    check $unsupported.record.unsupportedCode == "unsupported-construct"
+    check not unsupported.hasFuncDef
+    check extractionCarrierRecordProblem(
+      extractionCarrierToJson(unsupported.record)) == ""
+
+    let agreed = rustAgreeOutcome(llbc, "add_u8")
+    let mismatchOutcome = RustSubjectOutcome(
+      producer: agreed.producer,
+      agreement: ExtractionAgreementResult(verdict: eaMismatch,
+        reason: "IR_Nim != IR_Lean", nimDigest: "", leanDigest: ""))
+    let mismatch = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(mismatchOutcome))
+    check $mismatch.record.unsupportedCode == "loss-free-contradiction"
+
+    let contractOutcome = RustSubjectOutcome(
+      producer: agreed.producer,
+      agreement: ExtractionAgreementResult(verdict: eaMismatch,
+        reason: "file table rejected", nimDigest: "", leanDigest: ""),
+      rejection: RustFileTableRejection(rule: "path_absolute", index: 1,
+        crateName: "axiom_rust_probe", rawPath: "/abs/lib.rs"))
+    let contractRefused = extractRustCarrier(llbc, "src/lib.rs", "add_u8",
+      source, claimHex, binding, precomputedOutcome = some(contractOutcome))
+    check $contractRefused.record.unsupportedCode == "invalid-subject-binding"
+
+    let wireOutcome = RustSubjectOutcome(
+      producer: agreed.producer,
+      agreement: ExtractionAgreementResult(verdict: eaUnsupported,
+        reason: "canonical AST contains a node outside the certified-subset wire set",
+        nimDigest: "", leanDigest: ""))
+    let wire = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(wireOutcome))
+    check $wire.record.unsupportedCode == "unsupported-construct"
+
+    let refOutcome = RustSubjectOutcome(
+      producer: agreed.producer,
+      agreement: ExtractionAgreementResult(verdict: eaReferenceError,
+        reason: "reference extractor unavailable", nimDigest: "", leanDigest: ""))
+    let refFailed = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(refOutcome))
+    check $refFailed.record.unsupportedCode == "binding-universe-incomplete"
+
+    let zeroDigest = RustSubjectOutcome(
+      producer: agreed.producer,
+      agreement: ExtractionAgreementResult(verdict: eaAgree,
+        reason: "EA_AGREE", nimDigest: "", leanDigest: ""))
+    let badDigest = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(zeroDigest))
+    check $badDigest.record.unsupportedCode == "translation-loss"
+
+  test "constructed Rust carrier carries no seal and one lane binds Nim and Rust":
+    let source = rustProbeLibSource()
+    let binding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source)
+    let claimHex = sha256Hex("claim:rust-constructed")
+    let replay = ReplayContract(templateId: "single-call-int",
+      importModule: "axiom_rust_probe", observationKind: "single-call-int",
+      slots: @["<module>", "<lit>"])
+    let constructed = constructRustCarrier(
+      constructedTestFuncDef("rust_add_u8"), binding, "src/lib.rs", "add_u8",
+      "3-5", source, "constructed-model:grounding=src/lib.rs:3-5",
+      @["Rust carrier is a constructed model, not an extraction"],
+      @["not a Rust extraction claim"], replay, claimHex)
+    check constructed.record.status == xsConstructed
+    check constructed.record.sourceMap.language == "rust"
+    check constructed.record.sourceMap.adapterId == "rust-charon-llbc-v1"
+    check constructed.record.refinement.sealDigest == ""
+    check constructed.record.derivedFromExtraction == false
+    check extractionCarrierRecordProblem(
+      extractionCarrierToJson(constructed.record)) == ""
+
+    let nimBinding = rustCarrierBinding("src/lib.rs", "add_u8", "3-5", source,
+      language = "nim")
+    let cross = constructRustCarrier(constructedTestFuncDef("rust_add_u8"),
+      nimBinding, "src/lib.rs", "add_u8", "3-5", source,
+      "constructed-model:grounding=src/lib.rs:3-5", @["caveat"],
+      @["non-claim"], replay, claimHex)
+    check $cross.record.unsupportedCode == "invalid-subject-binding"
+
+    let laneDef = parseJson(readFile(repoRootConst() / "config" / "lane" /
+      "ticket_wait_truncation.lane.json"))
+    let nimLaneBinding = parseJson(readFile(repoRootConst() / "config" / "lane" /
+      "bindings" / "ticket_wait_583f2c2e.binding.json"))
+    var rustLaneBinding = nimLaneBinding.copy()
+    rustLaneBinding["adapter"]["language"] = %"rust"
+    rustLaneBinding["adapter"]["adapterId"] = %"rust-charon-llbc-v1"
+    rustLaneBinding["subjectBinding"]["repository"] = %"fixture/ticket-wait-rs"
+    rustLaneBinding["subjectBinding"]["commit"] =
+      %"0123456789abcdef0123456789abcdef01234567"
+    rustLaneBinding["subjectBinding"]["language"] = %"rust"
+    rustLaneBinding["subjectBinding"]["version"] = %"rustc 1.83.0"
+    rustLaneBinding["subjectBinding"]["target"] = %"x86_64-unknown-linux-gnu"
+    rustLaneBinding["subjectBinding"]["features"] = %*["std"]
+    rustLaneBinding["subjectBinding"]["modules"] = binding["modules"]
+    rustLaneBinding["adoptionRecord"]["adoptedSpecHash"] =
+      %laneDefinitionSpecIdentity(laneDef)
+    rustLaneBinding["adoptionRecord"]["subjectBindingDigest"] =
+      %declaredSubjectBindingDigest(rustLaneBinding["subjectBinding"])
+    let nimInst = instantiateLane(laneDef, nimLaneBinding)
+    let rustInst = instantiateLane(laneDef, rustLaneBinding)
+    check nimInst["status"].getStr("") == "INSTANTIATED"
+    check rustInst["status"].getStr("") == "INSTANTIATED"
+    check nimInst["laneDefinitionDigest"].getStr("") ==
+      rustInst["laneDefinitionDigest"].getStr("")
+    check nimInst["specIdentity"].getStr("") ==
+      rustInst["specIdentity"].getStr("")
+    check nimInst["subjectBindingDigest"].getStr("") !=
+      rustInst["subjectBindingDigest"].getStr("")
+    check rustInst["subjectBindingDigest"].getStr("") ==
+      declaredSubjectBindingDigest(binding)
+    for i in 0 ..< 2:
+      check rustInst["claims"][i]["obligationId"].getStr("") ==
+        nimInst["claims"][i]["obligationId"].getStr("")
+      check rustInst["claims"][i]["pre"].getStr("") ==
+        nimInst["claims"][i]["pre"].getStr("")
+      check rustInst["claims"][i]["post"].getStr("") ==
+        nimInst["claims"][i]["post"].getStr("")
+      check rustInst["claims"][i]["claimId"].getStr("") !=
+        nimInst["claims"][i]["claimId"].getStr("")
+    let llbc = rustProbeLlbcText()
+    let outcome = rustAgreeOutcome(llbc, "add_u8")
+    let extracted = extractRustCarrier(llbc, "src/lib.rs", "add_u8", source,
+      claimHex, binding, precomputedOutcome = some(outcome))
+    check extracted.record.status == xsExtracted
+    check extracted.record.subjectBindingDigest ==
+      rustInst["subjectBindingDigest"].getStr("")
+    check extracted.record.refinement.subjectBindingDigest ==
+      rustInst["subjectBindingDigest"].getStr("")
