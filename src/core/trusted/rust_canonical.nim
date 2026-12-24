@@ -148,9 +148,14 @@ type
     ## Operation-form tags for BinaryOp. v1 measured only `==`; the v1.3
     ## bool-expression row adds the comparison/boolean forms the short-circuit
     ## collapse needs (`Lt`, `And`, `Or`). Plain `+` on integers remains
-    ## AddChecked (a different LLBC kind), not BinaryOp add.
+    ## AddChecked (a different LLBC kind), not BinaryOp add. v1.17 (issue #984)
+    ## adds the measured f64 body ordering forms `Le`, `Gt`, `Ge` (the `Lt`
+    ## form was already present but unknown to the producer).
     rboEq
     rboLt
+    rboLe
+    rboGt
+    rboGe
     rboAnd
     rboOr
 
@@ -424,16 +429,20 @@ func rustF64Type*(): RustType {.inline.} =
   ## intrinsic call. v1.12 gives f64 equality its IEEE-754 semantics: `==`
   ## on two f64 operands (body BinaryOp(Eq) and the closed spec grammar)
   ## lowers to rustF64EqPredicate (NaN unequal to every value including
-  ## itself, +0.0 equal to -0.0); body ordering, arithmetic, conversions,
-  ## literals and body `!=`/`UnaryOp Not` stay fail-closed. v1.13 adds the
+  ## itself, +0.0 equal to -0.0); body arithmetic, conversions, literals
+  ## and body `!=`/`UnaryOp Not` stay fail-closed. v1.13 adds the
   ## sign-bit predicate `is_sign_negative` (bit 63 set): admitted in the
   ## closed spec grammar and as the `rrvIsSignNegative` rvalue lowered from
   ## the measured `f64::is_sign_negative` intrinsic call. v1.15 admits
   ## IEEE-754 ordering in the closed spec grammar only. v1.16 adds the
   ## sign-bit predicate `is_sign_positive` (bit 63 clear): admitted in the
   ## closed spec grammar and as the `rrvIsSignPositive` rvalue lowered from
-  ## the measured `f64::is_sign_positive` intrinsic call. Every other float
-  ## predicate and operation stays fail-closed.
+  ## the measured `f64::is_sign_positive` intrinsic call. v1.17 gives f64
+  ## ordering IEEE-754 semantics in the body as well: the measured body
+  ## BinaryOp Lt/Le/Gt/Ge on two f64 operands with a bool destination
+  ## lowers to rustF64LtPredicate / rustF64LePredicate (the same exact
+  ## predicates as the v1.15 spec ordering). Every other float predicate
+  ## and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
 const u64DomainLow*: uint64 = 0x8000000000000000'u64

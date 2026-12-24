@@ -29,3 +29,19 @@ pub fn id_f(x: f64) -> f64 {
 pub fn is_finite_then_id(x: f64) -> f64 {
     if x.is_finite() { x } else { 0.0 }
 }
+
+pub fn lt_f(x: f64, y: f64) -> bool {
+    x < y
+}
+
+pub fn le_f(x: f64, y: f64) -> bool {
+    x <= y
+}
+
+pub fn gt_f(x: f64, y: f64) -> bool {
+    x > y
+}
+
+pub fn ge_f(x: f64, y: f64) -> bool {
+    x >= y
+}

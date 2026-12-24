@@ -1,8 +1,8 @@
 ## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
 ## `is_infinite`, v1.12 IEEE-754 binary64 equality, v1.13 f64
 ## `is_sign_negative`, v1.14 f64-returning identity proof attempt, v1.15
-## IEEE-754 f64 spec ordering, and v1.16 f64 `is_sign_positive` capability
-## slices.
+## IEEE-754 f64 spec ordering, v1.16 f64 `is_sign_positive`, and v1.17
+## IEEE-754 f64 body ordering capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
@@ -30,6 +30,10 @@
 ##   v1.16 adds the sign-bit predicate `is_sign_positive` (bit 63 clear):
 ##     measured `f64::is_sign_positive` intrinsic call -> rrvIsSignPositive ->
 ##     wire 0x2C -> rustF64IsSignPositivePredicate (x < 0x8000000000000000).
+##   v1.17 admits IEEE-754 f64 ordering in the body: the measured BinaryOp
+##     Lt/Le/Gt/Ge on two f64 operands (bool destination) lowers to
+##     rrvBinaryOp rboLt/rboLe/rboGt/rboGe -> wire form codes 5/6/7 ->
+##     rustF64LtPredicate / rustF64LePredicate (Gt/Ge swap the operands).
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -1597,6 +1601,138 @@ suite "issue #984 v1.12 - canonical BinaryOp(Eq) on f64 lowers to IEEE equality"
     check der.body.ifCond.binOp == boEq
 
 # ---------------------------------------------------------------------------
+# Suite 3d2: canonical BinaryOp ordering on f64 (v1.17)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE ordering":
+
+  proc mkOrdCanonical(form: RustBinOpForm; aTy, bTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "ord_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: aTy), RustParam(name: "y", ty: bTy)],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvBinaryOp, form: form,
+            lhs: RustOperand(kind: ropCopy, place: "x"),
+            rhs: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "wire form codes for Le/Gt/Ge are the additive 5/6/7":
+    check rwcBinOpLe == 5'u64
+    check rwcBinOpGt == 6'u64
+    check rwcBinOpGe == 7'u64
+
+  test "f64 <, <=, >, >= validate, round-trip the wire and lower to the predicates":
+    let f = rustF64Type()
+    let bv = irTypeBitVec64()
+    let x = irVar("x", bv)
+    let y = irVar("y", bv)
+    let cases = [
+      (rboLt, rustF64LtPredicate(x, y)),
+      (rboLe, rustF64LePredicate(x, y)),
+      (rboGt, rustF64LtPredicate(y, x)),
+      (rboGe, rustF64LePredicate(y, x))
+    ]
+    for (form, expectedPred) in cases:
+      let c = mkOrdCanonical(form, f, f)
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      check dec.canonical.body[0].rvalue.kind == rrvBinaryOp
+      check dec.canonical.body[0].rvalue.form == form
+      let der = rustCanonicalToIr(c)
+      check der.ok
+      check der.body.kind == irIf
+      check canonicalizePredicate(der.body.ifCond) ==
+        canonicalizePredicate(expectedPred)
+
+  test "an unknown BinaryOp form code (8) on the wire fails closed":
+    let c = mkOrdCanonical(rboLe, rustF64Type(), rustF64Type())
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var patched = false
+    var i = 0
+    while i + 16 <= buf.len:
+      if buf[i] == rwBinaryOp and buf[i + 1] == 0'u8 and
+          buf[i + 2] == 0'u8 and buf[i + 3] == 0'u8 and
+          buf[i + 4] == 0'u8 and buf[i + 5] == 0'u8 and
+          buf[i + 6] == 0'u8 and buf[i + 7] == 0'u8:
+        buf[i + 8] = 8'u8
+        for k in 1 .. 7:
+          buf[i + 8 + k] = 0'u8
+        patched = true
+        break
+      i += 8
+    check patched
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "ordering forms on non-f64 operands fail closed in the derivation":
+    let f = rustF64Type()
+    let u = rustU64Type()
+    for form in [rboLe, rboGt, rboGe]:
+      check validateRustCanonical(mkOrdCanonical(form, u, u)) == rceNone
+      let derU = rustCanonicalToIr(mkOrdCanonical(form, u, u))
+      check not derU.ok
+      check derU.error.contains("ordering")
+    for form in [rboLt, rboLe, rboGt, rboGe]:
+      let derMix = rustCanonicalToIr(mkOrdCanonical(form, f, u))
+      check not derMix.ok
+
+  test "scalar Lt keeps boLt; scalar Le/Gt/Ge fail closed":
+    let u = rustU64Type()
+    let derLt = rustCanonicalToIr(mkOrdCanonical(rboLt, u, u))
+    check derLt.ok
+    check derLt.body.kind == irIf
+    check derLt.body.ifCond.kind == irBinOp
+    check derLt.body.ifCond.binOp == boLt
+    for form in [rboLe, rboGt, rboGe]:
+      let der = rustCanonicalToIr(mkOrdCanonical(form, u, u))
+      check not der.ok
+
+  test "ordering inside a collapsed Expr tree stays fail-closed on both legs":
+    let f = rustF64Type()
+    let u = rustU64Type()
+    proc mkExprOrd(form: RustBinOpForm; ty: RustType): RustCanonical =
+      RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "ord_expr",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: ty),
+                  RustParam(name: "y", ty: ty)],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexBinaryOp, form: form,
+                lhs: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                rhs: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "y"))))),
+          RustStmt(kind: rskReturn)
+        ])
+    for form in [rboLe, rboGt, rboGe]:
+      let derE = rustCanonicalToIr(mkExprOrd(form, f))
+      check not derE.ok
+      check derE.error.contains("collapsed expression tree")
+    let derLtF = rustCanonicalToIr(mkExprOrd(rboLt, f))
+    check not derLtF.ok
+    let derLeU = rustCanonicalToIr(mkExprOrd(rboLe, u))
+    check not derLeU.ok
+
+# ---------------------------------------------------------------------------
 # Suite 3e: canonical-level is_sign_negative rvalue (v1.13, pure, always runs)
 # ---------------------------------------------------------------------------
 
@@ -1969,6 +2105,71 @@ suite "issue #984 v1.12 - closed-template Lean obligation rendering (f64 equalit
       rustBoolType())
     check post.ok
     let r = renderRustObligationLean(cEq, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+
+# ---------------------------------------------------------------------------
+# Suite 4d2: the closed-template renderer for f64 ordering subjects (v1.17)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.17 - closed-template Lean obligation rendering (f64 ordering)":
+
+  proc mkOrdSubject(fnName: string; form: RustBinOpForm): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: fnName,
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type()),
+                RustParam(name: "y", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvBinaryOp, form: form,
+            lhs: RustOperand(kind: ropCopy, place: "x"),
+            rhs: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskReturn)
+      ])
+
+  let envXY = @[(name: "x", ty: rustF64Type()),
+                (name: "y", ty: rustF64Type())]
+
+  test "renders the closed template family with the exact ordering predicate":
+    let cLt = mkOrdSubject("lt_f", rboLt)
+    let post = parseClosedSpecPost("result == (x < y)", envXY,
+      rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cLt, "0".repeat(64), post.expr)
+    check r.ok
+    check rustTemplateInFamily(r.leanSource)
+    check r.leanSource.contains("def lt_f : Int \u2192 Int \u2192 Int :=")
+    check r.leanSource.contains("\u00AC (x < 9223372036854775808)")
+    check r.leanSource.contains("(y < x)")
+    check r.leanSource.contains("(x < y)")
+    check r.leanSource.endsWith("  unfold lt_f\n  omega\n")
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "le_f, gt_f and ge_f render the swapped-operand ordering templates":
+    for (fnName, form, opSym) in [("le_f", rboLe, "<="),
+                                  ("gt_f", rboGt, ">"),
+                                  ("ge_f", rboGe, ">=")]:
+      let c = mkOrdSubject(fnName, form)
+      let post = parseClosedSpecPost("result == (x " & opSym & " y)",
+        envXY, rustBoolType())
+      check post.ok
+      let r = renderRustObligationLean(c, "0".repeat(64), post.expr)
+      check r.ok
+      check rustTemplateInFamily(r.leanSource)
+      check r.leanSource.contains("def " & fnName & " : Int \u2192 Int \u2192 Int :=")
+      check r.leanSource.endsWith("  unfold " & fnName & "\n  omega\n")
+      check rustPropositionFromSource(r.leanSource) == r.proposition
+
+  test "the ordering predicate itself is a rendered spec postcondition":
+    let cLt = mkOrdSubject("lt_f", rboLt)
+    let post = parseClosedSpecPost("x < y", envXY, rustBoolType())
+    check post.ok
+    let r = renderRustObligationLean(cLt, "0".repeat(64), post.expr)
     check r.ok
     check rustTemplateInFamily(r.leanSource)
 
@@ -2378,6 +2579,148 @@ if fixturePresent:
       check rend.ok
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def is_sign_positive_f : Int \u2192 Int :=")
+
+    let ordCases = [("lt_f", "<", rboLt), ("le_f", "<=", rboLe),
+                    ("gt_f", ">", rboGt), ("ge_f", ">=", rboGe)]
+
+    test "lt_f/le_f/gt_f/ge_f: f64 BinaryOp ordering lowers to the rrvBinaryOp forms":
+      for (ordFn, ordSym, ordForm) in ordCases:
+        checkpoint("function " & ordFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & ordFn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason: ", r.reason
+        else:
+          check r.error == rceNone
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.params.len == 2
+          if r.canonical.params.len == 2:
+            check r.canonical.params[0].ty.kind == rtyFloat
+            check r.canonical.params[1].ty.kind == rtyFloat
+          check r.canonical.retType.kind == rtyBool
+          var sawOrd = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+                s.rvalue.form == ordForm:
+              sawOrd = true
+          check sawOrd
+          let w = serializeCanonicalWire(r.canonical)
+          check w.ok
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+          var sawDecOrd = false
+          for s in dec.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+                s.rvalue.form == ordForm:
+              sawDecOrd = true
+          check sawDecOrd
+
+    test "lt_f/le_f/gt_f/ge_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      for (ordFn, ordSym, ordForm) in ordCases:
+        checkpoint("function " & ordFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & ordFn)
+        check r.ok
+        let verdict = runRustExtractionAgreement(r.canonical,
+          projectRoot = RepoRoot)
+        check verdict.verdict == eaAgree
+        check verdict.nimDigest.len == 64
+        check verdict.nimDigest == verdict.leanDigest
+
+    test "lt_f/le_f/gt_f/ge_f obligations render in the closed template family":
+      for (ordFn, ordSym, ordForm) in ordCases:
+        checkpoint("function " & ordFn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & ordFn)
+        check r.ok
+        let post = parseClosedSpecPost("result == (x " & ordSym & " y)",
+          @[(name: "x", ty: r.canonical.params[0].ty),
+            (name: "y", ty: r.canonical.params[1].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rend.leanSource.contains("def " & ordFn & " : Int \u2192 Int \u2192 Int :=")
+
+    test "ordering with a mutated non-bool destination fails closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "lt_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("BinaryOp"):
+                let op1 = rv["BinaryOp"][1]
+                if op1.hasKey("Move"):
+                  let srcTy = op1["Move"]["ty"].copy()
+                  k["Assign"].elems[0]["ty"] = srcTy
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("f64 ordering admits two f64 operands")
+      check r.reason.contains("destination type is not bool")
+
+    test "ordering with a mutated non-f64 operand type fails closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "lt_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("BinaryOp"):
+                let op1 = rv["BinaryOp"][1]
+                if op1.hasKey("Move"):
+                  let dstTy = k["Assign"][0]["ty"].copy()
+                  op1["Move"]["ty"] = dstTy
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("f64 ordering admits two f64 operands")
+      check r.reason.contains("operand type is not f64")
+
+    test "an unmeasured ordering form stays fail-closed with the historical reason":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "lt_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("BinaryOp"):
+                rv["BinaryOp"].elems[0] = %*"Ne"
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason ==
+        "BinaryOp form 'Ne' outside the closed v1 grammar (AddChecked and Eq only)"
 
     test "id_f: the f64-returning identity lowers to rrvUse and validates":
       let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
@@ -2868,6 +3211,65 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check r.ok
       let post = parseClosedSpecPost("result == false",
         @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6g: v1.17 - real Lean kernel check of the rendered ordering artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.17 - real Lean kernel check of the rendered f64 ordering artifacts":
+
+    test "the rendered lt_f/le_f/gt_f/ge_f obligations are accepted by the Lean kernel":
+      let f = parseLlbcFile(FixturePath)
+      for (ordFn, ordSym) in [("lt_f", "<"), ("le_f", "<="),
+                              ("gt_f", ">"), ("ge_f", ">=")]:
+        checkpoint("function " & ordFn)
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::" & ordFn)
+        check r.ok
+        let post = parseClosedSpecPost("result == (x " & ordSym & " y)",
+          @[(name: "x", ty: r.canonical.params[0].ty),
+            (name: "y", ty: r.canonical.params[1].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+          timeoutMs = 180_000)
+        check kernelResult.isOk
+
+    test "negative control: lt_f with the <= spec is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::lt_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == (x <= y)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "negative control: le_f with the < spec is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::le_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == (x < y)",
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)],
         r.canonical.retType)
       check post.ok
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64),

@@ -21,7 +21,9 @@ axiomLayer "infrastructure"
 ##   statements  StorageLive (0x11), StorageDead (0x12), Assign (0x13),
 ##               Return (0x14), Panic (0x15)
 ##   rvalues     Use (0x21), BinaryOp (0x22, form codes 1=Eq, 2=Lt, 3=And,
-##               4=Or), AddChecked (0x23), Expr (0x24 — the Switch collapse's
+##               4=Or, plus the additive v1.17 5=Le, 6=Gt, 7=Ge; older
+##               readers fail closed on them), AddChecked (0x23), Expr
+##               (0x24 - the Switch collapse's
 ##               recursive expression tree), IsFinite (0x28 - one operand,
 ##               the v1.9 f64::is_finite lowering; additive tag, older
 ##               readers fail closed on it), IsNan (0x29 - one operand, the
@@ -194,6 +196,13 @@ const
   rwcBinOpLt* = 2'u64
   rwcBinOpAnd* = 3'u64
   rwcBinOpOr* = 4'u64
+  rwcBinOpLe* = 5'u64
+    ## v1.17 (issue #984): measured f64 body `<=`; additive on wire version 3
+    ## (older readers fail closed on the unknown form code).
+  rwcBinOpGt* = 6'u64
+    ## v1.17 (issue #984): measured f64 body `>`; additive.
+  rwcBinOpGe* = 7'u64
+    ## v1.17 (issue #984): measured f64 body `>=`; additive.
   rwcFailureNoneObserved* = 0'u64
   rwcFailurePanicOnOverflowObserved* = 1'u64
   # Constant literal domain codes (v2): the payload's 8-byte reading
@@ -344,6 +353,9 @@ func binOpFormCode(form: RustBinOpForm): uint64 =
   case form
   of rboEq: rwcBinOpEq
   of rboLt: rwcBinOpLt
+  of rboLe: rwcBinOpLe
+  of rboGt: rwcBinOpGt
+  of rboGe: rwcBinOpGe
   of rboAnd: rwcBinOpAnd
   of rboOr: rwcBinOpOr
 
@@ -593,6 +605,9 @@ func decodeBinOpForm(code: uint64; form: out RustBinOpForm): bool =
   case code
   of rwcBinOpEq: form = rboEq; true
   of rwcBinOpLt: form = rboLt; true
+  of rwcBinOpLe: form = rboLe; true
+  of rwcBinOpGt: form = rboGt; true
+  of rwcBinOpGe: form = rboGe; true
   of rwcBinOpAnd: form = rboAnd; true
   of rwcBinOpOr: form = rboOr; true
   else: false
