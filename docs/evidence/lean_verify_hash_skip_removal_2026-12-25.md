@@ -76,3 +76,33 @@ closure member but was not edited. The checker closure change is a
 value-only reanchor of `src/verification/lean_build_sandbox.nim` (the path
 set is unchanged); `bin/reanchor_pin --ref HEAD` and
 `bin/epoch_transaction_gate --diff` were run against the branch head.
+
+## 5. Rotation allowlist registration (ADR-0025 Amendment A40)
+
+The first merge_queue attempt (`admission-gate` run `51625980589`, candidate
+`dd070b0e7ab5b1ace9d9ee681500a7726c72ce41`) was rejected with
+`ROT_ALLOWLIST`: editing the trusted-closure member
+`src/verification/lean_build_sandbox.nim` classifies the delta as ROTATION,
+and of the eight changed paths four were outside the allowlist —
+`docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md`,
+`docs/evidence/s2_protocol.md`, `tests/ci/test_lean_verify_no_hash_skip.nim`,
+and `tests/verification/test_lean_sandbox.nim` (`oldAnchorOk` and
+`newAnchorOk` were both true).
+
+Following the A33-A39 precedent, ADR-0025 Amendment A40 registers exactly
+those four paths in `RotationAllowlistExtra` (`src/cli/merge_cli.nim`), with
+an A40 suite in `tests/cli/test_merge_cli.nim` (the measured delta qualifies
+for ROTATION; same-directory, exact-prefix, and sibling neighbors still deny
+`ROT_ALLOWLIST`; the registration is inert on NORMAL; a stale head pin still
+denies `ROT_NEW_PIN` before trust-surface routing). The local evaluation of
+that suite passed 294 checks with 0 failures.
+
+Because `src/cli/merge_cli.nim` is itself a trust-surface path for merge
+admission, the amended delta now reaches the `TRUST_SURFACE_MODIFIED`
+manual-merge route (the same route PR #1560 took for its closure-registration
+delta) rather than `ROT_ALLOWLIST`. Membership is unchanged (878 members);
+the closure document was reanchored for the `src/cli/merge_cli.nim` blob.
+`bin/reanchor_pin --ref HEAD` reported `OK no-drift`,
+`bin/epoch_transaction_gate --diff origin/main HEAD` returned exit 0 with the
+value-only reanchor note, and `bin/surface_guard` on base policy v124
+reported PASS with 0 violations for the 11 changed paths.
