@@ -370,6 +370,25 @@ deterministic `smtScript` with its digest, and `claimCertificate` (the
 `VerifiedClaim` v2 projection plus `claimId`). No timing or path field enters
 the record, so clean reruns are byte-identical.
 
+Every `clDisproved` claim output also carries an additive `replayWitness`
+object (`schemaVersion = "axiom.claim-replay-witness.v1"`) binding `claimId`,
+`specDigest`, `subjectRepository`, `subjectCommit`, `claimOutcome`,
+`solverStatus`, `modelComplete`, and `modelDigest` (`sha256:` plus the
+SHA-256 of the deterministic sorted model JSON), together with `observed`,
+`replayResult`, `unsupportedReason`, `witnessDigest`, and `witnessPayload`.
+Claim IR v2 targets are opaque labels with no bound replay adapter, so the
+claim path does not fabricate an observation: it records `observed = false`,
+`replayResult = "unavailable"`, `unsupportedReason = "model-incomplete"` when
+`modelComplete` is false or `unsupportedReason = "no-adapter"` when the model
+is complete, `witnessDigest = ""`, and `witnessPayload = []` (closed
+replay-unsupported taxonomy of the observation envelope contract section
+7.3). A replay adapter that observes a witness sets `observed = true`,
+`replayResult = "agreed"`, `unsupportedReason = ""`, and binds the shared
+`axiom.proposition-disproved.v1` payload through `witnessPayload` and
+`witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`; a disagreed or
+unavailable replay stays `replay-unsupported` and never turns a failed
+observation into `PROVED`. Non-disproved claim outputs omit `replayWitness`.
+
 Display projection: a schema-valid v2 claim is `CAPABLE` with
 `attempted=true`; its rollup `verdict` is `DISPROVED` only when `claimOutcome`
 is `clDisproved` and `modelComplete` is true, and every other state (including
