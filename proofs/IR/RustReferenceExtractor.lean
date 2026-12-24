@@ -27,7 +27,8 @@
   decode/extraction failure, exit 1):
     statements  StorageLive (0x11), StorageDead (0x12), Assign (0x13),
                 Return (0x14), Panic (0x15)
-    rvalues     Use (0x21), BinaryOp (0x22, form 1=Eq, 2=Lt, 3=And, 4=Or),
+    rvalues     Use (0x21), BinaryOp (0x22, form 1=Eq, 2=Lt, 3=And, 4=Or,
+                plus additive 5=Le, 6=Gt, 7=Ge),
                 AddChecked (0x23), Expr (0x24 — recursive tree: Operand
                 0x25, BinaryOp 0x26, Ite 0x27), IsFinite (0x28 - one operand;
                 the v1.9 f64::is_finite lowering), IsNan (0x29 - one operand;
@@ -109,6 +110,9 @@ inductive ROperand where
 inductive RBinOpForm where
   | eq
   | lt
+  | le
+  | gt
+  | ge
   | and_
   | or_
   deriving BEq, Repr, Inhabited
@@ -317,6 +321,9 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
             | 2 => some RBinOpForm.lt
             | 3 => some RBinOpForm.and_
             | 4 => some RBinOpForm.or_
+            | 5 => some RBinOpForm.le
+            | 6 => some RBinOpForm.gt
+            | 7 => some RBinOpForm.ge
             | _ => none
           match form with
           | none => none
@@ -362,6 +369,9 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
             | 2 => some RBinOpForm.lt
             | 3 => some RBinOpForm.and_
             | 4 => some RBinOpForm.or_
+            | 5 => some RBinOpForm.le
+            | 6 => some RBinOpForm.gt
+            | 7 => some RBinOpForm.ge
             | _ => none
           match form with
           | none => none
@@ -662,6 +672,47 @@ private def f64EqPredicate (a b : IRExpr) : IRExpr :=
     (IRExpr.binOp BinOp.or_ sameBits
       (IRExpr.binOp BinOp.and_ aZero bZero))
 
+/-- IEEE-754 binary64 less-than (v1.17, issue #984) over two width-64
+    bit-pattern tokens a and b: true iff neither operand is NaN, the
+    operands are not both zeros, and either a is negative while b is not,
+    or both are negative and b has the smaller unsigned magnitude pattern,
+    or both are non-negative and a has the smaller unsigned pattern.
+    Mirrors the Nim leg's rustF64LtPredicate byte-for-byte. -/
+private def f64LtPredicate (a b : IRExpr) : IRExpr :=
+  let ltASign := IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775808)
+  let ltBSign := IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775808)
+  let signA := IRExpr.unaryOp UnaryOp.not_ ltASign
+  let signB := IRExpr.unaryOp UnaryOp.not_ ltBSign
+  let aZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU a (IRExpr.lit 1))
+    (IRExpr.binOp BinOp.and_ signA
+      (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775809)))
+  let bZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU b (IRExpr.lit 1))
+    (IRExpr.binOp BinOp.and_ signB
+      (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775809)))
+  let notBothZero := IRExpr.unaryOp UnaryOp.not_
+    (IRExpr.binOp BinOp.and_ aZero bZero)
+  let negVsNonNeg := IRExpr.binOp BinOp.and_ signA ltBSign
+  let bothNegCmp := IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.and_ signA signB)
+    (IRExpr.binOp BinOp.ltU b a)
+  let bothNonNegCmp := IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.and_ ltASign ltBSign)
+    (IRExpr.binOp BinOp.ltU a b)
+  let rawOrder := IRExpr.binOp BinOp.and_ notBothZero
+    (IRExpr.binOp BinOp.or_ negVsNonNeg
+      (IRExpr.binOp BinOp.or_ bothNegCmp bothNonNegCmp))
+  IRExpr.binOp BinOp.and_
+    (IRExpr.binOp BinOp.and_
+      (IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate a))
+      (IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate b)))
+    rawOrder
+
+/-- IEEE-754 binary64 less-or-equal (v1.17, issue #984): a < b or a == b. -/
+private def f64LePredicate (a b : IRExpr) : IRExpr :=
+  IRExpr.binOp BinOp.or_ (f64LtPredicate a b) (f64EqPredicate a b)
+
 /-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
     Prop-valued bool node (comparison/combinator) from a bool VALUE
     (operand/ite, Int 0/1). -/
@@ -687,6 +738,7 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           | .lt =>
               if !isScalarRType lt || !isScalarRType rt then none
               else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
+          | .le | .gt | .ge => none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
                       (asBoolProp re rt rp), RType.boolT, true)
@@ -739,8 +791,22 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
                 some (f64EqPredicate le re, RType.boolT)
               else some (IRExpr.binOp BinOp.eq le re, RType.boolT)
           | .lt =>
-              if !isScalarRType lt || !isScalarRType rt then none
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LtPredicate le re, RType.boolT)
+              else if !isScalarRType lt || !isScalarRType rt then none
               else some (IRExpr.binOp BinOp.lt le re, RType.boolT)
+          | .le =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LePredicate le re, RType.boolT)
+              else none
+          | .gt =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LtPredicate re le, RType.boolT)
+              else none
+          | .ge =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LePredicate re le, RType.boolT)
+              else none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt false)
                       (asBoolProp re rt false), RType.boolT)

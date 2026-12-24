@@ -16,7 +16,9 @@ axiomLayer "infrastructure"
 ##                             overflow check of the AddChecked collapse
 ##                             (see PendingAdd); a standalone Assert outside
 ##                             that pattern is rejected
-##   accepted rvalue kinds     Use, BinaryOp — forms AddChecked and Eq ONLY
+##   accepted rvalue kinds     Use, BinaryOp - forms AddChecked and Eq ONLY,
+##                             plus (v1.17, issue #984) the measured f64
+##                             ordering forms Lt/Le/Gt/Ge on two f64 operands
 ##   accepted operand kinds    Copy, Move (plain Local places; Move
 ##                             Projection only inside the AddChecked
 ##                             collapse), Const
@@ -1632,6 +1634,45 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
     if e2.err != rceNone: return e2
     emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: rboEq,
                                    lhs: op1, rhs: op2))
+  of "Lt", "Le", "Gt", "Ge":
+    ## v1.17 (issue #984): measured f64 body ordering (charon 0.1.281). Both
+    ## operands are the measured Move/Copy payloads with a type annotation;
+    ## BOTH must be typed f64 (decodeTypeIsF64) and the destination must be
+    ## bool-typed. Anything else fails closed with the historical BinaryOp
+    ## form reason prefix.
+    let orderingForm = case form
+                       of "Lt": rboLt
+                       of "Le": rboLe
+                       of "Gt": rboGt
+                       else: rboGe
+    let notOrdering = "BinaryOp form '" & form &
+      "' outside the closed v1 grammar (f64 ordering admits two f64 operands " &
+      "and a bool destination only): "
+    var ops: array[2, RustOperand]
+    for i in 0 .. 1:
+      let argNode = payload.elems[i + 1]
+      let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+      if oe.err != rceNone: return oe
+      let argKey = soleKey(argNode)
+      if argKey != "Copy" and argKey != "Move":
+        return unsupported(notOrdering & "operand kind is not a typed place")
+      let argTyRef = jField(jField(argNode, argKey), "ty")
+      if argTyRef.isNil or argTyRef.kind != JObject:
+        return malformed("BinaryOp operand without a type annotation")
+      let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+      if ate.err != rceNone or argTy.kind != rtyFloat:
+        return unsupported(notOrdering & "operand type is not f64")
+      ops[i] = argOp
+    let destTyRef = jField(destNode, "ty")
+    if destTyRef.isNil or destTyRef.kind != JObject:
+      return malformed("BinaryOp destination without a type annotation")
+    let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+    if dte.err != rceNone:
+      return malformed("BinaryOp destination type: " & dte.reason)
+    if destTy.kind != rtyBool:
+      return unsupported(notOrdering & "destination type is not bool")
+    emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: orderingForm,
+                                   lhs: ops[0], rhs: ops[1]))
   else:
     unsupported("BinaryOp form '" & form &
       "' outside the closed v1 grammar (AddChecked and Eq only)")
