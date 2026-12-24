@@ -1693,9 +1693,23 @@ func scopedFallbackReason*(path: string): string {.raises: [].} =
       return ""
   # Compile-time data/config inputs (staticRead/macros/registries) are global
   # for the whole probe universe: any change narrows to a full-tree scan.
-  for prefix in ["data/", "proofs/", "config/"]:
+  for prefix in ["data/", "config/"]:
     if p.startsWith(prefix):
       return "global-compile-input-change:" & p
+  # proofs/ is NOT a blanket compile-time input. The only proofs/ bytes read
+  # by the `nim check` probes are the two staticRead pins and the Lean-source
+  # hash walk in src/core/proof/proof_witness_checker.nim (walkDir over
+  # proofs/GateInvariants plus proofs/GateInvariants.lean); those stay on the
+  # full-tree path. Every other proofs/ file (the lake project, the IR
+  # extractors run via `lake env lean --run`, the C shims) is consumed by the
+  # runtime Lean toolchain only and never feeds a Nim compile. computeAffectedScope
+  # still seeds any scanned module whose code text names the changed file
+  # (tree-derived, comments excluded), matching the docs/spec narrowing rule.
+  if p.startsWith("proofs/"):
+    if p == "proofs/proof_witness.json" or p == "proofs/lean-toolchain" or
+       p == "proofs/GateInvariants.lean" or p.startsWith("proofs/GateInvariants/"):
+      return "global-compile-input-change:" & p
+    return ""
   ""
 
 proc stripLineComment(s: string): string {.raises: [].} =
@@ -1733,8 +1747,8 @@ func codeTextOfLine(s: string): string {.raises: [].} =
 func codeTextMentioningModules(files: Table[string, string]; needle: string): seq[string] {.raises: [].} =
   ## Tree-relative scanned modules whose code text (string literals included,
   ## comments excluded) names `needle`, sorted deterministically. These are the
-  ## modules a changed docs/spec markdown could feed at compile time, so the
-  ## scoped B/G probe must include them.
+  ## modules a changed docs/spec markdown or proofs/ input could feed at
+  ## compile time, so the scoped B/G probe must include them.
   if needle.len == 0:
     return
   for rel, src in files:
@@ -2040,15 +2054,16 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
   # Only paths that provably never feed `nim check` probes may be ignored
   # (tests/experiments/compliance/tools/.github plus docs). The doc paths read
   # at compile time are pinned in ScopedFallbackExact and fall back earlier. A
-  # docs/spec markdown not pinned there is narrowed; any scanned module whose code text
-  # names its file name is added to the probed scope so the B/G paired probe
-  # judges that compile-time read instead of forcing a full-tree scan. The
-  # audited runtime-only policy records (ScopedRuntimeOnlyExact) and generated
-  # runtime metadata (ScopedNonCompileExact) narrow explicitly; the oracle
-  # lane's own workflow and toolchain action stay pinned in ScopedFallbackExact,
-  # so other .github workflow/action files are CI configuration and not probe
-  # compile inputs. Anything else falls back to the full-tree scan instead of
-  # being silently out of scope.
+  # docs/spec markdown or unpinned proofs/ input not pinned there is narrowed;
+  # any scanned module whose code text names its file name is added to the
+  # probed scope so the B/G paired probe judges that read instead of forcing a
+  # full-tree scan. The audited runtime-only policy records
+  # (ScopedRuntimeOnlyExact) and generated runtime metadata
+  # (ScopedNonCompileExact) narrow explicitly; the oracle lane's own workflow
+  # and toolchain action stay pinned in ScopedFallbackExact, so other .github
+  # workflow/action files are CI configuration and not probe compile inputs.
+  # Anything else falls back to the full-tree scan instead of being silently
+  # out of scope.
   var docSeedsB: seq[string]
   var docSeedsC: seq[string]
   for p in changed:
@@ -2065,7 +2080,12 @@ proc computeAffectedScope*(baseAbs, candAbs: string; scanRoots, changed: seq[str
         nonCompile = true
     if p in ScopedRuntimeOnlyExact or p in ScopedNonCompileExact:
       nonCompile = true
-    if nonCompile and p.startsWith("docs/spec/"):
+    # proofs/ runtime-only inputs (not pinned above as compile inputs) narrow
+    # like docs/spec markdown: the lake project, IR extractors and C shims
+    # feed the runtime Lean toolchain, never the `nim check` probes.
+    if p.startsWith("proofs/"):
+      nonCompile = true
+    if nonCompile and (p.startsWith("docs/spec/") or p.startsWith("proofs/")):
       let docName = extractFilename(p)
       for rel in codeTextMentioningModules(filesB, docName):
         if rel notin docSeedsB:
