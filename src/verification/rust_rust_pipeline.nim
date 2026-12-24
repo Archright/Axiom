@@ -85,17 +85,19 @@ axiomLayer "infrastructure"
 ## (src/core/trusted/trust_boundary.nim) runnable end to end; the rows
 ## themselves are owned by the trust-boundary module, not here.
 
-import std/[json, options, os, strutils, tables]
+import std/[algorithm, json, options, os, strutils, tables]
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/results
 import core/release/version_derive
 import core/trusted/assurance_profile  # clDisproved - the negative claim outcome
 import core/trusted/axiom_ir
+import core/trusted/axiom_ir_helpers
 import core/trusted/claim_authority  # VerifiedClaim - the claim-bound certificate projection
 import core/trusted/ir_to_smt  # irToSmtScript — the SMT counterexample queries
 import core/trusted/rust_canonical
 import core/types/obligation_evidence  # parseModelBindings — the Z3 (get-model) parse
+import infrastructure/external_ir_materializer
 import verification/attestation_orchestrator
 import verification/canonical_json
 import verification/cert_writer
@@ -1285,5 +1287,402 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     blockHere("writer", detail)
   result.issued = true
   result.certPath = joinPath(certDir, result.irHash & ".json")
+
+
+# ---------------------------------------------------------------------------
+# Rust extraction carrier adapter (rust-charon-llbc-v1, #1176)
+# ---------------------------------------------------------------------------
+# Emits the shared axiom.extraction-carrier.v1 record for a Rust subject,
+# reusing the existing Rust verification pipeline (llbc_to_canonical +
+# rust_extraction_agreement differential) as the loss-free attestation. An
+# unsupported Rust construct fails closed with a closed reason code; the
+# constructed path delegates to the shared constructCarrierRecord (never an
+# extraction seal). The adapter adds no verdict, gate, or authority.
+
+type
+  RustDeclSpan = object
+    ok: bool
+    code: ExtractionUnsupportedCode
+    detail: string
+    startLine: int
+    endLine: int
+
+func rustJStr(node: JsonNode; key: string): string =
+  if node.isNil or node.kind != JObject: return ""
+  let v = node{key}
+  if not v.isNil and v.kind == JString: v.getStr("") else: ""
+
+func rustIsLowerHexOf(s: string; n: int): bool =
+  if s.len != n: return false
+  for ch in s:
+    if ch notin {'0'..'9', 'a'..'f'}: return false
+  true
+
+func rustBindingModuleNode(binding: JsonNode; modulePath: string): JsonNode =
+  let modules = binding{"modules"}
+  if modules.isNil or modules.kind != JArray: return nil
+  for m in modules:
+    if not m.isNil and m.kind == JObject and
+        rustJStr(m, "module") == modulePath:
+      return m
+  nil
+
+func rustBindingSymbolNode(moduleNode: JsonNode; symbolName: string): JsonNode =
+  let symbols = moduleNode{"symbols"}
+  if symbols.isNil or symbols.kind != JArray: return nil
+  for s in symbols:
+    if not s.isNil and s.kind == JObject and rustJStr(s, "name") == symbolName:
+      return s
+  nil
+
+func rustUnsupportedOutcome(code: ExtractionUnsupportedCode; detail: string;
+    sourceMap: ExtractionSourceMap;
+    bindingDigest: string): ExtractionCarrierOutcome =
+  ## An unsupported outcome never claims a measured extraction span (same rule
+  ## as the Nim extraction adapter).
+  var sm = sourceMap
+  sm.measuredStartLine = 0
+  sm.measuredEndLine = 0
+  ExtractionCarrierOutcome(record: ExtractionCarrierRecord(
+    schemaVersion: ExtractionCarrierSchemaVersion,
+    status: xsUnsupported,
+    unsupportedCode: code,
+    unsupportedDetail: detail,
+    carrierName: sourceMap.symbol,
+    sourceMap: sm,
+    subjectBindingDigest: bindingDigest))
+
+func rustIsIdentChar(ch: char): bool {.inline.} =
+  ch in {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+
+func rustLineHasFnDecl(line, symbolName: string): bool =
+  ## True iff the line declares `fn <symbolName>` (word-boundary token scan).
+  let n = line.len
+  var i = 0
+  while i + 1 < n:
+    if line[i] == 'f' and line[i + 1] == 'n' and
+        (i == 0 or not rustIsIdentChar(line[i - 1])):
+      var j = i + 2
+      if j >= n or not rustIsIdentChar(line[j]):
+        while j < n and (line[j] == ' ' or line[j] == '\t'):
+          inc j
+        let start = j
+        while j < n and rustIsIdentChar(line[j]):
+          inc j
+        if j > start and line[start ..< j] == symbolName and
+            (j >= n or line[j] in {'(', '<', ' ', '\t'}):
+          return true
+    inc i
+  false
+
+func rustDeclSpan(source, symbolName: string): RustDeclSpan =
+  ## Measure the item span of `fn <symbolName>` in the supplied Rust source.
+  ## Line-oriented, comment/string aware, and fail-closed: zero matches is
+  ## symbol-not-found, more than one is ambiguous-overload, a declaration with
+  ## no body is symbol-not-found, and unbalanced braces are parse-failure.
+  var lineStarts: seq[int] = @[]
+  var lineEnds: seq[int] = @[]
+  var i = 0
+  while i < source.len:
+    lineStarts.add i
+    while i < source.len and source[i] != '\n':
+      inc i
+    lineEnds.add i
+    if i < source.len:
+      inc i
+  if lineStarts.len == 0:
+    lineStarts.add 0
+    lineEnds.add 0
+  var declCount = 0
+  var declLine = 0
+  var declLineStart = 0
+  for li in 0 ..< lineStarts.len:
+    let line = source[lineStarts[li] ..< lineEnds[li]]
+    let stripped = line.strip()
+    if stripped.len == 0 or stripped.startsWith("//"):
+      continue
+    if rustLineHasFnDecl(line, symbolName):
+      inc declCount
+      declLine = li + 1
+      declLineStart = lineStarts[li]
+  if declCount == 0:
+    return RustDeclSpan(ok: false, code: eucSymbolNotFound,
+      detail: "no Rust fn declaration named " & symbolName)
+  if declCount > 1:
+    return RustDeclSpan(ok: false, code: eucAmbiguousOverload,
+      detail: $declCount & " Rust fn declarations named " & symbolName)
+  var j = declLineStart
+  var curLine = declLine
+  var depth = 0
+  var started = false
+  while j < source.len:
+    let ch = source[j]
+    if ch == '\n':
+      inc curLine
+      inc j
+      continue
+    if ch == '/' and j + 1 < source.len and source[j + 1] == '/':
+      while j < source.len and source[j] != '\n':
+        inc j
+      continue
+    if ch == '/' and j + 1 < source.len and source[j + 1] == '*':
+      var blockDepth = 1
+      j += 2
+      while j < source.len and blockDepth > 0:
+        if source[j] == '\n': inc curLine
+        if j + 1 < source.len and source[j] == '/' and source[j + 1] == '*':
+          inc blockDepth
+          j += 2
+        elif j + 1 < source.len and source[j] == '*' and source[j + 1] == '/':
+          dec blockDepth
+          j += 2
+        else:
+          inc j
+      continue
+    if ch == '"':
+      inc j
+      while j < source.len and source[j] != '"':
+        if source[j] == '\\' and j + 1 < source.len:
+          j += 2
+          continue
+        if source[j] == '\n':
+          inc curLine
+        inc j
+      if j < source.len:
+        inc j
+      continue
+    if ch == '\'':
+      var quoteEnd = -1
+      var k = j + 1
+      if k < source.len and source[k] == '\\':
+        k += 2
+      else:
+        k += 1
+      if k < source.len and source[k] == '\'':
+        quoteEnd = k
+      if quoteEnd > 0:
+        j = quoteEnd + 1
+        continue
+    if ch == '{':
+      inc depth
+      started = true
+    elif ch == '}':
+      if depth > 0:
+        dec depth
+        if started and depth == 0:
+          return RustDeclSpan(ok: true, code: eucNone, detail: "",
+            startLine: declLine, endLine: curLine)
+    elif ch == ';' and not started and depth == 0:
+      return RustDeclSpan(ok: false, code: eucSymbolNotFound,
+        detail: "Rust fn " & symbolName & " has no body (declaration only)")
+    inc j
+  RustDeclSpan(ok: false, code: eucParseFailure,
+    detail: "unbalanced braces while measuring Rust fn " & symbolName)
+
+func rustSourceBindingNames(c: RustCanonical): seq[string] =
+  ## Source-level bindings of one canonical: parameters plus every non-return
+  ## assigned place (SSA-fresh by validateRustCanonical). StorageLive/Dead and
+  ## the return place are bookkeeping/result slots, not bindings.
+  result = @[]
+  for p in c.params:
+    result.add p.name
+  for s in c.body:
+    if s.kind == rskAssign and s.dest != c.returnPlace:
+      result.add s.dest
+
+func rustSortedUniqueNames(names: seq[string]): seq[string] =
+  var sorted = names
+  sorted.sort()
+  result = @[]
+  for name in sorted:
+    if result.len == 0 or result[result.len - 1] != name:
+      result.add name
+
+func rustParseDecInt(text: string): tuple[ok: bool, value: int] =
+  if text.len == 0:
+    return (false, 0)
+  var acc = 0
+  for ch in text:
+    if ch notin {'0'..'9'}:
+      return (false, 0)
+    acc = acc * 10 + (ord(ch) - ord('0'))
+  (true, acc)
+
+func rustCanonicalSourceMatches(sourceIdentity, modulePath: string;
+    startLine, endLine: int): bool =
+  ## The canonical source identity is "file:begLine:begCol-endLine:endCol"
+  ## (llbc_to_canonical.decodeSourceIdentity). Require the file prefix to
+  ## equal the declared module path and the LLBC item span to equal the
+  ## source-measured span: a mismatch is fail-closed, never trusted.
+  let prefix = modulePath & ":"
+  if not sourceIdentity.startsWith(prefix):
+    return false
+  let rest = sourceIdentity[prefix.len .. ^1]
+  let parts = rest.split(':')
+  if parts.len != 3:
+    return false
+  let bounds = parts[1].split('-')
+  if bounds.len != 2:
+    return false
+  let beg = rustParseDecInt(parts[0])
+  let endPart = rustParseDecInt(bounds[1])
+  if not beg.ok or not endPart.ok or not rustParseDecInt(bounds[0]).ok or
+      not rustParseDecInt(parts[2]).ok:
+    return false
+  beg.value == startLine and endPart.value == endLine
+
+proc extractRustCarrierImpl(llbcText, modulePath, symbolName, source,
+    claimSpecDigest: string; binding: JsonNode; rcheckExe, projectRoot: string;
+    timeoutMs: int; precomputedOutcome: Option[RustSubjectOutcome]):
+    ExtractionCarrierOutcome {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let observedBlob = sha256Hex(source)
+  var sourceMap = ExtractionSourceMap(language: "rust",
+    adapterId: RustExtractionAdapterId, module: modulePath, symbol: symbolName,
+    declaredSourceLines: "", measuredStartLine: 0, measuredEndLine: 0,
+    blobSha256: observedBlob)
+  let bindingProblem = declaredSubjectBindingProblem(binding)
+  if bindingProblem.len > 0:
+    return rustUnsupportedOutcome(eucInvalidSubjectBinding, bindingProblem,
+      sourceMap, "")
+  let bindingDigest = declaredSubjectBindingDigest(binding)
+  if rustJStr(binding, "language") != "rust":
+    return rustUnsupportedOutcome(eucInvalidSubjectBinding,
+      "Rust extraction adapter requires declared binding language rust",
+      sourceMap, bindingDigest)
+  let moduleNode = rustBindingModuleNode(binding, modulePath)
+  if moduleNode.isNil:
+    return rustUnsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding has no module entry for " & modulePath,
+      sourceMap, bindingDigest)
+  let symbolNode = rustBindingSymbolNode(moduleNode, symbolName)
+  if symbolNode.isNil:
+    return rustUnsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding module " & modulePath & " has no symbol " & symbolName,
+      sourceMap, bindingDigest)
+  sourceMap.declaredSourceLines = rustJStr(symbolNode, "sourceLines")
+  let declaredBlob = rustJStr(moduleNode, "blobSha256")
+  if declaredBlob != observedBlob:
+    return rustUnsupportedOutcome(eucBlobPinMismatch,
+      "declared blobSha256 " & declaredBlob & " != measured " & observedBlob,
+      sourceMap, bindingDigest)
+  if not rustIsLowerHexOf(claimSpecDigest, 64):
+    return rustUnsupportedOutcome(eucInvalidClaimIdentity,
+      "claimSpecDigest must be a 64-hex sha256 identity",
+      sourceMap, bindingDigest)
+  let span = rustDeclSpan(source, symbolName)
+  if not span.ok:
+    return rustUnsupportedOutcome(span.code, span.detail, sourceMap, bindingDigest)
+  sourceMap.measuredStartLine = span.startLine
+  sourceMap.measuredEndLine = span.endLine
+  var outcome: RustSubjectOutcome
+  var pipelineProblem = ""
+  if precomputedOutcome.isSome:
+    outcome = precomputedOutcome.get()
+  else:
+    try:
+      outcome = rustSubjectOutcome(llbcText, symbolName, rcheckExe,
+                                   projectRoot, timeoutMs)
+    except CatchableError as e:
+      pipelineProblem = e.msg
+  if pipelineProblem.len > 0:
+    return rustUnsupportedOutcome(eucTranslationLoss,
+      "Rust extraction pipeline error: " & pipelineProblem,
+      sourceMap, bindingDigest)
+  if not outcome.producer.ok:
+    if outcome.producer.error == rceUnsupportedGrammar:
+      return rustUnsupportedOutcome(eucUnsupportedConstruct,
+        "Rust subject is outside the certified grammar: " & outcome.producer.reason,
+        sourceMap, bindingDigest)
+    return rustUnsupportedOutcome(eucParseFailure,
+      "Rust canonical producer failed: " & outcome.producer.reason,
+      sourceMap, bindingDigest)
+  if outcome.agreement.verdict != eaAgree:
+    if outcome.agreement.verdict == eaMismatch and
+        outcome.rejection.rule.len > 0:
+      return rustUnsupportedOutcome(eucInvalidSubjectBinding,
+        "Rust LLBC-to-source input contract refused the subject: " &
+        outcome.agreement.reason, sourceMap, bindingDigest)
+    if outcome.agreement.verdict == eaUnsupported:
+      return rustUnsupportedOutcome(eucUnsupportedConstruct,
+        "Rust canonical is outside the certified-subset wire set: " &
+        outcome.agreement.reason, sourceMap, bindingDigest)
+    if outcome.agreement.verdict == eaMismatch:
+      return rustUnsupportedOutcome(eucLossFreeContradiction,
+        "Rust Nim/reference derivations disagree: " & outcome.agreement.reason,
+        sourceMap, bindingDigest)
+    return rustUnsupportedOutcome(eucBindingUniverseIncomplete,
+      "Rust reference agreement unavailable or failed: " &
+      outcome.agreement.reason, sourceMap, bindingDigest)
+  let canonical = outcome.producer.canonical
+  if canonical.funcName != symbolName:
+    return rustUnsupportedOutcome(eucSymbolNotFound,
+      "Rust canonical function " & canonical.funcName &
+      " does not match requested symbol " & symbolName,
+      sourceMap, bindingDigest)
+  if not rustCanonicalSourceMatches(canonical.sourceIdentity, modulePath,
+      span.startLine, span.endLine):
+    return rustUnsupportedOutcome(eucInvalidSubjectBinding,
+      "Rust canonical source identity " & canonical.sourceIdentity &
+      " does not match module " & modulePath & " span " &
+      $span.startLine & "-" & $span.endLine,
+      sourceMap, bindingDigest)
+  let derivation = rustCanonicalToIr(canonical)
+  if not derivation.ok:
+    return rustUnsupportedOutcome(eucTranslationLoss,
+      "Rust canonical IR derivation failed: " & derivation.error,
+      sourceMap, bindingDigest)
+  var params: seq[(string, IRType)] = @[]
+  for p in canonical.params:
+    params.add((p.name, rustIrType(p.ty)))
+  let fullIr = irFuncDef(canonical.funcName, params,
+                         rustIrType(canonical.retType), derivation.body)
+  let sourceNames = rustSortedUniqueNames(rustSourceBindingNames(canonical))
+  let irNames = rustSortedUniqueNames(irBindingNames(fullIr))
+  if sourceNames != irNames:
+    return rustUnsupportedOutcome(eucBindingUniverseIncomplete,
+      "Rust source bindings (" & $sourceNames.len & ") and IR bindings (" &
+      $irNames.len & ") disagree", sourceMap, bindingDigest)
+  let boundary = "extracted-from-source|module=" & modulePath & "|symbol=" &
+    symbolName & "|lines=" & $span.startLine & "-" & $span.endLine &
+    "|blob=" & observedBlob & "|adapter=" & RustExtractionAdapterId
+  result = buildExtractedCarrier(binding, modulePath, symbolName, source,
+    boundary, claimSpecDigest, span.startLine, span.endLine,
+    outcome.agreement.nimDigest, sourceNames.len, irNames.len,
+    "rust", RustExtractionAdapterId)
+  if result.record.status == xsExtracted:
+    var complete = result
+    complete.funcDef = rustCanonicalToIrFuncDef(canonical, nil)
+    complete.hasFuncDef = true
+    result = complete
+
+proc extractRustCarrier*(llbcText, modulePath, symbolName, source,
+    claimSpecDigest: string; binding: JsonNode; rcheckExe: string = "";
+    projectRoot: string = ""; timeoutMs: int = 60_000;
+    precomputedOutcome: Option[RustSubjectOutcome] = none(RustSubjectOutcome)):
+    ExtractionCarrierOutcome {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Rust extraction/carrier synthesis adapter (rust-charon-llbc-v1, #1176):
+  ## LLBC text + measured Rust source + a declared Rust SubjectBinding ->
+  ## the shared axiom.extraction-carrier.v1 record. Extracted is emitted only
+  ## when the existing Rust pipeline attests a loss-free differential
+  ## (`eaAgree`) and the canonical-to-IR binding universe corresponds; every
+  ## other case fails closed as `unsupported` with a closed reason code.
+  result = extractRustCarrierImpl(llbcText, modulePath, symbolName, source,
+    claimSpecDigest, binding, rcheckExe, projectRoot, timeoutMs,
+    precomputedOutcome)
+
+func constructRustCarrier*(funcDef: IRFuncDef; binding: JsonNode;
+    modulePath, groundingSymbol, declaredSourceLines, source,
+    modelBoundary: string; modelCaveats, nonClaims: seq[string];
+    replay: ReplayContract; claimSpecDigest: string):
+    ExtractionCarrierOutcome {.raises: [].} =
+  ## Rust constructed-carrier synthesis through the shared constructed-record
+  ## path: language and adapter identity are fixed (never caller-chosen), the
+  ## declared binding must be language=rust, and no extraction seal is ever
+  ## emitted (constructCarrierRecord enforces the same rules).
+  constructCarrierRecord(funcDef, binding, modulePath, groundingSymbol,
+    declaredSourceLines, source, modelBoundary, modelCaveats, nonClaims,
+    replay, claimSpecDigest, "rust", RustExtractionAdapterId)
 
 {.pop.}

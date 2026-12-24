@@ -758,6 +758,7 @@ const
   ExtractionCompletenessDomain = "axiom.extraction-completeness.v1"
   ExtractionRefinementKind = "source-ir-correspondence"
   NimExtractionAdapterId* = "nim-pnode-canon-v1"
+  RustExtractionAdapterId* = "rust-charon-llbc-v1"
   ConstructedModelOpaqueStatus = "constructed-model"
 
 type
@@ -1009,6 +1010,11 @@ func validateDeclaredSubjectBinding(binding: JsonNode): string =
       if not jHasStringField(s, "sourceLines"):
         return "declared subject binding symbol sourceLines string is required"
   ""
+
+func declaredSubjectBindingProblem*(binding: JsonNode): string {.raises: [].} =
+  ## Single-exit public entry for consumer validation of a declared
+  ## SubjectBinding (the same rules the extraction adapter consumes).
+  result = validateDeclaredSubjectBinding(binding)
 
 func declaredSubjectBindingDigest*(binding: JsonNode): string =
   sha256Hex(ExtractionSubjectBindingDomain & "|" & sortedCanonicalJson(binding))
@@ -1470,6 +1476,98 @@ func constructCarrierRecord*(funcDef: IRFuncDef; binding: JsonNode;
   constructCarrierRecordImpl(funcDef, binding, modulePath, groundingSymbol,
     declaredSourceLines, source, modelBoundary, modelCaveats, nonClaims,
     replay, claimSpecDigest, language, adapterId)
+
+func buildExtractedCarrier*(binding: JsonNode; modulePath, symbolName,
+    source, modelBoundary, claimSpecDigest: string; measuredStartLine,
+    measuredEndLine: int; irDigest: string; sourceBindingCount,
+    irBindingCount: int; language, adapterId: string): ExtractionCarrierOutcome =
+  ## Assemble an extracted carrier record for a language adapter that has
+  ## already attested a loss-free translation and complete binding universe
+  ## (the Rust adapter path, ADR-0119 section 7). Declared SubjectBinding
+  ## validation, blob-pin verification, the completeness digest, and the
+  ## source-ir-correspondence refinement seal use the SAME domain and formulas
+  ## as the Nim extraction adapter: the seal is never re-implemented here.
+  let observedBlob = sha256Hex(source)
+  var sourceMap = ExtractionSourceMap(language: language, adapterId: adapterId,
+    module: modulePath, symbol: symbolName, declaredSourceLines: "",
+    measuredStartLine: 0, measuredEndLine: 0, blobSha256: observedBlob)
+  let bindingProblem = validateDeclaredSubjectBinding(binding)
+  if bindingProblem.len > 0:
+    return unsupportedOutcome(eucInvalidSubjectBinding, bindingProblem,
+      symbolName, sourceMap, "")
+  let bindingDigest = declaredSubjectBindingDigest(binding)
+  if language.len == 0 or adapterId.len == 0 or
+      jStrField(binding, "language") != language:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "extraction adapter language " & language &
+      " must match declared binding language " & jStrField(binding, "language"),
+      symbolName, sourceMap, bindingDigest)
+  if (language == "nim" and adapterId != NimExtractionAdapterId) or
+      (language == "rust" and adapterId != RustExtractionAdapterId):
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "adapterId " & adapterId & " is not the registered adapter for " & language,
+      symbolName, sourceMap, bindingDigest)
+  let moduleNode = bindingModuleNode(binding, modulePath)
+  if moduleNode.isNil:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding has no module entry for " & modulePath,
+      symbolName, sourceMap, bindingDigest)
+  let symbolNode = bindingSymbolNode(moduleNode, symbolName)
+  if symbolNode.isNil:
+    return unsupportedOutcome(eucInvalidSubjectBinding,
+      "declared binding module " & modulePath & " has no symbol " & symbolName,
+      symbolName, sourceMap, bindingDigest)
+  sourceMap.declaredSourceLines = jStrField(symbolNode, "sourceLines")
+  let declaredBlob = jStrField(moduleNode, "blobSha256")
+  if declaredBlob != observedBlob:
+    return unsupportedOutcome(eucBlobPinMismatch,
+      "declared blobSha256 " & declaredBlob & " != measured " & observedBlob,
+      symbolName, sourceMap, bindingDigest)
+  if not isLowerHexOf(claimSpecDigest, 64):
+    return unsupportedOutcome(eucInvalidClaimIdentity,
+      "claimSpecDigest must be a 64-hex sha256 identity",
+      symbolName, sourceMap, bindingDigest)
+  if measuredStartLine < 1 or measuredEndLine < measuredStartLine:
+    return unsupportedOutcome(eucParseFailure,
+      "measured source span requires start>=1 and end>=start",
+      symbolName, sourceMap, bindingDigest)
+  sourceMap.measuredStartLine = measuredStartLine
+  sourceMap.measuredEndLine = measuredEndLine
+  if not isLowerHexOf(irDigest, 64):
+    return unsupportedOutcome(eucTranslationLoss,
+      "irDigest must be a 64-hex sha256 identity",
+      symbolName, sourceMap, bindingDigest)
+  if sourceBindingCount < 0 or irBindingCount < 0:
+    return unsupportedOutcome(eucBindingUniverseIncomplete,
+      "binding counts must be non-negative",
+      symbolName, sourceMap, bindingDigest)
+  if modelBoundary.len == 0:
+    return unsupportedOutcome(eucConstructedBoundaryMissing,
+      "extracted carrier requires an explicit model boundary",
+      symbolName, sourceMap, bindingDigest)
+  let completeness = ExtractionCompleteness(
+    translationLossFree: true,
+    bindingUniverseComplete: true,
+    opaqueExpansionStatus: "none",
+    sourceBindingCount: sourceBindingCount,
+    irBindingCount: irBindingCount)
+  var measured = completeness
+  measured.completenessDigest = recomputeCompletenessDigest(completeness)
+  let refinement = buildRefinementObligation(claimSpecDigest, bindingDigest,
+    sourceMap, irDigest, measured.completenessDigest)
+  let record = ExtractionCarrierRecord(
+    schemaVersion: ExtractionCarrierSchemaVersion,
+    status: xsExtracted,
+    unsupportedCode: eucNone,
+    unsupportedDetail: "",
+    carrierName: symbolName,
+    sourceMap: sourceMap,
+    subjectBindingDigest: bindingDigest,
+    irDigest: irDigest,
+    modelBoundary: modelBoundary,
+    completeness: measured,
+    refinement: refinement)
+  ExtractionCarrierOutcome(record: record)
 
 # -- canonical JSON serialization + fail-closed record validation -----------
 
