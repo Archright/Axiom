@@ -1,86 +1,99 @@
 {
   "schemaVersion": 1,
   "policyId": "axiom-landing-required-gateway-tests-v1",
-  "description": "Commit policy set of gateway tests that MUST run for landing (plan Phase 2 deliverable 1, E4/R13c). This file is the single source of truth (SSOT) for RequiredPolicy and is not derived from ls/directory listing. Adjudication equation: forall r in RequiredPolicy: r resolves successfully (testPath exists in the tree) AND r in Executed (basename present in the junit run-suite) AND r has no failure (no failure in the corresponding junit testcase) AND policy identity duplicates = 0 (policyId and testPath each unique) - violation = exit 1 (fail-closed). mustRef reference check: only existing ids from INV-1..INV-13 in certification_continuity_contract.md section 5 or R1..R8 in config/readiness_policy.json are allowed. mustRef=\"UNRESOLVED\" entries are treated separately as candidates awaiting a Phase-3 semantic proof (allowed only when justification is exactly \"candidate pending Phase-3 semantic proof\"; later-stage gates require an include/reject decision for UNRESOLVED entries). The policy gate always fires regardless of mode (ALL/EMPTY) - the landing set must always run irrespective of the scope selector (omission = FAIL), and a simulation that deletes a policy-source test must be a resolution FAIL. v2 rejection (2026-10-02): LG-011 (context_size_guard_feature_test, UNRESOLVED) rejected - the context_size_guard gate group was purged (architect instruction), removing the resolve target. Landing required set 14 -> 13.",
-  "revision": 2,
+  "description": "Commit policy set of gateway tests that MUST run for landing (plan Phase 2 deliverable 1, E4/R13c). This file is the single source of truth (SSOT) for RequiredPolicy and is not derived from ls/directory listing. Adjudication equation: forall r in RequiredPolicy: r resolves successfully (testPath exists in the tree) AND r in Executed (basename present in the junit run-suite) AND r has no failure (no failure in the corresponding junit testcase) AND policy identity duplicates = 0 (policyId and testPath each unique) - violation = exit 1 (fail-closed). mustRef reference check: only existing ids from INV-1..INV-13 in certification_continuity_contract.md section 5 or R1..R8 in config/readiness_policy.json are allowed. mustRef=\"UNRESOLVED\" entries are treated separately as candidates awaiting a Phase-3 semantic proof (allowed only when justification is exactly \"candidate pending Phase-3 semantic proof\"; later-stage gates require an include/reject decision for UNRESOLVED entries). The policy gate always fires regardless of mode (ALL/EMPTY) - the landing set must always run irrespective of the scope selector (omission = FAIL), and a simulation that deletes a policy-source test must be a resolution FAIL. v2 rejection (2026-10-02): LG-011 (context_size_guard_feature_test, UNRESOLVED) rejected - the context_size_guard gate group was purged (architect instruction), removing the resolve target. Landing required set 14 -> 13. v3 (2026-12-24, per-shard toolchain scope): each required test declares toolchainScope (nim|full). LG-012 productization_start_vertical_slice_feature_test is the only full-scope test (it runs bin/ax prove, whose Phase-3B lean verification shells out to lake build and needs ~/.elan). The gateway shard provisioning scope is Scope(shard) = max_{t in Tests(shard)} Requirement(t) with nim < full over the sorted policy testPath list partitioned by NR % 8 == SHARD_INDEX; the workflow matrix provision_scope must equal the derived scope per shard (fail-closed audit).",
+  "revision": 3,
   "tests": [
     {
       "policyId": "LG-001",
       "mustRef": "INV-5",
       "testPath": "tests/gateway/anti_theater_gate_feature_test.nim",
-      "justification": "Blocks theater (forged / always-pass / stub gates) - FAIL -> gate verdict can be forged (section 0.9) -> lane conclusion untrusted -> mint P6 certifies forged evidence -> violates INV-5 (exclude forged L1 evidence, refuse certification)."
+      "justification": "Blocks theater (forged / always-pass / stub gates) - FAIL -> gate verdict can be forged (section 0.9) -> lane conclusion untrusted -> mint P6 certifies forged evidence -> violates INV-5 (exclude forged L1 evidence, refuse certification).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-002",
       "mustRef": "INV-7",
       "testPath": "tests/gateway/import_encapsulation_gate_feature_test.nim",
-      "justification": "Enforces the section -1 execution-gate layer boundary - FAIL -> imports of non-owned surfaces allowed -> execution-gate verdict path contaminated -> lane conclusion produced from an untrusted surface -> violates INV-7 (contents:read + static gate enforcement without referencing secrets)."
+      "justification": "Enforces the section -1 execution-gate layer boundary - FAIL -> imports of non-owned surfaces allowed -> execution-gate verdict path contaminated -> lane conclusion produced from an untrusted surface -> violates INV-7 (contents:read + static gate enforcement without referencing secrets).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-003",
       "mustRef": "R3",
       "testPath": "tests/gateway/core_invariant_gate_feature_test.nim",
-      "justification": "Enforces src/core purity (no forbidden I/O primitives) - FAIL -> I/O enters verification-judgment logic -> verdict becomes nondeterministic -> lane conclusion not reproducible -> violates R3 (Verification Determinism)."
+      "justification": "Enforces src/core purity (no forbidden I/O primitives) - FAIL -> I/O enters verification-judgment logic -> verdict becomes nondeterministic -> lane conclusion not reproducible -> violates R3 (Verification Determinism).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-004",
       "mustRef": "INV-8",
       "testPath": "tests/gateway/command_policy_gate_feature_test.nim",
-      "justification": "git command allowlist (Layer 0) - FAIL -> wrapper executes non-allowed commands -> side-ref ledger and non-FF ref mutation path -> violates INV-8 (certificate ledger appended FF-only to a side-ref outside the main tree) -> certificate ledger integrity lost."
+      "justification": "git command allowlist (Layer 0) - FAIL -> wrapper executes non-allowed commands -> side-ref ledger and non-FF ref mutation path -> violates INV-8 (certificate ledger appended FF-only to a side-ref outside the main tree) -> certificate ledger integrity lost.",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-005",
       "mustRef": "INV-11",
       "testPath": "tests/gateway/conflict_marker_gate_feature_test.nim",
-      "justification": "Detects residual conflict markers - FAIL -> unresolved conflict remains in the candidate tree -> lossy merge-tree -> violates INV-11 (conflict/lossy = refuse certification) -> an object that must be rejected enters the approval path."
+      "justification": "Detects residual conflict markers - FAIL -> unresolved conflict remains in the candidate tree -> lossy merge-tree -> violates INV-11 (conflict/lossy = refuse certification) -> an object that must be rejected enters the approval path.",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-006",
       "mustRef": "INV-2",
       "testPath": "tests/gateway/git_wrapper_feature_test.nim",
-      "justification": "merge-tree / commit object creation layer - FAIL -> landing merge-commit parents/tree shape is wrong -> continuity cannot verify inheritance of the certification input -> violates INV-2 (landing is a native MERGE commit; parents/tree measured)."
+      "justification": "merge-tree / commit object creation layer - FAIL -> landing merge-commit parents/tree shape is wrong -> continuity cannot verify inheritance of the certification input -> violates INV-2 (landing is a native MERGE commit; parents/tree measured).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-007",
       "mustRef": "R2",
       "testPath": "tests/gateway/run_gate_feature_test.nim",
-      "justification": "Gate orchestrator (dispatch/exit semantics) - FAIL -> the mechanism that produces the lane conclusion collapses -> mint P6 certifies an inaccurate verdict -> violates R2 (Result Semantics)."
+      "justification": "Gate orchestrator (dispatch/exit semantics) - FAIL -> the mechanism that produces the lane conclusion collapses -> mint P6 certifies an inaccurate verdict -> violates R2 (Result Semantics).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-008",
       "mustRef": "R3",
       "testPath": "tests/gateway/cegar_engine_feature_test.nim",
-      "justification": "CEGAR proof search / Z3 integration - FAIL -> ax prove verdict misjudged or nondeterministic -> proof evidence (prove path) distorted -> violates R3 (Verification Determinism)."
+      "justification": "CEGAR proof search / Z3 integration - FAIL -> ax prove verdict misjudged or nondeterministic -> proof evidence (prove path) distorted -> violates R3 (Verification Determinism).",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-009",
       "mustRef": "INV-4",
       "testPath": "tests/gateway/formal_text_diff_feature_test.nim",
-      "justification": "Formal text diff FSM classification - FAIL -> extractor differential (extraction agreement) misclassified -> INV-4 (structural independence, different derivation, different spec reading) invalidated -> extractor agreement evidence misjudged."
+      "justification": "Formal text diff FSM classification - FAIL -> extractor differential (extraction agreement) misclassified -> INV-4 (structural independence, different derivation, different spec reading) invalidated -> extractor agreement evidence misjudged.",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-010",
       "mustRef": "R7",
       "testPath": "tests/gateway/hotspot_coverage_feature_test.nim",
-      "justification": "churn / hotspot coverage computation - FAIL -> coverage/scope claims dishonest -> violates R7 (Scope/Coverage Honesty) -> admission evidence rests on a false scope."
+      "justification": "churn / hotspot coverage computation - FAIL -> coverage/scope claims dishonest -> violates R7 (Scope/Coverage Honesty) -> admission evidence rests on a false scope.",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-012",
       "mustRef": "R1",
       "testPath": "tests/gateway/productization_start_vertical_slice_feature_test.nim",
-      "justification": "Real ax CLI vertical slice (A/B replay) - FAIL -> product-contract (prove/report) behavior collapses -> vertical-slice proof invalid -> violates R1 (Product Contract) -> admission evidence (report/cert path) invalid."
+      "justification": "Real ax CLI vertical slice (A/B replay) - FAIL -> product-contract (prove/report) behavior collapses -> vertical-slice proof invalid -> violates R1 (Product Contract) -> admission evidence (report/cert path) invalid.",
+      "toolchainScope": "full"
     },
     {
       "policyId": "LG-013",
       "mustRef": "INV-6",
       "testPath": "tests/gateway/ir_to_smt_feature_test.nim",
-      "justification": "IR -> SMT-LIB2 encoding - load-bearing retained item (kept until replacement wiring, plan Phase 3) - FAIL -> SMT encoding error -> Z3 re-execution (kernel re-execution) verdict distorted -> violates INV-6 (only the kernel verdict is unforgeable; re-execution verified) -> mint fail-closed."
+      "justification": "IR -> SMT-LIB2 encoding - load-bearing retained item (kept until replacement wiring, plan Phase 3) - FAIL -> SMT encoding error -> Z3 re-execution (kernel re-execution) verdict distorted -> violates INV-6 (only the kernel verdict is unforgeable; re-execution verified) -> mint fail-closed.",
+      "toolchainScope": "nim"
     },
     {
       "policyId": "LG-014",
       "mustRef": "R6",
       "testPath": "tests/gateway/reliability_gate_feature_test.nim",
-      "justification": "Blocks emergency bypass (reliability < 80 -> block emergency bypass; retained item until rewrite) - FAIL -> emergency gate bypass not blocked -> break-glass path fail-open -> gate failure semantics collapse -> violates R6 (Failure Semantics) -> admission gate can be bypassed."
+      "justification": "Blocks emergency bypass (reliability < 80 -> block emergency bypass; retained item until rewrite) - FAIL -> emergency gate bypass not blocked -> break-glass path fail-open -> gate failure semantics collapse -> violates R6 (Failure Semantics) -> admission gate can be bypassed.",
+      "toolchainScope": "nim"
     }
   ]
 }

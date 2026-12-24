@@ -2054,6 +2054,7 @@ test-unit:
 	@nim c -r tests/ci/test_setup_toolchain_skip_a_restore.nim
 	@nim c -r tests/ci/test_mint_prepare_trusted_supply.nim
 	@nim c -r tests/ci/test_setup_toolchain_a_nimble_closure.nim
+	@nim c -r tests/ci/test_gateway_shard_scope_audit.nim
 	@nim c -r tests/ci/test_nimble_pkg_path_failclosed.nim
 	@nim c -r tests/ci/test_admission_check_stages.nim
 	@nim c -r tests/ci/test_go_critical_overlay_anchors.nim

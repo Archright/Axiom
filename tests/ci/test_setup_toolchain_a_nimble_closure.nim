@@ -17,7 +17,7 @@
 ##
 ## Fixtures live only in temporary directories; the working tree is not touched.
 
-import std/[os, osproc, strutils, strtabs, unittest]
+import std/[json, os, osproc, strutils, strtabs, unittest]
 
 const
   ActionYml = ".github/actions/setup-axiom-toolchain/action.yml"
@@ -336,3 +336,88 @@ suite "nim-scope deferred deps (skip-nimble-install=true + provision-scope=nim)"
   test "candidate-build-arm and gateway-identity-gate use nim scope with skip-nimble-install":
     check callerSetupScope("candidate-build-arm") == "nim true"
     check callerSetupScope("gateway-identity-gate") == "nim true"
+
+proc jobReport(job: string): string =
+  ## Dump a runner-pool-acceptance.yml job as JSON (parsed YAML): matrix,
+  ## setup-axiom-toolchain `with:` inputs, and every step's name/if/run.
+  let py = getTempDir() / "probe_job_report.py"
+  writeFile(py, "import json, sys, yaml\n" &
+    "d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))\n" &
+    "j = d['jobs'][sys.argv[2]]\n" &
+    "out = {'matrix': (j.get('strategy') or {}).get('matrix'), 'steps': []}\n" &
+    "for s in j.get('steps', []):\n" &
+    "    out['steps'].append({'name': s.get('name', ''), 'uses': s.get('uses', ''),\n" &
+    "        'if': s.get('if', ''), 'run': s.get('run', ''), 'with': s.get('with', {}) or {}})\n" &
+    "print(json.dumps(out, sort_keys=True))\n")
+  let (outp, code) = execCmdEx("python3 " & quoteShell(py) & " " &
+    quoteShell(repoRoot() / ".github/workflows/runner-pool-acceptance.yml") & " " &
+    quoteShell(job))
+  removeFile(py)
+  doAssert code == 0, "job report probe failed (" & job & "): " & outp
+  outp.strip()
+
+proc setupWith(job: string): string =
+  let py = getTempDir() / "probe_setup_with.py"
+  writeFile(py, "import json, sys, yaml\n" &
+    "d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))\n" &
+    "for s in d['jobs'][sys.argv[2]].get('steps', []):\n" &
+    "    if '.github/actions/setup-axiom-toolchain' in str(s.get('uses', '')):\n" &
+    "        print(json.dumps(s.get('with', {}) or {}, sort_keys=True))\n" &
+    "        break\n")
+  let (outp, code) = execCmdEx("python3 " & quoteShell(py) & " " &
+    quoteShell(repoRoot() / ".github/workflows/runner-pool-acceptance.yml") & " " &
+    quoteShell(job))
+  removeFile(py)
+  doAssert code == 0, "setup with probe failed (" & job & "): " & outp
+  outp.strip()
+
+suite "per-shard toolchain scope matrix and deduplicated Project deps":
+  test "gateway-shard matrix carries per-shard provision_scope (0,1,2,4,5,6,7=nim; 3=full)":
+    let rep = parseJson(jobReport("gateway-shard"))
+    let m = rep["matrix"]
+    check m["shard"].len == 8
+    var got7 = false
+    var got3 = false
+    var seen = 0
+    for e in m["include"].items:
+      let sh = e["shard"].getInt()
+      let sc = e["provision_scope"].getStr()
+      check e.len == 2
+      if sh == 3:
+        check sc == "full"
+        got3 = true
+      else:
+        check sc == "nim"
+        got7 = true
+      inc seen
+    check seen == 8
+    check got3 and got7
+
+  test "gateway-shard setup action reads the matrix scope (no hardcoded literal)":
+    let w = parseJson(setupWith("gateway-shard"))
+    check w["provision-scope"].getStr() == "${{ matrix.provision_scope }}"
+    check w["skip-nimble-install"].getStr() == "true"
+
+  test "gateway-shard Project deps is gated to full scope only":
+    let rep = parseJson(jobReport("gateway-shard"))
+    var found = false
+    for st in rep["steps"].items:
+      if "Project deps" in st["name"].getStr():
+        found = true
+        check st["if"].getStr().strip() == "matrix.provision_scope == 'full'"
+        check "nimble install -y --depsOnly" in st["run"].getStr()
+    check found
+
+  test "nim-scope candidate-build-arm and gateway-identity-gate have no duplicate Project deps step":
+    for job in ["candidate-build-arm", "gateway-identity-gate"]:
+      let rep = parseJson(jobReport(job))
+      var projectDeps = 0
+      var nimbleDepsOnly = 0
+      for st in rep["steps"].items:
+        if "Project deps" in st["name"].getStr():
+          inc projectDeps
+        if "nimble install -y --depsOnly" in st["run"].getStr():
+          inc nimbleDepsOnly
+      check projectDeps == 0
+      check nimbleDepsOnly == 0
+      check parseJson(setupWith(job))["provision-scope"].getStr() == "nim"

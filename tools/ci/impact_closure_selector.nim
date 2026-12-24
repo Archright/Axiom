@@ -1114,10 +1114,12 @@ proc printHelp() =
   echo "  impact-closure --base <ref> --head <ref> [options]"
   echo "  impact-closure --policy-files <policy.json>"
   echo "  impact-closure --policy-gate <policy.json> <junit-dir>"
+  echo "  impact-closure --shard-scope-audit <policy.json> <workflow.yml> <shard-count>"
   echo ""
   echo "Policy subcommands (checker.mk static-derivability helpers — see §9c):"
   echo "  --policy-files  Print the sorted testPath list from the landing policy."
   echo "  --policy-gate   Post-execution landing-required set membership gate."
+  echo "  --shard-scope-audit  Fail-closed audit of per-shard toolchainScope vs the workflow matrix."
   echo ""
   echo "Options (selector mode):"
   echo "  --base <ref>        Base ref for diff (required)"
@@ -1343,6 +1345,469 @@ proc policyGate(policyPath, junitDir: string): int {.axiomEffect: IoEffect.} =
   stdout.writeLine("[policy-gate] OK — every landing-required test resolved and executed without failure (" & $tests.len & " items)")
   result = 0
 
+
+# ── §9d: per-shard toolchainScope audit (fail-closed) ──────────────────────
+#
+# --shard-scope-audit <policy.json> <workflow.yml> <shard-count>:
+#   Scope(shard) = max_{t in Tests(shard)} Requirement(t), nim < full, over the
+#   sorted policy testPath list partitioned by the existing NR % N == SHARD
+#   rule (1-based line number, awk NR % n == s). The gateway-shard workflow
+#   matrix provision_scope must equal the derived per-shard scope. Missing or
+#   unknown toolchainScope, missing/moved testPath, duplicates, misdistribution
+#   (empty shard / wrong shard count), malformed or incomplete include entries,
+#   unknown matrix keys, a hardcoded setup provision-scope, an ungated Project
+#   deps step, or missing audit/run steps all fail closed (exit 1).
+
+type
+  ToolchainScope = enum
+    tsNim = 0
+    tsFull = 1
+
+func scopeName(s: ToolchainScope): string =
+  (if s == tsFull: "full" else: "nim")
+
+func parseScopeValue(v: string): tuple[ok: bool, scope: ToolchainScope] =
+  if v == "nim": (true, tsNim)
+  elif v == "full": (true, tsFull)
+  else: (false, tsNim)
+
+func yamlIndent(line: string): int =
+  for c in line:
+    if c == ' ':
+      inc result
+    else:
+      return
+
+func yamlBlankOrComment(line: string): bool =
+  let t = line.strip()
+  t.len == 0 or t.startsWith("#")
+
+proc auditFail(msg: string): int {.axiomEffect: IoEffect.} =
+  stdout.writeLine("[shard-scope-audit] FAIL - " & msg)
+  result = 1
+
+func unquoteYaml(v: string): string =
+  var s = v.strip()
+  if s.len >= 2 and ((s[0] == '\'' and s[^1] == '\'') or
+                     (s[0] == '"' and s[^1] == '"')):
+    s = s[1 ..< s.len - 1]
+  s
+
+func stripExprWrap(v: string): string =
+  var s = v.strip()
+  if s.startsWith("${{") and s.endsWith("}}"):
+    s = s[3 ..< s.len - 2].strip()
+  s
+
+proc extractJobBlock(workflow: string; jobId: string): seq[string] =
+  let lines = workflow.splitLines()
+  var start = -1
+  for i, l in lines:
+    if l == "  " & jobId & ":":
+      start = i
+      break
+  if start < 0:
+    return @[]
+  result.add lines[start]
+  var i = start + 1
+  while i < lines.len:
+    let l = lines[i]
+    if yamlBlankOrComment(l):
+      result.add l
+      inc i
+      continue
+    if yamlIndent(l) <= 2:
+      break
+    result.add l
+    inc i
+
+proc parseMatrixInclude(blockLines: seq[string]; shardCount: int;
+                        outScopes: var seq[ToolchainScope];
+                        err: var string): bool =
+  ## Parse strategy.matrix from the gateway-shard job block. Accepts either
+  ## include-only entries or a top-level `shard: [0..N-1]` list augmented by
+  ## include entries carrying only shard + provision_scope. Every entry must
+  ## have exactly those two keys.
+  var mi = -1
+  var mIndent = 0
+  for i, l in blockLines:
+    if l.strip() == "matrix:":
+      mi = i
+      mIndent = yamlIndent(l)
+      break
+  if mi < 0:
+    err = "gateway-shard strategy.matrix missing"
+    return false
+
+  var childIndent = -1
+  var hasShardList = false
+  var shardList: seq[int] = @[]
+  var hasInclude = false
+  var scopeSeen = newSeq[bool](shardCount)
+  outScopes = newSeq[ToolchainScope](shardCount)
+
+  var i = mi + 1
+  while i < blockLines.len:
+    let l = blockLines[i]
+    if yamlBlankOrComment(l):
+      inc i
+      continue
+    let ind = yamlIndent(l)
+    if ind <= mIndent:
+      break
+    if childIndent < 0:
+      childIndent = ind
+    if ind > childIndent:
+      err = "unexpected nested matrix content"
+      return false
+    let t = l.strip()
+    if t.startsWith("shard:"):
+      if hasShardList or hasInclude:
+        err = "matrix.shard duplicated or out of order"
+        return false
+      hasShardList = true
+      let v = t["shard:".len .. ^1].strip()
+      if not (v.startsWith("[") and v.endsWith("]")):
+        err = "matrix.shard must be an inline list [0..N-1]"
+        return false
+      let inner = v[1 ..< v.len - 1].strip()
+      if inner.len == 0:
+        err = "matrix.shard list empty"
+        return false
+      for part in inner.split(','):
+        let ps = part.strip()
+        var n = 0
+        try:
+          n = parseInt(ps)
+        except CatchableError:
+          err = "matrix.shard entry is not an integer: " & ps
+          return false
+        shardList.add n
+      inc i
+      continue
+    elif t == "include:":
+      if hasInclude:
+        err = "matrix.include duplicated"
+        return false
+      hasInclude = true
+      inc i
+      var listIndent = -1
+      var entries: seq[seq[(string, string)]] = @[]
+      var cur: seq[(string, string)] = @[]
+      var inEntry = false
+      while i < blockLines.len:
+        let el = blockLines[i]
+        if yamlBlankOrComment(el):
+          inc i
+          continue
+        let eind = yamlIndent(el)
+        if eind <= childIndent:
+          break
+        if listIndent < 0:
+          listIndent = eind
+        let et = el.strip()
+        if eind == listIndent and et.startsWith("-"):
+          if inEntry:
+            entries.add cur
+          cur = @[]
+          inEntry = true
+          let rest = et[1 .. ^1].strip()
+          if rest.len > 0:
+            let cpos = rest.find(':')
+            if cpos <= 0:
+              err = "matrix.include entry field malformed: " & rest
+              return false
+            cur.add((rest[0 ..< cpos].strip(),
+                     unquoteYaml(rest[cpos + 1 .. ^1].strip())))
+        elif eind == listIndent and et.startsWith("- "):
+          if inEntry:
+            entries.add cur
+          cur = @[]
+          inEntry = true
+          let rest = et[2 .. ^1].strip()
+          let cpos = rest.find(':')
+          if cpos <= 0:
+            err = "matrix.include entry field malformed: " & rest
+            return false
+          cur.add((rest[0 ..< cpos].strip(),
+                   unquoteYaml(rest[cpos + 1 .. ^1].strip())))
+        elif eind > listIndent and inEntry:
+          let cpos = et.find(':')
+          if cpos <= 0:
+            err = "matrix.include entry field malformed: " & et
+            return false
+          cur.add((et[0 ..< cpos].strip(),
+                   unquoteYaml(et[cpos + 1 .. ^1].strip())))
+        else:
+          err = "matrix.include structure malformed: " & et
+          return false
+        inc i
+      if inEntry:
+        entries.add cur
+      if entries.len != shardCount:
+        err = "matrix.include entry count " & $entries.len &
+              " != shard count " & $shardCount
+        return false
+      for e in entries:
+        var haveShard = false
+        var haveScope = false
+        var shardNo = -1
+        var sc = tsNim
+        for (k, v) in e:
+          if k == "shard":
+            if haveShard:
+              err = "matrix.include entry has duplicate shard key"
+              return false
+            haveShard = true
+            try:
+              shardNo = parseInt(v)
+            except CatchableError:
+              err = "matrix.include shard is not an integer: " & v
+              return false
+          elif k == "provision_scope":
+            if haveScope:
+              err = "matrix.include entry has duplicate provision_scope key"
+              return false
+            haveScope = true
+            let ps = parseScopeValue(v)
+            if not ps.ok:
+              err = "matrix.include provision_scope invalid (nim|full): " & v
+              return false
+            sc = ps.scope
+          else:
+            err = "matrix.include entry has unknown key: " & k
+            return false
+        if not haveShard or not haveScope:
+          err = "matrix.include entry must carry shard and provision_scope"
+          return false
+        if shardNo < 0 or shardNo >= shardCount:
+          err = "matrix.include shard out of range: " & $shardNo
+          return false
+        if scopeSeen[shardNo]:
+          err = "matrix.include shard duplicated: " & $shardNo
+          return false
+        scopeSeen[shardNo] = true
+        outScopes[shardNo] = sc
+      continue
+    else:
+      err = "unknown matrix key: " & t
+      return false
+
+  if not hasInclude:
+    err = "matrix.include missing (matrix must carry shard + provision_scope entries)"
+    return false
+  if hasShardList:
+    if shardList.len != shardCount:
+      err = "matrix.shard list length " & $shardList.len &
+            " != shard count " & $shardCount
+      return false
+    var seen = newSeq[bool](shardCount)
+    for s in shardList:
+      if s < 0 or s >= shardCount or seen[s]:
+        err = "matrix.shard list is not exactly 0.." & $(shardCount - 1)
+        return false
+      seen[s] = true
+  for s in 0 ..< shardCount:
+    if not scopeSeen[s]:
+      err = "matrix.include missing provision_scope for shard " & $s
+      return false
+  result = true
+
+proc checkShardWiring(blockLines: seq[string]; err: var string): bool =
+  ## Fail-closed wiring checks inside the gateway-shard job block:
+  ##   * exactly one setup-axiom-toolchain use, provision-scope =
+  ##     ${{ matrix.provision_scope }} (never a hardcoded literal);
+  ##   * a Project deps step exists and is gated to matrix.provision_scope == 'full';
+  ##   * the partition audit and the shard run keep the exact SHARD_COUNT=8 shape.
+  var steps: seq[seq[string]] = @[]
+  var cur: seq[string] = @[]
+  var inSteps = false
+  for l in blockLines:
+    if l == "    steps:":
+      inSteps = true
+      continue
+    if not inSteps:
+      continue
+    if yamlBlankOrComment(l):
+      continue
+    let ind = yamlIndent(l)
+    if ind <= 4:
+      break
+    if ind == 6 and l.strip().startsWith("- "):
+      if cur.len > 0:
+        steps.add cur
+      cur = @[l.strip()[2 .. ^1]]
+    elif cur.len > 0:
+      cur.add l.strip()
+  if cur.len > 0:
+    steps.add cur
+  if steps.len == 0:
+    err = "gateway-shard steps not found"
+    return false
+
+  var setupUses = 0
+  var setupScope = ""
+  var projectDepsFound = false
+  var projectDepsGate = ""
+  var sawAudit = false
+  var sawShardRun = false
+  for st in steps:
+    var usesLine = ""
+    var nameLine = ""
+    var ifLine = ""
+    var runText = ""
+    var inRun = false
+    for idx, sl in st.pairs:
+      if idx == 0:
+        if sl.startsWith("uses:"):
+          usesLine = sl["uses:".len .. ^1].strip()
+        elif sl.startsWith("name:"):
+          nameLine = sl["name:".len .. ^1].strip()
+        continue
+      if sl.startsWith("uses:"):
+        usesLine = sl["uses:".len .. ^1].strip()
+      elif sl.startsWith("name:"):
+        nameLine = sl["name:".len .. ^1].strip()
+      elif sl.startsWith("if:"):
+        ifLine = sl["if:".len .. ^1].strip()
+      elif sl.startsWith("run:"):
+        inRun = true
+        runText.add sl["run:".len .. ^1].strip() & " "
+      elif inRun:
+        runText.add sl & " "
+    if "./.github/actions/setup-axiom-toolchain" in usesLine and
+       usesLine.startsWith("./"):
+      inc setupUses
+      for sl in st:
+        if sl.startsWith("provision-scope:"):
+          setupScope = unquoteYaml(sl["provision-scope:".len .. ^1].strip())
+    if "Project deps" in nameLine:
+      projectDepsFound = true
+      projectDepsGate = stripExprWrap(ifLine)
+    if "make test-gateway-shard-audit SHARD_COUNT=8" in runText:
+      sawAudit = true
+    if "make test-gateway SHARD_COUNT=8 SHARD_INDEX=${{ matrix.shard }}" in runText:
+      sawShardRun = true
+
+  if setupUses != 1:
+    err = "gateway-shard must have exactly one setup-axiom-toolchain use (got " &
+          $setupUses & ")"
+    return false
+  if setupScope != "${{ matrix.provision_scope }}":
+    err = "gateway-shard setup provision-scope must be " &
+          "${{ matrix.provision_scope }} (got '" & setupScope & "')"
+    return false
+  if not projectDepsFound:
+    err = "gateway-shard Project deps step missing"
+    return false
+  if projectDepsGate != "matrix.provision_scope == 'full'":
+    err = "gateway-shard Project deps must be gated to matrix.provision_scope == 'full' (got '" &
+          projectDepsGate & "')"
+    return false
+  if not sawAudit:
+    err = "gateway-shard partition audit step (make test-gateway-shard-audit SHARD_COUNT=8) missing"
+    return false
+  if not sawShardRun:
+    err = "gateway-shard run step (make test-gateway SHARD_COUNT=8 SHARD_INDEX=${{ matrix.shard }}) missing"
+    return false
+  result = true
+
+proc shardScopeAudit(policyPath, workflowPath: string;
+                     shardCount: int): int {.axiomEffect: IoEffect.} =
+  ## --shard-scope-audit <policy.json> <workflow.yml> <shard-count>: fail-closed
+  ## audit of the landing policy toolchainScope values, the 8-way partition and
+  ## the workflow gateway-shard matrix provision_scope.
+  if shardCount != 8:
+    return auditFail("shard count must be exactly 8 (got " & $shardCount & ")")
+  if not fileExists(policyPath):
+    return auditFail("landing policy missing: " & policyPath)
+  let parsed = try: parseFile(policyPath) except CatchableError:
+    return auditFail("landing policy invalid JSON: " & policyPath)
+  let tests = parsed{"tests"}
+  if tests == nil or tests.kind != JArray:
+    return auditFail("tests[] missing or not a list")
+  if tests.len == 0:
+    return auditFail("tests[] empty (landing-required set cannot be empty)")
+
+  var entries: seq[tuple[tp: string, sc: ToolchainScope]] = @[]
+  var seenPaths = initHashSet[string]()
+  var seenIds = initHashSet[string]()
+  for t in tests:
+    if t.kind != JObject:
+      return auditFail("malformed test entry (not an object)")
+    let pid = jstr(t, "policyId")
+    let tp = jstr(t, "testPath")
+    if pid.len == 0 or tp.len == 0:
+      return auditFail("policy entry missing policyId/testPath")
+    if tp in seenPaths:
+      return auditFail("duplicate testPath: " & tp)
+    seenPaths.incl(tp)
+    if pid in seenIds:
+      return auditFail("duplicate policyId: " & pid)
+    seenIds.incl(pid)
+    let scNode = t{"toolchainScope"}
+    if scNode == nil or scNode.kind != JString:
+      return auditFail("toolchainScope missing or not a string: " & tp)
+    let ps = parseScopeValue(scNode.getStr())
+    if not ps.ok:
+      return auditFail("unknown toolchainScope '" & scNode.getStr() &
+                       "' (allowed: nim|full): " & tp)
+    if not fileExists(tp):
+      return auditFail("testPath does not resolve (moved/removed): " & tp)
+    entries.add((tp, ps.scope))
+
+  entries.sort(proc(a, b: tuple[tp: string, sc: ToolchainScope]): int =
+    cmp(a.tp, b.tp))
+
+  var shardTests = newSeq[seq[string]](shardCount)
+  var required = newSeq[ToolchainScope](shardCount)
+  var anyReq = newSeq[bool](shardCount)
+  for idx, e in entries:
+    let shard = (idx + 1) mod shardCount
+    shardTests[shard].add(e.tp)
+    if not anyReq[shard] or e.sc > required[shard]:
+      required[shard] = e.sc
+      anyReq[shard] = true
+
+  var total = 0
+  for s in 0 ..< shardCount:
+    if shardTests[s].len == 0:
+      return auditFail("shard " & $s & " has no tests (misdistribution)")
+    total += shardTests[s].len
+  if total != entries.len:
+    return auditFail("partition sum " & $total & " != policy total " & $entries.len)
+
+  if not fileExists(workflowPath):
+    return auditFail("workflow missing: " & workflowPath)
+  let workflow = try: readFile(workflowPath) except CatchableError:
+    return auditFail("workflow unreadable: " & workflowPath)
+  let blockLines = extractJobBlock(workflow, "gateway-shard")
+  if blockLines.len == 0:
+    return auditFail("gateway-shard job not found in workflow: " & workflowPath)
+
+  var workflowScopes: seq[ToolchainScope] = @[]
+  var err = ""
+  if not parseMatrixInclude(blockLines, shardCount, workflowScopes, err):
+    return auditFail(err)
+  if not checkShardWiring(blockLines, err):
+    return auditFail(err)
+
+  for s in 0 ..< shardCount:
+    if workflowScopes[s] != required[s]:
+      return auditFail("shard " & $s & " workflow provision_scope=" &
+                       scopeName(workflowScopes[s]) & " != required max=" &
+                       scopeName(required[s]) & " (tests: " &
+                       shardTests[s].join(", ") & ")")
+    stdout.writeLine("[shard-scope-audit] shard=" & $s &
+                     " required=" & scopeName(required[s]) &
+                     " workflow=" & scopeName(workflowScopes[s]) &
+                     " tests=" & $shardTests[s].len & " OK")
+  stdout.writeLine("[shard-scope-audit] OK - " & $entries.len &
+                   " tests over " & $shardCount &
+                   " shards; Scope(shard)=max toolchainScope matches matrix provision_scope")
+  result = 0
+
+
 proc main() =
   let argv = commandLineParams()
   if argv.len > 0:
@@ -1357,6 +1822,17 @@ proc main() =
         stderr.writeLine("[policy-gate] usage: impact-closure --policy-gate <policy.json> <junit-dir>")
         quit(1)
       quit(policyGate(argv[1], argv[2]))
+    of "--shard-scope-audit":
+      if argv.len != 4:
+        stderr.writeLine("[shard-scope-audit] usage: impact-closure --shard-scope-audit <policy.json> <workflow.yml> <shard-count>")
+        quit(1)
+      var n = 0
+      try:
+        n = parseInt(argv[3])
+      except CatchableError:
+        stdout.writeLine("[shard-scope-audit] FAIL - shard count is not an integer: " & argv[3])
+        quit(1)
+      quit(shardScopeAudit(argv[1], argv[2], n))
     else:
       discard
   var baseRef = ""
