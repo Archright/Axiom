@@ -4,8 +4,9 @@ Date: 2026-12-24 (UTC). Repository: Archright/Axiom. All numbers are taken from
 GitHub Actions run, job and check-run records and pull request events (REST API),
 not estimates. This record closes the Phase F open item (no merge_group run had
 been created after the six-context ruleset PUT at the time of the Phase F record)
-and measures the two follow-up optimization changes: PR #1528 (docs/spec scoped
-func-first fallback) and PR #1529 (G7-full as a verify-contract fan-out lane).
+and measures three follow-up optimization changes: PR #1528 (docs/spec scoped
+func-first fallback), PR #1529 (G7-full as a verify-contract fan-out lane) and
+PR #1532 (CI gateway-binaries hermetic prebuild skip).
 
 ## 1. Six-context merge_group measurements after the PUT
 
@@ -133,13 +134,71 @@ was a miss and the producer paid a cold make ci-compile of 99 s (00:06:15Z to
   Phase F record noted that a separate lane did not win (PR #1525); parallelizing
   these three steps inside the producer job is the next unstarted follow-up.
 
+## 5. PR #1532: skipping the CI hermetic prebuild inside gateway-binaries
+
+PR #1532 (head 2a77d23d5, merge d5bb0a3c3, merged at 01:47:55Z) changed only
+the root Makefile. Under `ifeq ($(IS_CI),true)` it sets a target-specific
+`export AXIOM_HERMETIC_BUILDING := 1` for gateway-binaries and adds the
+fail-closed prerequisite ci-gateway-hermetic-precondition, which asserts a
+64-hex VerifierBuildId in src/generated/build_env.nim before any compile. The
+only CI caller of `make gateway-binaries` is the candidate-build-arm job of the
+pinned runner-pool-acceptance workflow, and that step runs `make ci-compile -j4`
+immediately before, which executes ci-compile-hermetic-measure and materializes
+build_env.nim. Local and non-CI invocations keep the full hermetic pre-build
+hook. Because Makefile is a ScopedFallbackExact input and is part of the
+B-layer recipe hash, the PR's own runs paid the full-fallback oracle and a cold
+B-layer build as expected.
+
+Measured on its own runs:
+
+- Pull request run 51481236665: func-first-oracle ran 756 s (01:19:05Z to
+  01:31:41Z, fallback reason global-config-or-gate-change:Makefile). The commit
+  2a77d23d5 was created at 01:18:16Z and the required checks went green at
+  01:31:54Z (818 s, 13m38s). The AOS producer took 299 s, including a cold
+  make ci-compile of 102 s from the rotated recipe hash; verify-contract took
+  100 s (artifacts prebuild 11 s, lanes g2 88 s, g6g4 85 s, g1 84 s, g7 77 s,
+  consume under 1 s); determinism 15 s, fresh prove 4 s and PR-E2 8 s.
+  readiness-payload took 101 s and readiness-verdict completed at 01:31:54Z.
+  The admission-gate run 51481237102 completed at 01:23:46Z (283 s).
+- Merge group admission-gate run 51483344160 and AOS run 51483343739: the merge
+  commit d5bb0a3c3 was created in the queue at 01:32:44Z, 18 s after enqueue at
+  01:32:26Z, and merged at 01:47:55Z for a wall of 911 s (15m11s). The
+  full-fallback func-first-oracle took 877 s (01:32:46Z to 01:47:23Z) and was
+  the last required finisher (readiness-verdict at 01:47:31Z). The
+  admission-gate run completed at 01:41:12Z (508 s): closure deriver 24 s,
+  gateway select 35 s, ci-bootstrap 49 s, candidate-build-arm 251 s, shards max
+  84 s, proof reconcile 53 s, identity gate 63 s, mint publish 23 s and the
+  final admission-check 4 s. The AOS producer took 174 s and readiness-payload
+  77 s.
+
+The arm candidate build phase comparison below comes from the candidate-build-arm job logs:
+
+- Baseline merge group run 51471700152 (PR #1529): gateway-binaries started at
+  00:22:11.865Z and reached CANDIDATE BUILD OK at 00:23:12.379Z (60.5 s), with
+  26 hermetic prebuild marker lines inside that window (one MISS on the first
+  nim c and seven HIT cycles). The first compile (bin/run_gate) took 15.7 s.
+- PR #1532 merge group run 51483344160: gateway-binaries started at
+  01:37:07.615Z and reached CANDIDATE BUILD OK at 01:37:55.071Z (47.5 s,
+  13.0 s shorter), with zero hermetic prebuild marker lines inside that
+  window. The first compile took 3.7 s (11.9 s shorter). The remaining seven
+  compiles no longer run env-hash, sync_topology and decision-binding checks;
+  the per-compile saving was 0.6 s to 1.3 s, partly masked by runner variance
+  (bin/nimtry compile itself was 3.6 s slower than the baseline run).
+- The whole candidate-build-arm job was 251 s in run 51483344160 against 209 s
+  in run 51471700152 because the arm runner was slower overall: the ci-compile
+  phase took 150 s against 102 s in the baseline. The phase-level reduction of
+  the gateway-binaries window is 13.0 s, or about 15-17 s on a comparable
+  runner.
+
 ## References
 
 - docs/evidence/pr_to_main_latency_phase_f_2026-12-24.md (predecessor record)
 - docs/evidence/pr_to_main_latency_phase_g_2026-12-23.md
-- Pull requests #1526, #1527, #1528 and #1529
+- Pull requests #1526, #1527, #1528, #1529 and #1532
 - GitHub Actions pull request runs 51455629051 for PR #1526, 51458370373 for
   PR #1527, 51466143594 for PR #1528 and 51469627051 for PR #1529.
 - GitHub Actions merge_group runs 51457411549 and 51457410783 for PR #1526,
   51459665371 and 51459665078 for PR #1527, 51468468889 and 51468468251 for
-  PR #1528, and 51471700152 and 51471699629 for PR #1529.
+  PR #1528, 51471700152 and 51471699629 for PR #1529, and 51483344160 and
+  51483343739 for PR #1532.
+- GitHub Actions pull request runs 51481237102 and 51481236665 for PR #1532.
