@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "axiom.lane-binding.v1",
+  "laneId": "ticket-wait-signing-law",
+  "laneDefinitionDigest": "957cf4850a29cda93df7499a04118345c409e9ff24e1a3b617987d375915032e",
+  "adapter": {
+    "language": "nim",
+    "adapterId": "nim-pnode-canon-v1"
+  },
+  "subjectBinding": {
+    "schemaVersion": "axiom.subject-binding.v1",
+    "repository": "Archright/nim-libp2p",
+    "commit": "9c69e6c1f80e22d97d8899cc15fd7d603e6ce524",
+    "language": "nim",
+    "version": "2.2.10",
+    "target": "",
+    "features": [],
+    "modules": [
+      {
+        "module": "libp2p/protocols/kademlia/protobuf.nim",
+        "symbols": [
+          {
+            "name": "toBytes",
+            "sourceLines": "177-187"
+          }
+        ],
+        "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+      }
+    ]
+  },
+  "adoptionRecord": {
+    "schemaVersion": "axiom.adoption-record.v1",
+    "adoptedSpecHash": "81c7d84bb9a96498dc21bda5fa49e0f66390758d2b82f252547ea750f213a5e9",
+    "subjectBindingDigest": "d873621d8e080926e086fbc57be5efed8b141599776e17680b2311ae2a579be5",
+    "adopter": "axiom (2026-12-24 #1175 lane definition binding slice)",
+    "adoptedAt": "2026-12-24",
+    "basis": "explicit re-adoption of the ticket-wait signing law for commit 9c69e6c1f80e22d97d8899cc15fd7d603e6ce524; the binding digest changed so the previous adoption record does not authorize this binding",
+    "grammarVersion": "nim-lane-binding-v1",
+    "provenance": "lane definition content derived from committed SPEC-LIBP2P-TICKET-WAIT; authorship confers no authority; the adoption act recorded here is the explicit authority for this binding"
+  }
+}
