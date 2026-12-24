@@ -144,3 +144,7 @@ pub fn eq_inf_const_f(x: f64) -> bool {
 pub fn copysign_inf_const_f(x: f64) -> f64 {
     x.copysign(f64::INFINITY)
 }
+
+pub fn signum_f(x: f64) -> f64 {
+    x.signum()
+}

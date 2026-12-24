@@ -411,6 +411,21 @@ func rustF64CopySignExpr*(magnitude, sign: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: bvT, kind: irIf, ifCond: ySignClear,
     ifThen: magClearSign, ifElse: magSetSign)
 
+func rustF64SignumExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact Rust `f64::signum` (v1.25, issue #984) over the width-64
+  ## bit-pattern token `x`: a NaN operand yields the canonical quiet NaN
+  ## 0x7FF8000000000000 and every other token yields copysign(1.0, x), i.e.
+  ## +1.0 (0x3FF0000000000000) when the sign bit is clear and -1.0
+  ## (0xBFF0000000000000) when it is set. Measured against the compiler's own
+  ## signum for +0.0, -0.0, +/-1.0, +/-infinity and NaN/sNaN payloads.
+  ## Unsigned less-than, subtraction and if-then-else only, so the rendered
+  ## obligation stays inside the closed omega template family.
+  let bvT = irTypeBitVec64()
+  let nanBits = irLit(cast[int64](0x7FF8000000000000'u64))
+  let oneBits = irLit(cast[int64](0x3FF0000000000000'u64))
+  IRExpr(typ: bvT, kind: irIf, ifCond: rustF64IsNanPredicate(x),
+    ifThen: nanBits, ifElse: rustF64CopySignExpr(oneBits, x))
+
 func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
   ## token `x`: TRUE iff exponent bits 52..62 are neither all zeros nor all
@@ -671,6 +686,19 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     (true, IRExpr(kind: irIf, ifCond: cond, ifThen: tv, ifElse: ev,
                   typ: tv.typ), t.ty, false, "")
 
+func signumRvalueArm(env: RustTypeEnv; op: RustOperand):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.25 (issue #984): the rrvF64Signum arm of rvalueExpr (split out to keep
+  ## the dispatcher within the 150 effective-SLOC limit). The operand must be
+  ## an rtyFloat place; the result is rustF64SignumExpr(operand), f64.
+  let o = operandExpr(env, op)
+  if not o.ok: return o
+  if o.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            "signum on non-f64 operand " &
+            $o.ty.kind & " outside the closed grammar")
+  (true, rustF64SignumExpr(o.expr), rustF64Type(), "")
+
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
@@ -862,6 +890,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "copysign sign on non-f64 operand " &
               $s.ty.kind & " outside the closed grammar")
     (true, rustF64CopySignExpr(m.expr, s.expr), rustF64Type(), "")
+  of rrvF64Signum:
+    signumRvalueArm(env, rv.signumOperand)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

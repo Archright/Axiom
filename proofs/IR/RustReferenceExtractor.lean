@@ -43,7 +43,8 @@
                 ToBits (0x30 - one operand; the v1.20 f64::to_bits
                 lowering), FromBits (0x34 - one operand; the v1.20
                 f64::from_bits lowering), CopySign (0x35 - two operands;
-                the v1.23 f64::copysign lowering)
+                the v1.23 f64::copysign lowering), Signum (0x36 - one
+                operand; the v1.25 f64::signum lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -149,6 +150,7 @@ inductive RRvalue where
   | f64ToBits (op : ROperand)
   | f64FromBits (op : ROperand)
   | f64CopySign (magnitude sign : ROperand)
+  | f64Signum (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -466,6 +468,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
           match readROperand data off1 with
           | none => none
           | some (s, off2) => some (RRvalue.f64CopySign m s, off2)
+    -- 0x36 F64Signum (v1.25, issue #984): one operand (the f64 place)
+    | 0x36 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64Signum op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -749,6 +756,16 @@ private def f64CopySignExpr (x y : IRExpr) : IRExpr :=
   let ySignClear := IRExpr.binOp BinOp.ltU y signBitLit
   IRExpr.ifThenElse ySignClear magClearSign magSetSign
 
+/-- Rust `f64::signum` (v1.25, issue #984): a NaN operand yields the
+    canonical quiet NaN 0x7FF8000000000000 and every other token yields
+    copysign(1.0, x) (+1.0 = 0x3FF0000000000000 or -1.0 = 0xBFF0000000000000
+    from the sign bit of x). Mirrors the Nim leg's rustF64SignumExpr
+    byte-for-byte. -/
+private def f64SignumExpr (x : IRExpr) : IRExpr :=
+  IRExpr.ifThenElse (f64IsNanPredicate x)
+    (IRExpr.lit 9221120237041090560)
+    (f64CopySignExpr (IRExpr.lit 4607182418800017408) x)
+
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
     compared values are equal, i.e. bit-identical patterns OR both are zeros
@@ -1010,6 +1027,12 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
           | some (se, st) =>
             if st != RType.f64T then none
             else some (f64CopySignExpr me se, RType.f64T)
+  | .f64Signum op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64SignumExpr oe, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

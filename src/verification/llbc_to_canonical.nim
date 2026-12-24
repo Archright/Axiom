@@ -69,6 +69,10 @@ axiomLayer "infrastructure"
 ##                                calls - lowered to
 ##                                RustRvalueKind.rrvF64ToBits /
 ##                                rrvF64FromBits.
+##   ADMITTED (v1.25, issue #984) the measured `f64::signum(x)` intrinsic
+##                                call (opaque core::f64::<impl f64>::signum,
+##                                one f64 argument, f64 destination) -
+##                                lowered to RustRvalueKind.rrvF64Signum.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2425,6 +2429,37 @@ func isCoreF64CopysignCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64SignumCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.25 (issue #984): the measured f64::signum intrinsic callee: opaque
+  ## core::f64::<impl f64>::signum, safe Rust ABI, non-variadic,
+  ## inputs=[F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "signum": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   ## v1.9-v1.23 (issue #984): the ONE closed classification of a Call callee.
   ## Returns the admitted intrinsic name, or "" when no dedicated predicate
@@ -2440,6 +2475,7 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64ToBitsCallee(w, fd): return "to_bits"
   if isCoreF64FromBitsCallee(w, fd): return "from_bits"
   if isCoreF64CopysignCallee(w, fd): return "copysign"
+  if isCoreF64SignumCallee(w, fd): return "signum"
   ""
 
 func callNotAdmittedReason(): string =
@@ -2455,8 +2491,9 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::is_subnormal, " &
     "core::f64::<impl f64>::abs, " &
     "core::f64::<impl f64>::to_bits, " &
-    "core::f64::<impl f64>::from_bits, and " &
-    "core::f64::<impl f64>::copysign on one or two f64 operands; never " &
+    "core::f64::<impl f64>::from_bits, " &
+    "core::f64::<impl f64>::copysign and " &
+    "core::f64::<impl f64>::signum on one or two f64 operands; never " &
     "silently dropped): "
 
 func decodeCopysignCall(w: var StmtWalker; callPayload: JsonNode;
@@ -2617,6 +2654,11 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     if destTy.kind != rtyFloat:
       return unsupported(notAdmitted & "destination type is not f64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64Abs, absOperand: argOp))
+  if intrinsic == "signum":
+    if destTy.kind != rtyFloat:
+      return unsupported(notAdmitted & "destination type is not f64")
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64Signum,
+      signumOperand: argOp))
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
   if intrinsic == "is_subnormal":
