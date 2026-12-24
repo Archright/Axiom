@@ -87,6 +87,13 @@ axiomLayer "domain"
 ##   Call (v1.19)     RustRvalueKind.rrvF64Abs      (the measured f64::abs
 ##                                                 intrinsic call; one f64
 ##                                                 operand, f64 result)
+##   Call (v1.20)     RustRvalueKind.rrvF64ToBits   (the measured f64::to_bits
+##                                                 intrinsic call; one f64
+##                                                 operand, u64 result)
+##   Call (v1.20)     RustRvalueKind.rrvF64FromBits (the measured
+##                                                 f64::from_bits intrinsic
+##                                                 call; one u64 operand,
+##                                                 f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -253,6 +260,18 @@ type
                      ## Semantics: sign bit 63 cleared (the identity on the
                      ## non-negative half, 2^63-pattern subtraction on the
                      ## negative half; rustF64AbsExpr).
+    rrvF64ToBits     ## v1.20 (issue #984) IEEE-754 binary64 bit-pattern
+                     ## reinterpretation: the measured `f64::to_bits(x)`
+                     ## intrinsic call. `toBitsOperand` is an rtyFloat place;
+                     ## result u64. Semantics: the token value itself (the
+                     ## IR representation of f64 IS the width-64 bit pattern,
+                     ## so the operand expression is the result expression).
+    rrvF64FromBits   ## v1.20 (issue #984) IEEE-754 binary64 bit-pattern
+                     ## reinterpretation: the measured `f64::from_bits(x)`
+                     ## intrinsic call. `fromBitsOperand` is a u64 place;
+                     ## result f64. Semantics: the token value itself (the
+                     ## inverse of to_bits on every one of the 2^64 tokens;
+                     ## no NaN canonicalization).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -300,6 +319,10 @@ type
       subnormalOperand*: RustOperand
     of rrvF64Abs:
       absOperand*: RustOperand
+    of rrvF64ToBits:
+      toBitsOperand*: RustOperand
+    of rrvF64FromBits:
+      fromBitsOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -482,6 +505,9 @@ func rustF64Type*(): RustType {.inline.} =
   ## measured f64 intrinsic call. v1.19 adds the absolute-value intrinsic
   ## `abs` (rtyFloat result), admitted as the `rrvF64Abs` rvalue lowered
   ## from the measured `f64::abs` intrinsic call: sign bit 63 cleared.
+  ## v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
+  ## `from_bits` (u64 -> f64): the IR representation of the f64 token IS the
+  ## width-64 bit pattern, so both are the identity on the token value.
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -579,6 +605,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.19: the operand is an f64 place only; constants are rejected here.
     if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.absOperand)
+  of rrvF64ToBits:
+    ## v1.20: the operand is an f64 place only; constants are rejected here.
+    if rv.toBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.toBitsOperand)
+  of rrvF64FromBits:
+    ## v1.20: the operand is a u64 place only; constants are rejected here.
+    if rv.fromBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.fromBitsOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

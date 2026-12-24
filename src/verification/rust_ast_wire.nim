@@ -39,7 +39,11 @@ axiomLayer "infrastructure"
 ##               f64::is_normal / is_subnormal lowerings; additive tags,
 ##               older readers fail closed on them), F64Abs (0x2F - one
 ##               operand, the v1.19 f64::abs lowering; additive tag, older
-##               readers fail closed on it)
+##               readers fail closed on it), ToBits (0x30 - one operand, the
+##               v1.20 f64::to_bits lowering; additive tag, older readers
+##               fail closed on it), FromBits (0x34 - one operand, the v1.20
+##               f64::from_bits lowering; additive tag, older readers fail
+##               closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -108,6 +112,10 @@ axiomLayer "infrastructure"
 ##               f64::is_subnormal intrinsic call; additive)
 ##   f64Abs     := 0x2F + operand (v1.19, issue #984 - the measured f64::abs
 ##               intrinsic call; additive)
+##   toBits     := 0x30 + operand (v1.20, issue #984 - the measured
+##               f64::to_bits intrinsic call; additive)
+##   fromBits   := 0x34 + operand (v1.20, issue #984 - the measured
+##               f64::from_bits intrinsic call; additive)
 
 import core/trusted/rust_canonical
 
@@ -200,6 +208,18 @@ const
   rwF64Abs* = 0x2F'u8
   ## v1.19 (issue #984): the measured `f64::abs` intrinsic call lowered to
   ## ONE operand (payload = operand, same shape as rwUse/rwIsSubnormal).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwF64ToBits* = 0x30'u8
+  ## v1.20 (issue #984): the measured `f64::to_bits` intrinsic call lowered
+  ## to ONE operand (payload = operand, same shape as rwUse/rwF64Abs).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwF64FromBits* = 0x34'u8
+  ## v1.20 (issue #984): the measured `f64::from_bits` intrinsic call
+  ## lowered to ONE operand (payload = operand, same shape as rwUse/rwF64ToBits).
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
@@ -454,6 +474,12 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvF64Abs:
     writeTagAligned(buf, rwF64Abs)
     serializeOperandWire(buf, rv.absOperand)
+  of rrvF64ToBits:
+    writeTagAligned(buf, rwF64ToBits)
+    serializeOperandWire(buf, rv.toBitsOperand)
+  of rrvF64FromBits:
+    writeTagAligned(buf, rwF64FromBits)
+    serializeOperandWire(buf, rv.fromBitsOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -800,6 +826,18 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvF64Abs, absOperand: operand)
+    true
+  of uint64(rwF64ToBits):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64ToBits, toBitsOperand: operand)
+    true
+  of uint64(rwF64FromBits):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64FromBits, fromBitsOperand: operand)
     true
   else:
     err = rweUnsupportedKind
