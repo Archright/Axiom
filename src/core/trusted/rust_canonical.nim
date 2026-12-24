@@ -193,6 +193,9 @@ type
         ## u64-domain literal [2^63, 2^64−1] — the ONLY carrier for values
         ## ≥ 2^63; nonzero ⟺ active (never a negative `value` reinterpretation)
       ty*: RustType
+        ## v1.21 (issue #984): an rtyFloat constant carries the width-64
+        ## IEEE-754 binary64 bit pattern in the same two-part literal form
+        ## (`value`/`valueU64`) - the IR token of an f64 IS its bit pattern.
 
   RustRvalueKind* = enum
     rrvUse           ## Use — plain read of one operand
@@ -525,8 +528,15 @@ func validateRustOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   of ropCopy, ropMove:
     if op.place.len == 0: rceMalformed else: rceNone
   of ropConstant:
-    ## Literals are scalar-only (int/bool): the opaque v1.7 handle kinds and
-    ## the v1.8 f64 bit-pattern token never carry a constant value.
+    ## v1.21 (issue #984): literals are the integer/bool scalars plus the
+    ## f64 bit-pattern token, whose constant carries the width-64 bit pattern
+    ## in the same two-part literal form (`value`/`valueU64`). The opaque
+    ## v1.7 handle kinds still never carry a constant value.
+    if op.ty.kind == rtyFloat:
+      if not isSupportedRustType(op.ty): return rceUnsupportedGrammar
+      if op.value != 0 and op.valueU64 != 0: return rceMalformed
+      if op.valueU64 != 0 and op.valueU64 < u64DomainLow: return rceMalformed
+      return rceNone
     if op.ty.kind notin {rtyInt, rtyBool} or
         not isSupportedRustType(op.ty): rceUnsupportedGrammar
     elif op.value != 0 and op.valueU64 != 0: rceMalformed

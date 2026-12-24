@@ -65,3 +65,35 @@ pub fn to_bits_f(x: f64) -> u64 {
 pub fn from_bits_f(x: u64) -> f64 {
     f64::from_bits(x)
 }
+
+pub fn half_f(x: f64) -> f64 {
+    0.5
+}
+
+pub fn neg_one_half_f(x: f64) -> f64 {
+    -1.5
+}
+
+pub fn neg_zero_f(x: f64) -> f64 {
+    -0.0
+}
+
+pub fn lt_half_f(x: f64) -> bool {
+    x < 0.5
+}
+
+pub fn eq_half_f(x: f64) -> bool {
+    x == 0.5
+}
+
+pub fn pick_half_f(x: f64) -> f64 {
+    if x == 0.5 { 0.5 } else { 1.5 }
+}
+
+pub fn tenth_f(x: f64) -> f64 {
+    0.1
+}
+
+pub fn big_f(x: f64) -> f64 {
+    1e308
+}

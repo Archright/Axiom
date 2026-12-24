@@ -575,7 +575,9 @@ private def isScalarRType : RType -> Bool
 
 /-- Operand → IR + the operand's canonical type.
     Copy and Move are reads of the same value - identical irVar.
-    v1.7 opaque handles never carry a constant value (both legs fail closed). -/
+    v1.7 opaque handles never carry a constant value (both legs fail closed).
+    v1.21 (issue #984): the f64 bit-pattern token carries its exact binary64
+    bit pattern as a constant - the IR image is the token value itself. -/
 private def operandExpr (env : REnv) : ROperand → Option (IRExpr × RType)
   | .copy p =>
       match envLookup env p with
@@ -585,7 +587,8 @@ private def operandExpr (env : REnv) : ROperand → Option (IRExpr × RType)
       match envLookup env p with
       | some t => some (IRExpr.var_ p (irTypeOf t), t)
       | none => none
-  | .constant v t => if isScalarRType t then some (IRExpr.lit v, t) else none
+  | .constant v t =>
+      if isScalarRType t || t == RType.f64T then some (IRExpr.lit v, t) else none
 
 /-- Bool value → Prop coercion: a bool-typed VALUE (Int 0/1) becomes
     `e = 1`; a node already known to be a Prop passes through. The single
