@@ -2522,6 +2522,78 @@ suite "issue #984 v1.23 - canonical rrvF64CopySign + wire codec":
     check der.error.contains("copysign sign on non-f64 operand")
 
 # ---------------------------------------------------------------------------
+# Suite 3m: canonical rrvF64Signum + wire codec (v1.25)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.25 - canonical rrvF64Signum + wire codec":
+
+  proc mkSignumCanonical(x: RustOperand; paramTy: RustType;
+                         retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "signum_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvF64Signum, signumOperand: x)),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvF64Signum round-trips through the wire (tag 0x36, additive)":
+    check rwF64Signum == 0x36'u8
+    let c = mkSignumCanonical(RustOperand(kind: ropCopy, place: "x"),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64Signum
+    check dec.canonical.body[0].rvalue.signumOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x36 tag byte is present and an unknown tag fails closed":
+    let c = mkSignumCanonical(RustOperand(kind: ropCopy, place: "x"),
+      rustF64Type(), rustF64Type())
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x36'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvF64Signum derivation yields the exact expression (Nim leg)":
+    let c = mkSignumCanonical(RustOperand(kind: ropCopy, place: "x"),
+      rustF64Type(), rustF64Type())
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check canonicalizePredicate(der.body) ==
+      canonicalizePredicate(rustF64SignumExpr(irVar("x", irTypeBitVec64())))
+
+  test "signum on a non-f64 operand is refused by the derivation":
+    let c = mkSignumCanonical(RustOperand(kind: ropCopy, place: "x"),
+      rustU64Type(), rustF64Type())
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("signum on non-f64 operand")
+    let cConst = mkSignumCanonical(
+      RustOperand(kind: ropConstant, value: 0, ty: rustF64Type()),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
 # Suite 3j: canonical rrvF64ToBits / rrvF64FromBits + wire codec (v1.20)
 # ---------------------------------------------------------------------------
 
@@ -5582,3 +5654,130 @@ if fixturePresent:
       check mut
       check not ok
       check reason.contains("measured Copy only")
+
+
+# ---------------------------------------------------------------------------
+# Suite 5e: v1.25 - measured f64::signum through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.25 - measured f64::signum (fixture end-to-end)":
+
+    test "signum_f: the intrinsic Call lowers to rrvF64Signum (f64 result)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawSignum = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Signum:
+            sawSignum = true
+            check s.rvalue.signumOperand.kind in {ropCopy, ropMove}
+        check sawSignum
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "signum_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLet
+        check d.body.typ.kind == irtBitVec64
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the signum_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::signum_f")
+        let post = parseClosedSpecPost(
+          specs["axiom_f64_probe::signum_f"]["post"].getStr(),
+          @[(name: "x", ty: rustF64Type())], rustF64Type())
+        check post.ok
+
+# ---------------------------------------------------------------------------
+# Suite 4m: v1.25 - closed-template rendering for a signum subject
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.25 - closed-template Lean obligation rendering (f64 signum)":
+
+    test "signum_f renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_f")
+      check r.ok
+      if r.ok:
+        let post = parseClosedSpecPost(
+          "(is_nan(x) && is_nan(result)) || (result == 1.0 || result == -1.0)",
+          @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6o: v1.25 - real Lean kernel check of the rendered signum artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.25 - real Lean kernel check of the rendered signum artifact":
+
+    proc signumAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 180_000).isOk
+
+    test "the rendered signum_f honest obligation is kernel-accepted":
+      check signumAccepts(
+        "(is_nan(x) && is_nan(result)) || (result == 1.0 || result == -1.0)")
+
+    test "alternative honest form 'is_nan(x) || is_infinite(result) || is_normal(result)' accepted":
+      check signumAccepts(
+        "is_nan(x) || is_infinite(result) || is_normal(result)")
+
+    test "alternative honest form 'is_nan(x) || (result == 1.0 || result == -1.0)' accepted":
+      check signumAccepts("is_nan(x) || (result == 1.0 || result == -1.0)")
+
+    test "negative control: signum_f is NOT always 1.0":
+      check not signumAccepts("result == 1.0")
+
+    test "negative control: signum_f is NOT always -1.0":
+      check not signumAccepts("result == -1.0")
+
+    test "negative control: signum_f on NaN is not +1.0 or -1.0":
+      check not signumAccepts("result == 1.0 || result == -1.0")
+
+    test "negative control: signum_f cannot be +2.0":
+      check not signumAccepts(
+        "(is_nan(x) && is_nan(result)) || (result == 1.0 || result == 2.0)")
+
+    test "negative control: signum_f is NOT inf/normal-only (NaN excluded)":
+      check not signumAccepts("is_infinite(result) || is_normal(result)")

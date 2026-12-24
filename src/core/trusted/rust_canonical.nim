@@ -98,6 +98,10 @@ axiomLayer "domain"
 ##                                                 f64::copysign intrinsic
 ##                                                 call; two f64 operands,
 ##                                                 f64 result)
+##   Call (v1.25)     RustRvalueKind.rrvF64Signum (the measured
+##                                                 f64::signum intrinsic
+##                                                 call; one f64 operand,
+##                                                 f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -286,6 +290,12 @@ type
                      ## result f64. Semantics: magnitude bits of x with the
                      ## sign bit of y (copysign bit semantics on every one of
                      ## the 2^64 tokens; rustF64CopySignExpr).
+    rrvF64Signum     ## v1.25 (issue #984) IEEE-754 binary64 signum:
+                     ## the measured `f64::signum(x)` intrinsic call.
+                     ## `signumOperand` is an rtyFloat place; result f64.
+                     ## Semantics: NaN yields the canonical quiet NaN
+                     ## 0x7FF8000000000000 and every other token yields
+                     ## copysign(1.0, x) (rustF64SignumExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -339,6 +349,8 @@ type
       fromBitsOperand*: RustOperand
     of rrvF64CopySign:
       copySignMagnitudeOperand*, copySignSignOperand*: RustOperand
+    of rrvF64Signum:
+      signumOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -527,6 +539,9 @@ func rustF64Type*(): RustType {.inline.} =
   ## v1.23 adds the copy-sign intrinsic `copysign` (two f64 operands, f64
   ## result): the magnitude bits of the first operand with the sign bit of
   ## the second (rrvF64CopySign, rustF64CopySignExpr).
+  ## v1.25 adds the signum intrinsic `signum` (one f64 operand, f64 result):
+  ## the canonical quiet NaN for a NaN operand, otherwise copysign(1.0, x)
+  ## (rrvF64Signum, rustF64SignumExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -647,6 +662,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     else:
       let a = validateRustOperand(rv.copySignMagnitudeOperand)
       if a != rceNone: a else: validateRustOperand(rv.copySignSignOperand)
+  of rrvF64Signum:
+    ## v1.25: the operand is an f64 place only; constants are rejected here.
+    if rv.signumOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.signumOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
