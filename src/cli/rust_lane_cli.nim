@@ -391,20 +391,39 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
 proc specOrdering(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   resultTy: RustType; lhs: SpecParseResult; opText: string;
                   op: BinOpKind): SpecParseResult {.raises: [].} =
+  ## Ordering family (issue #977; f64 added by v1.15, issue #984): integer
+  ## operands lower to boLt/boLe/boGt/boGe as before; two f64 operands lower
+  ## to the exact IEEE-754 binary64 predicates rustF64LtPredicate /
+  ## rustF64LePredicate (NaN operands make every comparison false, +0.0 and
+  ## -0.0 compare equal, +-infinity order as expected). Mixed sorts, bool,
+  ## and opaque handles fail closed.
   let rhs = specAdditive(s, pos, env, resultTy)
   if not rhs.ok:
     return rhs
-  if lhs.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
-    return SpecParseResult(ok: false, reason:
-      "spec 'post' '" & opText &
-      "' requires integer operands - outside the closed grammar")
-  SpecParseResult(ok: true, expr: irBinOp(op, lhs.expr, rhs.expr),
-                  sort: rustBoolType(), isProp: true, reason: "")
+  if lhs.sort.kind == rtyInt and rhs.sort.kind == rtyInt:
+    return SpecParseResult(ok: true, expr: irBinOp(op, lhs.expr, rhs.expr),
+                           sort: rustBoolType(), isProp: true, reason: "")
+  if lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
+    var pred: IRExpr
+    if op == boLt:
+      pred = rustF64LtPredicate(lhs.expr, rhs.expr)
+    elif op == boLe:
+      pred = rustF64LePredicate(lhs.expr, rhs.expr)
+    elif op == boGt:
+      pred = rustF64LtPredicate(rhs.expr, lhs.expr)
+    else:
+      pred = rustF64LePredicate(rhs.expr, lhs.expr)
+    return SpecParseResult(ok: true, expr: pred, sort: rustBoolType(),
+                           isProp: true, reason: "")
+  return SpecParseResult(ok: false, reason:
+    "spec 'post' '" & opText &
+    "' requires integer or f64 operands - outside the closed grammar")
 
 proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                     resultTy: RustType): SpecParseResult {.raises: [].} =
   ## comparison := additive (("==" | "!=" | "<" | "<=" | ">" | ">=") additive)?
-  ## Equality covers int/bool/opaque/f64; ordering is integer-only.
+  ## Equality covers int/bool/opaque/f64; ordering covers int and (v1.15,
+  ## issue #984) f64.
   let lhs = specAdditive(s, pos, env, resultTy)
   if not lhs.ok:
     return lhs
@@ -493,7 +512,9 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## is_nan(<f64 term>) -> rustF64IsNanPredicate (v1.10, issue #984);
   ## is_infinite(<f64 term>) -> rustF64IsInfinitePredicate (v1.11, issue #984);
   ## is_sign_negative(<f64 term>) -> rustF64IsSignNegativePredicate (v1.13,
-  ## issue #984). Bool typing is
+  ## issue #984); f64 ordering `<`/`<=`/`>`/`>=` between two f64 terms lowers
+  ## to rustF64LtPredicate / rustF64LePredicate (v1.15, issue #984). Bool
+  ## typing is
   ## explicit (sort + isProp) so `result == (ch == 34 || …)` lowers to
   ## `result == ite(prop, 1, 0)` — the SAME embed the body derivation uses.
   ## Exactly the specAddAdd shape and the v1.3 bool-expression shape; anything

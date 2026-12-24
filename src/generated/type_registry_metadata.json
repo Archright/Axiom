@@ -149831,6 +149831,34 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "rustF64LePredicate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "rustF64LtPredicate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Option int64",
       "module": "src/verification/rust_extraction_agreement.nim",
       "name": "rustGuardWidthBound",

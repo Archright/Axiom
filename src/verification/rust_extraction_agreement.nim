@@ -332,6 +332,90 @@ func rustF64EqPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
       binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
         binLhs: aZero, binRhs: bZero)))
 
+# IEEE-754 binary64 ordering (v1.15, issue #984) over two width-64 bit-pattern
+# tokens. Spec grammar only: the body BinaryOp(Lt) and every other body
+# ordering form remain fail-closed.
+#   sign(z) = not (z < 0x8000000000000000)        (bit 63 set)
+#   zero(z) = z < 1 or (sign(z) and z < 0x8000000000000001)
+#   ltIEEE(a, b) = notNaN(a) and notNaN(b) and not bothZero and
+#       ((sign(a) and not sign(b))
+#        or (sign(a) and sign(b) and bits(b) < bits(a) unsigned)
+#        or (not sign(a) and not sign(b) and bits(a) < bits(b) unsigned))
+# TRUE iff neither operand is NaN, the operands are not both zeros, and either
+# a is negative while b is not, or both are negative and b has the smaller
+# unsigned magnitude pattern (negative magnitude order is reversed), or both
+# are non-negative and a has the smaller unsigned pattern. So -0.0 and +0.0
+# are equal (never less), NaN operands are always false, +-infinity order as
+# expected, and every finite pair follows the IEEE-754 magnitude order. Only
+# unsigned less-than, boolean connectives and linear integer arithmetic are
+# used (closed omega template family).
+func rustF64LtPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 less-than predicate over the bit-pattern tokens
+  ## `a` and `b`. Comparison nodes carry typ Bool explicitly, so the SMT
+  ## encoder reads the and/or/not operands as Bool and emits and/or/not,
+  ## never bvand/bvor.
+  let boolT = irTypeBool()
+  let ltASign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: a, binRhs: irLitU64(RustF64SignBit))
+  let ltBSign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: b, binRhs: irLitU64(RustF64SignBit))
+  let signA = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: ltASign)
+  let signB = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: ltBSign)
+  let aZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: a, binRhs: irLit(1)),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: signA,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+        binLhs: a, binRhs: irLitU64(RustF64ZeroHigh))))
+  let bZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: b, binRhs: irLit(1)),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: signB,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+        binLhs: b, binRhs: irLitU64(RustF64ZeroHigh))))
+  let notBothZero = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: aZero, binRhs: bZero))
+  let negVsNonNeg = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: signA, binRhs: ltBSign)
+  let bothNegCmp = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: signA, binRhs: signB),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: b, binRhs: a))
+  let bothNonNegCmp = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: ltASign, binRhs: ltBSign),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+      binLhs: a, binRhs: b))
+  let rawOrder = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: notBothZero,
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+      binLhs: negVsNonNeg,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+        binLhs: bothNegCmp, binRhs: bothNonNegCmp)))
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: rustF64IsNanPredicate(a)),
+      binRhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: rustF64IsNanPredicate(b))),
+    binRhs: rawOrder)
+
+func rustF64LePredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 less-or-equal predicate (v1.15, issue #984):
+  ## TRUE iff `a < b` or `a == b` under IEEE-754. NaN operands make both
+  ## disjuncts false, and the two signed zeros are equal. Reuses the exact
+  ## bit-pattern predicates rustF64LtPredicate and rustF64EqPredicate.
+  let boolT = irTypeBool()
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: rustF64LtPredicate(a, b),
+    binRhs: rustF64EqPredicate(a, b))
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
