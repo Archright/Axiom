@@ -196,10 +196,10 @@ jobs:
       - name: Contract Preservation — make verify-contract (G1·G2·G6G4·G7 as one gate)
         # This step is the SINGLE execution of `make verify-contract` in CI. The
         # target runs the four GO-contract buckets as one ordered, fail-closed
-        # gate: the serial artifact prebuild, the G1/G2/G6G4 parallel fan-out,
-        # then G7-full (the one canonical prove + seal) and G7-consume (byte
-        # comparison against the sealed evidence — it never re-proves). The prove
-        # therefore still runs exactly ONCE per CI run (PRUNE #1).
+        # gate: the serial artifact prebuild, the parallel G1/G2/G6G4/G7-full
+        # fan-out (G7-full is the one canonical prove + seal), then G7-consume
+        # (byte comparison against the sealed evidence — it never re-proves). The
+        # prove therefore still runs exactly ONCE per CI run (PRUNE #1).
         #
         # Placement: the producer already owns the canonical prove and the
         # ci-compile/ircheck supply, so the aggregate replaces the former

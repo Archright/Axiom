@@ -21,8 +21,8 @@ target is local-only, that fact is stated explicitly and marked as a gap.
 The repository has two distinct verification surfaces that are easy to conflate.
 
 The first surface is the canonical entrypoint `make verify-contract`. It runs the
-serial artifact prebuild, fans out to G2, G1 and G6/G4 in parallel, then runs the
-G7 producer and consumer serially. Since 2026-12-15 the
+serial artifact prebuild, fans out to G2, G1, G6/G4 and the G7 producer in
+parallel, then runs the G7 consumer. Since 2026-12-15 the
 `axiom-operational-slice` producer job runs this target once, so its result now
 has merge-admission authority as part of the required check.
 
@@ -137,9 +137,9 @@ rather than rewriting it; rewriting would break the G7 completion receipt.
 ### 4.1 The `make verify-contract` fan-out
 
 `make verify-contract` first runs the serial artifact prebuild, then launches
-three sub-makes in the background and collects their status files, then runs the
-G7 producer and consumer serially. The fan-out membership is defined once in
-`CONTRACT_FANOUT_TARGETS` in the Makefile.
+four sub-makes in the background (G1, G2, G6/G4 and the G7 producer) and collects
+their status files, then runs the G7 consumer serially. The fan-out membership is
+defined once in `CONTRACT_FANOUT_TARGETS` in the Makefile.
 
 ```text
 make verify-contract
@@ -150,17 +150,20 @@ make verify-contract
   -> g2   -> make verify-contract-unit
   -> g1   -> make verify-invariant-mutation
   -> g6g4 -> make verify-scenario-oracles
-  -> make verify-contract-release-e2e-full     (G7 producer: the single prove)
-  -> make verify-contract-release-e2e-consume  (G7 consumer: byte-compare only)
+  -> g7   -> make verify-contract-release-e2e-full  (G7 producer: the single prove)
+  -> make verify-contract-release-e2e-consume       (G7 consumer: byte-compare only)
 ```
 
 The fan-out has no skip switch: a run that omits a bucket is not a
 `make verify-contract` run. The serial baseline target
 `verify-contract-serial` invokes the standalone G7 target, which builds the
 release binary and Lean extractor, runs G7-full once, then consumes the result.
-G7-full runs after the last `bin/ax` writer, and G7-consume runs only after
-G7-full succeeds, in the same checkout. Missing evidence is an error; consume
-never rebuilds or falls back to another prove.
+G7-full starts after the last `bin/ax` writer (the serial artifact prebuild) and
+runs concurrently with the other lanes under the same frozen-helper environment;
+its evidence writes are confined to `logs/`, its own nimcaches and
+`build/tmp/r5_failure`. G7-consume runs only after G7-full succeeds, in the same
+checkout. Missing evidence is an error; consume never rebuilds or falls back to
+another prove.
 
 ### 4.2 G1 and the auto-discovered gate universe
 
@@ -223,7 +226,7 @@ coverage, the known local-only gap, and the required follow-up.
 
 | Target or gate | Local entrypoint | CI workflow and job | Authority | Current coverage | Known local-only gap | Required follow-up |
 |---|---|---|---|---|---|---|
-| `make verify-contract` | `make verify-contract` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-15) | GitHub ruleset and merge queue | Runs the serial prebuild, the G1/G2/G6G4 fan-out, then G7-full and G7-consume, as one fail-closed gate | None for the aggregate itself | None; the aggregate is now the CI contract surface |
+| `make verify-contract` | `make verify-contract` | `.github/workflows/axiom-operational-slice.yml`, job `axiom-operational-slice` (executed since 2026-12-15) | GitHub ruleset and merge queue | Runs the serial prebuild, the parallel G1/G2/G6G4/G7-full fan-out, then G7-consume, as one fail-closed gate | None for the aggregate itself | None; the aggregate is now the CI contract surface |
 | G2 `make verify-contract-unit` | `make verify-contract-unit` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15; standalone-visible since 2026-12-14) | GitHub ruleset and merge queue | Runs the ten tests in `CONTRACT_UNIT_TESTS` | None | None |
 | G1 `make verify-invariant-mutation` | `make verify-invariant-mutation` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15) | GitHub ruleset and merge queue | Runs the mutation harness and the isolated `build_all_gates` universe; the post-purge run reports 81/0 | None | Keep the universe green |
 | G6/G4 `make verify-scenario-oracles` | `make verify-scenario-oracles` | Producer `axiom-operational-slice` through `make verify-contract` (since 2026-12-15) | GitHub ruleset and merge queue | Runs the scenario oracles and the exact-diagnostic negative compile-reject checker | None | None |
@@ -433,8 +436,9 @@ is not silently lost.
    run on a lane after upload, or stay only on the producer where the sealed
    evidence is produced.
 2. The G7 producer and consumer are now ordered inside the aggregate: G7-full
-   seals, then G7-consume re-derives and byte-compares with the executable
-   frozen between them. The proof still runs exactly once per CI run (PRUNE #1).
+   runs as a fan-out lane, seals the evidence, then G7-consume re-derives and
+   byte-compares with the executable frozen between them. The proof still runs
+   exactly once per CI run (PRUNE #1).
 3. G6/G4 are no longer local-only: the aggregate runs them on the producer.
 4. The frozen P1-P6 launch verdict (`docs/spec/productization_contract_freeze_v1.md`
    section 2.1) is measured, but not enforced, by code. The
