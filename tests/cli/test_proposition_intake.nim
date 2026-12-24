@@ -840,6 +840,24 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check outNode{"claimCertificate"}{"outcome"}.getStr("") == "clDisproved"
       check outNode{"claimCertificate"}{"claimId"}.getStr("") ==
         outNode{"claimId"}.getStr("")
+      let witness = outNode{"replayWitness"}
+      check witness.kind == JObject
+      check witness{"schemaVersion"}.getStr("") == "axiom.claim-replay-witness.v1"
+      check witness{"claimId"}.getStr("") == outNode{"claimId"}.getStr("")
+      check witness{"specDigest"}.getStr("") == outNode{"specDigest"}.getStr("")
+      check witness{"subjectRepository"}.getStr("") == fixtureRepositoryClaim
+      check witness{"subjectCommit"}.getStr("") == fixtureCommitClaim
+      check witness{"claimOutcome"}.getStr("") == "clDisproved"
+      check witness{"solverStatus"}.getStr("") == "sat"
+      check witness{"modelComplete"}.getBool(false) == true
+      check witness{"modelDigest"}.getStr("").startsWith("sha256:")
+      check witness{"modelDigest"}.getStr("").len == 71
+      check witness{"observed"}.getBool(true) == false
+      check witness{"replayResult"}.getStr("") == "unavailable"
+      check witness{"unsupportedReason"}.getStr("") == "no-adapter"
+      check witness{"witnessDigest"}.getStr("") == ""
+      check witness{"witnessPayload"}.kind == JArray and
+        witness{"witnessPayload"}.len == 0
 
   test "known-good control and seeded negative control behave correctly in one document":
     if findExe("z3").len == 0:
@@ -873,6 +891,8 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check controlOut{"solverStatus"}.getStr("") == "unsat"
       check controlOut{"modelComplete"}.getBool(true) == false
       check defectOut{"claimId"}.getStr("") != controlOut{"claimId"}.getStr("")
+      check defectOut{"replayWitness"}{"unsupportedReason"}.getStr("") == "no-adapter"
+      check not controlOut.hasKey("replayWitness")
 
   test "relational claim yields a witness, and a proved precondition rules it out":
     if findExe("z3").len == 0:
@@ -885,6 +905,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check w{"claimOutcome"}.getStr("") == "clDisproved"
       check w{"modelComplete"}.getBool(false) == true
       check w{"model"}.len == 3
+      check w{"replayWitness"}{"unsupportedReason"}.getStr("") == "no-adapter"
       var names: seq[string] = @[]
       for b in w{"model"}.items:
         names.add(b{"name"}.getStr(""))
@@ -896,6 +917,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check p{"claimOutcome"}.getStr("") == "clProved"
       check p{"solverStatus"}.getStr("") == "unsat"
       check p{"modelComplete"}.getBool(true) == false
+      check not p.hasKey("replayWitness")
 
   test "claim output is deterministic across clean reruns":
     if findExe("z3").len == 0:
@@ -911,6 +933,10 @@ suite "structured claim IR v2 evaluation (solver-backed)":
         second.claimOutputs[0]{"specDigest"}.getStr("")
       check first.claimOutputs[0]{"smtScriptDigest"}.getStr("") ==
         second.claimOutputs[0]{"smtScriptDigest"}.getStr("")
+      check first.claimOutputs[0]{"replayWitness"} ==
+        second.claimOutputs[0]{"replayWitness"}
+      check first.claimOutputs[0]{"replayWitness"}{"modelDigest"}.getStr("") ==
+        second.claimOutputs[0]{"replayWitness"}{"modelDigest"}.getStr("")
       # fixture instantiation is part of the spec digest and restricts the domain
       let script = first.claimOutputs[0]{"smtScript"}.getStr("")
       check script.contains("(set-logic QF_BV)")
@@ -934,6 +960,7 @@ suite "structured claim IR v2 evaluation (solver-backed)":
       check outNode{"claimCertificate"}.kind == JObject
       check outNode{"claimCertificate"}{"outcome"}.getStr("") == "clDisproved"
       check outNode{"claimCertificate"}{"schemaVersion"}.getStr("") == "2"
+      check outNode{"replayWitness"}{"unsupportedReason"}.getStr("") == "no-adapter"
       let targets = outNode{"targets"}
       check targets.len == 2
       check targets[0].getStr("") == "serde_json::de::parse_u32"
