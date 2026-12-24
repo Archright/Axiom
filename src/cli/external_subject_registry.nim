@@ -693,6 +693,87 @@ func compatLaneEnvelopeProjection(raw: JsonNode): Result[
       "discriminator (adoption/claimConstant/carriers/theorem) found; the " &
       "compatibility mapping refuses to guess (fail-closed)")
 
+func constructedCarrierEnvelopeProblem(raw: JsonNode;
+    capability: ExternalSubjectCapability): string {.raises: [].} =
+  ## #1173: a capability that synthesizes constructed carriers MUST carry an
+  ## explicit model caveat (semanticCaveats), nonClaims, and a replay contract.
+  ## A constructed model can never be presented as source extraction; missing
+  ## any of the three fails the registry load closed.
+  if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass,
+      capTicketWait}:
+    return ""
+  let caveats = raw{"semanticCaveats"}
+  if caveats.isNil or caveats.kind != JArray or caveats.len < 1:
+    return "constructed capability " & $capability &
+      " requires non-empty semanticCaveats (explicit model caveat)"
+  for c in caveats:
+    if c.kind != JString or c.getStr("").len == 0:
+      return "constructed capability " & $capability &
+        " semanticCaveats entries must be non-empty strings"
+  let nonClaims = raw{"nonClaims"}
+  if nonClaims.isNil or nonClaims.kind != JArray or nonClaims.len < 1:
+    return "constructed capability " & $capability &
+      " requires non-empty nonClaims"
+  for n in nonClaims:
+    if n.kind != JString or n.getStr("").len == 0:
+      return "constructed capability " & $capability &
+        " nonClaims entries must be non-empty strings"
+  let replayNode = raw{"replay"}
+  if replayNode.isNil or replayNode.kind != JObject:
+    return "constructed capability " & $capability &
+      " requires a replay contract (replay object)"
+  ""
+
+func parseConstructedTargetsEnvelope(raw: JsonNode;
+    capability: ExternalSubjectCapability): Result[Option[ConstructedTargets], string] {.
+    raises: [].} =
+  ## Constructed-IR targets (REGISTRY_SPEC section 1.1): only the constructed-carrier
+  ## capabilities may declare them, and they must name exactly the payload's
+  ## carriers (no second semantic source).
+  var constructedOpt = none(ConstructedTargets)
+  let constructedNode = raw{"constructedIrTargets"}
+  if not constructedNode.isNil and constructedNode.kind == JObject:
+    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass, capTicketWait}:
+      return err("constructedIrTargets declared for capability " & $capability &
+        " which synthesizes no constructed carriers in v2")
+    let symbolsNode = constructedNode{"symbols"}
+    if symbolsNode.isNil or symbolsNode.kind != JArray or symbolsNode.len < 1:
+      return err("constructedIrTargets.symbols must be a non-empty array")
+    var targetSymbols: seq[string] = @[]
+    for s in symbolsNode:
+      if s.kind != JString or s.getStr("").len == 0:
+        return err("constructedIrTargets.symbols entries must be non-empty strings")
+      targetSymbols.add(s.getStr(""))
+    for i in 0 ..< targetSymbols.len:
+      for j in (i + 1) ..< targetSymbols.len:
+        if targetSymbols[i] == targetSymbols[j]:
+          return err("constructedIrTargets.symbols must be distinct, got duplicate \"" &
+            targetSymbols[i] & "\"")
+    var allowBare = false
+    let allowBareNode = constructedNode{"allowBare"}
+    if not allowBareNode.isNil:
+      if allowBareNode.kind != JBool:
+        return err("constructedIrTargets.allowBare must be a boolean")
+      allowBare = allowBareNode.getBool()
+    var carrierNames: seq[string] = @[]
+    let carriersNode = raw{"carriers"}
+    if not carriersNode.isNil and carriersNode.kind == JArray:
+      for c in carriersNode:
+        if c.kind != JObject:
+          return err("carriers entries must be objects")
+        carrierNames.add(c{"name"}.getStr(""))
+    var sortedTargets = targetSymbols
+    var sortedCarriers = carrierNames
+    sortedTargets.sort()
+    sortedCarriers.sort()
+    if sortedTargets != sortedCarriers:
+      return err("constructedIrTargets.symbols must equal the payload carriers " &
+        "[\"" & carrierNames.join("\", \"") & "\"], got [\"" &
+        targetSymbols.join("\", \"") & "\"]")
+    constructedOpt = some(ConstructedTargets(
+      symbols: targetSymbols, allowBare: allowBare))
+  ok(constructedOpt)
+
 func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEntry, string] {.
     raises: [].} =
   ## One document → one envelope entry (§2.3 rules, in document order).
@@ -740,6 +821,10 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
     precedence = precedenceNode.getInt()
     if precedence < 0:
       return err("precedence must be >= 0, got " & $precedence)
+  if not capabilityNode.isNil:
+    let constructedProblem = constructedCarrierEnvelopeProblem(raw, capability)
+    if constructedProblem.len > 0:
+      return err(constructedProblem)
   # Governed set + pin format (before the cross-checks that need it).
   var governedModule = ""
   var governedSymbols: seq[string] = @[]
@@ -798,52 +883,10 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
     replayOpt = some(ReplaySpec(
       templateId: templateId, importModule: importModule,
       observation: obsParsed.get, slots: slots))
-  # Constructed-IR targets (§1.1) — only the two constructed-carrier
-  # capabilities may declare them, and they must name exactly the payload's
-  # carriers (no second semantic source).
-  var constructedOpt = none(ConstructedTargets)
-  let constructedNode = raw{"constructedIrTargets"}
-  if not constructedNode.isNil and constructedNode.kind == JObject:
-    if capability notin {capConstructedGate, capArithmeticLaw, capJrpcErrclass, capTicketWait}:
-      return err("constructedIrTargets declared for capability " & $capability &
-        " which synthesizes no constructed carriers in v2")
-    let symbolsNode = constructedNode{"symbols"}
-    if symbolsNode.isNil or symbolsNode.kind != JArray or symbolsNode.len < 1:
-      return err("constructedIrTargets.symbols must be a non-empty array")
-    var targetSymbols: seq[string] = @[]
-    for s in symbolsNode:
-      if s.kind != JString or s.getStr("").len == 0:
-        return err("constructedIrTargets.symbols entries must be non-empty strings")
-      targetSymbols.add(s.getStr(""))
-    for i in 0 ..< targetSymbols.len:
-      for j in (i + 1) ..< targetSymbols.len:
-        if targetSymbols[i] == targetSymbols[j]:
-          return err("constructedIrTargets.symbols must be distinct, got duplicate \"" &
-            targetSymbols[i] & "\"")
-    var allowBare = false
-    let allowBareNode = constructedNode{"allowBare"}
-    if not allowBareNode.isNil:
-      if allowBareNode.kind != JBool:
-        return err("constructedIrTargets.allowBare must be a boolean")
-      allowBare = allowBareNode.getBool()
-    # Cross-check vs the payload's carriers: multiset equality.
-    var carrierNames: seq[string] = @[]
-    let carriersNode = raw{"carriers"}
-    if not carriersNode.isNil and carriersNode.kind == JArray:
-      for c in carriersNode:
-        if c.kind != JObject:
-          return err("carriers entries must be objects")
-        carrierNames.add(c{"name"}.getStr(""))
-    var sortedTargets = targetSymbols
-    var sortedCarriers = carrierNames
-    sortedTargets.sort()
-    sortedCarriers.sort()
-    if sortedTargets != sortedCarriers:
-      return err("constructedIrTargets.symbols must equal the payload carriers " &
-        "[\"" & carrierNames.join("\", \"") & "\"], got [\"" &
-        targetSymbols.join("\", \"") & "\"]")
-    constructedOpt = some(ConstructedTargets(
-      symbols: targetSymbols, allowBare: allowBare))
+  let constructedRes = parseConstructedTargetsEnvelope(raw, capability)
+  if constructedRes.isErr():
+    return err(constructedRes.error)
+  let constructedOpt = constructedRes.get
   ok(RegistryEntry(
     specRelPath: specRelPath, specId: specId,
     ruleId: specRes.value.ruleId,

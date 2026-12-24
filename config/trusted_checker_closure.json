@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6daa2b3ccdd05721abc2145cb71a8f658c85fa07"
+      "sha": "8a649dc72ceb40e32bf2ff484927dcf9b337aeee"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -3194,7 +3194,7 @@
     "src/infrastructure/external_ir_materializer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a099b6afb8d9ac42bce24a9f67afed9d9688acb8"
+      "sha": "a735f7952fbff436fe47eeff4947338f4683850b"
     },
     "src/infrastructure/git_config.nim": {
       "mode": "100644",
