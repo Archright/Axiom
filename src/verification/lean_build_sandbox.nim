@@ -9,9 +9,8 @@ import core/trusted/layer_declaration
 axiomLayer "infrastructure"
 {.push raises: [].}
 
-import std/[algorithm, os, strutils, times, posix]
+import std/[os, strutils, times, posix]
 
-import core/crypto/hash_kernel
 import core/trusted/axiom_pragmas
 import infrastructure/process_utils
 
@@ -50,7 +49,6 @@ const
   DefaultBuildTimeout* = 120    ## Default timeout for `lake build` in seconds
   LeanBinary* = "lake"
   ProofsSourceDir* = "proofs"
-  ProofsHashCachePath* = ".axiom/cache/lean_verify_hash.txt"
 
 # ═══════════════════════════════════════════════════════════════════════════════
 # Pure helpers (func)
@@ -233,48 +231,6 @@ proc destroySandbox*(sandbox: LeanBuildSandbox) {.axiomEffect: IOEffect, tags: [
 
 {.pop.}
 
-proc computeProofsHash*(proofsDir: string): string {.axiomEffect: IOEffect, raises: [CatchableError].} =
-  ## Compute SHA-256 hash of all .lean files in proofs directory.
-  ## Files are sorted by path for determinism. Returns "" if directory is empty.
-  var paths: seq[string] = @[]
-  if dirExists(proofsDir):
-    for kind, path in walkDir(proofsDir, relative = true):
-      if kind in {pcFile, pcLinkToFile} and path.endsWith(".lean"):
-        paths.add(path)
-      elif kind in {pcDir, pcLinkToDir}:
-        # Recurse into subdirectories
-        for kind2, path2 in walkDir(proofsDir / path, relative = true):
-          if kind2 in {pcFile, pcLinkToFile} and path2.endsWith(".lean"):
-            paths.add(path / path2)
-  if paths.len == 0:
-    return ""
-  paths.sort()
-  var combined = ""
-  for p in paths:
-    combined.add(readFile(proofsDir / p))
-    combined.add("\x00")
-  sha256Hex(combined)
-
-proc loadProofsHashCache*(): string {.axiomEffect: IOEffect, raises: [CatchableError].} =
-  ## Load cached proofs hash from disk. Returns "" if cache missing.
-  try:
-    if fileExists(ProofsHashCachePath):
-      readFile(ProofsHashCachePath).strip()
-    else:
-      ""
-  except CatchableError:
-    ""
-
-proc saveProofsHashCache*(hash: string) {.axiomEffect: IOEffect, raises: [CatchableError].} =
-  ## Persist proofs hash to disk for next run.
-  try:
-    let dir = ProofsHashCachePath.parentDir()
-    if not dirExists(dir):
-      createDir(dir)
-    writeFile(ProofsHashCachePath, hash)
-  except CatchableError:
-    discard  # best-effort persistence  # axiom:best-effort(ioboundary catch)
-
 proc collectProofAxioms*(theoremName: string): seq[string] {.axiomEffect: IOEffect, raises: [CatchableError].} =
   ## Run `#print axioms` for a specific theorem via a temporary Lean script.
   ##
@@ -331,27 +287,12 @@ proc verifyWithSandbox*(timeout: int = DefaultBuildTimeout): SandboxResult {.axi
   ## Convenience: create → build → destroy (all-in-one).
   ## Uses try/finally to guarantee cleanup even on exceptions.
   ## createSandbox() raises on failure — no empty-sandbox fallback needed.
-  ## Skips sandbox entirely if proofs/ hash matches cached value.
+  ## Always executes a fresh `lake build`: no proof-content hash cache may
+  ## short-circuit Lean verification (a partial file hash is not an identity
+  ## for the build inputs, so it can never stand in for the authority).
   var sandbox: LeanBuildSandbox
   try:
-    # Fast path: check if proofs/ content hash matches cached value
-    let currentHash = computeProofsHash(ProofsSourceDir)
-    if currentHash.len > 0:
-      let cachedHash = loadProofsHashCache()
-      if cachedHash.len > 0 and cachedHash == currentHash:
-        # Cache hit — proofs unchanged, return cached success
-        return SandboxResult(
-          success: true,
-          compilerOutput: "Lean verify skipped — proofs unchanged (hash: " & currentHash[0..7] & ")",
-          axiomsUsed: @[],
-          sorryFound: false,
-          exitCode: 0
-        )
-    # Cache miss — run full sandbox build
     sandbox = createSandboxWithUuid()
     result = buildInSandbox(sandbox, timeout)
-    # On success, update the hash cache
-    if result.success and currentHash.len > 0:
-      saveProofsHashCache(currentHash)
   finally:
     destroySandbox(sandbox)

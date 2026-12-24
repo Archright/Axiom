@@ -61,7 +61,7 @@ suite "buildSuccess":
 
 suite "createSandbox / destroySandbox":
   test "createSandbox creates a unique directory":
-    let sandbox = createSandbox()
+    let sandbox = createSandboxWithUuid()
     try:
       check sandbox.sandboxDir.len > 0
       check sandbox.uuid.len > 0
@@ -70,7 +70,7 @@ suite "createSandbox / destroySandbox":
       destroySandbox(sandbox)
 
   test "destroySandbox removes the directory":
-    let sandbox = createSandbox()
+    let sandbox = createSandboxWithUuid()
     let dirPath = sandbox.sandboxDir
     check dirExists(dirPath)
     destroySandbox(sandbox)
@@ -82,7 +82,7 @@ suite "createSandbox / destroySandbox":
     destroySandbox(sandbox)
 
   test "sandbox copies proofs directory contents":
-    let sandbox = createSandbox()
+    let sandbox = createSandboxWithUuid()
     try:
       # Check that key Lean proof files are present
       check fileExists(sandbox.sandboxDir / "lakefile.lean")
@@ -92,8 +92,8 @@ suite "createSandbox / destroySandbox":
       destroySandbox(sandbox)
 
   test "two sandboxes have unique directories":
-    let s1 = createSandbox()
-    let s2 = createSandbox()
+    let s1 = createSandboxWithUuid()
+    let s2 = createSandboxWithUuid()
     try:
       check s1.sandboxDir != s2.sandboxDir
       check s1.uuid != s2.uuid
