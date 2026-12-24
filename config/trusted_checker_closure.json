@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fddb619567721cf9c3ebd56d5bfd98c34670cb63"
+      "sha": "d80afed46411337e3a660da08ecc0ad44d645d2b"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -4154,7 +4154,7 @@
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6ea104c123662334d5dc2b5383e282d5a7b9c9d7"
+      "sha": "bec8977dc399f9dc861aa5baae162ce6061c07f8"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
