@@ -4,6 +4,7 @@
 
 > **Erratum (2026-12-04)**: `readiness-verdict` is one of the current 6 required checks. The 7th-required-check wording in this document is historical (activation state).
 > **Erratum (2026-12-15)**: the count is now **7** (the 2026-12-08 promotion added `verify-trusted-writer-set`, `config/policy/merge_admission.json` v1.28.2). The 6-context erratum above is historical.
+> **Erratum (2026-12-23/24)**: the count is now **6** — the Phase F consolidation (PR #1523, `config/policy/merge_admission.json` v1.29.0; ruleset 27097366 PUT 2026-12-24T06:23:16+09:00) removed the duplicate `axiom-operational-slice` required context. The producer job stays a direct, positively asserted `needs:` dependency of `readiness-verdict` (guard PR #1521), so `readiness-verdict` is the single required context this workflow contributes (`docs/spec/ci_critical_path_metric.md` and `docs/spec/ci_admission_budget_contract.md` errata 2026-12-24). The 7-context errata above are historical.
 > 이 문서는 그 잡이 **무엇을 증명하고 무엇을 증명하지 않는지**, identity chain, verdict→exit 매핑, activation 순서의 SSOT다. 판정 대수·증거 envelope·policy의 의미는 [productization_contract.md](productization_contract.md)(§2–§5, §9)가 여전히 SSOT이며, 본 문서는 CI 검증 표면만을 정의한다.
 > **People investigate and interpret evidence; the verdict is decided by a pure function, never by a human.**
 
@@ -51,7 +52,7 @@
 | 증거 신원 불일치(`READINESS_IDENTITY_MISMATCH`) | 1 | failure | 거부 |
 
 - 게이트의 exit 코드가 잡의 판정이다 — 잡은 후처리 없이 그 exit를 check-run 결론으로 노출한다(exit 1 = red).
-- Since the job split of 2026-11-28 the gate itself runs in `readiness-payload`, so the gate's exit code is the payload job's result. The required context `readiness-verdict` exposes that verdict without post-processing: its first `run:` step asserts `needs.readiness-payload.result == 'success'` AND `needs.static-gates.result == 'success'` AND `needs.kani-c3-refutation.result == 'success'` AND `needs.readiness-tests.result == 'success'` (positive equality, never a denylist of known-bad values), and it then republishes `build/readiness_start_decision.json` from the `readiness-verdict-evidence` artifact. A payload exit of 1, a skipped payload, a skipped gate set, a skipped expected-FAIL refutation, or a skipped decision suite is therefore a red required check.
+- Since the job split of 2026-11-28 the gate itself runs in `readiness-payload`, so the gate's exit code is the payload job's result. The required context `readiness-verdict` exposes that verdict without post-processing: its first `run:` step asserts `needs.axiom-operational-slice.result == 'success'` AND `needs.readiness-payload.result == 'success'` AND `needs.static-gates.result == 'success'` AND `needs.kani-c3-refutation.result == 'success'` AND `needs.readiness-tests.result == 'success'` AND `needs.func-first-oracle.result == 'success'` (positive equality, never a denylist of known-bad values), and it then republishes `build/readiness_start_decision.json` from the `readiness-verdict-evidence` artifact. A payload exit of 1, a skipped payload, a skipped gate set, a skipped expected-FAIL refutation, a skipped decision suite, a skipped func-first oracle, or a skipped producer is therefore a red required check.
 - 조건이 있을 때 annotation은 스킵되지 않는다: 비침묵(non-silent)이 계약이다(productization §3 — conditions는 상태에서 자동 생성되며 사람 입력이 아니다).
 
 **CONDITIONAL GO 정의**: CONDITIONAL GO는 명시된 비중요 조건을 공개한 상태에서 병합을 허용하는 판정이다. 그 조건이 병합 권한의 추가 제한을 의미하는 경우에는 별도의 기계적 집행 조건을 적용한다. 현재 조건(R7 범위 정직성, VKD<0.5)은 추가 병합 제한을 수반하지 않는다.
@@ -64,7 +65,7 @@
 
 판정은 "이 트리의 제품 상태"에 대해서만 유효하다. 잡은 다음 사슬을 기계 단언한다:
 
-> Since 2026-11-28 every link of this chain is asserted in `readiness-payload` (the job that checks out the tree). `readiness-verdict` performs no checkout and computes nothing: it consumes `needs.<job>.result` by positive equality (`readiness-payload`, `static-gates`, `kani-c3-refutation`, `readiness-tests`) and the evidence artifact only.
+> Since 2026-11-28 every link of this chain is asserted in `readiness-payload` (the job that checks out the tree). `readiness-verdict` performs no checkout and computes nothing: it consumes `needs.<job>.result` by positive equality (`axiom-operational-slice`, `readiness-payload`, `static-gates`, `kani-c3-refutation`, `readiness-tests`, `func-first-oracle`) and the evidence artifact only.
 
 1. **GITHUB_SHA = merge group SHA** — identity authority(§1). 잡은 GitHub가 부여한 신원을 소비할 뿐이다.
 2. **`HEAD == $GITHUB_SHA` 단언** — checkout이 identity authority의 트리 그 자체임을 확인한다. 불일치 → exit 1.

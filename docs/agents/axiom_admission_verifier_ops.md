@@ -4,6 +4,8 @@
 
 > **Erratum (2026-12-09)**: current live values are six non-App required contexts (7 total: `bsec-integrity`, `generation-acceptance`, `axiom-operational-slice`, `publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set`, plus the App's `admission-check`). The App trust-surface manifest has 16 paths (actions 1, workflows 8, config 5, tests 1, tools 1). The App also pins the four TWS producer files and verifies the `verify-trusted-writer-set` check-run identity per ADR-0054. The 6-other-context and 18-path statements below are historical and superseded by this erratum. The App does not independently verify vault-certificate continuity; the in-repo `ax merge` predicate enforces it in Pass 2.96b.
 
+> **Erratum (2026-12-24)**: current live values are five non-App required contexts (6 total: `bsec-integrity`, `generation-acceptance`, `publication-integrity`, `readiness-verdict`, `verify-trusted-writer-set`, plus the App's `admission-check`). The Phase F consolidation (`config/policy/merge_admission.json` v1.29.0) removed the `axiom-operational-slice` required context; its producer job still runs and gates `readiness-verdict` through a direct `needs` edge and positive-equality assertion. The 2026-12-09 erratum above is historical for the required-context count.
+
 ## 1. Identity
 
 | 항목 | 값 |
@@ -288,7 +290,7 @@ gh api graphql -f query='{ repository(owner:"Archright", name:"Axiom") { pullReq
   `C`, `P`, `W`, source hash, X0/X1/Y/N/E PR numbers and heads, `B_pr`, `G`,
   `G^1`, run ids/attempts, check-run ids, conclusions, reasons, ledger, required
   contexts, merge commits, cleanup version/rev, and UTC timestamps.
-- Verify ruleset readback: 7 contexts, `admission-check` App `5795152`,
+- Verify the ruleset readback shows six required contexts: `admission-check` App `5795152`,
   `bypass_actors=[]`, `enforcement=active`, queue `ALLGREEN` max 1.
 
 **elan installer pin (inside the setup action)**: production uses the immutable

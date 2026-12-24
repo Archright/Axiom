@@ -9,6 +9,7 @@
 > **Protection grade**: this document belongs to neither the trust surface manifest, `trustSurface`, nor the checker closure — a revision requires no trust rotation.
 > **Erratum (2026-12-04)**: current required-context count is 6, not 7 — `config/policy/merge_admission.json` v1.27.0 has five `requiredValidations` plus the `admission-check` verdict context. The current count references in §1.1, §3, and §3.3 are corrected; the metric formulas are unchanged. The prior 7-context wording remains in git history.
 > **Erratum (2026-12-15)**: the count is **7** again — the 2026-12-08 promotion of `verify-trusted-writer-set` (`config/policy/merge_admission.json` v1.28.2) added the seventh context. The count references in §1.1, §3 and §3.3 are corrected again; the formulas are still unchanged.
+> **Erratum (2026-12-24)**: the count is **6** — the 2026-12-23 Phase F consolidation (PR #1523, `config/policy/merge_admission.json` v1.29.0; ruleset 27097366 PUT 2026-12-24T06:23:16+09:00) removed the duplicate `axiom-operational-slice` required context; the producer job remains a direct, positively asserted `needs:` dependency of the surviving required context `readiness-verdict`. The count references in §1.1, §3 and §3.3 are corrected; the formulas are still unchanged.
 
 ## §0. Purpose
 
@@ -42,7 +43,7 @@ Numbering contract: §4–§6 and §2.x are referenced by existing documents and
 
 Two reasons make the primary target the default, and both are derived from policy.
 
-- **2 of the 7** required contexts declared by `config/policy/merge_admission.json` (`axiom-operational-slice`, `readiness-verdict`) come from this single workflow. The dependency chain is **three-stage on paper, four joins in fact**: `readiness-payload: needs: [axiom-operational-slice]` then `readiness-verdict: needs: [readiness-payload, static-gates, kani-c3-refutation, readiness-tests]` (the `readiness-payload` stage was inserted by an earlier split; `static-gates` and `kani-c3-refutation` are parallel lanes; `readiness-tests` is the parallel sibling lane added on 2026-12-15 that carries the readiness decision suite **and, since the same day, the four independent contract checks VS-0 / L4 reader / G2 / VKD unit**, so neither the payload nor the producer serializes them).
+- **1 of the 6** required contexts declared by `config/policy/merge_admission.json` (`readiness-verdict`) comes from this single workflow; the workflow also carries the `axiom-operational-slice` producer job, which is not a required context since the 2026-12-24 Phase F consolidation and gates merge through `readiness-verdict`'s direct `needs:` edge and positive-equality assertion. The dependency chain is **three-stage on paper, four joins in fact**: `readiness-payload: needs: [axiom-operational-slice]` then `readiness-verdict: needs: [axiom-operational-slice, readiness-payload, static-gates, kani-c3-refutation, readiness-tests, func-first-oracle]` (the `readiness-payload` stage was inserted by an earlier split; `static-gates`, `kani-c3-refutation` and `func-first-oracle` are parallel lanes; `readiness-tests` is the parallel sibling lane added on 2026-12-15 that carries the readiness decision suite **and, since the same day, the four independent contract checks VS-0 / L4 reader / G2 / VKD unit**, so neither the payload nor the producer serializes them).
 - Of those, `readiness-verdict` is the **last finisher** in a majority of the observed cycles. The last finisher's completion is the end of the admission wall, so omitting this workflow means the dominant segment of the wall is never measured.
 
 The claim is **not** that the primary target is *always* the last finisher. Some cycles ended with `admission-check`, so the per-candidate last finisher is recorded separately (§3.2). The secondary target expands its 8 top-level jobs into 26 records that mostly run in parallel, and in observation it finished before the primary target — it carries slack, so improving its metric does not move the wall.
@@ -166,7 +167,7 @@ This document measures **two different objects**. They are never merged into one
 | unit | one workflow run attempt | one merge_group candidate (SHA) |
 | interval | first job start to last job completion of that attempt | queue entry to merge |
 | denominator | that workflow's `wallSeconds` | `T_admission` |
-| input | that attempt's job records + the YAML at that SHA | check-runs of the 7 required contexts |
+| input | that attempt's job records + the YAML at that SHA | check-runs of the 6 required contexts |
 | question answered | "what is serial inside this workflow" | "how long did the user wait" |
 | question not answered | this workflow's share of the whole admission | the serial structure inside a workflow |
 
@@ -176,7 +177,7 @@ This document measures **two different objects**. They are never merged into one
 
 ### §3.2 `T_admission`
 
-`T_admission` is the wall until the point where all 7 required contexts have **completed**. The 7 are declared by `config/policy/merge_admission.json` and span different workflows. The dominant segment of `T_admission` is therefore decided by **the context that finishes last among the 7**, and which workflow that context belongs to can differ per cycle.
+`T_admission` is the wall until the point where all 6 required contexts have **completed**. The 6 are declared by `config/policy/merge_admission.json` and span different workflows. The dominant segment of `T_admission` is therefore decided by **the context that finishes last among the 6**, and which workflow that context belongs to can differ per cycle.
 
 - The 4-phase split (`T_queue` / `T_verify` / `T_publication` / `T_merge`) and the `reconcile` identity (**the parts sum to the total**; residuals are never absorbed) keep the v1 contract unchanged. **This revision does not alter them.** The authoritative definition of each phase is a pure function in `tools/ci/ci_admission_observe.nim`, and `docs/evidence/ci_admission_measurement_2026-11-24.md` records the measurement.
 - If any one phase value is unobservable, the whole partition is left empty — a partial partition is never presented as a complete one.

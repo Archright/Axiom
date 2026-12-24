@@ -3030,7 +3030,7 @@ suite "checker↔predicate equivalence — checker exit==0 ⇔ check.newAnchorOk
 # ---------------------------------------------------------------------------
 suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
   test "every binding is a (job, workflowPath) pair with a workflow file path":
-    check RequiredWorkflowIds.len == 6
+    check RequiredWorkflowIds.len == 5
     for b in RequiredWorkflowIds:
       check b.jobName.len > 0
       check b.workflowPath.startsWith(".github/workflows/")
@@ -3040,9 +3040,9 @@ suite "RequiredWorkflowIds — the v1.19.0 path-identity mirror":
     for b in RequiredWorkflowIds:
       jobs.add(b.jobName)
     jobs.sort()
-    check jobs == @["axiom-operational-slice", "bsec-integrity",
-                    "generation-acceptance", "publication-integrity",
-                    "readiness-verdict", "verify-trusted-writer-set"]
+    check jobs == @["bsec-integrity", "generation-acceptance",
+                    "publication-integrity", "readiness-verdict",
+                    "verify-trusted-writer-set"]
   test "no numeric workflow id remains as a binding (ids are observed-at records)":
     for b in RequiredWorkflowIds:
       check b.workflowPath != "381835906"
