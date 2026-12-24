@@ -1,6 +1,7 @@
 ## Issue #984 - v1.9 f64 `is_finite`, v1.10 f64 `is_nan`, v1.11 f64
-## `is_infinite`, v1.12 IEEE-754 binary64 equality, and v1.13 f64
-## `is_sign_negative` capability slices.
+## `is_infinite`, v1.12 IEEE-754 binary64 equality, v1.13 f64
+## `is_sign_negative`, and v1.14 f64-returning identity proof attempt
+## capability slices.
 ##
 ## Contract under test (end-to-end, the smallest honest IEEE-754 slices):
 ##   producer (LLBC Call to the opaque core::f64::<impl f64>::is_finite,
@@ -17,6 +18,11 @@
 ##     operands and spec `==`/`!=` between two f64 terms lower to
 ##     rustF64EqPredicate (NaN != NaN including itself, +0 == -0).
 ##   v1.13 adds the sign-bit predicate `is_sign_negative` (bit 63 set).
+##   v1.14 gives the f64-returning identity fixture function `id_f(x) -> x`
+##     a real Lean kernel-accepted obligation under the NaN-honest IEEE-754
+##     reflexivity postcondition `is_nan(result) || result == x`, with
+##     semantic negative controls (`result == x` and `!is_nan(result)`) refused
+##     by the kernel on NaN.
 ##
 ## IEEE-754 binary64 semantics: a bit pattern is finite iff exponent bits
 ## 52..62 are NOT all ones, NaN iff exponent bits 52..62 ARE all ones and
@@ -1843,6 +1849,59 @@ if fixturePresent:
       check rustTemplateInFamily(rend.leanSource)
       check rend.leanSource.contains("def eq_f : Int \u2192 Int \u2192 Int :=")
 
+    test "id_f: the f64-returning identity lowers to rrvUse and validates":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawUse = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvUse:
+            sawUse = true
+            check s.rvalue.operand.kind in {ropCopy, ropMove}
+            check s.rvalue.operand.place == "x"
+        check sawUse
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        check dec.canonical.retType.kind == rtyFloat
+
+    test "id_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+    test "id_f renders the NaN-honest reflexivity postcondition in the family":
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_nan(result) || result == x",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      check rustTemplateInFamily(rend.leanSource)
+      check rend.leanSource.contains("def id_f : Int \u2192 Int :=")
+      check rend.leanSource.contains(
+        "\u2200 (x : Int), ((0 \u2264 x) \u2227 (x \u2264 18446744073709551615)) \u2192")
+      check rend.leanSource.endsWith("  unfold id_f\n  omega\n")
+      check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
     test "a mutated callee name (is_sign_positive) stays fail-closed":
       # Fail-closed control for the Call admission: renaming the measured
       # opaque callee to an unmeasured intrinsic must return the historical
@@ -2109,6 +2168,69 @@ if fixturePresent and lakePresent and leanProjectBuilt:
         "axiom_f64_probe::is_sign_negative_f")
       check r.ok
       let post = parseClosedSpecPost("result == false",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6d: v1.14 - real Lean kernel check of the rendered id_f artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.14 - real Lean kernel check of the rendered id_f artifact":
+
+    test "the rendered id_f obligation is accepted by the Lean kernel":
+      # The honest postcondition for the f64-returning identity
+      # `id_f(x) -> x`: `is_nan(result) || result == x`. For a NaN input the
+      # is_nan disjunct is true; for every non-NaN input IEEE-754 equality is
+      # reflexive. The body lowers to the token `x`; after `unfold id_f` the
+      # goal is a Presburger formula over the token domain and omega closes
+      # it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("is_nan(result) || result == x",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: 'result == x' is NOT proved (NaN counterexample)":
+      # IEEE-754 equality is NOT reflexive on NaN: `result == x` fails when
+      # x is a NaN pattern, so the kernel must REFUSE this spec. The omega
+      # counterexample lies in the NaN pattern range.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == x",
+        @[(name: "x", ty: r.canonical.params[0].ty)],
+        r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "negative control: '!is_nan(result)' is NOT proved (NaN is not finite-only)":
+      # The identity preserves a NaN input, so claiming the result is never
+      # NaN is false for every NaN x; the kernel must REFUSE it.
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::id_f")
+      check r.ok
+      let post = parseClosedSpecPost("!is_nan(result)",
         @[(name: "x", ty: r.canonical.params[0].ty)],
         r.canonical.retType)
       check post.ok
