@@ -94,6 +94,10 @@ axiomLayer "domain"
 ##                                                 f64::from_bits intrinsic
 ##                                                 call; one u64 operand,
 ##                                                 f64 result)
+##   Call (v1.23)     RustRvalueKind.rrvF64CopySign (the measured
+##                                                 f64::copysign intrinsic
+##                                                 call; two f64 operands,
+##                                                 f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -275,6 +279,13 @@ type
                      ## result f64. Semantics: the token value itself (the
                      ## inverse of to_bits on every one of the 2^64 tokens;
                      ## no NaN canonicalization).
+    rrvF64CopySign   ## v1.23 (issue #984) IEEE-754 binary64 copy-sign:
+                     ## the measured `f64::copysign(x, y)` intrinsic call.
+                     ## `copySignMagnitudeOperand` (magnitude x) and
+                     ## `copySignSignOperand` (sign y) are rtyFloat places;
+                     ## result f64. Semantics: magnitude bits of x with the
+                     ## sign bit of y (copysign bit semantics on every one of
+                     ## the 2^64 tokens; rustF64CopySignExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -326,6 +337,8 @@ type
       toBitsOperand*: RustOperand
     of rrvF64FromBits:
       fromBitsOperand*: RustOperand
+    of rrvF64CopySign:
+      copySignMagnitudeOperand*, copySignSignOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -511,6 +524,9 @@ func rustF64Type*(): RustType {.inline.} =
   ## v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
   ## `from_bits` (u64 -> f64): the IR representation of the f64 token IS the
   ## width-64 bit pattern, so both are the identity on the token value.
+  ## v1.23 adds the copy-sign intrinsic `copysign` (two f64 operands, f64
+  ## result): the magnitude bits of the first operand with the sign bit of
+  ## the second (rrvF64CopySign, rustF64CopySignExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -623,6 +639,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.20: the operand is a u64 place only; constants are rejected here.
     if rv.fromBitsOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.fromBitsOperand)
+  of rrvF64CopySign:
+    ## v1.23: both operands are f64 places only; constants are rejected here.
+    if rv.copySignMagnitudeOperand.kind == ropConstant or
+        rv.copySignSignOperand.kind == ropConstant:
+      rceUnsupportedGrammar
+    else:
+      let a = validateRustOperand(rv.copySignMagnitudeOperand)
+      if a != rceNone: a else: validateRustOperand(rv.copySignSignOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

@@ -42,7 +42,8 @@
                 F64Abs (0x2F - one operand; the v1.19 f64::abs lowering),
                 ToBits (0x30 - one operand; the v1.20 f64::to_bits
                 lowering), FromBits (0x34 - one operand; the v1.20
-                f64::from_bits lowering)
+                f64::from_bits lowering), CopySign (0x35 - two operands;
+                the v1.23 f64::copysign lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -147,6 +148,7 @@ inductive RRvalue where
   | f64Abs (op : ROperand)
   | f64ToBits (op : ROperand)
   | f64FromBits (op : ROperand)
+  | f64CopySign (magnitude sign : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -456,6 +458,14 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.f64FromBits op, off1)
         | none => none
+    -- 0x35 F64CopySign (v1.23, issue #984): two operands (magnitude, sign)
+    | 0x35 =>
+        match readROperand data off0 with
+        | none => none
+        | some (m, off1) =>
+          match readROperand data off1 with
+          | none => none
+          | some (s, off2) => some (RRvalue.f64CopySign m s, off2)
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -717,6 +727,28 @@ private def f64AbsExpr (x : IRExpr) : IRExpr :=
     x
     (IRExpr.binOp BinOp.sub x (IRExpr.lit 9223372036854775808))
 
+/-- IEEE-754 binary64 copy-sign (v1.23, issue #984): keep the magnitude bits
+    of `x` and take the sign bit of `y`:
+      signClear(s)  = s < 0x8000000000000000
+      clearSign(x)  = if signClear(x) then x else x - 0x8000000000000000
+      setSign(x)    = if signClear(x) then MAX - ((MAX - x) - 0x8000000000000000)
+                      else x            (MAX = 2^64 - 1)
+      copysign(x,y) = if signClear(y) then clearSign(x) else setSign(x)
+    The set-sign arm is subtraction-only (MAX - ((MAX - x) - 2^63) = x + 2^63
+    for x < 2^63), mirroring the Nim leg's rustF64CopySignExpr byte-for-byte. -/
+private def f64CopySignExpr (x y : IRExpr) : IRExpr :=
+  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
+  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
+  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
+  let magClearSign := IRExpr.ifThenElse xSignClear x
+    (IRExpr.binOp BinOp.sub x signBitLit)
+  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
+  let inner := IRExpr.binOp BinOp.sub maxMinusX signBitLit
+  let xPosHalf := IRExpr.binOp BinOp.sub maxU64Lit inner
+  let magSetSign := IRExpr.ifThenElse xSignClear xPosHalf x
+  let ySignClear := IRExpr.binOp BinOp.ltU y signBitLit
+  IRExpr.ifThenElse ySignClear magClearSign magSetSign
+
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
     compared values are equal, i.e. bit-identical patterns OR both are zeros
@@ -967,6 +999,17 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.int 64 false then none
         else some (oe, RType.f64T)
+  | .f64CopySign magOp signOp =>
+      match operandExpr env magOp with
+      | none => none
+      | some (me, mt) =>
+        if mt != RType.f64T then none
+        else
+          match operandExpr env signOp with
+          | none => none
+          | some (se, st) =>
+            if st != RType.f64T then none
+            else some (f64CopySignExpr me se, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

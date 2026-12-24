@@ -43,6 +43,8 @@ axiomLayer "infrastructure"
 ##               v1.20 f64::to_bits lowering; additive tag, older readers
 ##               fail closed on it), FromBits (0x34 - one operand, the v1.20
 ##               f64::from_bits lowering; additive tag, older readers fail
+##               closed on it), CopySign (0x35 - two operands, the v1.23
+##               f64::copysign lowering; additive tag, older readers fail
 ##               closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
@@ -116,6 +118,9 @@ axiomLayer "infrastructure"
 ##               f64::to_bits intrinsic call; additive)
 ##   fromBits   := 0x34 + operand (v1.20, issue #984 - the measured
 ##               f64::from_bits intrinsic call; additive)
+##   copySign   := 0x35 + operand + operand (v1.23, issue #984 - the measured
+##               f64::copysign intrinsic call: magnitude x then sign y;
+##               additive)
 
 import core/trusted/rust_canonical
 
@@ -223,6 +228,12 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwF64CopySign* = 0x35'u8
+  ## v1.23 (issue #984): the measured `f64::copysign` intrinsic call lowered
+  ## to TWO operands (payload = magnitude operand then sign operand, the
+  ## AddChecked two-operand shape with rtyFloat operands). Additive on wire
+  ## version 3: every existing tag encoding stays byte-identical and older
+  ## readers reject the unknown tag with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -480,6 +491,11 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvF64FromBits:
     writeTagAligned(buf, rwF64FromBits)
     serializeOperandWire(buf, rv.fromBitsOperand)
+  of rrvF64CopySign:
+    writeTagAligned(buf, rwF64CopySign)
+    let a = serializeOperandWire(buf, rv.copySignMagnitudeOperand)
+    if not a.ok: return a
+    serializeOperandWire(buf, rv.copySignSignOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -838,6 +854,16 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvF64FromBits, fromBitsOperand: operand)
+    true
+  of uint64(rwF64CopySign):
+    var mag: RustOperand
+    if not deserializeOperandWire(r, mag, err, outKind):
+      return false
+    var sgn: RustOperand
+    if not deserializeOperandWire(r, sgn, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64CopySign,
+      copySignMagnitudeOperand: mag, copySignSignOperand: sgn)
     true
   else:
     err = rweUnsupportedKind

@@ -2155,6 +2155,55 @@ func isCoreF64FromBitsCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64CopysignCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.23 (issue #984): the measured f64::copysign intrinsic callee:
+  ## opaque core::f64::<impl f64>::copysign, safe Rust ABI, non-variadic,
+  ## inputs=[F64, F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "copysign": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 2:
+    return false
+  for i in 0 ..< 2:
+    if not decodeTypeIsF64(inputs.elems[i], w.interns, w.typeDecls):
+      return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
+func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
+  ## v1.9-v1.23 (issue #984): the ONE closed classification of a Call callee.
+  ## Returns the admitted intrinsic name, or "" when no dedicated predicate
+  ## matches (the caller then fails closed with the frozen historical reason).
+  if isCoreF64IsFiniteCallee(w, fd): return "is_finite"
+  if isCoreF64IsNanCallee(w, fd): return "is_nan"
+  if isCoreF64IsInfiniteCallee(w, fd): return "is_infinite"
+  if isCoreF64IsSignNegativeCallee(w, fd): return "is_sign_negative"
+  if isCoreF64IsSignPositiveCallee(w, fd): return "is_sign_positive"
+  if isCoreF64IsNormalCallee(w, fd): return "is_normal"
+  if isCoreF64IsSubnormalCallee(w, fd): return "is_subnormal"
+  if isCoreF64AbsCallee(w, fd): return "abs"
+  if isCoreF64ToBitsCallee(w, fd): return "to_bits"
+  if isCoreF64FromBitsCallee(w, fd): return "from_bits"
+  if isCoreF64CopysignCallee(w, fd): return "copysign"
+  ""
+
 func callNotAdmittedReason(): string =
   ## Reason prefix for every Call shape the closed v1 grammar refuses
   ## (v1.9-v1.20, issue #984): names the admitted opaque intrinsics.
@@ -2167,9 +2216,49 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::is_normal, " &
     "core::f64::<impl f64>::is_subnormal, " &
     "core::f64::<impl f64>::abs, " &
-    "core::f64::<impl f64>::to_bits, and " &
-    "core::f64::<impl f64>::from_bits on one operand; never " &
+    "core::f64::<impl f64>::to_bits, " &
+    "core::f64::<impl f64>::from_bits, and " &
+    "core::f64::<impl f64>::copysign on one or two f64 operands; never " &
     "silently dropped): "
+
+func decodeCopysignCall(w: var StmtWalker; callPayload: JsonNode;
+                        notAdmitted: string): Err =
+  ## v1.23 (issue #984): the measured `f64::copysign(x, y)` intrinsic call
+  ## shape (charon 0.1.281): safety Inherit, TWO f64-typed arguments
+  ## (magnitude x then sign y), f64 destination. It lowers to
+  ## rrvF64CopySign(magnitude, sign). Every other shape fails closed.
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    return unsupported(notAdmitted & "safety '" & safety & "'")
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 2:
+    return unsupported(notAdmitted & "argument count outside the measured " &
+      "two-f64-argument shape")
+  var ops: array[2, RustOperand]
+  for i in 0 ..< 2:
+    let argNode = args.elems[i]
+    let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+    if ae.err != rceNone: return ae
+    let argPayload = jField(argNode, soleKey(argNode))
+    let argTyRef = jField(argPayload, "ty")
+    if argTyRef.isNil:
+      return malformed("Call argument without a type annotation")
+    if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+      return unsupported(notAdmitted & "argument type is not f64")
+    ops[i] = argOp
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, w.localNames)
+  if de.err != rceNone: return de
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    return malformed("Call destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("Call destination type: " & dte.reason)
+  if destTy.kind != rtyFloat:
+    return unsupported(notAdmitted & "destination type is not f64")
+  emitAssign(w, dest, RustRvalue(kind: rrvF64CopySign,
+    copySignMagnitudeOperand: ops[0], copySignSignOperand: ops[1]))
 
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
@@ -2239,44 +2328,14 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
       idx >= w.funDecls.elems.len:
     return malformed("Call callee Fun index " & $idx & " outside fun_decls")
   let calleeDecl = w.funDecls.elems[idx]
-  let finiteCallee = isCoreF64IsFiniteCallee(w, calleeDecl)
-  let nanCallee = not finiteCallee and isCoreF64IsNanCallee(w, calleeDecl)
-  let infiniteCallee = not finiteCallee and not nanCallee and
-    isCoreF64IsInfiniteCallee(w, calleeDecl)
-  let signNegativeCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and isCoreF64IsSignNegativeCallee(w, calleeDecl)
-  let signPositiveCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    isCoreF64IsSignPositiveCallee(w, calleeDecl)
-  let normalCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    not signPositiveCallee and isCoreF64IsNormalCallee(w, calleeDecl)
-  let subnormalCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    not signPositiveCallee and not normalCallee and
-    isCoreF64IsSubnormalCallee(w, calleeDecl)
-  let absCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    not signPositiveCallee and not normalCallee and
-    not subnormalCallee and isCoreF64AbsCallee(w, calleeDecl)
-  let toBitsCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    not signPositiveCallee and not normalCallee and
-    not subnormalCallee and not absCallee and
-    isCoreF64ToBitsCallee(w, calleeDecl)
-  let fromBitsCallee = not finiteCallee and not nanCallee and
-    not infiniteCallee and not signNegativeCallee and
-    not signPositiveCallee and not normalCallee and
-    not subnormalCallee and not absCallee and not toBitsCallee and
-    isCoreF64FromBitsCallee(w, calleeDecl)
-  if not finiteCallee and not nanCallee and not infiniteCallee and
-      not signNegativeCallee and not signPositiveCallee and
-      not normalCallee and not subnormalCallee and not absCallee and
-      not toBitsCallee and not fromBitsCallee:
+  let intrinsic = f64CallIntrinsic(w, calleeDecl)
+  if intrinsic.len == 0:
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
       "(never silently dropped)")
+  if intrinsic == "copysign":
+    return decodeCopysignCall(w, callPayload, notAdmitted)
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     return unsupported(notAdmitted & "safety '" & safety & "'")
@@ -2291,7 +2350,7 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let argTyRef = jField(argPayload, "ty")
   if argTyRef.isNil:
     return malformed("Call argument without a type annotation")
-  if fromBitsCallee:
+  if intrinsic == "from_bits":
     let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
     if ate.err != rceNone or argTy.kind != rtyInt or argTy.widthBits != 64:
       return unsupported(notAdmitted & "argument type is not u64")
@@ -2306,37 +2365,37 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
   if dte.err != rceNone:
     return malformed("Call destination type: " & dte.reason)
-  if toBitsCallee:
+  if intrinsic == "to_bits":
     if destTy.kind != rtyInt or destTy.widthBits != 64:
       return unsupported(notAdmitted & "destination type is not u64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64ToBits,
       toBitsOperand: argOp))
-  if fromBitsCallee:
+  if intrinsic == "from_bits":
     if destTy.kind != rtyFloat:
       return unsupported(notAdmitted & "destination type is not f64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64FromBits,
       fromBitsOperand: argOp))
-  if absCallee:
+  if intrinsic == "abs":
     if destTy.kind != rtyFloat:
       return unsupported(notAdmitted & "destination type is not f64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64Abs, absOperand: argOp))
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
-  if subnormalCallee:
+  if intrinsic == "is_subnormal":
     emitAssign(w, dest, RustRvalue(kind: rrvIsSubnormal,
       subnormalOperand: argOp))
-  elif normalCallee:
+  elif intrinsic == "is_normal":
     emitAssign(w, dest, RustRvalue(kind: rrvIsNormal, normalOperand: argOp))
-  elif signPositiveCallee:
+  elif intrinsic == "is_sign_positive":
     emitAssign(w, dest, RustRvalue(kind: rrvIsSignPositive,
       signPositiveOperand: argOp))
-  elif signNegativeCallee:
+  elif intrinsic == "is_sign_negative":
     emitAssign(w, dest, RustRvalue(kind: rrvIsSignNegative,
       signNegativeOperand: argOp))
-  elif infiniteCallee:
+  elif intrinsic == "is_infinite":
     emitAssign(w, dest, RustRvalue(kind: rrvIsInfinite,
       infiniteOperand: argOp))
-  elif nanCallee:
+  elif intrinsic == "is_nan":
     emitAssign(w, dest, RustRvalue(kind: rrvIsNan, nanOperand: argOp))
   else:
     emitAssign(w, dest, RustRvalue(kind: rrvIsFinite, finiteOperand: argOp))

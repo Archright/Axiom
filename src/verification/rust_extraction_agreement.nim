@@ -371,6 +371,46 @@ func rustF64AbsExpr*(x: IRExpr): IRExpr {.raises: [].} =
     ifElse: IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
       binLhs: x, binRhs: irLitU64(RustF64SignBit)))
 
+func rustF64CopySignExpr*(magnitude, sign: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 copy-sign (v1.23, issue #984) over two width-64
+  ## bit-pattern tokens: keep the magnitude bits (fraction and exponent) of
+  ## `magnitude` and take the sign bit (bit 63) of `sign`.
+  ##   signClear(s)  = s < 0x8000000000000000
+  ##   clearSign(x)  = if signClear(x) then x else x - 0x8000000000000000
+  ##   setSign(x)    = if signClear(x) then x + 0x8000000000000000 else x
+  ##                 = if signClear(x) then MAX - ((MAX - x) - 0x8000000000000000)
+  ##                   else x            (MAX = 2^64 - 1)
+  ##   copysign(x,y) = if signClear(y) then clearSign(x) else setSign(x)
+  ## The set-sign arm is written with SUBTRACTION ONLY (MAX - ((MAX - x) - 2^63)
+  ## equals x + 2^63 for every x < 2^63), so a body with no integer operand
+  ## carries no `+` node and the renderer never enters the integer overflow
+  ## precondition channel. Unsigned less-than, linear subtraction and
+  ## if-then-else only, so the rendered obligation stays inside the closed
+  ## omega template family.
+  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
+  let boolT = irTypeBool()
+  let bvT = irTypeBitVec64()
+  let signBit = irLitU64(RustF64SignBit)
+  let maxU64 = irLitU64(maxU64Bits)
+  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: magnitude, binRhs: signBit)
+  let xNegHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: magnitude, binRhs: signBit)
+  let magClearSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: magnitude, ifElse: xNegHalf)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: magnitude)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxMinusX, binRhs: signBit)
+  let xPosHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: inner)
+  let magSetSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: xPosHalf, ifElse: magnitude)
+  let ySignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: sign, binRhs: signBit)
+  IRExpr(typ: bvT, kind: irIf, ifCond: ySignClear,
+    ifThen: magClearSign, ifElse: magSetSign)
+
 func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
   ## token `x`: TRUE iff exponent bits 52..62 are neither all zeros nor all
@@ -808,6 +848,20 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "from_bits on non-u64 operand " &
               $o.ty.kind & " outside the closed grammar")
     (true, o.expr, rustF64Type(), "")
+  of rrvF64CopySign:
+    let m = operandExpr(env, rv.copySignMagnitudeOperand)
+    if not m.ok: return m
+    if m.ty.kind != rtyFloat:
+      return (false, nil, rustF64Type(),
+              "copysign magnitude on non-f64 operand " &
+              $m.ty.kind & " outside the closed grammar")
+    let s = operandExpr(env, rv.copySignSignOperand)
+    if not s.ok: return s
+    if s.ty.kind != rtyFloat:
+      return (false, nil, rustF64Type(),
+              "copysign sign on non-f64 operand " &
+              $s.ty.kind & " outside the closed grammar")
+    (true, rustF64CopySignExpr(m.expr, s.expr), rustF64Type(), "")
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
