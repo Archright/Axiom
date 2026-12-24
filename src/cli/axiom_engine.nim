@@ -848,7 +848,8 @@ proc renderPersist*(
   findingEvidence: JsonNode = nil;
   freshness: JsonNode = nil;
   unitEvidenceRefs: JsonNode = nil;
-  runSubject: JsonNode = nil
+  runSubject: JsonNode = nil;
+  claimOutputs: JsonNode = nil
 ): Result[string, string] {.raises: [CatchableError].} =
   ## State-file projection: the post-loop persist writes
   ## projection(RunResult, PreRunContext) — the last-wave document is never
@@ -877,6 +878,8 @@ proc renderPersist*(
     reportJson["unitEvidenceRefs"] = unitEvidenceRefs
   if not runSubject.isNil:
     reportJson["runSubject"] = runSubject
+  if not claimOutputs.isNil:
+    reportJson["claimOutputs"] = claimOutputs
   persistAxProofState(statePath, reportJson)
 
 # DEBT#458 marker removed — canonical boundary installed (Phase X1): the wave
@@ -4806,6 +4809,24 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   if persisted.isErr(): return err(internalFailure(persisted.error))
   ok(prepared)
 
+func claimPropositionRollup(intake: PropositionIntake;
+    p: PropositionInput): Option[PropositionRollupDisplay] {.raises: [].} =
+  ## Structured claim IR v2 rollup entry: the intake-evaluated claim output
+  ## carries the claim-authority outcome and model completeness; the display
+  ## layer only projects the verdict. None when no claim output exists for the
+  ## proposition (the caller then keeps the fail-closed INCAPABLE entry).
+  for co in intake.claimOutputs:
+    if co.getOrDefault("id").getStr("") == p.id:
+      return some(PropositionRollupDisplay(
+        id: p.id,
+        capabilityStatus: propositionCapabilityCapableSpelling,
+        capabilityReason: "",
+        attempted: true,
+        verdict: claimPropositionVerdictOf(
+          co.getOrDefault("claimOutcome").getStr(""),
+          co.getOrDefault("modelComplete").getBool(false))))
+  none(PropositionRollupDisplay)
+
 proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport;
     runResult: CanonicalRunResult; waves: WaveOutcome; projections: JsonNode;
     sourceRoot: string; runSubject: JsonNode = nil): Result[string, string] {.
@@ -4887,6 +4908,20 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
           attempted: false,
           verdict: ""))
         continue
+      if p.form == pfClaim:
+        # Structured claim IR v2 (claim lane): the display layer only projects
+        # the intake-evaluated claim output (fail-closed INCAPABLE if absent).
+        let claimRollup = claimPropositionRollup(intake, p)
+        if claimRollup.isSome:
+          propositionRollup.add(claimRollup.get)
+        else:
+          propositionRollup.add(PropositionRollupDisplay(
+            id: p.id,
+            capabilityStatus: propositionCapabilityIncapableSpelling,
+            capabilityReason: $pcrClaimLaneNotEquipped,
+            attempted: false,
+            verdict: ""))
+        continue
       # Catalog-resolvable lane-form proposition: the dispatch-winner record
       # (the lane's own specId — adoptedSpecRefs is the dispatch decision's
       # record, never a recomputation) decides LANE_NOT_EQUIPPED vs attempted.
@@ -4923,6 +4958,13 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     nil
   if not displayContainer.isNil:
     prepared.reportJson["display"] = displayContainer
+  var claimOutputsNode: JsonNode = nil
+  if intake.claimOutputs.len > 0:
+    claimOutputsNode = newJArray()
+    for item in intake.claimOutputs:
+      claimOutputsNode.add(item)
+  if not claimOutputsNode.isNil:
+    prepared.reportJson["claimOutputs"] = claimOutputsNode
   proofReport.outputJson = renderJsonMultiline(prepared.reportJson)
   proofReport.canonicalRunResult = runResult
   let freshnessMarker = %*{
@@ -4938,7 +4980,7 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     projections, displayContainer,
     (if findingEvidence.len > 0: findingEvidence else: nil),
     freshnessMarker,
-    waves.unitEvidence, runSubject)
+    waves.unitEvidence, runSubject, claimOutputsNode)
   if persisted.isErr():
     return err(persisted.error)
   ok(persisted.get)

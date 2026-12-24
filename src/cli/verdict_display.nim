@@ -245,6 +245,21 @@ func propositionVerdictOf*(claimOutcome: string; machineVerdict: string;
   else:
     propositionUnknownSpelling
 
+func claimPropositionVerdictOf*(claimOutcome: string;
+    modelComplete: bool): string {.raises: [].} =
+  ## Claim-form (axiom-claim-ir-v2) proposition verdict projection - the
+  ## display-layer spelling for a claim-lane result. DISPROVED requires the
+  ## claim-authority outcome spelling clDisproved AND a complete machine-
+  ## checkable solver model; every other state (clProved, clUnknown, a
+  ## missing model) stays fail-closed UNKNOWN. This is the claim-lane sibling
+  ## of propositionVerdictOf (which requires the unit-lane quartet and
+  ## vdVerified conjuncts); it consumes already-derived claim facts and never
+  ## re-derives a claim outcome.
+  if claimOutcome == "clDisproved" and modelComplete:
+    result = propositionDisprovedSpelling
+  else:
+    result = propositionUnknownSpelling
+
 func assessGrounds*(grounds: JsonNode; spec: JsonNode): GroundsAssessment =
   ## Assess one grounds record against its cited spec overlay, purely.
   ## Fail closed: any record-layer rejection yields an all-false assessment

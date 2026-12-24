@@ -610,3 +610,331 @@ suite "structured claim IR (axiom-claim-ir-v1) reason codes":
         "post": [row[0]]})
       check intakeExpr(expr, "clause_" & $row[1]).incapableSeeds ==
         @[("prop-1", row[1])]
+
+
+# ---------------------------------------------------------------------------
+# Suite 5 — structured claim IR v2 (axiom-claim-ir-v2): relational /
+# cross-function claim lowering, deterministic solver evaluation, and the
+# machine-readable unsupported-reason taxonomy (#1172).
+# ---------------------------------------------------------------------------
+
+const v2TicketTarget = "fixture_gate_subject::gateAccept"
+const v2TicketOtherTarget = "fixture_gate_subject::fixtureControlReject"
+
+proc isLowerHexLen(s: string; n: int): bool =
+  s.len == n and s.allCharsInSet({'0'..'9', 'a'..'f'})
+
+proc intakeClaimV2(expression: string; caseName: string;
+    target: string = v2TicketTarget): PropositionIntake {.raises: [CatchableError].} =
+  let stateDir = freshStateDir("claim_v2_" & caseName)
+  createDir(stateDir)
+  let propsPath = stateDir / "props.json"
+  var raw = validPropositionsJson(claimForm = true, target = target)
+  raw["propositions"][0]["logic"] = %"axiom-claim-ir-v2"
+  raw["propositions"][0]["expression"] = %expression
+  writeFile(propsPath, pretty(raw))
+  let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+  if res.isErr:
+    removeDir(stateDir)
+    raise newException(AssertionDefect, "intake unexpectedly rejected: " & res.error)
+  result = res.get
+  removeDir(stateDir)
+
+proc v2TicketWidthClaim(): JsonNode =
+  ## Ticket-shaped two-symbol integer-width claim: the defective signing
+  ## function truncates w (subtracting 2^32 on the 64-bit domain
+  ## [2^32, 2^32+1]) while the law returns w; the postcondition claims they
+  ## agree. The claim must be DISPROVED with a model, not UNSUPPORTED_LOGIC.
+  %*{
+    "version": 2,
+    "targets": [v2TicketTarget, v2TicketOtherTarget],
+    "functions": [
+      {"name": "ticketWaitSigningTruncated",
+       "params": [{"name": "w", "type": "BV64"}],
+       "returns": "BV64",
+       "body": "BIN(boSub,V(w:BV64),L(4294967296))"},
+      {"name": "ticketWaitLaw",
+       "params": [{"name": "w", "type": "BV64"}],
+       "returns": "BV64",
+       "body": "V(w:BV64)"}],
+    "pre": ["BIN(boAnd,BIN(boGe,V(w:BV64),L(4294967296)),BIN(boLe,V(w:BV64),L(4294967297)))"],
+    "post": ["BIN(boEq,CALL(ticketWaitSigningTruncated,[V(w:BV64)]),CALL(ticketWaitLaw,[V(w:BV64)]))"]}
+
+proc v2TicketControlClaim(): JsonNode =
+  ## Known-good control in the same claim-IR path: the control signing
+  ## function is the identity, so the claim holds (UNSAT, clProved).
+  %*{
+    "version": 2,
+    "targets": [v2TicketTarget, v2TicketOtherTarget],
+    "functions": [
+      {"name": "ticketWaitSigningControl",
+       "params": [{"name": "w", "type": "BV64"}],
+       "returns": "BV64",
+       "body": "V(w:BV64)"}],
+    "pre": ["BIN(boAnd,BIN(boGe,V(w:BV64),L(4294967296)),BIN(boLe,V(w:BV64),L(4294967297)))"],
+    "post": ["BIN(boEq,CALL(ticketWaitSigningControl,[V(w:BV64)]),V(w:BV64))"]}
+
+proc v2RelationalWitnessClaim(): JsonNode =
+  ## Ticket-shaped relational claim over request key, ticket bytes and
+  ## admission state: an admitted request is claimed to be covered by the
+  ## signature. With no precondition the claim is DISPROVED with a witness
+  ## (admissionState=1 and requestKey != ticketBytes).
+  %*{
+    "version": 2,
+    "targets": [v2TicketTarget, v2TicketOtherTarget],
+    "functions": [
+      {"name": "signatureCovers",
+       "params": [{"name": "requestKey", "type": "BV64"},
+                  {"name": "ticketBytes", "type": "BV64"}],
+       "returns": "BOOL",
+       "body": "BIN(boEq,V(requestKey:BV64),V(ticketBytes:BV64))"}],
+    "post": ["BIN(boOr,UN(uoNot,BIN(boEq,V(admissionState:BV64),L(1))),CALL(signatureCovers,[V(requestKey:BV64),V(ticketBytes:BV64)]))"]}
+
+proc v2RelationalPreconditionClaim(): JsonNode =
+  ## Same relational claim with the precondition requestKey == ticketBytes:
+  ## the precondition rules the violation out (UNSAT, clProved).
+  %*{
+    "version": 2,
+    "targets": [v2TicketTarget, v2TicketOtherTarget],
+    "functions": [
+      {"name": "signatureCovers",
+       "params": [{"name": "requestKey", "type": "BV64"},
+                  {"name": "ticketBytes", "type": "BV64"}],
+       "returns": "BOOL",
+       "body": "BIN(boEq,V(requestKey:BV64),V(ticketBytes:BV64))"}],
+    "pre": ["BIN(boEq,V(requestKey:BV64),V(ticketBytes:BV64))"],
+    "post": ["BIN(boOr,UN(uoNot,BIN(boEq,V(admissionState:BV64),L(1))),CALL(signatureCovers,[V(requestKey:BV64),V(ticketBytes:BV64)]))"]}
+
+proc v2RustClaim(): JsonNode =
+  ## Rust claim fixture through the same language-neutral schema and path:
+  ## targets are opaque labels, functions are non-recursive BV64/BOOL
+  ## definitions, and the verdict/certificate identity comes from the same
+  ## deriveClaim + v2Projection path (no language-specific core branch).
+  %*{
+    "version": 2,
+    "targets": ["serde_json::de::parse_u32", "serde_json::ser::format_u32"],
+    "functions": [
+      {"name": "rustTruncU32",
+       "params": [{"name": "w", "type": "BV64"}],
+       "returns": "BV64",
+       "body": "BIN(boAnd,V(w:BV64),L(4294967295))"}],
+    "pre": ["BIN(boGe,V(w:BV64),L(4294967296))"],
+    "post": ["BIN(boEq,CALL(rustTruncU32,[V(w:BV64)]),V(w:BV64))"]}
+
+suite "structured claim IR v2 (axiom-claim-ir-v2) reason codes":
+  test "multi-target and relational schemas are admitted without an INCAPABLE seed":
+    let intake = intakeClaimV2($(v2TicketWidthClaim()), "admit")
+    check intake.propositions.len == 1
+    check intake.propositions[0].logic == "axiom-claim-ir-v2"
+    check intake.incapableSeeds.len == 0
+    check intake.claimOutputs.len == 1
+    check intake.claimOutputs[0]{"id"}.getStr("") == "prop-1"
+    check intake.claimOutputs[0]{"schemaVersion"}.getStr("") == "claim-output-v1"
+    let targets = intake.claimOutputs[0]{"targets"}
+    check targets.kind == JArray and targets.len == 2
+    check targets[0].getStr("") == v2TicketTarget
+    check targets[1].getStr("") == v2TicketOtherTarget
+
+  test "unsupported syntax classes map to specific reason codes":
+    let base = %*{"version": 2, "targets": [v2TicketTarget],
+      "post": ["BIN(boEq,V(w:BV64),L(5))"]}
+    var badVersion = base.copy()
+    badVersion["version"] = %3
+    check intakeClaimV2($badVersion, "v3").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedClaimVersion)]
+    var mismatch = base.copy()
+    mismatch["targets"] = %["other::symbol"]
+    check intakeClaimV2($mismatch, "mismatch").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedTargetMismatch)]
+    var badSort = base.copy()
+    badSort["functions"] = %*[
+      {"name": "f", "params": [{"name": "x", "type": "STRING"}],
+       "returns": "BV64", "body": "V(x:BV64)"}]
+    check intakeClaimV2($badSort, "badsort").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedClaimSort)]
+    var unknownFn = base.copy()
+    unknownFn["post"] = %["BIN(boEq,CALL(notDefined,[V(w:BV64)]),V(w:BV64))"]
+    check intakeClaimV2($unknownFn, "unknownfn").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedClaimFunction)]
+    var recursive = base.copy()
+    recursive["functions"] = %*[
+      {"name": "rec", "params": [{"name": "x", "type": "BV64"}],
+       "returns": "BV64", "body": "CALL(rec,[V(x:BV64)])"}]
+    check intakeClaimV2($recursive, "recursive").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedClaimFunction)]
+    var shift = base.copy()
+    shift["post"] = %["BIN(boEq,BIN(boShl,V(w:BV64),L(1)),V(w:BV64))"]
+    check intakeClaimV2($shift, "shift").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedClaimOperator)]
+    var quantifier = base.copy()
+    quantifier["post"] = %["(forall ((w BV64)) true)"]
+    check intakeClaimV2($quantifier, "quantifier").incapableSeeds ==
+      @[("prop-1", pcrUnsupportedQuantifier)]
+    var nonBool = base.copy()
+    nonBool["post"] = %["V(w:BV64)"]
+    check intakeClaimV2($nonBool, "nonbool").incapableSeeds ==
+      @[("prop-1", pcrClaimNotBoolean)]
+    var nonCanonical = base.copy()
+    nonCanonical["post"] = %["BIN(boEq, V(w:BV64), L(5))"]
+    check intakeClaimV2($nonCanonical, "noncanonical").incapableSeeds ==
+      @[("prop-1", pcrNoncanonicalClaimIr)]
+    var typeMismatch = base.copy()
+    typeMismatch["post"] = %["BIN(boAdd,V(w:BV64),V(b:BOOL))"]
+    check intakeClaimV2($typeMismatch, "typemismatch").incapableSeeds ==
+      @[("prop-1", pcrClaimTypeMismatch)]
+    var badFixture = base.copy()
+    badFixture["fixture"] = %*{"w": true}
+    check intakeClaimV2($badFixture, "badfixture").incapableSeeds ==
+      @[("prop-1", pcrClaimTypeMismatch)]
+    check intakeClaimV2("{", "badjson").incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    check intakeClaimV2($base & " trailing", "trailing").incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var missingPost = base.copy()
+    missingPost.delete("post")
+    check intakeClaimV2($missingPost, "missingpost").incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var emptyPost = base.copy()
+    emptyPost["post"] = %[]
+    check intakeClaimV2($emptyPost, "emptypost").incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var extraKey = base.copy()
+    extraKey["extra"] = %true
+    check intakeClaimV2($extraKey, "extrakey").incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var wrongReturn = base.copy()
+    wrongReturn["functions"] = %*[
+      {"name": "f", "params": [{"name": "x", "type": "BV64"}],
+       "returns": "BOOL", "body": "V(x:BV64)"}]
+    check intakeClaimV2($wrongReturn, "wrongreturn").incapableSeeds ==
+      @[("prop-1", pcrClaimTypeMismatch)]
+
+suite "structured claim IR v2 evaluation (solver-backed)":
+  test "ticket-shaped width claim is DISPROVED with a machine-checkable model":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+    else:
+      let intake = intakeClaimV2($(v2TicketWidthClaim()), "width_defect")
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"solverStatus"}.getStr("") == "sat"
+      check outNode{"claimReason"}.getStr("") == ""
+      check outNode{"modelComplete"}.getBool(false) == true
+      check outNode{"claimId"}.getStr("").isLowerHexLen(64)
+      check outNode{"specDigest"}.getStr("").isLowerHexLen(64)
+      check outNode{"subjectCommit"}.getStr("") == fixtureCommitClaim
+      check outNode{"subjectRepository"}.getStr("") == fixtureRepositoryClaim
+      let adoption = outNode{"adoptionProvenance"}
+      check adoption{"adopted"}.getBool(true) == false
+      check adoption{"kind"}.getStr("") == "claim-form-agent-proposition"
+      check adoption{"agentId"}.getStr("") == "test-agent"
+      let model = outNode{"model"}
+      check model.kind == JArray and model.len == 1
+      check model[0]{"name"}.getStr("") == "w"
+      check model[0]{"sort"}.getStr("") == "(_ BitVec 64)"
+      check model[0]{"value"}.getStr("") in [
+        "#x0000000100000000", "#x0000000100000001"]
+      check outNode{"claimCertificate"}{"schemaVersion"}.getStr("") == "2"
+      check outNode{"claimCertificate"}{"outcome"}.getStr("") == "clDisproved"
+      check outNode{"claimCertificate"}{"claimId"}.getStr("") ==
+        outNode{"claimId"}.getStr("")
+
+  test "known-good control and seeded negative control behave correctly in one document":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+    else:
+      let stateDir = freshStateDir("claim_v2_controls")
+      createDir(stateDir)
+      defer: removeDir(stateDir)
+      let propsPath = stateDir / "props.json"
+      var raw = validPropositionsJson(claimForm = true, target = v2TicketTarget)
+      raw["propositions"][0]["logic"] = %"axiom-claim-ir-v2"
+      raw["propositions"][0]["expression"] = %($(v2TicketWidthClaim()))
+      var control = raw["propositions"][0].copy()
+      control["id"] = %"prop-control"
+      control["expression"] = %($(v2TicketControlClaim()))
+      raw["propositions"].add(control)
+      writeFile(propsPath, pretty(raw))
+      let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+      check res.ok
+      let intake = res.get
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 2
+      var defectOut, controlOut: JsonNode
+      for co in intake.claimOutputs:
+        if co{"id"}.getStr("") == "prop-1": defectOut = co
+        elif co{"id"}.getStr("") == "prop-control": controlOut = co
+      check not defectOut.isNil and not controlOut.isNil
+      check defectOut{"claimOutcome"}.getStr("") == "clDisproved"
+      check defectOut{"modelComplete"}.getBool(false) == true
+      check controlOut{"claimOutcome"}.getStr("") == "clProved"
+      check controlOut{"solverStatus"}.getStr("") == "unsat"
+      check controlOut{"modelComplete"}.getBool(true) == false
+      check defectOut{"claimId"}.getStr("") != controlOut{"claimId"}.getStr("")
+
+  test "relational claim yields a witness, and a proved precondition rules it out":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+    else:
+      let witness = intakeClaimV2($(v2RelationalWitnessClaim()), "rel_witness")
+      check witness.incapableSeeds.len == 0
+      check witness.claimOutputs.len == 1
+      let w = witness.claimOutputs[0]
+      check w{"claimOutcome"}.getStr("") == "clDisproved"
+      check w{"modelComplete"}.getBool(false) == true
+      check w{"model"}.len == 3
+      var names: seq[string] = @[]
+      for b in w{"model"}.items:
+        names.add(b{"name"}.getStr(""))
+      check names == @["admissionState", "requestKey", "ticketBytes"]
+      let proved = intakeClaimV2($(v2RelationalPreconditionClaim()), "rel_proved")
+      check proved.incapableSeeds.len == 0
+      check proved.claimOutputs.len == 1
+      let p = proved.claimOutputs[0]
+      check p{"claimOutcome"}.getStr("") == "clProved"
+      check p{"solverStatus"}.getStr("") == "unsat"
+      check p{"modelComplete"}.getBool(true) == false
+
+  test "claim output is deterministic across clean reruns":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+    else:
+      let first = intakeClaimV2($(v2TicketWidthClaim()), "det_a")
+      let second = intakeClaimV2($(v2TicketWidthClaim()), "det_b")
+      check first.claimOutputs.len == 1 and second.claimOutputs.len == 1
+      check first.claimOutputs[0] == second.claimOutputs[0]
+      check first.claimOutputs[0]{"claimId"}.getStr("") ==
+        second.claimOutputs[0]{"claimId"}.getStr("")
+      check first.claimOutputs[0]{"specDigest"}.getStr("") ==
+        second.claimOutputs[0]{"specDigest"}.getStr("")
+      check first.claimOutputs[0]{"smtScriptDigest"}.getStr("") ==
+        second.claimOutputs[0]{"smtScriptDigest"}.getStr("")
+      # fixture instantiation is part of the spec digest and restricts the domain
+      let script = first.claimOutputs[0]{"smtScript"}.getStr("")
+      check script.contains("(set-logic QF_BV)")
+      check script.contains("(declare-fun w () (_ BitVec 64))")
+      check script.contains("(define-fun ticketWaitSigningTruncated")
+      check script.contains("(assert (not ")
+
+  test "Rust claim fixture reaches the same schema, verdict and certificate path":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable — skipping solver-backed assertions"
+    else:
+      let intake = intakeClaimV2($(v2RustClaim()), "rust_fixture",
+        target = "serde_json::de::parse_u32")
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"logic"}.getStr("") == "axiom-claim-ir-v2"
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"modelComplete"}.getBool(false) == true
+      check outNode{"claimId"}.getStr("").isLowerHexLen(64)
+      check outNode{"claimCertificate"}.kind == JObject
+      check outNode{"claimCertificate"}{"outcome"}.getStr("") == "clDisproved"
+      check outNode{"claimCertificate"}{"schemaVersion"}.getStr("") == "2"
+      let targets = outNode{"targets"}
+      check targets.len == 2
+      check targets[0].getStr("") == "serde_json::de::parse_u32"
+      check targets[1].getStr("") == "serde_json::ser::format_u32"
