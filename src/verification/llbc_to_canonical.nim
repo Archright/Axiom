@@ -932,6 +932,30 @@ func exactBinary64Bits(p: F64DecimalParts):
     return (unsupported(F64ExactRejectReason), 0'u64)
   (okErr(), (if p.neg: signBit else: 0'u64) or n)
 
+func convertF64LiteralText(s: string): tuple[e: Err, bits: uint64] =
+  ## v1.22 (issue #984): the ONE exact decimal-to-binary64 conversion shared
+  ## by the producer float constant decoder and the closed spec grammar. The
+  ## decimal text is parsed into an exact integer significand and a power of
+  ## ten, then converted to the width-64 IEEE-754 bit pattern with integer
+  ## arithmetic only (parseDecimalF64Parts + exactBinary64Bits); no rounding
+  ## is ever performed.
+  let parsed = parseDecimalF64Parts(s)
+  if parsed.e.err != rceNone:
+    return (parsed.e, 0'u64)
+  exactBinary64Bits(parsed.parts)
+
+func rustF64LiteralBits*(text: string):
+    tuple[ok: bool, bits: uint64, reason: string] {.raises: [].} =
+  ## v1.22 (issue #984): exact binary64 bit pattern of a SPEC decimal float
+  ## literal. ok=true iff the text is a finite decimal number whose exact
+  ## value is representable in binary64 (no rounding); otherwise ok=false and
+  ## the named reason says why. Same conversion as the producer float constant
+  ## decoder (one shared function, so the two surfaces cannot drift).
+  let converted = convertF64LiteralText(text)
+  if converted.e.err != rceNone:
+    return (false, 0'u64, converted.e.reason)
+  (true, converted.bits, "")
+
 func decodeFloatConst(floatNode: JsonNode; ty: RustType; bad: RustOperand):
     tuple[e: Err, op: RustOperand] =
   ## v1.21 (issue #984): the measured LLBC float constant kind
@@ -952,13 +976,10 @@ func decodeFloatConst(floatNode: JsonNode; ty: RustType; bad: RustOperand):
   if ty.kind != rtyFloat or ty.widthBits != 64:
     return (malformed("float constant F64 but its interned type is not the " &
       "f64 bit-pattern token"), bad)
-  let parsed = parseDecimalF64Parts(valueNode.str)
-  if parsed.e.err != rceNone:
-    return (parsed.e, bad)
-  let exact = exactBinary64Bits(parsed.parts)
-  if exact.e.err != rceNone:
-    return (exact.e, bad)
-  let bits = exact.bits
+  let converted = convertF64LiteralText(valueNode.str)
+  if converted.e.err != rceNone:
+    return (converted.e, bad)
+  let bits = converted.bits
   if bits >= u64DomainLow:
     return (okErr(), RustOperand(kind: ropConstant, valueU64: bits, ty: ty))
   (okErr(), RustOperand(kind: ropConstant, value: cast[int64](bits), ty: ty))
