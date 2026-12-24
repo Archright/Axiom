@@ -139,3 +139,32 @@ Each control below was executed against the capsule emitted in section 3 and fai
   the harness fixture digest and replay digests only.
 - No capability issue is closed by this guide; `#1163`, `#1172`, `#1173`, `#1174`, `#1175`,
   `#1176`, and the epics remain open.
+
+## 7. Committed ticket claim artifacts
+
+Two committed proposals documents under `config/proposals/` carry the formal
+artifacts for the ticket case at `583f2c2e0bb005a82af40eed73d1dbb6ea798227`
+(contract section 17):
+
+- `config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json`: lane-form
+  proposition `tw-1` (target `libp2p/protocols/kademlia/protobuf.nim::toBytes`,
+  `specId` `SPEC-LIBP2P-TICKET-WAIT`). It is the document for the positive
+  control in section 3; intake installs the ticket-wait overlay and reports
+  zero `INCAPABLE` seeds.
+- `config/proposals/nim_libp2p_ticket_service_binding_583f2c2e.proposals.json`:
+  three `axiom-claim-ir-v2` propositions over
+  `libp2p/protocols/service_discovery/registrar.nim::isValidTicket` and
+  `libp2p/protocols/kademlia/protobuf.nim::toBytes`. Measured on the branch
+  that added the documents with z3 4.13.3: `sb-defect` is `clDisproved` (`sat`,
+  model `requestService=#xffffffffffffffff`, `ticketService=#x0000000000000000`,
+  `claimId` `46f77cb00fa5cda8995f8984a9b2708ebf6c3b8ae7dcc4663f02b91f137766f7`,
+  `specDigest` `e7e89fb37619e94e6cac32d669afcb04cc2c6862b58ad400e59724b0df1f8b41`,
+  `replayWitness.unsupportedReason=no-adapter`); `sb-unreachable` and
+  `sb-bound-control` are `clProved` (`unsat`, no `replayWitness`). Clean
+  reruns produce byte-identical claim outputs.
+
+The service-binding claim is constructed IR over free `BV64` variables: the
+disproof is a solver fact about the adopted model and the claim carries the
+explicit `no-adapter` replay reason, so no subject-tree execution is claimed
+for it. The ticket-wait lane remains the replay-observed path documented in
+sections 3-5.

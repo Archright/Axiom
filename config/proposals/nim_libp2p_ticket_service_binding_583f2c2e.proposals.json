@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "Archright/nim-libp2p",
+    "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
+  },
+  "agent": {
+    "id": "axiom-ticket-claim",
+    "version": "1.0.0"
+  },
+  "propositions": [
+    {
+      "id": "sb-defect",
+      "target": "libp2p/protocols/service_discovery/registrar.nim::isValidTicket",
+      "logic": "axiom-claim-ir-v2",
+      "expression": "{\"version\":2,\"targets\":[\"libp2p/protocols/service_discovery/registrar.nim::isValidTicket\",\"libp2p/protocols/kademlia/protobuf.nim::toBytes\"],\"functions\":[{\"name\":\"ticketValidationAccepts\",\"params\":[{\"name\":\"advertisementMatches\",\"type\":\"BV64\"},{\"name\":\"signatureValid\",\"type\":\"BV64\"},{\"name\":\"windowValid\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boAnd,BIN(boAnd,BIN(boEq,V(advertisementMatches:BV64),L(1)),BIN(boEq,V(signatureValid:BV64),L(1))),BIN(boEq,V(windowValid:BV64),L(1)))\"},{\"name\":\"serviceBoundBySigningInput\",\"params\":[{\"name\":\"requestService\",\"type\":\"BV64\"},{\"name\":\"ticketService\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boEq,V(requestService:BV64),V(ticketService:BV64))\"}],\"fixture\":{\"advertisementMatches\":1,\"signatureValid\":1,\"windowValid\":1},\"post\":[\"BIN(boOr,UN(uoNot,CALL(ticketValidationAccepts,[V(advertisementMatches:BV64),V(signatureValid:BV64),V(windowValid:BV64)])),CALL(serviceBoundBySigningInput,[V(requestService:BV64),V(ticketService:BV64)]))\"]}",
+      "source_location": {
+        "file": "libp2p/protocols/service_discovery/registrar.nim",
+        "line": 198
+      },
+      "explanation": "a ticket accepted by isValidTicket under a request service must bind the service key the ticket was earned for"
+    },
+    {
+      "id": "sb-unreachable",
+      "target": "libp2p/protocols/service_discovery/registrar.nim::isValidTicket",
+      "logic": "axiom-claim-ir-v2",
+      "expression": "{\"version\":2,\"targets\":[\"libp2p/protocols/service_discovery/registrar.nim::isValidTicket\",\"libp2p/protocols/kademlia/protobuf.nim::toBytes\"],\"functions\":[{\"name\":\"ticketValidationAccepts\",\"params\":[{\"name\":\"advertisementMatches\",\"type\":\"BV64\"},{\"name\":\"signatureValid\",\"type\":\"BV64\"},{\"name\":\"windowValid\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boAnd,BIN(boAnd,BIN(boEq,V(advertisementMatches:BV64),L(1)),BIN(boEq,V(signatureValid:BV64),L(1))),BIN(boEq,V(windowValid:BV64),L(1)))\"},{\"name\":\"serviceBoundBySigningInput\",\"params\":[{\"name\":\"requestService\",\"type\":\"BV64\"},{\"name\":\"ticketService\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boEq,V(requestService:BV64),V(ticketService:BV64))\"}],\"pre\":[\"BIN(boEq,V(requestService:BV64),V(ticketService:BV64))\"],\"fixture\":{\"advertisementMatches\":1,\"signatureValid\":1,\"windowValid\":1},\"post\":[\"BIN(boOr,UN(uoNot,CALL(ticketValidationAccepts,[V(advertisementMatches:BV64),V(signatureValid:BV64),V(windowValid:BV64)])),CALL(serviceBoundBySigningInput,[V(requestService:BV64),V(ticketService:BV64)]))\"]}",
+      "source_location": {
+        "file": "libp2p/protocols/service_discovery/registrar.nim",
+        "line": 198
+      },
+      "explanation": "with the binding precondition requestService == ticketService the service-binding violation is unreachable"
+    },
+    {
+      "id": "sb-bound-control",
+      "target": "libp2p/protocols/service_discovery/registrar.nim::isValidTicket",
+      "logic": "axiom-claim-ir-v2",
+      "expression": "{\"version\":2,\"targets\":[\"libp2p/protocols/service_discovery/registrar.nim::isValidTicket\",\"libp2p/protocols/kademlia/protobuf.nim::toBytes\"],\"functions\":[{\"name\":\"ticketValidationBindsService\",\"params\":[{\"name\":\"advertisementMatches\",\"type\":\"BV64\"},{\"name\":\"signatureValid\",\"type\":\"BV64\"},{\"name\":\"windowValid\",\"type\":\"BV64\"},{\"name\":\"requestService\",\"type\":\"BV64\"},{\"name\":\"ticketService\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boAnd,BIN(boAnd,BIN(boAnd,BIN(boEq,V(advertisementMatches:BV64),L(1)),BIN(boEq,V(signatureValid:BV64),L(1))),BIN(boEq,V(windowValid:BV64),L(1))),BIN(boEq,V(requestService:BV64),V(ticketService:BV64)))\"},{\"name\":\"serviceBoundBySigningInput\",\"params\":[{\"name\":\"requestService\",\"type\":\"BV64\"},{\"name\":\"ticketService\",\"type\":\"BV64\"}],\"returns\":\"BOOL\",\"body\":\"BIN(boEq,V(requestService:BV64),V(ticketService:BV64))\"}],\"fixture\":{\"advertisementMatches\":1,\"signatureValid\":1,\"windowValid\":1},\"post\":[\"BIN(boOr,UN(uoNot,CALL(ticketValidationBindsService,[V(advertisementMatches:BV64),V(signatureValid:BV64),V(windowValid:BV64),V(requestService:BV64),V(ticketService:BV64)])),CALL(serviceBoundBySigningInput,[V(requestService:BV64),V(ticketService:BV64)]))\"]}",
+      "source_location": {
+        "file": "libp2p/protocols/service_discovery/registrar.nim",
+        "line": 198
+      },
+      "explanation": "known-good control where the validation predicate binds the request service to the ticket service"
+    }
+  ]
+}
