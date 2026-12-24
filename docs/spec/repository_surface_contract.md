@@ -1035,3 +1035,21 @@ path remains a trusted-checker closure member, so edits still require the
 ROTATION closure discipline and a value-only closure reanchor. The base
 policy (v121) binds this amendment; the consuming scanner precision and debt
 repayment PR lands against the merged v122 base.
+
+
+## Appendix - v124 amendment (2026-12-24, landing toolchain scope)
+
+The landing-required gateway test policy at
+config/policy/landing_required_gateway_tests.json gains a per-test
+	oolchainScope field (
+im or ull). The gateway shard job derives the
+provisioning scope of each shard from the maximum requirement of the tests the
+shard runs, so the policy file must be editable without confronting the FROZEN
+config/policy/** glob. The v124 amendment registers that exact path as
+CONTROLLED under a new landing-toolchain-scope exception group.
+
+The FROZEN config/policy/** glob is retained to deny ADD of unknown policy
+files. The landing-required test set, every test justification, the App
+trust-surface manifest, the required checks, and the merge authority are
+unchanged. The base policy (v123) binds this amendment; the consuming
+per-shard scope PR lands against the merged v124 base.
