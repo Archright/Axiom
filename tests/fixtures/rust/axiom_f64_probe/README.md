@@ -79,9 +79,15 @@ entry is the v1.14
 `f64`-returning identity subject with the IEEE-754-reflexive postcondition
 `is_nan(result) || result == x` (NaN inputs satisfy the disjunct because IEEE
 equality is not reflexive on NaN). The remaining measured function
-`is_finite_then_id` is the fail-closed negative control (a float-literal
-`Switch` still fails closed on `0.0`). The v1.21 exact-literal subjects are `half_f` (0.5),
+`is_finite_then_id` is the fail-closed negative control (the exact `0.0`
+literal now decodes, so the rejection moved to the `Call` inside the
+collapse path). The v1.21 exact-literal subjects are `half_f` (0.5),
 `neg_one_half_f` (-1.5), `neg_zero_f` (-0.0), `lt_half_f` (x < 0.5),
 `eq_half_f` (x == 0.5), and `pick_half_f` (if x == 0.5 { 0.5 } else { 1.5 });
 `tenth_f` (0.1) and `big_f` (1e308) are the fail-closed negative controls
-whose decimal literals need rounding and are NOT exactly binary64.
+whose decimal literals need rounding and are NOT exactly binary64. In
+v1.22 the closed spec grammar admits exact decimal f64 literals, so the
+sidecar postconditions for those six subjects state the measured literal
+claims (`result == 0.5`, `result == -1.5`, `result == -0.0`,
+`result == (x < 0.5)`, `result == (x == 0.5)`,
+`result == 0.5 || result == 1.5`).

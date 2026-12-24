@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "710742a51751cdd21bc7d73aaef444913b2c9237"
+      "sha": "d7a81b02e90394101a0279aa28cdfcc0a4117430"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a6f45cdb733b4f1ff20d9a59aaa7258817aa5aab"
+      "sha": "14774b9c3fcb2aad0650c81421b563ddf8ec271a"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",

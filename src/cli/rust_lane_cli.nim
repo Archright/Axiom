@@ -245,6 +245,35 @@ func specIntLiteral(s: string; pos: var int): SpecParseResult {.raises: [].} =
   SpecParseResult(ok: true, expr: expr, sort: rustU64Type(),
                   isProp: false, reason: "")
 
+func specFloatLiteral(s: string; pos: var int; neg: bool): SpecParseResult {.
+    raises: [].} =
+  ## v1.22 (issue #984): a decimal f64 literal in the closed spec grammar.
+  ## Accepted only when the text is a finite decimal number whose EXACT value
+  ## is representable in binary64 (the producer's one shared conversion
+  ## rustF64LiteralBits; no rounding is ever performed). The literal lowers to
+  ## the width-64 bit pattern in the two-part literal form and has sort f64.
+  let start = pos
+  if neg: inc pos
+  while pos < s.len and s[pos] in {'0'..'9'}: inc pos
+  if pos < s.len and s[pos] == '.':
+    inc pos
+    while pos < s.len and s[pos] in {'0'..'9'}: inc pos
+  if pos < s.len and (s[pos] == 'e' or s[pos] == 'E'):
+    inc pos
+    if pos < s.len and (s[pos] == '+' or s[pos] == '-'): inc pos
+    while pos < s.len and s[pos] in {'0'..'9'}: inc pos
+  let text = s[start ..< pos]
+  let converted = rustF64LiteralBits(text)
+  if not converted.ok:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' float literal '" & text & "' is outside the closed " &
+      "grammar: " & converted.reason)
+  let bits = converted.bits
+  let expr = if bits >= 0x8000000000000000'u64: irLitU64(bits)
+             else: irLit(cast[int64](bits))
+  SpecParseResult(ok: true, expr: expr, sort: rustF64Type(),
+                  isProp: false, reason: "")
+
 func specIdent(name: string; env: seq[SpecTypeEnvEntry];
                resultTy: RustType): SpecParseResult {.raises: [].} =
   if name == "true" or name == "false":
@@ -305,7 +334,25 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     inc pos
     return inner
   if c in {'0'..'9'}:
+    # v1.22 (issue #984): a decimal float literal is a token containing a
+    # decimal point or an exponent marker; a plain digit run stays the
+    # non-negative integer literal.
+    var p = pos
+    while p < s.len and s[p] in {'0'..'9'}: inc p
+    if p < s.len and (s[p] == '.' or s[p] == 'e' or s[p] == 'E'):
+      return specFloatLiteral(s, pos, false)
     return specIntLiteral(s, pos)
+  if c == '-':
+    # v1.22 (issue #984): '-' is admitted ONLY as the sign of a decimal float
+    # literal (a following digit run with a decimal point or exponent);
+    # negative integer literals stay outside the closed grammar.
+    var p = pos + 1
+    while p < s.len and s[p] in {'0'..'9'}: inc p
+    if p > pos + 1 and p < s.len and (s[p] == '.' or s[p] == 'e' or s[p] == 'E'):
+      return specFloatLiteral(s, pos, true)
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' '-' is admitted only as the sign of a decimal float " &
+      "literal - outside the closed grammar")
   if isSpecIdentStart(c):
     let start = pos
     inc pos
@@ -345,7 +392,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
-    "(identifiers, non-negative integer literals, is_finite(...), is_nan(...), is_infinite(...), is_sign_negative(...), is_sign_positive(...), is_normal(...), is_subnormal(...), '+', " &
+    "(identifiers, non-negative integer literals, exact decimal f64 literals, is_finite(...), is_nan(...), is_infinite(...), is_sign_negative(...), is_sign_positive(...), is_normal(...), is_subnormal(...), '+', " &
     "'==', '!=', '<', '<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];

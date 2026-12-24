@@ -4707,3 +4707,273 @@ if fixturePresent and lakePresent and leanProjectBuilt:
         check verdict.verdict == eaAgree
         check verdict.nimDigest.len == 64
         check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 2z: v1.22 - exact f64 decimal literals in the closed spec grammar
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.22 - closed spec grammar exact f64 literals":
+
+  let f = rustF64Type()
+  let envF = @[(name: "x", ty: f), (name: "y", ty: f)]
+  let bv = irTypeBitVec64()
+
+  test "exact decimal literals parse to their bit pattern with sort f64":
+    # A bare term parses to the width-64 bit pattern in the two-part literal
+    # form with sort f64 (the f64 equality/ordering forms wrap it in the
+    # IEEE-754 predicates, checked separately).
+    let half = parseClosedSpecPost("0.5", envF, f)
+    check half.ok and not half.isProp and half.sort.kind == rtyFloat
+    check half.expr.kind == irLit
+    check cast[uint64](half.expr.litVal) == 0x3FE0000000000000'u64
+    let neg = parseClosedSpecPost("-1.5", envF, f)
+    check neg.ok and neg.sort.kind == rtyFloat
+    check neg.expr.kind == irLit
+    check neg.expr.litU64 == 0xBFF8000000000000'u64
+    let nz = parseClosedSpecPost("-0.0", envF, f)
+    check nz.ok and nz.sort.kind == rtyFloat
+    check nz.expr.kind == irLit
+    check nz.expr.litU64 == 0x8000000000000000'u64
+    let one = parseClosedSpecPost("1.0", envF, f)
+    check one.ok and one.sort.kind == rtyFloat
+    check one.expr.kind == irLit
+    check cast[uint64](one.expr.litVal) == 0x3FF0000000000000'u64
+    let r = parseClosedSpecPost("result == 0.5", envF, f)
+    check r.ok
+    check r.isProp
+    check r.sort.kind == rtyBool
+
+  test "the shared conversion rustF64LiteralBits is exact and fail-closed":
+    let b = rustF64LiteralBits("0.5")
+    check b.ok and b.bits == 0x3FE0000000000000'u64
+    let b2 = rustF64LiteralBits("1.0")
+    check b2.ok and b2.bits == 0x3FF0000000000000'u64
+    let b3 = rustF64LiteralBits("0.1")
+    check not b3.ok
+    check b3.reason.contains("not exactly representable as binary64")
+    let b4 = rustF64LiteralBits("1e308")
+    check not b4.ok
+    check b4.reason.contains("not exactly representable as binary64")
+
+  test "literal composes with ordering, equality and the f64 predicates":
+    let lt = parseClosedSpecPost("x < 0.5", envF, rustBoolType())
+    check lt.ok and lt.isProp and lt.sort.kind == rtyBool
+    check canonicalizePredicate(lt.expr) ==
+      canonicalizePredicate(rustF64LtPredicate(irVar("x", bv),
+        irLit(cast[int64](0x3FE0000000000000'u64))))
+    let eq = parseClosedSpecPost("x == 0.5", envF, rustBoolType())
+    check eq.ok and eq.isProp
+    check canonicalizePredicate(eq.expr) ==
+      canonicalizePredicate(rustF64EqPredicate(irVar("x", bv),
+        irLit(cast[int64](0x3FE0000000000000'u64))))
+    check parseClosedSpecPost("is_finite(0.5)", envF, rustBoolType()).ok
+    check parseClosedSpecPost("result == 0.5 || result == 1.5", envF, f).ok
+
+  test "non-exact, malformed and negative-integer literals fail closed":
+    let ne = parseClosedSpecPost("result == 0.1", envF, f)
+    check not ne.ok
+    check ne.reason.contains("not exactly representable as binary64")
+    check not parseClosedSpecPost("result == 1e308", envF, f).ok
+    check not parseClosedSpecPost("result == 1e-400", envF, f).ok
+    check not parseClosedSpecPost("result == -1", envF, f).ok
+    check not parseClosedSpecPost("result == .5", envF, f).ok
+    check not parseClosedSpecPost("result == 0.5e", envF, f).ok
+    check not parseClosedSpecPost("result == 0.5f", envF, f).ok
+    check not parseClosedSpecPost("result == 0.5.5", envF, f).ok
+
+  test "plain integer literals keep their old meaning (no float leak)":
+    let r = parseClosedSpecPost("result == 5", envF, f)
+    check not r.ok
+    let envU = @[(name: "x", ty: rustU64Type())]
+    let ri = parseClosedSpecPost("result == 5", envU, rustU64Type())
+    check ri.ok
+    check ri.expr.kind == irBinOp and ri.expr.binOp == boEq
+    check ri.expr.binRhs.kind == irLit
+    check ri.expr.binRhs.litVal == 5'i64
+    check ri.expr.binRhs.litU64 == 0'u64
+    check ri.sort.kind == rtyBool
+
+  test "the committed sidecar specs are admitted by the v1.22 spec grammar":
+    let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+    if fileExists(specsPath):
+      let specs = parseJson(readFile(specsPath))["specs"]
+      let f64 = @[(name: "x", ty: rustF64Type())]
+      let f64x2 = @[(name: "x", ty: rustF64Type()),
+                    (name: "y", ty: rustF64Type())]
+      check parseClosedSpecPost(specs["axiom_f64_probe::half_f"]["post"].getStr(),
+        f64, rustF64Type()).ok
+      check parseClosedSpecPost(
+        specs["axiom_f64_probe::neg_one_half_f"]["post"].getStr(),
+        f64, rustF64Type()).ok
+      check parseClosedSpecPost(
+        specs["axiom_f64_probe::neg_zero_f"]["post"].getStr(),
+        f64, rustF64Type()).ok
+      check parseClosedSpecPost(
+        specs["axiom_f64_probe::lt_half_f"]["post"].getStr(),
+        f64, rustBoolType()).ok
+      check parseClosedSpecPost(
+        specs["axiom_f64_probe::eq_half_f"]["post"].getStr(),
+        f64, rustBoolType()).ok
+      check parseClosedSpecPost(
+        specs["axiom_f64_probe::pick_half_f"]["post"].getStr(),
+        f64, rustF64Type()).ok
+      check parseClosedSpecPost(specs["axiom_f64_probe::eq_f"]["post"].getStr(),
+        f64x2, rustBoolType()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 6l: v1.22 - real Lean kernel check of the rendered spec-literal artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.22 - real Lean kernel check of the rendered spec-literal artifacts":
+
+    test "the rendered half_f obligation 'result == 0.5' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == 0.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: half_f with 'result == 1.5' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == 1.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered neg_one_half_f obligation 'result == -1.5' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::neg_one_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == -1.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: neg_one_half_f with 'result == -0.5' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::neg_one_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == -0.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered neg_zero_f obligation 'result == -0.0' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_zero_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == -0.0",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: neg_zero_f with 'result == 1.5' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_zero_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == 1.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered pick_half_f obligation 'result == 0.5 || result == 1.5' is kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::pick_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == 0.5 || result == 1.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check kernelResult.isOk
+
+    test "negative control: pick_half_f with 'result == 0.5' alone is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::pick_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == 0.5",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
+
+    test "the rendered lt_half_f / eq_half_f spec-literal obligations are kernel-accepted":
+      let f = parseLlbcFile(FixturePath)
+      let lt = llbcFunctionToCanonical(f.root, "axiom_f64_probe::lt_half_f")
+      check lt.ok
+      let ltPost = parseClosedSpecPost("result == (x < 0.5)",
+        @[(name: "x", ty: lt.canonical.params[0].ty)], lt.canonical.retType)
+      check ltPost.ok
+      let ltRend = renderRustObligationLean(lt.canonical, "0".repeat(64),
+        ltPost.expr)
+      check ltRend.ok
+      check canonicalLeanKernelCheck(ltRend.leanSource,
+        timeoutMs = 180_000).isOk
+      let eq = llbcFunctionToCanonical(f.root, "axiom_f64_probe::eq_half_f")
+      check eq.ok
+      let eqPost = parseClosedSpecPost("result == (x == 0.5)",
+        @[(name: "x", ty: eq.canonical.params[0].ty)], eq.canonical.retType)
+      check eqPost.ok
+      let eqRend = renderRustObligationLean(eq.canonical, "0".repeat(64),
+        eqPost.expr)
+      check eqRend.ok
+      check canonicalLeanKernelCheck(eqRend.leanSource,
+        timeoutMs = 180_000).isOk
+
+    test "negative control: lt_half_f with 'result == (x < 1.5)' is NOT proved":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::lt_half_f")
+      check r.ok
+      let post = parseClosedSpecPost("result == (x < 1.5)",
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      check post.ok
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        post.expr)
+      check rend.ok
+      let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
+        timeoutMs = 180_000)
+      check not kernelResult.isOk
