@@ -263,3 +263,116 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v1"`. The
 
 Classification is deterministic and happens before any adoption or dispatch
 decision.
+
+
+### 14.2 Structured relation claim IR (`axiom-claim-ir-v2`, #1172)
+
+A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
+`expression` value is a JSON object string with the closed key set `version`,
+`targets`, `functions`, `pre`, `post`, and `fixture`:
+
+- `version` must be JSON integer `2`. Missing or non-integer `version` maps to
+  `MALFORMED_CLAIM_IR`; any other integer maps to `UNSUPPORTED_CLAIM_VERSION`.
+- `targets` must be a non-empty array of unique non-empty strings. Multiple
+  targets are allowed in v2. Targets are opaque labels: the intake never parses
+  them, so the same schema and lowering path serve Nim and Rust claims (a Rust
+  claim fixture is admitted through this same schema without a
+  language-specific branch). The proposition's scalar `target` must appear in
+  `targets`; otherwise the reason is `UNSUPPORTED_TARGET_MISMATCH`.
+- `functions` is an optional array of closed objects with keys `name`,
+  `params`, `returns`, and `body`. `name` is a non-empty identifier; `params`
+  is an array of closed `{name, type}` objects; `returns` is a sort name; `body`
+  is a canonical `IRExpr` string over the function's parameters and previously
+  usable functions. Supported sorts are `BV64` and `BOOL`. Functions must be
+  non-recursive: an unknown call name, a self-call, or a call cycle maps to
+  `UNSUPPORTED_CLAIM_FUNCTION`. A sort outside `BV64`/`BOOL` maps to
+  `UNSUPPORTED_CLAIM_SORT`; an arity or type mismatch maps to
+  `CLAIM_TYPE_MISMATCH`.
+- `pre` is an optional array of canonical Bool `IRExpr` strings (assumptions
+  restricting the domain). `post` is a required non-empty array of canonical
+  Bool `IRExpr` strings (the guarantee). Clause classification order is
+  `UNSUPPORTED_QUANTIFIER` (`forall`/`exists`), `UNSUPPORTED_CLAIM_OPERATOR`
+  (`boUnsupported`, `boShl`, `boShr`, unsupported IR node kinds, same-sort
+  casts), `MALFORMED_CLAIM_IR` (incomplete parse), `NONCANONICAL_CLAIM_IR`
+  (serialization mismatch), `UNSUPPORTED_CLAIM_SORT`,
+  `UNSUPPORTED_CLAIM_FUNCTION`, `CLAIM_TYPE_MISMATCH`, and
+  `CLAIM_NOT_BOOLEAN` (a clause that is not Bool).
+- `fixture` is an optional object mapping a declared free variable name to a
+  concrete JSON integer (`BV64`) or JSON boolean (`BOOL`) literal. An unknown
+  variable name or malformed shape maps to `MALFORMED_CLAIM_IR`; a literal
+  type mismatch maps to `CLAIM_TYPE_MISMATCH`.
+- Unknown JSON keys, duplicate function or parameter names, duplicate targets,
+  non-object/non-string entries, and missing or empty `post` map to
+  `MALFORMED_CLAIM_IR`.
+- Free variables are the `V(name:TYPE)` nodes in `pre`/`post`; they are
+  implicitly universally quantified at the claim level. `fixture` and `pre`
+  restrict the domain. A variable name that collides with a function name or a
+  reserved SMT name maps to `MALFORMED_CLAIM_IR`.
+
+Multi-target and relational claims are expressed by naming several opaque
+targets, defining non-recursive functions over their inputs/outputs, and
+relating the free input variables in `pre`/`post` clauses. Dataflow or
+field-binding assumptions are `pre` clauses over the named inputs, and integer
+widths, truncation, and modular arithmetic are explicit BV64 terms (for
+example a truncating mask with `boAnd`, offset arithmetic with `boSub`, domain
+bounds in `pre`, and the `BV64`/`BOOL` casts); no implicit width assumption is
+made.
+
+Semantics: the claim is `forall freeVars. (pre /\ fixture) => post`. The
+lowering is a deterministic QF_BV SMT-LIB2 script built from the existing
+`ir_to_smt` emitter (no second truth source): `(set-logic QF_BV)`, the pinned
+deterministic `:rlimit`, one `declare-fun` per free variable, one
+`define-fun` per function in dependency order, one `assert` per `pre` clause
+and per `fixture` literal, `(assert (not <post conjunction>))`, and
+`(check-sat)`. The script is executed only through the single solver adapter
+(`verification/solver_adapter`).
+
+Result mapping through the single claim authority (`deriveClaim`):
+
+- Solver `sat`: a model of `pre /\ fixture /\ not post` exists, so proof
+  signal `psCounterexample` derives `clDisproved` (the claim is disproved).
+- Solver `unsat`: the preconditions/fixture rule the violation out, so proof
+  signal `psUnsat` derives `clProved`.
+- Unknown, timeout, resource limit, parse error, or a missing solver binary:
+  proof signal `psUnknown` derives `clUnknown` with `claimReason` one of
+  `CLAIM_SOLVER_UNKNOWN`, `CLAIM_SOLVER_TIMEOUT`,
+  `CLAIM_SOLVER_RESOURCE_LIMIT`, `CLAIM_SOLVER_PARSE_ERROR`, or
+  `CLAIM_SOLVER_UNAVAILABLE` (a missing solver is fail-closed, never a pass).
+  Unsupported constructs never derive a claim; they stay per-proposition
+  `INCAPABLE` seeds with the specific reason codes above.
+
+Supported logic classes: BV64 modular arithmetic (`boAdd`, `boSub`, `boMul`,
+`boDiv`, `boRem`, `boRemU`), signed comparisons (`boLt`, `boLe`, `boGt`,
+`boGe`), unsigned comparison (`boLtU`), boolean operators (`boAnd`, `boOr`,
+`uoNot`), equality (`boEq`), bitwise unary operators (`uoBvNot`, `uoBvNeg`),
+conditional `IF`, Bool-to-BV64 and BV64-to-Bool `CAST`, builtins `min`, `max`,
+`and`, `or`, `opCastToBool`, `opCastToBv64`, non-recursive `define-fun`
+functions, free `BV64`/`BOOL` variables, `pre`/`post` clauses, and concrete
+`fixture` literals. Unsupported classes and their machine-readable codes are
+the closed set listed above (`UNSUPPORTED_QUANTIFIER`,
+`UNSUPPORTED_CLAIM_OPERATOR`, `UNSUPPORTED_CLAIM_FUNCTION`,
+`UNSUPPORTED_CLAIM_SORT`, `MALFORMED_CLAIM_IR`, `UNSUPPORTED_CLAIM_VERSION`,
+`UNSUPPORTED_TARGET_MISMATCH`, `NONCANONICAL_CLAIM_IR`, `CLAIM_NOT_BOOLEAN`,
+`CLAIM_TYPE_MISMATCH`).
+
+Claim output (`claim-output-v1`) is persisted at the state/report document root
+under `claimOutputs` as one deterministic record per admitted v2 claim. The
+record retains `claimId`, `specDigest` (the `SpecificationArtifact` identity of
+the canonical pre/post/function/fixture clauses, with role-aware claim digest,
+origin `soCanonicalDerived`, ruleId `axiom-claim-ir-v2`, ruleVersion `v2`),
+`subjectCommit`, `subjectRepository`, and explicit `adoptionProvenance`
+(`kind = "claim-form-agent-proposition"`, `adopted = false`, plus `agentId`,
+`agentVersion`, `propositionId`, `sourceFile`, `sourceLine`): claim-form is
+never a proposition adoption path. It also carries `claimOutcome` (the
+`deriveClaim` outcome spelling), `solverStatus`, `claimReason`,
+`modelComplete`, the sorted `model` bindings (`name`, `sort`, `value`), the
+deterministic `smtScript` with its digest, and `claimCertificate` (the
+`VerifiedClaim` v2 projection plus `claimId`). No timing or path field enters
+the record, so clean reruns are byte-identical.
+
+Display projection: a schema-valid v2 claim is `CAPABLE` with
+`attempted=true`; its rollup `verdict` is `DISPROVED` only when `claimOutcome`
+is `clDisproved` and `modelComplete` is true, and every other state (including
+`clProved` and solver failures) stays fail-closed `UNKNOWN` in the closed
+three-value proposition verdict set. Existing lane-form behavior and the
+`axiom-ir-v1` / `axiom-claim-ir-v1` classification are unchanged.

@@ -53,7 +53,15 @@ import core/trusted/specification_artifact
 import core/trusted/verification_result_types as vrt
 import verification/batch_uap/ir_pipeline_runner
 import verification/obligation/kernel_acceptance_authority
+import verification/solver_adapter
+import core/logic/smt_logic
+import core/proof/proof_budget
 import core/trusted/axiom_ir
+import core/trusted/claim_projection
+import core/trusted/dependency_snapshot
+import core/trusted/evidence_calculus
+import core/trusted/ir_to_smt
+import core/types/obligation_evidence
 
 const supportedPropositionsSchemaVersion* = 2
   ## The only propositions schema_version this engine version validates.
@@ -102,6 +110,9 @@ type
     pcrUnsupportedClaimVersion = "UNSUPPORTED_CLAIM_VERSION"
     pcrUnsupportedMultiTarget = "UNSUPPORTED_MULTI_TARGET"
     pcrUnsupportedTargetMismatch = "UNSUPPORTED_TARGET_MISMATCH"
+    pcrUnsupportedClaimSort = "UNSUPPORTED_CLAIM_SORT"
+    pcrUnsupportedClaimFunction = "UNSUPPORTED_CLAIM_FUNCTION"
+    pcrClaimTypeMismatch = "CLAIM_TYPE_MISMATCH"
 
   PropositionInput* = object
     id*: string
@@ -134,6 +145,10 @@ type
       ## an unresolvable specId; claim-form uses a specific syntax/theory or
       ## dispatch reason). LANE_NOT_EQUIPPED is decided at display-build time
       ## (dispatch-winner absence) and never appears here.
+    claimOutputs*: seq[JsonNode]
+      ## Structured claim IR v2 outputs (docs/spec/byo_agent_proposition_contract.md
+      ## section 14.2), one deterministic JSON record per admitted claim-form
+      ## proposition evaluated at intake. Empty when no v2 claim was submitted.
 
 func isFortyHexClaim(s: string): bool {.raises: [].} =
   s.len == 40 and s.allCharsInSet({'0'..'9', 'a'..'f', 'A'..'F'})
@@ -407,6 +422,759 @@ proc structuredClaimIrReason(p: PropositionInput): PropositionCapabilityReason {
     return pcrMalformedClaimIr
   pcrClaimLaneNotEquipped
 
+# ---------------------------------------------------------------------------
+# Structured claim IR v2 (`axiom-claim-ir-v2`) - relational / cross-function
+# claims (#1172). Contract: docs/spec/byo_agent_proposition_contract.md section 14.2;
+# design: docs/adr/0118-claim-ir-v2-relational-lowering.md.
+#
+# Closed expression schema: {version: 2, targets, functions?, pre?, post,
+# fixture?}. Free variables are universally quantified at the claim level;
+# pre clauses restrict the domain (assumptions); post clauses state the
+# guarantee. A claim is DISPROVED iff the solver finds a model of
+# (pre /\ fixture /\ not post). Non-recursive functions lower to SMT-LIB2
+# define-fun macros; every other IR construct maps to the existing ir_to_smt
+# emitter (no second truth source). Unsupported constructs fail closed with a
+# specific reason code; a solver failure/timeout is UNKNOWN, never a pass.
+# ---------------------------------------------------------------------------
+
+const
+  structuredClaimLogicV2* = "axiom-claim-ir-v2"
+    ## Claim-form logic name for the structured relational claim IR v2.
+  claimOutputSchemaVersion* = "claim-output-v1"
+  claimV2RuleId = "axiom-claim-ir-v2"
+  claimV2RuleVersion = "v2"
+  claimV2SemanticProfileId = "claim-ir-v2-qfbv-z3"
+  claimV2PolicyId = "apV1"
+
+type
+  ClaimV2Sort = enum
+    csBitVec64
+    csBool
+
+  ClaimV2Param = object
+    name: string
+    sort: ClaimV2Sort
+
+  ClaimV2Function = object
+    name: string
+    params: seq[ClaimV2Param]
+    retSort: ClaimV2Sort
+    bodyText: string
+    body: IRExpr
+    deps: seq[string]
+
+  ClaimV2Var = tuple[name: string, sort: ClaimV2Sort]
+
+  ClaimV2Fixture = tuple[name: string, smtLiteral: string]
+
+  ClaimV2Draft = object
+    targets: seq[string]
+    functions: seq[ClaimV2Function]
+    preTexts: seq[string]
+    postTexts: seq[string]
+    pre: seq[IRExpr]
+    post: seq[IRExpr]
+    freeVars: seq[ClaimV2Var]
+    fixture: seq[ClaimV2Fixture]
+    script: string
+
+func claimV2IsIdentStart(c: char): bool =
+  result = c in {'a'..'z', 'A'..'Z'}
+
+func claimV2IsIdentChar(c: char): bool =
+  result = c in {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+
+func claimV2IsIdentifier(s: string): bool =
+  result = false
+  if s.len == 0 or not claimV2IsIdentStart(s[0]):
+    return
+  var ok = true
+  for i in 1 ..< s.len:
+    if not claimV2IsIdentChar(s[i]):
+      ok = false
+      break
+  result = ok
+
+func claimV2IsReservedName(s: string): bool =
+  result = isIrBuiltin(s) or s in [
+    "true", "false", "let", "and", "or", "not", "ite", "assert",
+    "check-sat", "define-fun", "declare-fun", "set-logic", "set-option"]
+
+func claimV2SortFromName(name: string): Option[ClaimV2Sort] =
+  if name == "BV64":
+    result = some(csBitVec64)
+  elif name == "BOOL":
+    result = some(csBool)
+  else:
+    result = none(ClaimV2Sort)
+
+func claimV2SortFromIrType(t: IRType): Option[ClaimV2Sort] =
+  if t != nil and t.kind == irtBitVec64:
+    result = some(csBitVec64)
+  elif t != nil and t.kind == irtBool:
+    result = some(csBool)
+  else:
+    result = none(ClaimV2Sort)
+
+func claimV2SortName(s: ClaimV2Sort): string =
+  result = if s == csBool: "BOOL" else: "BV64"
+
+func claimV2SortIrType(s: ClaimV2Sort): IRType =
+  result = if s == csBool: irTypeBool() else: irTypeBitVec64()
+
+func claimV2RecordVar(vars: var seq[ClaimV2Var]; name: string;
+    sort: ClaimV2Sort): Option[PropositionCapabilityReason] =
+  for v in vars:
+    if v.name == name:
+      if v.sort != sort:
+        return some(pcrClaimTypeMismatch)
+      return none(PropositionCapabilityReason)
+  vars.add((name: name, sort: sort))
+  none(PropositionCapabilityReason)
+
+func claimV2FindFunction(funcs: seq[ClaimV2Function]; name: string): int =
+  result = -1
+  for i in 0 ..< funcs.len:
+    if funcs[i].name == name:
+      return i
+
+func claimV2BinOpSort(op: BinOpKind; lhs, rhs: ClaimV2Sort):
+    Result[ClaimV2Sort, PropositionCapabilityReason] =
+  if op in {boUnsupported, boShl, boShr}:
+    return err(pcrUnsupportedClaimOperator)
+  if op in {boAdd, boSub, boMul, boDiv, boRem, boRemU}:
+    if lhs != csBitVec64 or rhs != csBitVec64:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBitVec64)
+  if op in {boLt, boLe, boGt, boGe, boLtU}:
+    if lhs != csBitVec64 or rhs != csBitVec64:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBool)
+  if op == boEq:
+    if lhs != rhs:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBool)
+  if op in {boAnd, boOr}:
+    if lhs != rhs:
+      return err(pcrClaimTypeMismatch)
+    return ok(lhs)
+  err(pcrUnsupportedClaimOperator)
+
+func claimV2UnaryOpSort(op: UnaryOpKind; arg: ClaimV2Sort):
+    Result[ClaimV2Sort, PropositionCapabilityReason] =
+  if op == uoNot:
+    if arg != csBool:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBool)
+  if op in {uoBvNot, uoBvNeg}:
+    if arg != csBitVec64:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBitVec64)
+  err(pcrUnsupportedClaimOperator)
+
+func claimV2CallSort(e: IRExpr; funcs: seq[ClaimV2Function];
+    argSorts: seq[ClaimV2Sort]; calls: var seq[string]):
+    Result[ClaimV2Sort, PropositionCapabilityReason] =
+  let name = e.callName
+  if name == "opCastToBool":
+    if argSorts.len != 1 or argSorts[0] != csBitVec64:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBool)
+  if name == "opCastToBv64":
+    if argSorts.len != 1 or argSorts[0] != csBool:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBitVec64)
+  if name in ["min", "max"]:
+    if argSorts.len != 2 or argSorts[0] != csBitVec64 or
+        argSorts[1] != csBitVec64:
+      return err(pcrClaimTypeMismatch)
+    return ok(csBitVec64)
+  if name in ["and", "or"]:
+    if argSorts.len != 2 or argSorts[0] != argSorts[1]:
+      return err(pcrClaimTypeMismatch)
+    return ok(argSorts[0])
+  let idx = claimV2FindFunction(funcs, name)
+  if idx < 0:
+    return err(pcrUnsupportedClaimFunction)
+  let fn = funcs[idx]
+  if argSorts.len != fn.params.len:
+    return err(pcrClaimTypeMismatch)
+  for i in 0 ..< argSorts.len:
+    if argSorts[i] != fn.params[i].sort:
+      return err(pcrClaimTypeMismatch)
+  calls.add(fn.name)
+  ok(fn.retSort)
+
+func validateClaimV2Expr(e: IRExpr; funcs: seq[ClaimV2Function];
+    locals: seq[ClaimV2Var]; isFunctionBody: bool;
+    vars: var seq[ClaimV2Var]; calls: var seq[string]):
+    Result[ClaimV2Sort, PropositionCapabilityReason] =
+  if e == nil:
+    return err(pcrMalformedClaimIr)
+  if e.kind == irLit:
+    e.typ = irTypeBitVec64()
+    return ok(csBitVec64)
+  if e.kind == irVar:
+    if e.varName.len == 0 or not claimV2IsIdentifier(e.varName):
+      return err(pcrMalformedClaimIr)
+    let sortOpt = claimV2SortFromIrType(e.varType)
+    if sortOpt.isNone:
+      return err(pcrUnsupportedClaimSort)
+    let sort = sortOpt.get()
+    e.typ = claimV2SortIrType(sort)
+    var localSort = none(ClaimV2Sort)
+    for l in locals:
+      if l.name == e.varName:
+        localSort = some(l.sort)
+        break
+    if localSort.isSome:
+      if localSort.get() != sort:
+        return err(pcrClaimTypeMismatch)
+      return ok(sort)
+    if isFunctionBody:
+      return err(pcrMalformedClaimIr)
+    if claimV2FindFunction(funcs, e.varName) >= 0 or
+        claimV2IsReservedName(e.varName):
+      return err(pcrMalformedClaimIr)
+    let conflict = claimV2RecordVar(vars, e.varName, sort)
+    if conflict.isSome:
+      return err(conflict.get())
+    return ok(sort)
+  if e.kind == irBinOp:
+    let lhs = validateClaimV2Expr(e.binLhs, funcs, locals, isFunctionBody,
+      vars, calls)
+    if lhs.isErr():
+      return err(lhs.error)
+    let rhs = validateClaimV2Expr(e.binRhs, funcs, locals, isFunctionBody,
+      vars, calls)
+    if rhs.isErr():
+      return err(rhs.error)
+    let res = claimV2BinOpSort(e.binOp, lhs.get(), rhs.get())
+    if res.isErr():
+      return err(res.error)
+    e.typ = claimV2SortIrType(res.get())
+    return ok(res.get())
+  if e.kind == irUnaryOp:
+    let arg = validateClaimV2Expr(e.unaryArg, funcs, locals, isFunctionBody,
+      vars, calls)
+    if arg.isErr():
+      return err(arg.error)
+    let res = claimV2UnaryOpSort(e.unaryOp, arg.get())
+    if res.isErr():
+      return err(res.error)
+    e.typ = claimV2SortIrType(res.get())
+    return ok(res.get())
+  if e.kind == irCall:
+    var argSorts: seq[ClaimV2Sort] = @[]
+    for a in e.callArgs:
+      let aRes = validateClaimV2Expr(a, funcs, locals, isFunctionBody, vars,
+        calls)
+      if aRes.isErr():
+        return err(aRes.error)
+      argSorts.add(aRes.get())
+    let res = claimV2CallSort(e, funcs, argSorts, calls)
+    if res.isErr():
+      return err(res.error)
+    e.typ = claimV2SortIrType(res.get())
+    return ok(res.get())
+  if e.kind == irIf:
+    let cond = validateClaimV2Expr(e.ifCond, funcs, locals, isFunctionBody,
+      vars, calls)
+    if cond.isErr():
+      return err(cond.error)
+    if cond.get() != csBool:
+      return err(pcrClaimTypeMismatch)
+    let thenRes = validateClaimV2Expr(e.ifThen, funcs, locals, isFunctionBody,
+      vars, calls)
+    if thenRes.isErr():
+      return err(thenRes.error)
+    let elseRes = validateClaimV2Expr(e.ifElse, funcs, locals, isFunctionBody,
+      vars, calls)
+    if elseRes.isErr():
+      return err(elseRes.error)
+    if thenRes.get() != elseRes.get():
+      return err(pcrClaimTypeMismatch)
+    e.typ = claimV2SortIrType(thenRes.get())
+    return ok(thenRes.get())
+  if e.kind == irCast:
+    let inner = validateClaimV2Expr(e.castExpr, funcs, locals, isFunctionBody,
+      vars, calls)
+    if inner.isErr():
+      return err(inner.error)
+    let fromSort = claimV2SortFromIrType(e.castFrom)
+    if fromSort.isNone:
+      return err(pcrUnsupportedClaimSort)
+    let toSort = claimV2SortFromIrType(e.castTo)
+    if toSort.isNone:
+      return err(pcrUnsupportedClaimSort)
+    if inner.get() != fromSort.get():
+      return err(pcrClaimTypeMismatch)
+    if fromSort.get() == toSort.get():
+      return err(pcrUnsupportedClaimOperator)
+    e.typ = claimV2SortIrType(toSort.get())
+    return ok(toSort.get())
+  if e.kind in {irLet, irCase, irLoop, irRecCall}:
+    return err(pcrUnsupportedClaimOperator)
+  if e.kind in {irFloatLit, irStringLit}:
+    return err(pcrUnsupportedClaimSort)
+  err(pcrUnsupportedClaimOperator)
+
+func parseClaimV2ExprText(text: string; funcs: seq[ClaimV2Function];
+    locals: seq[ClaimV2Var]; isFunctionBody: bool;
+    vars: var seq[ClaimV2Var]; calls: var seq[string]):
+    Result[tuple[expr: IRExpr; sort: ClaimV2Sort],
+           PropositionCapabilityReason] =
+  if text.len == 0:
+    return err(pcrMalformedClaimIr)
+  if "forall" in text or "exists" in text:
+    return err(pcrUnsupportedQuantifier)
+  if "boUnsupported" in text or "boShl" in text or "boShr" in text:
+    return err(pcrUnsupportedClaimOperator)
+  var pos = 0
+  let expr = parseIRExpr(text, pos)
+  if expr.isNil or pos != text.len:
+    return err(pcrMalformedClaimIr)
+  if serializeIRExpr(expr) != text:
+    return err(pcrNoncanonicalClaimIr)
+  let typed = validateClaimV2Expr(expr, funcs, locals, isFunctionBody, vars,
+    calls)
+  if typed.isErr():
+    return err(typed.error)
+  ok((expr: expr, sort: typed.get()))
+
+func claimV2FunctionShapeOk(node: JsonNode): bool =
+  result = not node.isNil and node.kind == JObject and node.len == 4 and
+    node.hasKey("name") and node.hasKey("params") and
+    node.hasKey("returns") and node.hasKey("body")
+
+func claimV2ParseFunctionJSON(node: JsonNode):
+    Result[ClaimV2Function, PropositionCapabilityReason] =
+  if not claimV2FunctionShapeOk(node):
+    return err(pcrMalformedClaimIr)
+  let nameNode = node.getOrDefault("name")
+  if nameNode.kind != JString:
+    return err(pcrMalformedClaimIr)
+  let name = nameNode.getStr("")
+  if not claimV2IsIdentifier(name) or claimV2IsReservedName(name):
+    return err(pcrMalformedClaimIr)
+  let retNode = node.getOrDefault("returns")
+  if retNode.kind != JString:
+    return err(pcrMalformedClaimIr)
+  let retSort = claimV2SortFromName(retNode.getStr(""))
+  if retSort.isNone:
+    return err(pcrUnsupportedClaimSort)
+  let paramsNode = node.getOrDefault("params")
+  if paramsNode.isNil or paramsNode.kind != JArray:
+    return err(pcrMalformedClaimIr)
+  var params: seq[ClaimV2Param] = @[]
+  var seen: seq[string] = @[]
+  for pn in paramsNode.items:
+    if pn.kind != JObject or pn.len != 2 or not pn.hasKey("name") or
+        not pn.hasKey("type"):
+      return err(pcrMalformedClaimIr)
+    let pNameNode = pn.getOrDefault("name")
+    if pNameNode.kind != JString:
+      return err(pcrMalformedClaimIr)
+    let pName = pNameNode.getStr("")
+    if not claimV2IsIdentifier(pName) or pName in seen:
+      return err(pcrMalformedClaimIr)
+    let pTypeNode = pn.getOrDefault("type")
+    if pTypeNode.kind != JString:
+      return err(pcrMalformedClaimIr)
+    let pSort = claimV2SortFromName(pTypeNode.getStr(""))
+    if pSort.isNone:
+      return err(pcrUnsupportedClaimSort)
+    seen.add(pName)
+    params.add(ClaimV2Param(name: pName, sort: pSort.get()))
+  let bodyNode = node.getOrDefault("body")
+  if bodyNode.kind != JString:
+    return err(pcrMalformedClaimIr)
+  let bodyText = bodyNode.getStr("")
+  if bodyText.len == 0:
+    return err(pcrMalformedClaimIr)
+  ok(ClaimV2Function(name: name, params: params, retSort: retSort.get(),
+    bodyText: bodyText, body: nil, deps: @[]))
+
+func claimV2Visit(idx: int; funcs: seq[ClaimV2Function]; state: var seq[int];
+    order: var seq[int]): bool =
+  if state[idx] == 1:
+    return false
+  if state[idx] == 2:
+    return true
+  state[idx] = 1
+  for dep in funcs[idx].deps:
+    let j = claimV2FindFunction(funcs, dep)
+    if j < 0:
+      return false
+    if not claimV2Visit(j, funcs, state, order):
+      return false
+  state[idx] = 2
+  order.add(idx)
+  true
+
+func claimV2ResolveFunctions(rawFuncs: seq[ClaimV2Function]):
+    Result[seq[ClaimV2Function], PropositionCapabilityReason] =
+  var funcs = rawFuncs
+  for i in 0 ..< funcs.len:
+    let fn = funcs[i]
+    var locals: seq[ClaimV2Var] = @[]
+    for p in fn.params:
+      locals.add((name: p.name, sort: p.sort))
+    var throwaway: seq[ClaimV2Var] = @[]
+    var calls: seq[string] = @[]
+    let parsed = parseClaimV2ExprText(fn.bodyText, funcs, locals, true,
+      throwaway, calls)
+    if parsed.isErr():
+      return err(parsed.error)
+    if parsed.get().sort != fn.retSort:
+      return err(pcrClaimTypeMismatch)
+    funcs[i].body = parsed.get().expr
+    funcs[i].deps = calls
+  var state = newSeq[int](funcs.len)
+  var order: seq[int] = @[]
+  for i in 0 ..< funcs.len:
+    if state[i] == 0:
+      if not claimV2Visit(i, funcs, state, order):
+        return err(pcrUnsupportedClaimFunction)
+  var ordered: seq[ClaimV2Function] = @[]
+  for idx in order:
+    ordered.add(funcs[idx])
+  ok(ordered)
+
+func claimV2FunctionCanonical(fn: ClaimV2Function): string =
+  var paramText = ""
+  for i, p in fn.params:
+    if i > 0:
+      paramText.add(",")
+    paramText.add(p.name & ":" & claimV2SortName(p.sort))
+  result = "DEF(" & fn.name & "([" & paramText & "]):" &
+    claimV2SortName(fn.retSort) & "=" & fn.bodyText & ")"
+
+func buildClaimV2SmtScript(draft: ClaimV2Draft): string =
+  var lines: seq[string] = @[]
+  lines.add("(set-logic " & smtLogicName(slQfBv) & ")")
+  lines.add("(set-option :rlimit " & $z3DeterministicBudget & ")")
+  for v in draft.freeVars:
+    lines.add("(declare-fun " & v.name & " () " &
+      irTypeToSmt(claimV2SortIrType(v.sort)) & ")")
+  for fn in draft.functions:
+    var header = "(define-fun " & fn.name & " ("
+    for i, p in fn.params:
+      if i > 0:
+        header.add(" ")
+      header.add("(" & p.name & " " &
+        irTypeToSmt(claimV2SortIrType(p.sort)) & ")")
+    header.add(") " & irTypeToSmt(claimV2SortIrType(fn.retSort)) & " ")
+    lines.add(header & irExprToSmt(fn.body) & ")")
+  for pre in draft.pre:
+    lines.add("(assert " & irExprToSmt(pre) & ")")
+  for fx in draft.fixture:
+    lines.add("(assert (= " & fx.name & " " & fx.smtLiteral & "))")
+  if draft.post.len == 1:
+    lines.add("(assert (not " & irExprToSmt(draft.post[0]) & "))")
+  else:
+    var conj = "(and"
+    for post in draft.post:
+      conj.add(" " & irExprToSmt(post))
+    conj.add(")")
+    lines.add("(assert (not " & conj & "))")
+  lines.add("(check-sat)")
+  lines.join("\n")
+
+func claimV2Specification(draft: ClaimV2Draft): SpecificationArtifact =
+  var ir: seq[string] = @[]
+  var roleLines: seq[string] = @[]
+  for t in draft.preTexts:
+    ir.add(t)
+    roleLines.add("pre:" & t)
+  for t in draft.postTexts:
+    ir.add(t)
+    roleLines.add("post:" & t)
+  for fn in draft.functions:
+    let defLine = claimV2FunctionCanonical(fn)
+    ir.add(defLine)
+    roleLines.add("fn:" & defLine)
+  for fx in draft.fixture:
+    let fxLine = "FIXTURE(" & fx.name & "=" & fx.smtLiteral & ")"
+    ir.add(fxLine)
+    roleLines.add("fixture:" & fxLine)
+  roleLines.sort()
+  SpecificationArtifact(
+    canonicalSpecIR: ir,
+    rawPreConditions: draft.pre,
+    rawPostConditions: draft.post,
+    typedClaimRoleDigest: sha256Hex(roleLines.join("|")),
+    origin: soCanonicalDerived,
+    ruleId: claimV2RuleId,
+    ruleVersion: claimV2RuleVersion)
+
+proc classifyStructuredClaimV2(p: PropositionInput):
+    Result[ClaimV2Draft, PropositionCapabilityReason] {.raises: [].} =
+  var raw: JsonNode
+  try:
+    raw = parseJson(p.expression)
+  except CatchableError:
+    return err(pcrMalformedClaimIr)
+  if raw.isNil or raw.kind != JObject:
+    return err(pcrMalformedClaimIr)
+  for key, _ in raw.pairs:
+    if key notin ["version", "targets", "functions", "pre", "post", "fixture"]:
+      return err(pcrMalformedClaimIr)
+  let version = raw.getOrDefault("version")
+  if version.isNil or version.kind != JInt:
+    return err(pcrMalformedClaimIr)
+  if version.getInt() != 2:
+    return err(pcrUnsupportedClaimVersion)
+  let targetsNode = raw.getOrDefault("targets")
+  if targetsNode.isNil or targetsNode.kind != JArray or targetsNode.len == 0:
+    return err(pcrMalformedClaimIr)
+  var targets: seq[string] = @[]
+  for t in targetsNode.items:
+    if t.kind != JString or t.getStr("").len == 0:
+      return err(pcrMalformedClaimIr)
+    if t.getStr("") in targets:
+      return err(pcrMalformedClaimIr)
+    targets.add(t.getStr(""))
+  if p.target notin targets:
+    return err(pcrUnsupportedTargetMismatch)
+  var rawFuncs: seq[ClaimV2Function] = @[]
+  let functionsNode = raw.getOrDefault("functions")
+  if not functionsNode.isNil:
+    if functionsNode.kind != JArray:
+      return err(pcrMalformedClaimIr)
+    var seenNames: seq[string] = @[]
+    for fnNode in functionsNode.items:
+      let fnRes = claimV2ParseFunctionJSON(fnNode)
+      if fnRes.isErr():
+        return err(fnRes.error)
+      let fnObj = fnRes.get()
+      if fnObj.name in seenNames:
+        return err(pcrMalformedClaimIr)
+      seenNames.add(fnObj.name)
+      rawFuncs.add(fnObj)
+  let funcsRes = claimV2ResolveFunctions(rawFuncs)
+  if funcsRes.isErr():
+    return err(funcsRes.error)
+  let funcs = funcsRes.get()
+  var vars: seq[ClaimV2Var] = @[]
+  var preTexts: seq[string] = @[]
+  var postTexts: seq[string] = @[]
+  var preExprs: seq[IRExpr] = @[]
+  var postExprs: seq[IRExpr] = @[]
+  let preNode = raw.getOrDefault("pre")
+  if not preNode.isNil:
+    if preNode.kind != JArray:
+      return err(pcrMalformedClaimIr)
+    for c in preNode.items:
+      if c.kind != JString or c.getStr("").len == 0:
+        return err(pcrMalformedClaimIr)
+      let text = c.getStr("")
+      var calls: seq[string] = @[]
+      let parsed = parseClaimV2ExprText(text, funcs, @[], false, vars, calls)
+      if parsed.isErr():
+        return err(parsed.error)
+      if parsed.get().sort != csBool:
+        return err(pcrClaimNotBoolean)
+      preTexts.add(text)
+      preExprs.add(parsed.get().expr)
+  let postNode = raw.getOrDefault("post")
+  if postNode.isNil or postNode.kind != JArray or postNode.len == 0:
+    return err(pcrMalformedClaimIr)
+  for c in postNode.items:
+    if c.kind != JString or c.getStr("").len == 0:
+      return err(pcrMalformedClaimIr)
+    let text = c.getStr("")
+    var calls: seq[string] = @[]
+    let parsed = parseClaimV2ExprText(text, funcs, @[], false, vars, calls)
+    if parsed.isErr():
+      return err(parsed.error)
+    if parsed.get().sort != csBool:
+      return err(pcrClaimNotBoolean)
+    postTexts.add(text)
+    postExprs.add(parsed.get().expr)
+  vars.sort(proc (a, b: ClaimV2Var): int = cmp(a.name, b.name))
+  var fixture: seq[ClaimV2Fixture] = @[]
+  let fixtureNode = raw.getOrDefault("fixture")
+  if not fixtureNode.isNil:
+    if fixtureNode.kind != JObject:
+      return err(pcrMalformedClaimIr)
+    for key, val in fixtureNode.pairs:
+      var found = none(ClaimV2Var)
+      for v in vars:
+        if v.name == key:
+          found = some(v)
+          break
+      if found.isNone:
+        return err(pcrMalformedClaimIr)
+      if found.get().sort == csBitVec64:
+        if val.kind != JInt:
+          return err(pcrClaimTypeMismatch)
+        fixture.add((name: key, smtLiteral: bvLiteral(int64(val.getInt()))))
+      else:
+        if val.kind != JBool:
+          return err(pcrClaimTypeMismatch)
+        fixture.add((name: key,
+          smtLiteral: (if val.getBool(): "true" else: "false")))
+    fixture.sort(proc (a, b: ClaimV2Fixture): int = cmp(a.name, b.name))
+  var draft = ClaimV2Draft(targets: targets, functions: funcs,
+    preTexts: preTexts, postTexts: postTexts, pre: preExprs, post: postExprs,
+    freeVars: vars, fixture: fixture)
+  draft.script = buildClaimV2SmtScript(draft)
+  ok(draft)
+
+func claimV2EvidenceBundle(spec: SpecificationArtifact; draft: ClaimV2Draft;
+    status: SolverStatus): EvidenceBundle =
+  var bundle = EvidenceBundle()
+  bundle.specificationArtifact = spec
+  bundle.facts.specOrigin = $soCanonicalDerived
+  bundle.dependencySnapshot = captureDependencySnapshot(draft.targets, claimV2RuleId)
+  bundle.facts.solver.smtHash = sha256Hex(draft.script)
+  if status != sosProcessError:
+    bundle.facts.solver.solverIdentity = "z3"
+  bundle
+
+func claimV2Signal(status: SolverStatus): ClaimSignal =
+  result = psUnknown
+  if status == sosSat:
+    result = psCounterexample
+  elif status == sosUnsat:
+    result = psUnsat
+
+func claimV2SolverStatusName(status: SolverStatus): string =
+  result = "unknown"
+  if status == sosSat:
+    result = "sat"
+  elif status == sosUnsat:
+    result = "unsat"
+  elif status == sosTimeout:
+    result = "timeout"
+  elif status == sosResourceLimit:
+    result = "resourceLimit"
+  elif status == sosProcessError:
+    result = "processError"
+  elif status == sosParseError:
+    result = "parseError"
+
+func claimV2UnknownReason(status: SolverStatus): string =
+  result = ""
+  if status == sosSat or status == sosUnsat:
+    return
+  if status == sosTimeout:
+    result = "CLAIM_SOLVER_TIMEOUT"
+  elif status == sosResourceLimit:
+    result = "CLAIM_SOLVER_RESOURCE_LIMIT"
+  elif status == sosProcessError:
+    result = "CLAIM_SOLVER_UNAVAILABLE"
+  elif status == sosParseError:
+    result = "CLAIM_SOLVER_PARSE_ERROR"
+  else:
+    result = "CLAIM_SOLVER_UNKNOWN"
+
+func claimV2ModelBindings(draft: ClaimV2Draft;
+    rawBindings: seq[ModelBinding]): seq[ModelBinding] =
+  var picked: seq[ModelBinding] = @[]
+  for b in rawBindings:
+    for v in draft.freeVars:
+      if v.name == b.name:
+        picked.add(b)
+        break
+  picked.sort(proc (a, b: ModelBinding): int =
+    result = cmp(a.name, b.name)
+    if result == 0:
+      result = cmp(a.sort, b.sort)
+    if result == 0:
+      result = cmp(a.value, b.value))
+  picked
+
+func claimV2ModelComplete(draft: ClaimV2Draft;
+    rawBindings: seq[ModelBinding]; status: SolverStatus): bool =
+  if status != sosSat:
+    return false
+  for v in draft.freeVars:
+    var found = false
+    let wantedSort = irTypeToSmt(claimV2SortIrType(v.sort))
+    for b in rawBindings:
+      if b.name == v.name and b.sort == wantedSort:
+        found = true
+        break
+    if not found:
+      return false
+  true
+
+func claimV2ModelJson(bindings: seq[ModelBinding]): JsonNode =
+  result = newJArray()
+  for b in bindings:
+    result.add(%*{"name": b.name, "sort": b.sort, "value": b.value})
+
+func claimV2FreeVarsJson(draft: ClaimV2Draft): JsonNode =
+  result = newJArray()
+  for v in draft.freeVars:
+    result.add(%*{"name": v.name, "sort": claimV2SortName(v.sort)})
+
+proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
+    doc: PropositionsDocument): JsonNode {.raises: [].} =
+  ## Evaluate one admitted claim v2 through the single solver adapter and the
+  ## single claim authority. SAT (a model of pre /\ not post) derives the
+  ## clDisproved claim; UNSAT derives the solver-proved claim (the preconditions
+  ## rule the violation out); every other solver state derives clUnknown and
+  ## carries a specific machine-readable reason. The claim output is
+  ## deterministic (no timings, no paths) and retains claim id, spec digest,
+  ## subject commit and explicit adoption provenance.
+  let spec = claimV2Specification(draft)
+  let adapter = newSolverAdapter()
+  let outcome = adapter.solve(draft.script)
+  let status = outcome.status
+  let bundle = claimV2EvidenceBundle(spec, draft, status)
+  let ctx = ClaimContext(
+    subjectId: doc.subjectRepository & "@" & doc.subjectCommit & "#" & p.id,
+    sourceIdentity: "",
+    specification: spec,
+    semanticProfileId: claimV2SemanticProfileId,
+    obligationGenerated: true,
+    supported: true,
+    dependenciesSatisfied: true,
+    proofSignal: claimV2Signal(status),
+    evidenceBundle: bundle,
+    policyId: claimV2PolicyId)
+  let claim = deriveClaim(ctx, apV1)
+  let bindings = claimV2ModelBindings(draft, outcome.modelBindings)
+  let modelComplete = claimV2ModelComplete(draft, outcome.modelBindings, status)
+  var certNode = v2Projection(claim, claimV2SemanticProfileId)
+  certNode["claimId"] = %claim.claimId
+  certNode["legacyStatus"] = legacyProjection(claim).getOrDefault("status")
+  result = %*{
+    "schemaVersion": claimOutputSchemaVersion,
+    "id": p.id,
+    "logic": p.logic,
+    "targets": draft.targets,
+    "freeVariables": claimV2FreeVarsJson(draft),
+    "claimId": claim.claimId,
+    "specDigest": spec.specIdentity,
+    "specificationId": claim.specificationId,
+    "semanticProfileId": claimV2SemanticProfileId,
+    "policyId": claim.policyId,
+    "obligationId": claim.obligationId,
+    "evidenceId": claim.evidenceId,
+    "dependencySnapshotId": claim.dependencySnapshotId,
+    "subjectRepository": doc.subjectRepository,
+    "subjectCommit": doc.subjectCommit,
+    "adoptionProvenance": {
+      "kind": "claim-form-agent-proposition",
+      "adopted": false,
+      "agentId": doc.agentId,
+      "agentVersion": doc.agentVersion,
+      "propositionId": p.id,
+      "sourceFile": p.sourceFile,
+      "sourceLine": p.sourceLine},
+    "claimOutcome": $claim.outcome,
+    "solverStatus": claimV2SolverStatusName(status),
+    "claimReason": claimV2UnknownReason(status),
+    "modelComplete": modelComplete,
+    "model": claimV2ModelJson(bindings),
+    "smtScript": draft.script,
+    "smtScriptDigest": sha256Hex(draft.script),
+    "claimCertificate": certNode}
+
 proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
   ## Claim-form intake remains INCAPABLE (never an adopted specification).
   ## Recognized logic names classify the exact unsupported boundary instead of
@@ -415,12 +1183,18 @@ proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason
     return classifyTypedIrExpr(p.expression)
   if p.logic == structuredClaimLogic:
     return structuredClaimIrReason(p)
+  if p.logic == structuredClaimLogicV2:
+    let draftRes = classifyStructuredClaimV2(p)
+    if draftRes.isErr():
+      return draftRes.error
+    return pcrClaimLaneNotEquipped
   pcrUnsupportedLogic
 
 proc resolvePropositionOverlays(doc: PropositionsDocument;
     catalog: ExternalSubjectRegistry; authoritativeSlug: string):
     tuple[overlays: seq[tuple[specRelPath: string, doc: JsonNode]],
-          incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]]] {.
+          incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]],
+          claimDrafts: seq[tuple[id: string, draft: ClaimV2Draft]]] {.
     raises: [].} =
   ## Per-proposition resolution against the committed catalog: claim-form
   ## seeds a specific incapable reason (no claim-form verification lane), an
@@ -432,14 +1206,22 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
   ## comparison; intake never rewrites a pin).
   var overlays: seq[tuple[specRelPath: string, doc: JsonNode]] = @[]
   var incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]] = @[]
+  var claimDrafts: seq[tuple[id: string, draft: ClaimV2Draft]] = @[]
   var seenRelPaths: seq[string] = @[]
   for p in doc.propositions:
     case p.form
     of pfClaim:
-      # Claim-form is always an intake-decided INCAPABLE fact, never a
-      # document rejection or an implicit soExplicit adoption. The classifier
-      # distinguishes supported typed syntax from unsupported syntax/theory.
-      incapableSeeds.add((p.id, claimFormCapabilityReason(p)))
+      # Claim-form is never a document rejection or an implicit soExplicit
+      # adoption. v1 logics stay intake-decided INCAPABLE facts; a schema-valid
+      # v2 claim is a capable claim-lane draft evaluated by the I/O intake.
+      if p.logic == structuredClaimLogicV2:
+        let draftRes = classifyStructuredClaimV2(p)
+        if draftRes.isErr():
+          incapableSeeds.add((p.id, draftRes.error))
+        else:
+          claimDrafts.add((p.id, draftRes.get()))
+      else:
+        incapableSeeds.add((p.id, claimFormCapabilityReason(p)))
     of pfLane:
       var entryOpt = none(RegistryEntry)
       for entry in catalog.entries:
@@ -461,7 +1243,8 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
       if not subjectNode.isNil and subjectNode.kind == JObject:
         subjectNode["repository"] = %authoritativeSlug
       overlays.add((entry.specRelPath, overlayDoc))
-  (overlays: overlays, incapableSeeds: incapableSeeds)
+  (overlays: overlays, incapableSeeds: incapableSeeds,
+    claimDrafts: claimDrafts)
 
 proc installRuntimeOverlays(
     overlays: seq[tuple[specRelPath: string, doc: JsonNode]];
@@ -546,11 +1329,23 @@ proc ingestPropositionsFile*(path: string;
   let installedRes = installRuntimeOverlays(resolution.overlays, stateRoot)
   if installedRes.isErr():
     return err(installedRes.error)
+  var claimOutputs: seq[JsonNode] = @[]
+  for entry in resolution.claimDrafts:
+    var matched = false
+    var proposition = PropositionInput()
+    for p in doc.propositions:
+      if p.id == entry.id:
+        proposition = p
+        matched = true
+        break
+    if matched:
+      claimOutputs.add(evaluateClaimV2(proposition, entry.draft, doc))
   ok(PropositionIntake(
     subjectRepository: doc.subjectRepository, subjectCommit: doc.subjectCommit,
     agentId: doc.agentId, agentVersion: doc.agentVersion,
     target: distinctTargets[0], overlaySpecRelPaths: installedRes.get,
-    propositions: doc.propositions, incapableSeeds: resolution.incapableSeeds))
+    propositions: doc.propositions, incapableSeeds: resolution.incapableSeeds,
+    claimOutputs: claimOutputs))
 
 # ---------------------------------------------------------------------------
 # jrpc-errclass lane moved from axiom_engine (rotation batch24)

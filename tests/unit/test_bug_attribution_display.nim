@@ -1256,7 +1256,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, crr,
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, findingEvidence)
@@ -1293,7 +1293,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, crr,
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil)
@@ -1343,7 +1343,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, unitEvidenceRefs)
@@ -1365,7 +1365,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil)
@@ -1387,7 +1387,7 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil, runSubject)
@@ -1404,13 +1404,49 @@ suite "golden — SPEC-LIBP2P-BV-SLICE live display projection":
         try:
           removeFile(statePath)
         except CatchableError:
-          discard  # axiom:best-effort(tempfile cleanup — assertions already ran)
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
       let persisted = renderPersist(statePath, stateRunResult(unitKey),
         %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
         nil, nil, nil, nil)
       check persisted.isOk()
       let stateDoc = parseJson(readFile(statePath))
       check not stateDoc.hasKey("runSubject")
+
+    test "renderPersist writes the provided claimOutputs at the state ROOT and omits it when absent":
+      let fixture = scopeFixture()
+      let unitKey = fixture{"candidateB"}{"unit"}.getStr()
+      let claimOutputs = %*[{
+        "schemaVersion": "claim-output-v1",
+        "id": "prop-1",
+        "claimOutcome": "clDisproved",
+        "modelComplete": true}]
+      let statePath = getTempDir() / ("ax_claim_outputs_" &
+        $getCurrentProcessId() & ".json")
+      defer:
+        try:
+          removeFile(statePath)
+        except CatchableError:
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
+      let persisted = renderPersist(statePath, stateRunResult(unitKey),
+        %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
+        nil, nil, nil, nil, nil, claimOutputs)
+      check persisted.isOk()
+      let stateDoc = parseJson(readFile(statePath))
+      check stateDoc.hasKey("claimOutputs")
+      check stateDoc{"claimOutputs"} == claimOutputs
+      let statePath2 = getTempDir() / ("ax_claim_outputs_absent_" &
+        $getCurrentProcessId() & ".json")
+      defer:
+        try:
+          removeFile(statePath2)
+        except CatchableError:
+          discard  # axiom:best-effort(tempfile cleanup - assertions already ran)
+      let persisted2 = renderPersist(statePath2, stateRunResult(unitKey),
+        %*{"summary": {"totalNodes": 1}}, %*{"scopeObservability": {}},
+        nil, nil, nil, nil)
+      check persisted2.isOk()
+      let stateDoc2 = parseJson(readFile(statePath2))
+      check not stateDoc2.hasKey("claimOutputs")
 
 # ---------------------------------------------------------------------------
 # §3 two-axis state model — display.propositions[] capability rollup
@@ -1499,3 +1535,30 @@ suite "proposition capability rollup — two-axis display projection":
       check entry{"verification"}{"verdict"}.getStr("") in [
         propositionDisprovedSpelling, propositionNotDisprovedSpelling,
         propositionUnknownSpelling]
+
+# ---------------------------------------------------------------------------
+# section 14.2 claim-form (axiom-claim-ir-v2) proposition verdict projection
+# ---------------------------------------------------------------------------
+
+suite "claim-form proposition verdict projection (claimPropositionVerdictOf)":
+  test "DISPROVED requires the clDisproved claim outcome AND a complete model":
+    check claimPropositionVerdictOf("clDisproved", true) ==
+      propositionDisprovedSpelling
+    check claimPropositionVerdictOf("clDisproved", false) ==
+      propositionUnknownSpelling
+  test "proved, unknown, and absent claim outcomes stay fail-closed UNKNOWN":
+    check claimPropositionVerdictOf("clProved", true) ==
+      propositionUnknownSpelling
+    check claimPropositionVerdictOf("clProved", false) ==
+      propositionUnknownSpelling
+    check claimPropositionVerdictOf("clUnknown", true) ==
+      propositionUnknownSpelling
+    check claimPropositionVerdictOf("", true) == propositionUnknownSpelling
+    check claimPropositionVerdictOf("clInvalidEvidence", true) ==
+      propositionUnknownSpelling
+  test "claim verdict values stay inside the closed proposition verdict set":
+    for claimOutcome in ["clProved", "clDisproved", "clUnknown", ""]:
+      for modelComplete in [true, false]:
+        check claimPropositionVerdictOf(claimOutcome, modelComplete) in [
+          propositionDisprovedSpelling, propositionNotDisprovedSpelling,
+          propositionUnknownSpelling]
