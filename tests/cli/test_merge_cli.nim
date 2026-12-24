@@ -4832,3 +4832,76 @@ suite "adjudicateRotation -- Amendment A39 rotation companions (ticket-wait carr
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A40 rotation companions (Lean proof-hash skip removal)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/lean_build_sandbox.nim",
+    "100644 blob b02\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/lean_build_sandbox.nim",
+    "100644 blob a02\tsrc/cli/merge_cli.nim")
+  let a40Companions = @[
+    "docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md",
+    "docs/evidence/s2_protocol.md",
+    "tests/ci/test_lean_verify_no_hash_skip.nim",
+    "tests/verification/test_lean_sandbox.nim"]
+  let a40Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md",
+    "docs/evidence/s2_protocol.md",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/lean_build_sandbox.nim",
+    "tests/ci/test_lean_verify_no_hash_skip.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/verification/test_lean_sandbox.nim"]
+
+  test "the measured A40 Lean hash-skip removal delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a40Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A40 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/evidence/lean_verify_hash_skip_removal_2026-12-25_v2.md",
+      "docs/evidence/s2_protocol_extra.md",
+      "tests/ci/test_lean_verify_no_hash_skip_v2.nim",
+      "tests/verification/test_lean_sandbox_v2.nim",
+      "tests/verification/test_lean_sandbox.nim.bak"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a40Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A40 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a40Companions & @["tests/verification/test_lean_sandbox_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A40 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a40Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

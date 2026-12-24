@@ -1148,7 +1148,24 @@ const
     # guide updated to record the carrier target as a valid target below.
     # Enumeration only -- no globs (A4 rule); non-member production src/ stays
     # outside (A2 (i)). Authority: ADR-0025 Amendment A39.
-    "docs/guides/vs1_operator_command_sequence.md"]
+    "docs/guides/vs1_operator_command_sequence.md",
+    # Amendment A40 (2026-12-25, Lean proof-hash skip removal):
+    # the rotation subject edits the trusted-closure member
+    # src/verification/lean_build_sandbox.nim (verifyWithSandbox no longer
+    # consults the partial proofs hash; every call runs a fresh sandboxed lake
+    # build). Already admitted: that closure member, the closure pin and this
+    # closure document, docs/adr/** (RotationAdrGlob), the A6 generated type
+    # registry, Makefile (A5) and tests/cli/test_merge_cli.nim (A2 companion).
+    # The four paths below are the exact remaining companions measured by the
+    # merge_group ROT_ALLOWLIST verdict (run 51625980589): the evidence record
+    # and superseded erratum, the new regression contract test, and the
+    # sandbox contract test fixed to call createSandboxWithUuid.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A40.
+    "docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md",
+    "docs/evidence/s2_protocol.md",
+    "tests/ci/test_lean_verify_no_hash_skip.nim",
+    "tests/verification/test_lean_sandbox.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
