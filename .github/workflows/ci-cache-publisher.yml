@@ -455,7 +455,7 @@ jobs:
         # This step writes only $GITHUB_OUTPUT, so no payload can be poisoned by
         # body/key divergence.
         # Maintenance: a PR that edits action.yml bumps this pin in the same PR.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@22ef4398b833e45862366ffa489d55b67e030ed6
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@ecb61c39ea58ddcd6e76579cc2e59e608568c140
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify.outputs.build_sha }}
@@ -667,7 +667,7 @@ jobs:
         # Pinned-revision body (same rationale as the lane keygen above). The key
         # derives from the base tree's workspace hashes, so it stays
         # byte-identical to what base consumers request.
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@22ef4398b833e45862366ffa489d55b67e030ed6
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@ecb61c39ea58ddcd6e76579cc2e59e608568c140
         with:
           keygen-only: 'true'
           cache-build-source: ${{ steps.verify-base.outputs.base_sha }}
