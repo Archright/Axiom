@@ -1047,14 +1047,15 @@ jobs:
           clean: false
 
       # Restore-only cache reader — same A/B key formula as shard (cache key semantics unchanged).
-      # Full scope (default) is required here: provision-scope 'nim' is
-      # incompatible with skip-nimble-install 'true' on a cold A-layer restore,
-      # where the action's nim-stamp fails closed because ~/.nimble/pkgs2 has
-      # no checksums-* yet and the caller's own Project deps step (nimble
-      # install -y --depsOnly) runs only after setup. Arm64 axiom-a-nim-* is
-      # never saved, so that combination is a deterministic merge_group failure.
+      # provision-scope 'nim': this arm lane compiles only (never runs lean), so
+      # the ~/.elan payload (~1.16GB) is dropped. With skip-nimble-install
+      # 'true' the action materializes the locked Nimble closure itself
+      # (nimble install -y --depsOnly) before the nim verification stamp, so a
+      # cold A-layer restore saves a complete nim payload (arm axiom-a-nim-*)
+      # instead of failing the stamp before the caller's Project deps step.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
+          provision-scope: 'nim'
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
@@ -1350,12 +1351,13 @@ jobs:
       # ci/checker.mk resolves the DEBT#509 Nimble package paths at parse time
       # for EVERY target — including this pure-shell one (the recipe compiles
       # nothing). The job therefore needs the package closure even though it
-      # never invokes Nim; timeouts cover a cold A-layer install. Full scope
-      # (default) is required: provision-scope 'nim' + skip-nimble-install
-      # 'true' fails the action's nim-stamp on any cold A-layer nim restore
-      # before this job's Project deps step can materialize pkgs2/checksums-*.
+      # never invokes Nim; timeouts cover a cold A-layer install. provision-scope
+      # 'nim' drops ~/.elan (no lean use here); the action materializes the
+      # locked Nimble closure (--depsOnly) before the nim stamp even with
+      # skip-nimble-install 'true'.
       - uses: ./.github/actions/setup-axiom-toolchain
         with:
+          provision-scope: 'nim'
           cache-save-enabled: 'false'
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'

@@ -262,3 +262,77 @@ suite "A-layer Nimble lock closure: behavior":
     check r.code == 0
     check ghOutputValue(r.ghOut, "lock-complete") == "true"
     check "lock-complete" in r.outp
+
+proc callerSetupScope(job: string): string =
+  ## Read the setup-axiom-toolchain `with:` scope inputs for one job in
+  ## runner-pool-acceptance.yml (parsed YAML, no brittle line matching).
+  let py = getTempDir() / "probe_setup_caller_scope.py"
+  writeFile(py, "import sys, yaml\n" &
+    "d = yaml.safe_load(open(sys.argv[1], encoding='utf-8'))\n" &
+    "for s in d['jobs'][sys.argv[2]].get('steps', []):\n" &
+    "    if '.github/actions/setup-axiom-toolchain' in str(s.get('uses', '')):\n" &
+    "        w = s.get('with', {}) or {}\n" &
+    "        print(str(w.get('provision-scope', '<default>')), str(w.get('skip-nimble-install', '<default>')))\n" &
+    "        break\n")
+  let (outp, code) = execCmdEx("python3 " & quoteShell(py) & " " &
+    quoteShell(repoRoot() / ".github/workflows/runner-pool-acceptance.yml") & " " &
+    quoteShell(job))
+  removeFile(py)
+  doAssert code == 0, "caller scope probe failed (" & job & "): " & outp
+  outp.strip()
+
+proc installStepBody(skipValue: string): string =
+  stepBody(repoRoot() / ActionYml, "Install project Nim dependencies", "install")
+    .replace("${{ inputs.skip-nimble-install }}", skipValue)
+
+proc writeFakeNimble(f: Fixture): tuple[binDir, logPath: string] =
+  let binDir = f.root / "fakebin"
+  createDir(binDir)
+  let logPath = f.root / "nimble.log"
+  writeFile(logPath, "")
+  let p = binDir / "nimble"
+  writeFile(p, "#!/usr/bin/env bash\n" &
+    "set -euo pipefail\n" &
+    "printf '%s\\n' \"$*\" >> " & quoteShell(shellPath(logPath)) & "\n" &
+    "mkdir -p \"$HOME/.nimble/pkgs2/checksums-0.2.2-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n" &
+    "mkdir -p \"$HOME/.nimble/pkgs2/fusion-1.2-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n")
+  let (_, chmodCode) = execCmdEx("chmod +x " & quoteShell(p))
+  doAssert chmodCode == 0, "chmod fake nimble failed"
+  result = (binDir, logPath)
+
+suite "nim-scope deferred deps (skip-nimble-install=true + provision-scope=nim)":
+
+  test "install condition admits nim scope and runs before the nim verification stamp":
+    let src = readFile(repoRoot() / ActionYml)
+    let install = stepBlock(src, "Install project Nim dependencies")
+    check "(inputs.skip-nimble-install != 'true' || inputs.provision-scope == 'nim')" in stepIf(install)
+    check src.find("Install project Nim dependencies") <
+      src.find("Nim-scope verification stamp")
+
+  test "install step materializes depsOnly (no project compile) when skip-nimble-install=true":
+    let f = makeFixture("depsonly-true")
+    defer: removeDir(f.root)
+    let fake = f.writeFakeNimble()
+    let body = "export PATH=\"" & shellPath(fake.binDir) & ":$PATH\"\n" &
+      installStepBody("true")
+    let r = runStep(body, f.root, f.home, f.runnerTemp, "depsonly-true")
+    check r.code == 0
+    let log = readFile(fake.logPath).strip()
+    check log == "install -y --depsOnly"
+    check readFile(f.home / ".nimble" / "pkgs2" / ".axiom-lock-stamp") == lockSha(f.root)
+
+  test "install step keeps the full install when skip-nimble-install=false":
+    let f = makeFixture("depsonly-false")
+    defer: removeDir(f.root)
+    let fake = f.writeFakeNimble()
+    let body = "export PATH=\"" & shellPath(fake.binDir) & ":$PATH\"\n" &
+      installStepBody("false")
+    let r = runStep(body, f.root, f.home, f.runnerTemp, "depsonly-false")
+    check r.code == 0
+    let log = readFile(fake.logPath).strip()
+    check log == "install -y"
+    check readFile(f.home / ".nimble" / "pkgs2" / ".axiom-lock-stamp") == lockSha(f.root)
+
+  test "candidate-build-arm and gateway-identity-gate use nim scope with skip-nimble-install":
+    check callerSetupScope("candidate-build-arm") == "nim true"
+    check callerSetupScope("gateway-identity-gate") == "nim true"

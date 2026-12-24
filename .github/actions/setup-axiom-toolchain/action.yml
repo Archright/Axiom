@@ -59,7 +59,7 @@ description: >
   ~/.nimble, ~/.choosenim, ~/.elan, ~/.local/bin (z3/jq) ONLY — build/nimcache is
   B-dependent and must not live in A. A-layer save is allowed from ANY run whose ~/.nimble is
   lock-complete (lock materialization witness stamp; a partial ~/.nimble —
-  e.g. a skip-nimble-install caller — must never win the first-save race).
+  e.g. a full-scope skip-nimble-install caller — must never win the first-save race).
   NON-EXACT RESTORE IS NEVER CONSUMED: the platform can restore a PREFIX match
   of the requested key even when no restore-keys input is given, and reports
   cache-hit=false for that restore. The A-layer therefore (a) logs the
@@ -74,6 +74,11 @@ description: >
   evaluators import only stdlib + in-repo modules: config/integrity.nims
   compiles tools/feature_manifest_generator.nim (import checksums/sha2) on
   EVERY `nim c`, so the nimble package closure is a build-time dependency.
+  When skip-nimble-install=true is combined with provision-scope=nim, the
+  action itself materializes that closure with `nimble install -y --depsOnly`
+  before the verification stamp (no project compile), so a cold A-layer restore
+  saves a complete nim payload instead of failing the stamp before the
+  caller's own dependency step runs.
   ~/.elan is the only path this scope drops — it is the dominant share of
   the 1,160MB full payload and nothing in these jobs runs lean.
   provision-scope=runtime (mint jobs: prebuilt bin/ax `cert attest --sign` /
@@ -110,11 +115,17 @@ description: >
 inputs:
   skip-nimble-install:
     description: >-
-      Skip this action's internal `nimble install -y`. Set true when the
-      caller performs dependency installation AFTER materializing derived
-      artifacts (canonical-bootstrap contract: build_env.nim must exist
-      before nimble compiles anything). Default false preserves ci.yml's
-      historical behavior.
+      Skip this action's full `nimble install -y`. Set true when the caller
+      performs the project build/install AFTER materializing derived artifacts
+      (canonical-bootstrap contract: build_env.nim must exist before nimble
+      compiles anything). For provision-scope 'nim' the action still
+      materializes the locked dependency closure with
+      `nimble install -y --depsOnly` before the nim verification stamp: the
+      nim A-layer payload requires ~/.nimble (config/integrity.nims compiles
+      feature_manifest_generator, which imports checksums/sha2), --depsOnly
+      never compiles the project, and a cold restore otherwise fails the
+      stamp before the caller's own dependency step can run. Default false
+      preserves ci.yml's historical behavior.
     required: false
     default: 'false'
   cache-save-enabled:
@@ -1280,10 +1291,16 @@ runs:
     - name: Install project Nim dependencies
       # Caller-owned alternative: canonical-bootstrap installs AFTER seeding
       # build_env.nim (its contract). Skipping here keeps that ordering.
-      # Additional gates: scope=full only, and skipped on a verified hit +
-      # probe pass (deps were materialized when the entry was saved — the
-      # stamp self-guard below is then moot, run 36572463965).
-      if: inputs.keygen-only != 'true' && inputs.provision-scope != 'runtime' && inputs.skip-nimble-install != 'true' && (inputs.skip-a-restore != 'true' || steps.b-restore.outputs.cache-hit != 'true' || steps.b-verify.outputs.b-verify-ok != 'true' || steps.b-probe.outputs.b-probe-ok != 'true') && (steps.a-restore.outputs.cache-hit != 'true' || steps.a-verify.outputs.a-verify-ok != 'true' || steps.a-probe.outputs.a-probe-ok != 'true')
+      # provision-scope 'nim' exception: the nim A-layer payload requires the
+      # locked package closure (checksums/sha2 via config/integrity.nims) and
+      # the Nim-scope verification stamp below consumes it; when the caller
+      # skips the full install, this step materializes dependencies only
+      # (`nimble install -y --depsOnly` — no project compile, so the caller's
+      # build_env ordering is unchanged) and writes the same lock stamp.
+      # Additional gates: skipped on a verified hit + probe pass (deps were
+      # materialized when the entry was saved — the stamp self-guard below is
+      # then moot, run 36572463965).
+      if: inputs.keygen-only != 'true' && inputs.provision-scope != 'runtime' && (inputs.skip-nimble-install != 'true' || inputs.provision-scope == 'nim') && (inputs.skip-a-restore != 'true' || steps.b-restore.outputs.cache-hit != 'true' || steps.b-verify.outputs.b-verify-ok != 'true' || steps.b-probe.outputs.b-probe-ok != 'true') && (steps.a-restore.outputs.cache-hit != 'true' || steps.a-verify.outputs.a-verify-ok != 'true' || steps.a-probe.outputs.a-probe-ok != 'true')
       run: |
         set -e
         # co-restored unit (C4): stamp+pkgs2 coupling — witness that pkgs2
@@ -1294,7 +1311,11 @@ runs:
         STAMP=$HOME/.nimble/pkgs2/.axiom-lock-stamp
         if [ -f "$STAMP" ] && [ "$(cat $STAMP)" = "$LOCK_SHA" ]; then
           echo "materialization witness matches current lock — skip install"
-        else nimble install -y && printf '%s' "$LOCK_SHA" > $STAMP.tmp && mv $STAMP.tmp $STAMP; fi
+        elif [ "${{ inputs.skip-nimble-install }}" = "true" ]; then
+          nimble install -y --depsOnly && printf '%s' "$LOCK_SHA" > $STAMP.tmp && mv $STAMP.tmp $STAMP
+        else
+          nimble install -y && printf '%s' "$LOCK_SHA" > $STAMP.tmp && mv $STAMP.tmp $STAMP
+        fi
       shell: bash
 
     - name: Install Lean 4.33.0 (elan)
