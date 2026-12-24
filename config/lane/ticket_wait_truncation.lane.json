@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "axiom.lane-definition.v1",
+  "laneId": "ticket-wait-signing-law",
+  "laneFamily": "ticket-wait",
+  "ruleId": "external:libp2p/kademlia/ticket-wait-signing-law",
+  "ruleVersion": "1.0.0",
+  "specOrigin": "soExplicit",
+  "canonicalSpecIR": [
+    "4294967296 <= w",
+    "w <= 4294967297",
+    "ticketWaitLaw(w) == w",
+    "ticketWaitSigningTruncated(w) == (w - 4294967296)",
+    "ticketWaitLawControl(w) == w",
+    "ticketWaitSigningControl(w) == w"
+  ],
+  "targets": [
+    "ticketWaitLaw",
+    "ticketWaitLawControl",
+    "toBytes"
+  ],
+  "assumptions": [
+    "the signing input for a ticket wait duration must distinguish semantic wait values",
+    "w is the semantic wait duration in seconds over the pinned wrap window",
+    "the constructed carrier model w - 4294967296 is the 32-bit truncation restricted to the single wrap window"
+  ],
+  "obligations": [
+    {
+      "obligationId": "ticket-wait-law",
+      "kind": "defect",
+      "pre": "4294967296 <= w",
+      "post": "ticketWaitLaw(w) == w"
+    },
+    {
+      "obligationId": "ticket-wait-control",
+      "kind": "control",
+      "pre": "4294967296 <= w",
+      "post": "ticketWaitLawControl(w) == w"
+    }
+  ],
+  "solverStrategy": "smt-qf-bv",
+  "replayContract": {
+    "carrierKind": "constructed",
+    "templateId": "ticket-wait-v1",
+    "observationKind": "single-call-int"
+  },
+  "semanticCaveats": [
+    "toBytes is a proc whose carrier is constructed IR; the subject connection is the replay observation",
+    "the adopted law is data in canonicalSpecIR; the engine hardcodes no law content"
+  ],
+  "nonClaims": [
+    "not a general theorem about Ticket signing or nim-libp2p",
+    "not a claim that the pipeline extracted the original toBytes body"
+  ]
+}

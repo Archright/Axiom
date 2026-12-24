@@ -376,3 +376,94 @@ is `clDisproved` and `modelComplete` is true, and every other state (including
 `clProved` and solver failures) stays fail-closed `UNKNOWN` in the closed
 three-value proposition verdict set. Existing lane-form behavior and the
 `axiom-ir-v1` / `axiom-claim-ir-v1` classification are unchanged.
+
+
+## 15. Lane definition and subject binding instantiation (2026-12-24, #1175)
+
+A lane is split into a reusable, language-neutral lane definition and a
+subject-bound binding record (ADR-0121). The records below are additive audit
+data; none of them adds a verdict, gate, or authority.
+
+### 15.1 Lane definition (`axiom.lane-definition.v1`)
+
+`src/cli/lane_definition.nim` validates the closed schema
+(`laneDefinitionProblem` returns `""` or a specific reason token):
+
+- `schemaVersion`: `axiom.lane-definition.v1`.
+- `laneId`, `ruleId`, `ruleVersion`: non-empty identity strings;
+  `specOrigin`: `soExplicit` only; `laneFamily`: one of the closed capability
+  families (`constructed-gate`, `arithmetic-law`, `body-carry`, `term-splice`,
+  `beta-composition`, `jrpc-errclass`, `ticket-wait`).
+- `canonicalSpecIR`: non-empty law clause array consumed by the existing
+  `SpecificationArtifact` identity, so `laneDefinitionSpecIdentity` equals the
+  committed spec `specIdentity` for the same law.
+- `targets` (unique sorted non-empty strings), `assumptions` (non-empty
+  strings), `obligations` (non-empty unique array of objects with exact keys
+  `obligationId`, `kind` in `defect` | `control`, `pre`, `post`),
+  `solverStrategy` (`smt-qf-bv` | `smt-qf-lia`), `replayContract` (exact keys
+  `carrierKind` in `constructed` | `extracted`, `templateId`,
+  `observationKind` in `single-call-int` | `single-call-bool` | `raise-bool`),
+  `semanticCaveats`, and `nonClaims`.
+- The definition carries no language, adapter, repository, commit, module, or
+  blob field; only the language adapter and the binding differ across
+  languages. A definition with two or more obligations is a composed lane.
+
+`laneDefinitionDigest` is `sha256Hex("axiom.lane-definition.v1|" +
+sortedCanonicalJson(definition))`.
+
+### 15.2 Lane binding (`axiom.lane-binding.v1`)
+
+A binding carries the declared `SubjectBinding` (`axiom.subject-binding.v1`,
+`docs/spec/subject_binding_contract.md` section 2), the language adapter, the
+definition digest, and an explicit `AdoptionRecord` (`axiom.adoption-record.v1`,
+section 3). Exact top-level keys: `schemaVersion`, `laneId`,
+`laneDefinitionDigest`, `adapter` (`language` in `nim` | `rust`; `nim`
+requires `nim-pnode-canon-v1`, `rust` requires the planned
+`rust-charon-llbc-v1` contract of ADR-0119 section 7), `subjectBinding`, and
+`adoptionRecord`.
+
+The adoption record is mandatory and hash-bound: `adoptedSpecHash` must equal
+`laneDefinitionSpecIdentity(definition)` and `subjectBindingDigest` must equal
+the recomputed `declaredSubjectBindingDigest(subjectBinding)`
+(`sha256Hex("axiom.subject-binding.v1|" + sortedCanonicalJson(subjectBinding))`).
+A changed commit, blob pin, module, language, or adapter changes the subject
+binding digest, so the old adoption record no longer matches; the binding must
+carry an explicit re-adoption record (new `subjectBindingDigest`, `adoptedAt`,
+`basis`) or validation fails closed. There is no implicit adoption and no
+fallback to another subject.
+
+### 15.3 Instance identity (`axiom.lane-instance.v1`)
+
+`instantiateLane(definition, binding)` is deterministic and pure:
+
+- `adoptionRecordDigest = sha256Hex("axiom.adoption-record.v1|" +
+  sortedCanonicalJson(adoptionRecord))`.
+- `instanceDigest = sha256Hex("axiom.lane-instance.v1|" +
+  laneDefinitionDigest + "|" + specIdentity + "|" + subjectBindingDigest + "|" +
+  adoptionRecordDigest)`.
+- `claimId = sha256Hex("axiom.lane-claim.v1|" + instanceDigest + "|" +
+  obligationId)` per obligation; composed claims share the instance targets and
+  assumptions and keep distinct per-claim identities.
+- The instance echoes lane identity, adapter, subject repository/commit/module
+  blob pins, shared targets and assumptions, and per-obligation claims. No
+  timing or path field enters the record.
+
+### 15.4 Fail-closed reasons
+
+Unsupported definitions and bindings return status `UNSUPPORTED` with an empty
+`claims` array and one closed reason token: `lane-definition-malformed`,
+`lane-family-unsupported`, `lane-origin-unsupported`,
+`lane-obligation-kind-unsupported`, `lane-solver-strategy-unsupported`,
+`lane-replay-contract-unsupported`, `lane-binding-malformed`,
+`lane-binding-lane-mismatch`, `lane-binding-definition-mismatch`,
+`lane-binding-adapter-unsupported`, `lane-binding-adapter-mismatch`,
+`lane-binding-subject-malformed`, `lane-binding-subject-language-unsupported`,
+`lane-binding-language-mismatch`, `lane-binding-adoption-missing`,
+`lane-binding-adoption-malformed`, `lane-binding-adoption-spec-mismatch`, and
+`lane-binding-adoption-subject-mismatch`.
+
+The committed lane definition is `config/lane/ticket_wait_truncation.lane.json`
+with two bindings under `config/lane/bindings/` for two commits of the same
+pinned module (`ticket_wait_583f2c2e.binding.json`,
+`ticket_wait_9c69e6c1.binding.json`); existing subject-pinned
+`config/spec/*.json` documents remain valid and unchanged.
