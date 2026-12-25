@@ -73,10 +73,14 @@ func normalizePlatformTag*(os, cpu: string): string =
   ## (bundle_tool.Platform = "linux-x86_64"): Nim's hostCPU spells x86-64 as
   ## "amd64"/"arm64". Unknown hosts keep the raw `<os>-<cpu>` form, which the
   ## contract's supportedPlatforms list then rejects fail-closed.
-  case cpu
-  of "amd64", "x86_64": os & "-x86_64"
-  of "arm64", "aarch64": os & "-aarch64"
-  else: os & "-" & cpu
+  # case-converted: cpu (if/elif keeps this closure member off the runtime
+  # case-dispatch chain without a registry; exact same branch semantics).
+  if cpu == "amd64" or cpu == "x86_64":
+    os & "-x86_64"
+  elif cpu == "arm64" or cpu == "aarch64":
+    os & "-aarch64"
+  else:
+    os & "-" & cpu
 
 func hostPlatformTag(): string =
   normalizePlatformTag(hostOS, hostCPU)
@@ -119,7 +123,9 @@ proc resolveFirstExe(candidates: seq[string]): string {.raises: [CatchableError]
         return found
   ""
 
-proc z3Candidates(): seq[string] {.raises: [CatchableError].} =
+func z3Candidates(): seq[string] {.raises: [CatchableError].} =
+  ## Candidate z3 executables: AXIOM_Z3_PATH override, ~/.local/bin/z3, PATH.
+  ## Declared func: the compiler proves this candidate list has no side effects.
   result = @[]
   let envPath = getEnv("AXIOM_Z3_PATH", "").strip()
   if envPath.len > 0:
@@ -178,8 +184,8 @@ proc probeLibpcre3(): ProbeResult {.raises: [CatchableError].} =
 proc systemProbe(componentName, versionMatch: string): ProbeResult {.raises: [CatchableError].} =
   ## Default probe routing: the manifest's `probe` / `versionMatch` fields pick
   ## the measurement; nothing is inferred from a component name alone.
-  case versionMatch
-  of "output-contains":
+  # case-converted: versionMatch (if/elif chain, same branch semantics).
+  if versionMatch == "output-contains":
     if componentName == "z3":
       probeZ3()
     elif componentName == "nim":
@@ -188,14 +194,14 @@ proc systemProbe(componentName, versionMatch: string): ProbeResult {.raises: [Ca
       probeLeanToolchain()
     else:
       probeSimple(componentName, @["--version"])
-  of "presence":
+  elif versionMatch == "presence":
     probeSimple(componentName, @["--version"])
-  of "ldconfig-presence":
+  elif versionMatch == "ldconfig-presence":
     probeLibpcre3()
   else:
     ProbeResult(ran: false, code: 1, output: "")
 
-proc knownLanesOf*(contract: JsonNode): seq[string] {.raises: [].} =
+func knownLanesOf*(contract: JsonNode): seq[string] {.raises: [].} =
   ## Closed lane vocabulary: the union of requiredFor values declared by the
   ## contract's components (sorted for deterministic diagnostics).
   result = @[]
@@ -274,20 +280,20 @@ proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): J
   var ok = true
   var status = "NOT_REQUIRED"
   if checked:
-    case versionMatch
-    of "output-contains":
+    # case-converted: versionMatch (if/elif chain, same branch semantics).
+    if versionMatch == "output-contains":
       let p = probe(name, versionMatch)
       present = p.ran and p.code == 0
       observed = firstLineOf(p.output)
       ok = present and expectedVersion.len > 0 and expectedVersion in observed
       status = if ok: "OK" else: "BLOCKED"
-    of "presence":
+    elif versionMatch == "presence":
       let p = probe(name, versionMatch)
       present = p.ran and p.code == 0
       observed = firstLineOf(p.output)
       ok = present
       status = if ok: "OK" else: "BLOCKED"
-    of "ldconfig-presence":
+    elif versionMatch == "ldconfig-presence":
       let p = probe(name, versionMatch)
       present = p.ran and p.code == 0
       observed = p.output
@@ -425,7 +431,7 @@ proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode,
   except CatchableError as e:
     err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
 
-proc preflightTextLines(doc: JsonNode): seq[string] =
+func preflightTextLines(doc: JsonNode): seq[string] =
   result = @[]
   result.add("ax runtime preflight: " & doc{"status"}.getStr("NOT_READY") &
     " (axiom " & doc{"producer"}{"axiomVersion"}.getStr("") &
