@@ -90,6 +90,11 @@ axiomLayer "infrastructure"
 ##                                one f64 argument, f64 destination) - lowered
 ##                                to RustRvalueKind.rrvF64NextUp /
 ##                                rrvF64NextDown.
+##   ADMITTED (v1.29, issue #984) the measured `core::f64::consts::<NAME>`
+##                                named constants (19 names, e.g. PI, TAU, E,
+##                                SQRT_2, LN_2, LOG10_2) as `Copy` of a Global
+##                                operand - lowered to the same ropConstant
+##                                f64 bit pattern the v1.21 literal uses.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -1235,6 +1240,33 @@ func f64NamedConstBits(name: string): tuple[found: bool, bits: uint64] =
   of "EPSILON": (true, 0x3CB0000000000000'u64)
   else: (false, 0'u64)
 
+func f64ConstsNamedBits(name: string): tuple[found: bool, bits: uint64] =
+  ## v1.29 (issue #984): the EXACT IEEE-754 binary64 bit pattern of each
+  ## `core::f64::consts::*` module constant (verified by a Rust program's own
+  ## `to_bits()` printout; the 19 names are the complete `core::f64::consts`
+  ## f64 set). Each is the correctly rounded binary64 value of the constant.
+  case name
+  of "PI": (true, 0x400921FB54442D18'u64)
+  of "TAU": (true, 0x401921FB54442D18'u64)
+  of "E": (true, 0x4005BF0A8B145769'u64)
+  of "SQRT_2": (true, 0x3FF6A09E667F3BCD'u64)
+  of "FRAC_PI_2": (true, 0x3FF921FB54442D18'u64)
+  of "FRAC_PI_3": (true, 0x3FF0C152382D7366'u64)
+  of "FRAC_PI_4": (true, 0x3FE921FB54442D18'u64)
+  of "FRAC_PI_6": (true, 0x3FE0C152382D7366'u64)
+  of "FRAC_PI_8": (true, 0x3FD921FB54442D18'u64)
+  of "FRAC_1_PI": (true, 0x3FD45F306DC9C883'u64)
+  of "FRAC_2_PI": (true, 0x3FE45F306DC9C883'u64)
+  of "FRAC_2_SQRT_PI": (true, 0x3FF20DD750429B6D'u64)
+  of "FRAC_1_SQRT_2": (true, 0x3FE6A09E667F3BCD'u64)
+  of "LN_2": (true, 0x3FE62E42FEFA39EF'u64)
+  of "LN_10": (true, 0x40026BB1BBB55516'u64)
+  of "LOG2_E": (true, 0x3FF71547652B82FE'u64)
+  of "LOG2_10": (true, 0x400A934F0979A371'u64)
+  of "LOG10_E": (true, 0x3FDBCB7B1526E50E'u64)
+  of "LOG10_2": (true, 0x3FD34413509F79FF'u64)
+  else: (false, 0'u64)
+
 func isClosedEmptyGenerics(gen: JsonNode): bool =
   ## The measured empty-generics object of a call target / Global operand:
   ## all four arrays present and empty.
@@ -1258,6 +1290,34 @@ func isCoreF64NamedConstInitCallee(interns: LlbcInternTables; fd: JsonNode;
   if calleeNameIdent(name.elems[1]) != "f64": return false
   if not isInherentF64ImplElem(name.elems[2], interns, interns.typeDecls):
     return false
+  if calleeNameIdent(name.elems[3]) != constName: return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque": return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 0:
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), interns,
+                                  interns.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
+func isCoreF64ConstsInitCallee(interns: LlbcInternTables; fd: JsonNode;
+                               constName: string): bool =
+  ## v1.29 (issue #984): the measured consts-module initializer target:
+  ## opaque core::f64::consts::<NAME>, safe Rust ABI, non-variadic,
+  ## ZERO inputs, f64 output.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if calleeNameIdent(name.elems[2]) != "consts": return false
   if calleeNameIdent(name.elems[3]) != constName: return false
   let body = jField(fd, "body")
   if body.isNil or body.kind != JString or body.str != "Opaque": return false
@@ -1319,17 +1379,29 @@ func resolveNamedF64GlobalConst(opPayload: JsonNode; interns: LlbcInternTables):
   let name = jField(jField(gd, "item_meta"), "name")
   if name.isNil or name.kind != JArray or name.elems.len != 4:
     return (unsupported(notAdmitted & "global name path is not the measured " &
-      "four-element core::f64::<impl f64>::<NAME> shape"), 0'u64)
+      "four-element core::f64::<impl f64>::<NAME> or " &
+      "core::f64::consts::<NAME> shape"), 0'u64)
   if calleeNameIdent(name.elems[0]) != "core" or
       calleeNameIdent(name.elems[1]) != "f64":
     return (unsupported(notAdmitted & "global name path is not under " &
       "core::f64"), 0'u64)
-  if not isInherentF64ImplElem(name.elems[2], interns, interns.typeDecls):
+  let isConstsPath = calleeNameIdent(name.elems[2]) == "consts"
+  if not isConstsPath and
+      not isInherentF64ImplElem(name.elems[2], interns, interns.typeDecls):
     return (unsupported(notAdmitted & "global name path is not an inherent " &
-      "impl f64 element"), 0'u64)
+      "impl f64 element or the consts module"), 0'u64)
   let constName = calleeNameIdent(name.elems[3])
-  let (known, bits) = f64NamedConstBits(constName)
+  var known = false
+  var bits = 0'u64
+  if isConstsPath:
+    (known, bits) = f64ConstsNamedBits(constName)
+  else:
+    (known, bits) = f64NamedConstBits(constName)
   if not known:
+    if isConstsPath:
+      return (unsupported(notAdmitted & "consts constant '" & constName &
+        "' outside the closed v1.29 set (the 19 core::f64::consts f64 " &
+        "constants only)"), 0'u64)
     return (unsupported(notAdmitted & "named constant '" & constName &
       "' outside the closed v1.24 set (INFINITY, NEG_INFINITY, NAN, MAX, " &
       "MIN, MIN_POSITIVE, EPSILON only)"), 0'u64)
@@ -1371,11 +1443,16 @@ func resolveNamedF64GlobalConst(opPayload: JsonNode; interns: LlbcInternTables):
       interns.funDecls.kind != JArray or fidx >= interns.funDecls.elems.len:
     return (malformed("malformed global initializer Fun index " & $fidx),
             0'u64)
-  if not isCoreF64NamedConstInitCallee(interns, interns.funDecls.elems[fidx],
-                                       constName):
+  let initOk = if isConstsPath:
+    isCoreF64ConstsInitCallee(interns, interns.funDecls.elems[fidx], constName)
+  else:
+    isCoreF64NamedConstInitCallee(interns, interns.funDecls.elems[fidx],
+                                  constName)
+  if not initOk:
+    let wherePath = if isConstsPath: "core::f64::consts::"
+                   else: "core::f64::<impl f64>::"
     return (unsupported(notAdmitted & "global initializer is not the opaque " &
-      "zero-argument core::f64::<impl f64>::" & constName & " function"),
-      0'u64)
+      "zero-argument " & wherePath & constName & " function"), 0'u64)
   (okErr(), bits)
 
 func decodeGlobalFnOperand(key: string; opPayload: JsonNode;

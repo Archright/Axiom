@@ -168,3 +168,44 @@ pub fn next_up_f(x: f64) -> f64 {
 pub fn next_down_f(x: f64) -> f64 {
     x.next_down()
 }
+
+
+pub fn pi_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::PI
+}
+
+pub fn tau_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::TAU
+}
+
+pub fn e_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::E
+}
+
+pub fn sqrt2_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::SQRT_2
+}
+
+pub fn frac_pi_2_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::FRAC_PI_2
+}
+
+pub fn ln2_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::LN_2
+}
+
+pub fn log2_e_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::LOG2_E
+}
+
+pub fn log10_2_const_f(x: f64) -> f64 {
+    let _ = x;
+    core::f64::consts::LOG10_2
+}

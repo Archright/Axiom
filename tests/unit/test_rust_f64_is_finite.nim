@@ -47,8 +47,9 @@
 ##   v1.21 adds exact representable f64 literal constants, v1.22 exact f64
 ##     spec literals, v1.23 the `copysign` intrinsic, v1.24 the named f64
 ##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
-##     negation `-x`, v1.27 the `max` / `min` intrinsics, and v1.28 the
-##     `next_up` / `next_down` intrinsics.
+##     negation `-x`, v1.27 the `max` / `min` intrinsics, v1.28 the
+##     `next_up` / `next_down` intrinsics, and v1.29 the `core::f64::consts`
+##     module constants.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -6749,3 +6750,168 @@ if fixturePresent:
             if got.isNone or got.get != modelNextDown(a):
               inc mismatches
           check mismatches == 0
+
+
+# ---------------------------------------------------------------------------
+# Suite 5i: v1.29 - core::f64::consts module constants through producer and
+# INV-4
+# ---------------------------------------------------------------------------
+
+const ConstsV129 = [
+  ("pi_const_f", 0x400921FB54442D18'u64),
+  ("tau_const_f", 0x401921FB54442D18'u64),
+  ("e_const_f", 0x4005BF0A8B145769'u64),
+  ("sqrt2_const_f", 0x3FF6A09E667F3BCD'u64),
+  ("frac_pi_2_const_f", 0x3FF921FB54442D18'u64),
+  ("ln2_const_f", 0x3FE62E42FEFA39EF'u64),
+  ("log2_e_const_f", 0x3FF71547652B82FE'u64),
+  ("log10_2_const_f", 0x3FD34413509F79FF'u64)]
+
+if fixturePresent:
+  suite "issue #984 v1.29 - measured core::f64::consts constants (fixture end-to-end)":
+
+    test "the eight consts-module constants lower to their exact IEEE-754 bit patterns":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      for (fn, bits) in ConstsV129:
+        checkpoint(fn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason: ", r.reason
+        else:
+          check r.error == rceNone
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.retType.kind == rtyFloat
+          check r.canonical.params.len == 1
+          var sawConst = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+                s.rvalue.operand.kind == ropConstant:
+              sawConst = true
+              check s.rvalue.operand.ty.kind == rtyFloat
+              let got = if s.rvalue.operand.valueU64 != 0'u64:
+                          s.rvalue.operand.valueU64
+                        else:
+                          cast[uint64](s.rvalue.operand.value)
+              check got == bits
+          check sawConst
+          let d = rustCanonicalToIr(r.canonical)
+          check d.ok
+          check d.body.kind == irLit
+          check d.body.typ.kind == irtBitVec64
+          let w = serializeCanonicalWire(r.canonical)
+          check w.ok
+          check deserializeCanonicalWire(w.bytes).ok
+
+    test "INV-4 differential: the consts-module subjects agree byte-for-byte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      if lakePresent and leanProjectBuilt:
+        for (fn, _) in ConstsV129:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the eight v1.29 specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, _) in ConstsV129:
+          checkpoint(fn)
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check parseClosedSpecPost(
+            specs["axiom_f64_probe::" & fn]["post"].getStr(),
+            f64, rustF64Type()).ok
+
+# ---------------------------------------------------------------------------
+# Suite 4q: v1.29 - closed-template rendering for consts-module subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.29 - closed-template Lean obligation rendering (consts constants)":
+
+    test "the consts-module subjects render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            "is_normal(result) && is_sign_positive(result)",
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+            post.expr)
+          check rend.ok
+          check rustTemplateInFamily(rend.leanSource)
+          check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6u: v1.29 - real Lean kernel check of the rendered consts artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.29 - real Lean kernel check of the rendered consts artifacts":
+
+    proc constsAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the rendered consts honest obligation is kernel-accepted for all eight":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check constsAccepts(fn,
+          "is_normal(result) && is_sign_positive(result)")
+
+    test "alternative consts form (finite + normal + positive) accepted":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check constsAccepts(fn,
+          "is_finite(result) && is_normal(result) && is_sign_positive(result)")
+
+    test "negative control: consts constants are not negative":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "is_sign_negative(result)")
+
+    test "negative control: consts constants are not infinite":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "is_infinite(result)")
+
+    test "negative control: consts constants are not NaN":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "is_nan(result)")
+
+    test "negative control: consts constants are not subnormal":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "is_subnormal(result)")
+
+    test "negative control: consts constants are not zero":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "result == 0.0")
+
+    test "negative control: consts constants are not one":
+      for (fn, _) in ConstsV129:
+        checkpoint(fn)
+        check not constsAccepts(fn, "result == 1.0")
