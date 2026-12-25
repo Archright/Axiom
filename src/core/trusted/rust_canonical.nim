@@ -114,6 +114,9 @@ axiomLayer "domain"
 ##                                                 f64::next_down intrinsic
 ##                                                 calls; one f64 operand,
 ##                                                 f64 result)
+##   Call (v1.30)     RustRvalueKind.rrvF64Clamp (the measured f64::clamp
+##                                                 intrinsic call; three f64
+##                                                 operands, f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -344,6 +347,14 @@ type
                      ## a positive token steps down and a negative token steps
                      ## up in the unsigned bit-pattern order
                      ## (rustF64NextDownExpr).
+    rrvF64Clamp      ## v1.30 (issue #984) IEEE-754 binary64 clamp:
+                     ## the measured `f64::clamp(x, lo, hi)` intrinsic call.
+                     ## `clampLhsOperand` (x), `clampLoOperand` (lo) and
+                     ## `clampHiOperand` (hi) are rtyFloat places; result f64.
+                     ## Semantics: `if x < lo then lo else if hi < x then hi
+                     ## else x` over the bit-pattern token order: a NaN x
+                     ## yields x itself (both comparisons false)
+                     ## (rustF64ClampExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -409,6 +420,8 @@ type
       nextUpOperand*: RustOperand
     of rrvF64NextDown:
       nextDownOperand*: RustOperand
+    of rrvF64Clamp:
+      clampLhsOperand*, clampLoOperand*, clampHiOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -615,6 +628,9 @@ func rustF64Type*(): RustType {.inline.} =
   ## every other token steps by one in the unsigned bit-pattern order toward
   ## the sign of x (rrvF64NextUp / rrvF64NextDown, rustF64NextUpExpr /
   ## rustF64NextDownExpr).
+  ## v1.30 adds the clamp intrinsic `clamp(x, lo, hi)` (three f64 operands,
+  ## f64 result): `if x < lo then lo else if hi < x then hi else x` over the
+  ## bit-pattern token order (a NaN x yields x) (rrvF64Clamp, rustF64ClampExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -767,6 +783,18 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.28: the operand is an f64 place only; constants are rejected here.
     if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.nextDownOperand)
+  of rrvF64Clamp:
+    ## v1.30: all three operands are f64 places only; constants are rejected.
+    if rv.clampLhsOperand.kind == ropConstant or
+        rv.clampLoOperand.kind == ropConstant or
+        rv.clampHiOperand.kind == ropConstant:
+      rceUnsupportedGrammar
+    else:
+      let a = validateRustOperand(rv.clampLhsOperand)
+      if a != rceNone: a
+      else:
+        let b = validateRustOperand(rv.clampLoOperand)
+        if b != rceNone: b else: validateRustOperand(rv.clampHiOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

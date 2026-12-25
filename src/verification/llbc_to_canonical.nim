@@ -95,6 +95,11 @@ axiomLayer "infrastructure"
 ##                                SQRT_2, LN_2, LOG10_2) as `Copy` of a Global
 ##                                operand - lowered to the same ropConstant
 ##                                f64 bit pattern the v1.21 literal uses.
+##   ADMITTED (v1.30, issue #984) the measured `f64::clamp(x, lo, hi)`
+##                                intrinsic call (opaque
+##                                core::f64::<impl f64>::clamp, three f64
+##                                arguments, f64 destination) - lowered to
+##                                RustRvalueKind.rrvF64Clamp.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2728,6 +2733,38 @@ func isCoreF64NextDownCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64ClampCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.30 (issue #984): the measured f64::clamp intrinsic callee: opaque
+  ## core::f64::<impl f64>::clamp, safe Rust ABI, non-variadic,
+  ## inputs=[F64, F64, F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "clamp": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 3:
+    return false
+  for i in 0 ..< 3:
+    if not decodeTypeIsF64(inputs.elems[i], w.interns, w.typeDecls):
+      return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   ## v1.9-v1.23 (issue #984): the ONE closed classification of a Call callee.
   ## Returns the admitted intrinsic name, or "" when no dedicated predicate
@@ -2748,6 +2785,7 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64MinCallee(w, fd): return "min"
   if isCoreF64NextUpCallee(w, fd): return "next_up"
   if isCoreF64NextDownCallee(w, fd): return "next_down"
+  if isCoreF64ClampCallee(w, fd): return "clamp"
   ""
 
 func callNotAdmittedReason(): string =
@@ -2766,8 +2804,9 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::from_bits, " &
     "core::f64::<impl f64>::copysign, " &
     "core::f64::<impl f64>::signum, core::f64::<impl f64>::max, " &
-    "core::f64::<impl f64>::min, core::f64::<impl f64>::next_up and " &
-    "core::f64::<impl f64>::next_down on one or two f64 operands; never " &
+    "core::f64::<impl f64>::min, core::f64::<impl f64>::next_up, " &
+    "core::f64::<impl f64>::next_down and core::f64::<impl f64>::clamp " &
+    "on one to three f64 operands; never " &
     "silently dropped): "
 
 func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
@@ -2815,6 +2854,45 @@ func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
       maxLhsOperand: ops[0], maxRhsOperand: ops[1]))
   emitAssign(w, dest, RustRvalue(kind: rrvF64Min,
     minLhsOperand: ops[0], minRhsOperand: ops[1]))
+
+func decodeClampCall(w: var StmtWalker; callPayload: JsonNode;
+                     notAdmitted: string): Err =
+  ## v1.30 (issue #984): the measured `f64::clamp(x, lo, hi)` intrinsic call
+  ## shape (charon 0.1.281): safety Inherit, THREE f64-typed arguments
+  ## (x then lo then hi), f64 destination. It lowers to rrvF64Clamp(x, lo, hi).
+  ## Every other shape fails closed.
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    return unsupported(notAdmitted & "safety '" & safety & "'")
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 3:
+    return unsupported(notAdmitted & "argument count outside the measured " &
+      "three-f64-argument shape")
+  var ops: array[3, RustOperand]
+  for i in 0 ..< 3:
+    let argNode = args.elems[i]
+    let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+    if ae.err != rceNone: return ae
+    let argPayload = jField(argNode, soleKey(argNode))
+    let argTyRef = jField(argPayload, "ty")
+    if argTyRef.isNil:
+      return malformed("Call argument without a type annotation")
+    if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+      return unsupported(notAdmitted & "argument type is not f64")
+    ops[i] = argOp
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, w.localNames)
+  if de.err != rceNone: return de
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    return malformed("Call destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("Call destination type: " & dte.reason)
+  if destTy.kind != rtyFloat:
+    return unsupported(notAdmitted & "destination type is not f64")
+  emitAssign(w, dest, RustRvalue(kind: rrvF64Clamp, clampLhsOperand: ops[0],
+    clampLoOperand: ops[1], clampHiOperand: ops[2]))
 
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
@@ -2892,6 +2970,8 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
       "(never silently dropped)")
   if intrinsic == "copysign" or intrinsic == "max" or intrinsic == "min":
     return decodeTwoF64Call(w, callPayload, notAdmitted, intrinsic)
+  if intrinsic == "clamp":
+    return decodeClampCall(w, callPayload, notAdmitted)
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     return unsupported(notAdmitted & "safety '" & safety & "'")

@@ -49,7 +49,9 @@
                 two operands; the v1.27 f64::max lowering), F64Min (0x39 -
                 two operands; the v1.27 f64::min lowering), F64NextUp (0x3A -
                 one operand; the v1.28 f64::next_up lowering), F64NextDown
-                (0x3B - one operand; the v1.28 f64::next_down lowering)
+                (0x3B - one operand; the v1.28 f64::next_down lowering),
+                F64Clamp (0x3C - three operands; the v1.30 f64::clamp
+                lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -161,6 +163,7 @@ inductive RRvalue where
   | f64Min (lhs rhs : ROperand)
   | f64NextUp (op : ROperand)
   | f64NextDown (op : ROperand)
+  | f64Clamp (x lo hi : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -514,6 +517,17 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.f64NextDown op, off1)
         | none => none
+    -- 0x3C F64Clamp (v1.30, issue #984): three operands (x, lo, hi)
+    | 0x3C =>
+        match readROperand data off0 with
+        | none => none
+        | some (x, off1) =>
+          match readROperand data off1 with
+          | none => none
+          | some (lo, off2) =>
+            match readROperand data off2 with
+            | none => none
+            | some (hi, off3) => some (RRvalue.f64Clamp x lo hi, off3)
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -904,6 +918,15 @@ private def f64LtPredicate (a b : IRExpr) : IRExpr :=
 private def f64LePredicate (a b : IRExpr) : IRExpr :=
   IRExpr.binOp BinOp.or_ (f64LtPredicate a b) (f64EqPredicate a b)
 
+/-- IEEE-754 binary64 `f64::clamp(x, lo, hi)` (v1.30, issue #984):
+    `if x < lo then lo else if hi < x then hi else x` over the bit-pattern
+    token order, reusing the v1.17 less-than predicate. A NaN x yields x
+    itself. Mirrors the Nim leg's rustF64ClampExpr byte-for-byte. -/
+private def f64ClampExpr (x lo hi : IRExpr) : IRExpr :=
+  let xBelow := f64LtPredicate x lo
+  let xAbove := f64LtPredicate hi x
+  IRExpr.ifThenElse xBelow lo (IRExpr.ifThenElse xAbove hi x)
+
 /-- IEEE-754 binary64 `f64::next_up(x)` (v1.28, issue #984): a NaN token or
     +infinity yields x itself; both zero tokens yield the smallest positive
     subnormal 0x0000000000000001; a positive token steps up x+1 (subtraction
@@ -1211,6 +1234,22 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64NextDownExpr oe, RType.f64T)
+  | .f64Clamp xOp loOp hiOp =>
+      match operandExpr env xOp with
+      | none => none
+      | some (xe, xt) =>
+        if xt != RType.f64T then none
+        else
+          match operandExpr env loOp with
+          | none => none
+          | some (le, lt) =>
+            if lt != RType.f64T then none
+            else
+              match operandExpr env hiOp with
+              | none => none
+              | some (he, ht) =>
+                if ht != RType.f64T then none
+                else some (f64ClampExpr xe le he, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
