@@ -18,7 +18,9 @@ axiomLayer "infrastructure"
 ##                             that pattern is rejected
 ##   accepted rvalue kinds     Use, BinaryOp - forms AddChecked and Eq ONLY,
 ##                             plus (v1.17, issue #984) the measured f64
-##                             ordering forms Lt/Le/Gt/Ge on two f64 operands
+##                             ordering forms Lt/Le/Gt/Ge on two f64 operands,
+##                             plus (v1.26, issue #984) the measured float
+##                             negation UnaryOp Neg(Wrap) on one f64 operand
 ##   accepted operand kinds    Copy, Move (plain Local places; Move
 ##                             Projection only inside the AddChecked
 ##                             collapse), Const, plus (v1.24, issue #984) the
@@ -73,6 +75,10 @@ axiomLayer "infrastructure"
 ##                                call (opaque core::f64::<impl f64>::signum,
 ##                                one f64 argument, f64 destination) -
 ##                                lowered to RustRvalueKind.rrvF64Signum.
+##   ADMITTED (v1.26, issue #984) the measured float negation `-x`
+##                                (UnaryOp Neg(Wrap) on one f64 place, f64
+##                                destination) - lowered to
+##                                RustRvalueKind.rrvF64Neg.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2128,6 +2134,52 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
     unsupported("BinaryOp form '" & form &
       "' outside the closed v1 grammar (AddChecked and Eq only)")
 
+func decodeTypeIsF64(tref: JsonNode; interns: LlbcInternTables;
+                     typeDecls: JsonNode): bool
+
+func decodeUnaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
+                          dest: string): Err =
+  ## v1.26 (issue #984): the measured float negation `-x` (charon 0.1.281):
+  ##   Assign(dest: <f64 place>, UnaryOp: [{"Neg": "Wrap"}, <Move/Copy of a
+  ##   typed f64 place>])
+  ## It lowers to rrvF64Neg(operand). Only Neg with the measured "Wrap" form
+  ## and a Move/Copy operand of f64 type with an f64 destination is admitted;
+  ## every other UnaryOp shape stays fail-closed.
+  if w.pending.active:
+    return malformed("statement between the checked-add tuple assign " &
+      "and its overflow assert/extraction")
+  let notUnary = "UnaryOp outside the closed v1 grammar (measured float " &
+    "negation Neg(Wrap) on one f64 operand and an f64 destination only): "
+  let payload = jField(rvNode, "UnaryOp")
+  if payload.kind != JArray or payload.elems.len != 2:
+    return malformed("malformed UnaryOp payload")
+  let opNode = payload.elems[0]
+  let negForm = jField(opNode, "Neg")
+  if soleKey(opNode) != "Neg" or negForm.isNil or negForm.kind != JString:
+    return unsupported(notUnary & "operator " & shapeName(opNode))
+  if negForm.str != "Wrap":
+    return unsupported(notUnary & "Neg form '" & negForm.str & "'")
+  let argNode = payload.elems[1]
+  let argKey = soleKey(argNode)
+  if argKey != "Copy" and argKey != "Move":
+    return unsupported(notUnary & "operand kind is not a typed place")
+  let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+  if oe.err != rceNone: return oe
+  let argTyRef = jField(jField(argNode, argKey), "ty")
+  if argTyRef.isNil or argTyRef.kind != JObject:
+    return malformed("UnaryOp operand without a type annotation")
+  if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+    return unsupported(notUnary & "operand type is not f64")
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil or destTyRef.kind != JObject:
+    return malformed("UnaryOp destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("UnaryOp destination type: " & dte.reason)
+  if destTy.kind != rtyFloat:
+    return unsupported(notUnary & "destination type is not f64")
+  emitAssign(w, dest, RustRvalue(kind: rrvF64Neg, negOperand: argOp))
+
 func decodeDiscriminantAssign(w: var StmtWalker; rvNode: JsonNode;
                               dest: string): Err =
   if w.pending.active:
@@ -2152,6 +2204,8 @@ func decodeAssign(w: var StmtWalker; destNode, rvNode: JsonNode): Err =
     decodeBinaryOpAssign(w, destNode, rvNode, dest)
   of "Discriminant":
     decodeDiscriminantAssign(w, rvNode, dest)
+  of "UnaryOp":
+    decodeUnaryOpAssign(w, destNode, rvNode, dest)
   else:
     unsupported("rvalue kind '" & rvKey &
       "' outside the closed v1 grammar (Use/BinaryOp/Discriminant only)")

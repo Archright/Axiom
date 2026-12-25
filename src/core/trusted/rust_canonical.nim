@@ -102,6 +102,9 @@ axiomLayer "domain"
 ##                                                 f64::signum intrinsic
 ##                                                 call; one f64 operand,
 ##                                                 f64 result)
+##   UnaryOp (v1.26)  RustRvalueKind.rrvF64Neg (the measured float negation
+##                                                 `-x`; one f64 operand,
+##                                                 f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -296,6 +299,12 @@ type
                      ## Semantics: NaN yields the canonical quiet NaN
                      ## 0x7FF8000000000000 and every other token yields
                      ## copysign(1.0, x) (rustF64SignumExpr).
+    rrvF64Neg        ## v1.26 (issue #984) IEEE-754 binary64 sign flip:
+                     ## the measured UnaryOp Neg(Wrap) on an f64 operand.
+                     ## `negOperand` is an rtyFloat place; result f64.
+                     ## Semantics: XOR the sign bit (bit 63) with the operand's
+                     ## sign bit (rustF64NegExpr): the identity on the
+                     ## non-negative half, a subtraction on the negative half.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -351,6 +360,8 @@ type
       copySignMagnitudeOperand*, copySignSignOperand*: RustOperand
     of rrvF64Signum:
       signumOperand*: RustOperand
+    of rrvF64Neg:
+      negOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -542,6 +553,9 @@ func rustF64Type*(): RustType {.inline.} =
   ## v1.25 adds the signum intrinsic `signum` (one f64 operand, f64 result):
   ## the canonical quiet NaN for a NaN operand, otherwise copysign(1.0, x)
   ## (rrvF64Signum, rustF64SignumExpr).
+  ## v1.26 adds float negation `-x` (UnaryOp Neg(Wrap) on one f64 operand,
+  ## f64 result): the sign bit flipped, payload preserved (rrvF64Neg,
+  ## rustF64NegExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -666,6 +680,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.25: the operand is an f64 place only; constants are rejected here.
     if rv.signumOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.signumOperand)
+  of rrvF64Neg:
+    ## v1.26: the operand is an f64 place only; constants are rejected here.
+    if rv.negOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.negOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

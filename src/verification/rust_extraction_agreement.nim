@@ -426,6 +426,42 @@ func rustF64SignumExpr*(x: IRExpr): IRExpr {.raises: [].} =
   IRExpr(typ: bvT, kind: irIf, ifCond: rustF64IsNanPredicate(x),
     ifThen: nanBits, ifElse: rustF64CopySignExpr(oneBits, x))
 
+func rustF64NegExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 sign flip (v1.26, issue #984): flip the sign bit
+  ## (bit 63) of the width-64 bit-pattern token `x` and keep every other bit:
+  ##   signClear(x) = x < 0x8000000000000000
+  ##   setSign(x)   = if signClear(x) then MAX - ((MAX - x) - 0x8000000000000000)
+  ##                  else x            (MAX = 2^64 - 1)
+  ##   clearSign(x) = if signClear(x) then x else x - 0x8000000000000000
+  ##   neg(x)       = if signClear(x) then setSign(x) else clearSign(x)
+  ## The set-sign arm is subtraction-only (MAX - ((MAX - x) - 2^63) = x + 2^63
+  ## for x < 2^63), so a float-only body carries no `+` node and the renderer
+  ## never enters the integer overflow precondition channel. Unsigned
+  ## less-than, linear subtraction and if-then-else only, so the rendered
+  ## obligation stays inside the closed omega template family. -0.0 maps to
+  ## +0.0 and back; NaN payloads keep their bits with the sign flipped.
+  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
+  let boolT = irTypeBool()
+  let bvT = irTypeBitVec64()
+  let signBit = irLitU64(RustF64SignBit)
+  let maxU64 = irLitU64(maxU64Bits)
+  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
+    binLhs: x, binRhs: signBit)
+  let xNegHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: x, binRhs: signBit)
+  let magClearSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: x, ifElse: xNegHalf)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: x)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxMinusX, binRhs: signBit)
+  let xPosHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: inner)
+  let magSetSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: xPosHalf, ifElse: x)
+  IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: magSetSign, ifElse: magClearSign)
+
 func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
   ## token `x`: TRUE iff exponent bits 52..62 are neither all zeros nor all
@@ -686,6 +722,19 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     (true, IRExpr(kind: irIf, ifCond: cond, ifThen: tv, ifElse: ev,
                   typ: tv.typ), t.ty, false, "")
 
+func negRvalueArm(env: RustTypeEnv; op: RustOperand):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.26 (issue #984): the rrvF64Neg arm of rvalueExpr (kept out of the
+  ## dispatcher to stay within the 150 effective-SLOC limit). The operand
+  ## must be an rtyFloat place; the result is rustF64NegExpr(operand), f64.
+  let o = operandExpr(env, op)
+  if not o.ok: return o
+  if o.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            "neg on non-f64 operand " &
+            $o.ty.kind & " outside the closed grammar")
+  (true, rustF64NegExpr(o.expr), rustF64Type(), "")
+
 func signumRvalueArm(env: RustTypeEnv; op: RustOperand):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## v1.25 (issue #984): the rrvF64Signum arm of rvalueExpr (split out to keep
@@ -892,6 +941,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     (true, rustF64CopySignExpr(m.expr, s.expr), rustF64Type(), "")
   of rrvF64Signum:
     signumRvalueArm(env, rv.signumOperand)
+  of rrvF64Neg:
+    negRvalueArm(env, rv.negOperand)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
