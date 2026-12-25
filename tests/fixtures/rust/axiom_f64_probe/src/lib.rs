@@ -267,3 +267,8 @@ pub fn not_local_f(x: f64) -> bool {
 pub fn not_and_param_f(a: bool, b: bool) -> bool {
     !(a && b)
 }
+
+pub fn signum_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.5_f64.signum()
+}

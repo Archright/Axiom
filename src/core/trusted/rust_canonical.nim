@@ -777,8 +777,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.copySignMagnitudeOperand)
       if a != rceNone: a else: validateRustOperand(rv.copySignSignOperand)
   of rrvF64Signum:
-    ## v1.25: the operand is an f64 place only; constants are rejected here.
-    if rv.signumOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.25/v1.36: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.signumOperand.kind == ropConstant and
+        rv.signumOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.signumOperand)
   of rrvF64Neg:
     ## v1.26: the operand is an f64 place only; constants are rejected here.

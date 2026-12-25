@@ -3044,16 +3044,24 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let argNode = args.elems[0]
   let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
   if ae.err != rceNone: return ae
-  let argPayload = jField(argNode, soleKey(argNode))
-  let argTyRef = jField(argPayload, "ty")
-  if argTyRef.isNil:
-    return malformed("Call argument without a type annotation")
-  if intrinsic == "from_bits":
-    let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
-    if ate.err != rceNone or argTy.kind != rtyInt or argTy.widthBits != 64:
-      return unsupported(notAdmitted & "argument type is not u64")
-  elif not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
-    return unsupported(notAdmitted & "argument type is not f64")
+  let argKey = soleKey(argNode)
+  if (argKey == "Const" or argKey == "Constant") and intrinsic == "signum":
+    ## v1.36 (issue #984): an EXACT f64 constant argument of the one-argument
+    ## signum intrinsic is admitted (decoded by decodeConstOperand; its type
+    ## is the operand's own ty).
+    if argOp.ty.kind != rtyFloat:
+      return unsupported(notAdmitted & "argument type is not f64")
+  else:
+    let argPayload = jField(argNode, argKey)
+    let argTyRef = jField(argPayload, "ty")
+    if argTyRef.isNil:
+      return malformed("Call argument without a type annotation")
+    if intrinsic == "from_bits":
+      let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+      if ate.err != rceNone or argTy.kind != rtyInt or argTy.widthBits != 64:
+        return unsupported(notAdmitted & "argument type is not u64")
+    elif not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+      return unsupported(notAdmitted & "argument type is not f64")
   let destNode = jField(callPayload, "dest")
   let (de, dest) = plainPlace(destNode, w.localNames)
   if de.err != rceNone: return de
