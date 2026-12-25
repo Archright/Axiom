@@ -4836,6 +4836,47 @@ func claimPropositionRollup(intake: PropositionIntake;
           co.getOrDefault("modelComplete").getBool(false))))
   none(PropositionRollupDisplay)
 
+proc resolveSubjectProvenanceNodes(intake: PropositionIntake; sourceRoot: string;
+    runSubject: JsonNode): Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string] {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## P1/P2 provenance records (docs/spec/ci_result_contract.md). Execution-bound:
+  ## the intake record already carries the measured identity; the runSubject
+  ## measured at pipeline start must agree with it (a checkout moved between
+  ## binding and execution fails closed). Static proposals: declared claim
+  ## preserved, measured commit/tree recorded from runSubject best-effort
+  ## (claims are NOT compared in static).
+  var subjectBindingNode: JsonNode = intake.subjectBinding
+  if intake.subjectBindingMode == sbmExecutionBound:
+    if runSubject.isNil or runSubject.kind != JObject:
+      return err("SUBJECT_MISMATCH: execution-bound run has no measured run subject (fail-closed)")
+    if runSubject{"commit"}.getStr("") != subjectBindingNode{"measured"}{"commit"}.getStr("") or
+        runSubject{"tree"}.getStr("") != subjectBindingNode{"measured"}{"tree"}.getStr(""):
+      return err("SUBJECT_MISMATCH: checkout identity differs between execution-bound intake and run (fail-closed)")
+  elif intake.propositions.len > 0:
+    var measuredRepo = ""
+    var measuredCommit = ""
+    var measuredTree = ""
+    if not runSubject.isNil and runSubject.kind == JObject:
+      measuredCommit = runSubject{"commit"}.getStr("")
+      measuredTree = runSubject{"tree"}.getStr("")
+    let repoProbe = captureRunSubjectRepository(sourceRoot)
+    if repoProbe.isOk:
+      measuredRepo = repoProbe.get
+    var relation = "unmeasured"
+    if measuredCommit.len == 40:
+      relation = if measuredCommit == intake.subjectCommit.toLowerAscii(): "exact" else: "different"
+    subjectBindingNode = subjectBindingJson(sbmStatic, intake.subjectRepository,
+      intake.subjectCommit, measuredRepo, measuredCommit, measuredTree,
+      relation, enforcement = false)
+  let proposalsNode =
+    if intake.propositions.len > 0:
+      proposalsMetaJson(intake.documentSha256, intake.agentId, intake.agentVersion,
+        intake.subjectRepository, intake.subjectCommit, intake.target,
+        intake.propositions, intake.overlaySpecRelPaths)
+    else: nil
+  ok((subjectBindingNode, proposalsNode))
+
 proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport;
     runResult: CanonicalRunResult; waves: WaveOutcome; projections: JsonNode;
     sourceRoot: string; runSubject: JsonNode = nil): Result[string, string] {.
@@ -4985,46 +5026,15 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     else:
       newJArray()),
     "authoritative": false}
-  # P1/P2 provenance records. Execution-bound: the intake record already
-  # carries the measured identity; the runSubject measured at pipeline start
-  # must agree with it (a checkout moved between binding and execution fails
-  # closed). Static proposals: declared claim preserved, measured commit/tree
-  # recorded from runSubject best-effort (claims are NOT compared in static).
-  var subjectBindingNode: JsonNode = intake.subjectBinding
-  if intake.subjectBindingMode == sbmExecutionBound:
-    if runSubject.isNil or runSubject.kind != JObject:
-      return err("SUBJECT_MISMATCH: execution-bound run has no measured run subject (fail-closed)")
-    if runSubject{"commit"}.getStr("") != subjectBindingNode{"measured"}{"commit"}.getStr("") or
-        runSubject{"tree"}.getStr("") != subjectBindingNode{"measured"}{"tree"}.getStr(""):
-      return err("SUBJECT_MISMATCH: checkout identity differs between execution-bound intake and run (fail-closed)")
-  elif intake.propositions.len > 0:
-    var measuredRepo = ""
-    var measuredCommit = ""
-    var measuredTree = ""
-    if not runSubject.isNil and runSubject.kind == JObject:
-      measuredCommit = runSubject{"commit"}.getStr("")
-      measuredTree = runSubject{"tree"}.getStr("")
-    let repoProbe = captureRunSubjectRepository(sourceRoot)
-    if repoProbe.isOk:
-      measuredRepo = repoProbe.get
-    var relation = "unmeasured"
-    if measuredCommit.len == 40:
-      relation = if measuredCommit == intake.subjectCommit.toLowerAscii(): "exact" else: "different"
-    subjectBindingNode = subjectBindingJson(sbmStatic, intake.subjectRepository,
-      intake.subjectCommit, measuredRepo, measuredCommit, measuredTree,
-      relation, enforcement = false)
-  let proposalsNode =
-    if intake.propositions.len > 0:
-      proposalsMetaJson(intake.documentSha256, intake.agentId, intake.agentVersion,
-        intake.subjectRepository, intake.subjectCommit, intake.target,
-        intake.propositions, intake.overlaySpecRelPaths)
-    else: nil
+  let provenanceRes = resolveSubjectProvenanceNodes(intake, sourceRoot, runSubject)
+  if provenanceRes.isErr():
+    return err(provenanceRes.error)
   let persisted = renderPersist(prepared.statePath, runResult, prepared.preRun,
     projections, displayContainer,
     (if findingEvidence.len > 0: findingEvidence else: nil),
     freshnessMarker,
     waves.unitEvidence, runSubject, claimOutputsNode,
-    subjectBindingNode, proposalsNode)
+    provenanceRes.get.subjectBindingNode, provenanceRes.get.proposalsNode)
   if persisted.isErr():
     return err(persisted.error)
   ok(persisted.get)

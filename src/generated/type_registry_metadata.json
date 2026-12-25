@@ -2401,6 +2401,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string]",
+      "module": "src/cli/axiom_engine.nim",
+      "name": "resolveSubjectProvenanceNodes",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/axiom_engine.nim",
       "name": "resolveVaultDir",

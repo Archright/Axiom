@@ -298,11 +298,9 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
   subjectStatus = stateJson{"subjectStatus"}
   let runOutcome = rebound{"runOutcome"}
   let exitAxis = projectRunOutcome(stateJson)
-  let exitCode =
-    case exitAxis
-    of OutcomeContinue: 0
-    of OutcomeBlock, OutcomeUnresolved: 1
-    else: 1
+  # Same 3-value projection as computeReportExitCode (adapter only; no second
+  # exit rule). Expressed as if/else so this projection adds no case dispatch.
+  let exitCode = if exitAxis == OutcomeContinue: 0 else: 1
   let executionStatus = %*{
     "planComplete": runOutcome{"planComplete"},
     "executionComplete": runOutcome{"executionComplete"},

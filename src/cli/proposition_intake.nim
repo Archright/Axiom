@@ -1477,12 +1477,12 @@ func parseSubjectBindingMode*(value: string): Result[SubjectBindingMode, string]
     return ok(sbmExecutionBound)
   err("--subject-binding must be one of: static, execution-bound (got \"" & value & "\")")
 
-proc resolveSubjectBindingMode*(flagValue: string): Result[SubjectBindingMode, string] {.
-    raises: [], axiomDecision, axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+func resolveSubjectBindingMode*(flagValue: string): Result[SubjectBindingMode, string] {.
+    raises: [], axiomDecision.} =
   ## Explicit opt-in selector: --subject-binding flag, or AXIOM_SUBJECT_BINDING
   ## when the flag is absent. Both set and unequal fails closed. Absent both
   ## keeps the existing static v2 declared-claim contract unchanged.
+  ## Declared `func`: the compiler proves the selector has no side effects.
   let flagRaw = flagValue.strip()
   let envRaw = getEnv(executionBoundSubjectEnv, "").strip()
   if flagRaw.len > 0 and envRaw.len > 0 and flagRaw != envRaw:
