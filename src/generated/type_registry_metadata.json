@@ -137742,6 +137742,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "decodeTypeIsF64",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "tuple[e: Err, ty: RustType]",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "decodeTypePayload",
@@ -137814,6 +137829,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Err",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "decodeUnaryOpAssign",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Err",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -149993,6 +150022,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "negRvalueArm",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "RustIrDerivation",
       "module": "src/verification/rust_extraction_agreement.nim",
@@ -150249,6 +150294,20 @@
       "leanType": "IRExpr",
       "module": "src/verification/rust_extraction_agreement.nim",
       "name": "rustF64LtPredicate",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "rustF64NegExpr",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],

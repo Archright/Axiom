@@ -148,3 +148,7 @@ pub fn copysign_inf_const_f(x: f64) -> f64 {
 pub fn signum_f(x: f64) -> f64 {
     x.signum()
 }
+
+pub fn neg_float_f(x: f64) -> f64 {
+    -x
+}

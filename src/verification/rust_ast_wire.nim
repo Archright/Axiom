@@ -47,7 +47,9 @@ axiomLayer "infrastructure"
 ##               f64::copysign lowering; additive tag, older readers fail
 ##               closed on it), Signum (0x36 - one operand, the v1.25
 ##               f64::signum lowering; additive tag, older readers fail
-##               closed on it)
+##               closed on it), F64Neg (0x37 - one operand, the v1.26 float
+##               negation lowering; additive tag, older readers fail closed
+##               on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -125,6 +127,8 @@ axiomLayer "infrastructure"
 ##               additive)
 ##   signum     := 0x36 + operand (v1.25, issue #984 - the measured
 ##               f64::signum intrinsic call; additive)
+##   f64Neg     := 0x37 + operand (v1.26, issue #984 - the measured float
+##               negation UnaryOp Neg(Wrap) on an f64 operand; additive)
 
 import core/trusted/rust_canonical
 
@@ -243,6 +247,12 @@ const
   ## ONE operand (payload = operand, same shape as rwUse/rwF64Abs). Additive
   ## on wire version 3: every existing tag encoding stays byte-identical and
   ## older readers reject the unknown tag with rweUnsupportedKind.
+  rwF64Neg* = 0x37'u8
+  ## v1.26 (issue #984): the measured float negation `-x` (UnaryOp Neg(Wrap)
+  ## on an f64 operand) lowered to ONE operand (payload = operand, same shape
+  ## as rwUse/rwF64Signum). Additive on wire version 3: every existing tag
+  ## encoding stays byte-identical and older readers reject the unknown tag
+  ## with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -508,6 +518,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvF64Signum:
     writeTagAligned(buf, rwF64Signum)
     serializeOperandWire(buf, rv.signumOperand)
+  of rrvF64Neg:
+    writeTagAligned(buf, rwF64Neg)
+    serializeOperandWire(buf, rv.negOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -882,6 +895,12 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     if not deserializeOperandWire(r, operand, err, outKind):
       return false
     outRv = RustRvalue(kind: rrvF64Signum, signumOperand: operand)
+    true
+  of uint64(rwF64Neg):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64Neg, negOperand: operand)
     true
   else:
     err = rweUnsupportedKind
