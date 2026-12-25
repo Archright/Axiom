@@ -56,10 +56,11 @@
 ##     two- and three-argument f64 intrinsic calls (`copysign`, `max`,
 ##     `min`, `clamp`), and v1.34 the straight-line boolean negation
 ##     `UnaryOp Not` on a bool operand, v1.35 the `neg(x)` spec term call,
-##     v1.36 the exact f64 constant argument of the `signum` intrinsic, and
+##     v1.36 the exact f64 constant argument of the `signum` intrinsic,
 ##     v1.37 the exact f64 constant argument of the seven bool-returning
 ##     predicate intrinsics (`is_finite`, `is_nan`, `is_infinite`,
-##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`).
+##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`),
+##     and v1.38 the exact constant argument of `to_bits` / `from_bits`.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -3063,15 +3064,28 @@ suite "issue #984 v1.20 - canonical rrvF64ToBits / rrvF64FromBits + wire codec":
     check not dFromBad.ok
     check dFromBad.error.contains("from_bits on non-u64 operand")
 
-  test "constant operands are refused at canonical validation":
-    for rv in [RustRvalue(kind: rrvF64ToBits,
-                 toBitsOperand: RustOperand(kind: ropConstant, value: 0,
-                   ty: rustU64Type())),
-               RustRvalue(kind: rrvF64FromBits,
-                 fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
-                   ty: rustU64Type()))]:
-      let c = mkConvCanonical(rv, rustF64Type(), rustU64Type())
+  test "constant operands: wrong-sort constants refused, exact-sort admitted (v1.38)":
+    # v1.38 admits an EXACT f64 constant for to_bits and an EXACT u64 constant
+    # for from_bits; a wrong-sort constant is still refused.
+    for (rv, retTy) in [
+        (RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type())), rustU64Type()),
+        (RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type())), rustF64Type())]:
+      let c = mkConvCanonical(rv, rustF64Type(), retTy)
       check validateRustCanonical(c) == rceUnsupportedGrammar
+    let cTo = mkConvCanonical(RustRvalue(kind: rrvF64ToBits,
+        toBitsOperand: RustOperand(kind: ropConstant,
+          value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type())),
+      rustF64Type(), rustU64Type())
+    check validateRustCanonical(cTo) == rceNone
+    let cFrom = mkConvCanonical(RustRvalue(kind: rrvF64FromBits,
+        fromBitsOperand: RustOperand(kind: ropConstant,
+          value: cast[int64](0x3FF0000000000000'u64), ty: rustU64Type())),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cFrom) == rceNone
 
 # ---------------------------------------------------------------------------
 # Suite 4d3: the closed-template renderer for f64 literal-returning subjects (v1.21)
@@ -9171,3 +9185,224 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "is_normal_const_f negative control: parameter claim refused":
       check not predConstAccepts("is_normal_const_f", "result == is_normal(x)")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3u: v1.38 - exact constant operand of to_bits / from_bits rvalues
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.38 - exact constant operands of to_bits / from_bits":
+
+  const V138OneBits = 0x3FF0000000000000'u64  # 1.0
+
+  test "to_bits admits an exact f64 constant and derives the token literal":
+    let c = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "to_bits_const_f", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustU64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant,
+            value: cast[int64](V138OneBits), ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irLit
+      check der.body.litVal == cast[int64](V138OneBits)
+      check der.body.typ != nil and der.body.typ.kind == irtBitVec64
+
+  test "from_bits admits an exact u64 constant and derives the token literal":
+    let c = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "from_bits_const_f", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant,
+            value: cast[int64](V138OneBits), ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irLit
+      check der.body.litVal == cast[int64](V138OneBits)
+
+  test "wrong-sort constants are refused for to_bits / from_bits":
+    let cTo = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "to_bits_bad", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustU64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(cTo) == rceUnsupportedGrammar
+    let cFrom = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "from_bits_bad", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(cFrom) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5o: v1.38 - measured to_bits / from_bits constant arguments
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.38 - measured constant arguments of to_bits / from_bits":
+
+    const V138OneBits = 0x3FF0000000000000'u64  # 1.0
+
+    test "from_bits_const_f lowers to rrvF64FromBits with a u64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::from_bits_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64FromBits:
+            saw = true
+            check s.rvalue.fromBitsOperand.kind == ropConstant
+            check s.rvalue.fromBitsOperand.ty.kind == rtyInt
+            check s.rvalue.fromBitsOperand.ty.widthBits == 64
+            check s.rvalue.fromBitsOperand.value == cast[int64](V138OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "to_bits_const_f lowers to rrvF64ToBits with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::to_bits_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyInt
+        check r.canonical.retType.widthBits == 64
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64ToBits:
+            saw = true
+            check s.rvalue.toBitsOperand.kind == ropConstant
+            check s.rvalue.toBitsOperand.ty.kind == rtyFloat
+            check s.rvalue.toBitsOperand.value == cast[int64](V138OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "the committed sidecar declares the two constant-argument specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, post, rt) in [
+            ("from_bits_const_f", "result == 1.0", rustF64Type()),
+            ("to_bits_const_f", "result == 4607182418800017408",
+              rustU64Type())]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64, rt).ok
+
+    test "INV-4 differential: the two constant-argument subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["from_bits_const_f", "to_bits_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4z: v1.38 - closed-template rendering with the constant-argument posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.38 - closed-template Lean obligation rendering (to_bits / from_bits constants)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["from_bits_const_f", "to_bits_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6af: v1.38 - real Lean kernel check of the constant-argument artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.38 - real Lean kernel check of the to_bits / from_bits constant obligations":
+
+    proc bitsConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "from_bits_const_f honest obligation 'result == 1.0' accepted":
+      check bitsConstAccepts("from_bits_const_f", "result == 1.0")
+
+    test "from_bits_const_f negative control: wrong value refused":
+      check not bitsConstAccepts("from_bits_const_f", "result == 0.5")
+
+    test "to_bits_const_f honest obligation 'result == 4607182418800017408' accepted":
+      check bitsConstAccepts("to_bits_const_f",
+        "result == 4607182418800017408")
+
+    test "to_bits_const_f negative control: wrong value refused":
+      check not bitsConstAccepts("to_bits_const_f", "result == 0")

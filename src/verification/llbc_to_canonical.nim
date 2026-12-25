@@ -3054,6 +3054,14 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     ## operand's own ty).
     if argOp.ty.kind != rtyFloat:
       return unsupported(notAdmitted & "argument type is not f64")
+  elif (argKey == "Const" or argKey == "Constant") and intrinsic == "from_bits":
+    ## v1.38 (issue #984): an EXACT u64 constant argument of from_bits.
+    if argOp.ty.kind != rtyInt or argOp.ty.widthBits != 64:
+      return unsupported(notAdmitted & "argument type is not u64")
+  elif (argKey == "Const" or argKey == "Constant") and intrinsic == "to_bits":
+    ## v1.38 (issue #984): an EXACT f64 constant argument of to_bits.
+    if argOp.ty.kind != rtyFloat:
+      return unsupported(notAdmitted & "argument type is not f64")
   else:
     let argPayload = jField(argNode, argKey)
     let argTyRef = jField(argPayload, "ty")

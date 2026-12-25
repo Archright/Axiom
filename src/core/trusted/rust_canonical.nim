@@ -765,12 +765,17 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.absOperand)
   of rrvF64ToBits:
-    ## v1.20: the operand is an f64 place only; constants are rejected here.
-    if rv.toBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.20/v1.38: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.toBitsOperand.kind == ropConstant and
+        rv.toBitsOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.toBitsOperand)
   of rrvF64FromBits:
-    ## v1.20: the operand is a u64 place only; constants are rejected here.
-    if rv.fromBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.20/v1.38: the operand is a u64 place or an EXACT u64 constant; a
+    ## non-u64 constant is rejected here.
+    if rv.fromBitsOperand.kind == ropConstant and
+        (rv.fromBitsOperand.ty.kind != rtyInt or
+         rv.fromBitsOperand.ty.widthBits != 64): rceUnsupportedGrammar
     else: validateRustOperand(rv.fromBitsOperand)
   of rrvF64CopySign:
     ## v1.23/v1.33: both operands are f64 places or EXACT f64 constants; a
