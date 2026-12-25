@@ -1219,73 +1219,79 @@ runs:
           echo "$HOME/.choosenim/toolchains/nim-${{ inputs.nim-version }}/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         else
-          if [ "$(uname -m)" = "aarch64" ]; then
-            # arm64: choosenim has no linux_arm64 support (demonstrated: run
-            # 36159180130) — bin comes from the official tarball path.
-            echo "$HOME/.choosenim/toolchains/nim-${{ inputs.nim-version }}/bin" >> "$GITHUB_PATH"
-          else
-            echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
-          fi
+          # full scope: the pinned release archive (both arches) ships the
+          # nimble binary in the toolchain bin dir and gives no ~/.nimble/bin
+          # nim shim (choosenim used to create it). The toolchain bin therefore
+          # comes first and a ~/.nimble/bin shim is created by the install step
+          # so PATHs that hardcode ~/.nimble/bin (admission-check.yml) still
+          # resolve the verified nim. Later GITHUB_PATH lines are prepended, so
+          # ~/.local/bin and ~/.elan/bin stay ahead as before.
+          echo "$HOME/.choosenim/toolchains/nim-${{ inputs.nim-version }}/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         fi
 
-    - name: Install Nim (choosenim, version = inputs.nim-version)
-      # choosenim (source build), NOT the jiro4989 binary dist: the kernel
-      # imports Nim compiler internals (`import compiler/[ast, idents]`, e.g.
-      # src/core/ast_kernel.nim) which exist only in source-built toolchains.
-      # This mirrors the previous ephemeral-runner provisioning path and the
-      # dev machine — toolchain parity by construction.
+    - name: Install Nim (pinned release archive, version = inputs.nim-version)
+      # The pinned GitHub release archive (nim-lang/nightlies tag
+      # 2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef, the
+      # exact official 2.2.10 binary) replaces the choosenim bootstrap: no
+      # nim-lang.org download and no installer script execution. It ships
+      # bin/nim, bin/nimble and the compiler/ sources (`import compiler/[ast,
+      # idents]`, e.g. src/core/ast_kernel.nim). The SHA-256 is the trust
+      # anchor: GitHub release assets are mutable, so a mismatch fails closed.
+      # Only the two (version, architecture) pairs below are a supported
+      # contract (RUNNER_ARCH official values X64 / ARM64); every other pair
+      # fails closed. All executable paths are literal $HOME paths so the
+      # derive_checker_closure oracle statically eliminates every command.
       # Runs only for scope=full AND when the A-layer restore was a miss or
       # its verify/probe failed — a verified hit + probe pass skips the
-      # choosenim download (run 36572463965: installs ran unconditionally on
-      # every run even on cache HIT). The stale-~/.choosenim purge that used
-      # to live here moved to the Toolchain functional probes step; the
-      # fail-closed re-probe below still guards a native install.
+      # download (run 36572463965: installs ran unconditionally on every run
+      # even on cache HIT). The stale-~/.choosenim purge that used to live
+      # here moved to the Toolchain functional probes step; the fail-closed
+      # re-probe below still guards a native install.
       # skip-a-restore: the native installers are suppressed ONLY when a
       # usable B supply is on disk (b-restore exact hit + b-verify OK +
       # b-probe OK). Anything less and the caller's cold-build fallback needs
       # a real toolchain, so the installers run exactly as before.
       if: inputs.keygen-only != 'true' && inputs.provision-scope != 'runtime' && (inputs.skip-a-restore != 'true' || steps.b-restore.outputs.cache-hit != 'true' || steps.b-verify.outputs.b-verify-ok != 'true' || steps.b-probe.outputs.b-probe-ok != 'true') && (steps.a-restore.outputs.cache-hit != 'true' || steps.a-verify.outputs.a-verify-ok != 'true' || steps.a-probe.outputs.a-probe-ok != 'true')
+      env:
+        AXIOM_NIM_VERSION: ${{ inputs.nim-version }}
+        AXIOM_NIM_ARCH: ${{ runner.arch }}
       run: |
         set -e
-        NIM_VERSION="${{ inputs.nim-version }}"
-        export CHOOSENIM_NO_COLOR=1 CHOOSE_NIM_QUIET=1
-        if [ "$(uname -m)" = "aarch64" ]; then
-          # choosenim does not support linux_arm64 (demonstrated: R3 h2 measure 36159180130 -
-          # "choosenim: linux_arm64 not supported") - the same official tarball path as the warm
-          # inline recipe. Includes compiler/ sources (arm smoke demonstrated) -> ast.nim check passes.
-          # Pinned for the default nim-version (2.2.10). Changing nim-version
-          # requires re-pinning this digest — a mismatch fails closed.
-          arm64_sha256=cd86a6e2bcbf029c4870aa51df5c0169345dbf9959889112fd15d403c13ae33a
-          curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
-            --retry-max-time 5 --connect-timeout 3 --max-time 120 \
-            "https://nim-lang.org/download/nim-${NIM_VERSION}-linux_arm64.tar.xz" -o /tmp/nim-arm64.tar.xz
-          printf '%s  %s\n' "$arm64_sha256" /tmp/nim-arm64.tar.xz | sha256sum -c -
-          mkdir -p "$HOME/.choosenim/toolchains/nim-${NIM_VERSION}"
-          tar -xJf /tmp/nim-arm64.tar.xz -C "$HOME/.choosenim/toolchains/nim-${NIM_VERSION}" --strip-components=1
-        else
-          # The bootstrap script is a moving target - pin its content hash, and on mismatch
-          # fail without executing (no partial file/pipe execution). Re-pin method:
-          #   curl -sSfL https://nim-lang.org/choosenim/init.sh | sha256sum
-          # exit 35 (SSL connect)/52/56 are not retried by `--retry` alone, so
-          # `--retry-all-errors` is required (measured: without it 1 try/16ms, with it 4 tries/6.0s).
-          # The cap is `--retry-max-time`, and curl removes partial data from the `-o` file just
-          # before retrying but does not remove data already sent through a `|` pipe.
-          init_sha256=6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c
-          curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
-            --retry-max-time 5 --connect-timeout 3 --max-time 20 \
-            -o "$RUNNER_TEMP/choosenim-init.sh" https://nim-lang.org/choosenim/init.sh
-          printf '%s  %s\n' "$init_sha256" "$RUNNER_TEMP/choosenim-init.sh" | sha256sum -c - \
-            || { echo "::error::choosenim init.sh content changed upstream — review the diff, re-pin init_sha256, then re-run. Not executing the downloaded script." >&2; exit 1; }
-          sh "$RUNNER_TEMP/choosenim-init.sh" -y
-          "$HOME/.nimble/bin/choosenim" "$NIM_VERSION"
-        fi
+        case "${AXIOM_NIM_VERSION}:${AXIOM_NIM_ARCH}" in
+          2.2.10:X64)
+            nim_url="https://github.com/nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz"
+            nim_sha256="0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211"
+            ;;
+          2.2.10:ARM64)
+            nim_url="https://github.com/nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_arm64.tar.xz"
+            nim_sha256="cd86a6e2bcbf029c4870aa51df5c0169345dbf9959889112fd15d403c13ae33a"
+            ;;
+          *)
+            echo "Unsupported pinned Nim toolchain: ${AXIOM_NIM_VERSION}:${AXIOM_NIM_ARCH}" >&2
+            exit 1
+            ;;
+        esac
+        curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
+          --retry-max-time 60 --connect-timeout 10 --max-time 180 \
+          "$nim_url" -o "$RUNNER_TEMP/nim-${AXIOM_NIM_VERSION}.tar.xz"
+        printf '%s  %s\n' "$nim_sha256" "$RUNNER_TEMP/nim-${AXIOM_NIM_VERSION}.tar.xz" | sha256sum -c -
+        rm -rf "$HOME/.choosenim/toolchains/nim-2.2.10"
+        mkdir -p "$HOME/.choosenim/toolchains/nim-2.2.10"
+        tar -xJf "$RUNNER_TEMP/nim-${AXIOM_NIM_VERSION}.tar.xz" -C "$HOME/.choosenim/toolchains/nim-2.2.10" --strip-components=1
         # Fail closed (re-probe): kernel builds require compiler internals.
-        [ -f "$HOME/.choosenim/toolchains/nim-${NIM_VERSION}/compiler/ast.nim" ] || {
+        [ -f "$HOME/.choosenim/toolchains/nim-2.2.10/compiler/ast.nim" ] || {
           echo "ERROR: compiler sources unavailable after install" >&2
           exit 1
         }
+        # ~/.nimble/bin/nim shim: admission-check.yml pins PATH to
+        # ~/.local/bin:~/.elan/bin:~/.nimble/bin (no toolchain bin). choosenim
+        # used to install a nim shim there; the release archive does not.
+        mkdir -p "$HOME/.nimble/bin"
+        ln -sfn "$HOME/.choosenim/toolchains/nim-2.2.10/bin/nim" "$HOME/.nimble/bin/nim"
+        ln -sfn "$HOME/.choosenim/toolchains/nim-2.2.10/bin/nimble" "$HOME/.nimble/bin/nimble"
       shell: bash
 
     - name: Install project Nim dependencies
