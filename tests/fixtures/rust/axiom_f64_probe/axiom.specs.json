@@ -2,14 +2,14 @@
   "schemaVersion": 1,
   "specs": {
     "axiom_f64_probe::abs_f": {
-      "post": "is_sign_positive(result)",
+      "post": "is_nan(x) || result == abs(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
       ]
     },
     "axiom_f64_probe::clamp_f": {
-      "post": "is_nan(x) || result == lo || result == hi || (!(result < lo) && !(hi < result))",
+      "post": "is_nan(result) || result == clamp(x, lo, hi)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615",
@@ -20,7 +20,7 @@
       ]
     },
     "axiom_f64_probe::copysign_f": {
-      "post": "(is_sign_positive(y) && is_sign_positive(result)) || (is_sign_negative(y) && is_sign_negative(result))",
+      "post": "is_nan(x) || result == copysign(x, y)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615",
@@ -221,7 +221,7 @@
       ]
     },
     "axiom_f64_probe::max_f": {
-      "post": "is_nan(result) || result == x || result == y",
+      "post": "is_nan(x) || is_nan(y) || result == max(x, y)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615",
@@ -237,7 +237,7 @@
       ]
     },
     "axiom_f64_probe::min_f": {
-      "post": "is_nan(result) || result == x || result == y",
+      "post": "is_nan(x) || is_nan(y) || result == min(x, y)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615",
@@ -288,14 +288,14 @@
       ]
     },
     "axiom_f64_probe::next_down_f": {
-      "post": "is_nan(x) || result <= x",
+      "post": "is_nan(x) || result == next_down(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
       ]
     },
     "axiom_f64_probe::next_up_f": {
-      "post": "is_nan(x) || x <= result",
+      "post": "is_nan(x) || result == next_up(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"

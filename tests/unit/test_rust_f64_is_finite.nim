@@ -49,7 +49,9 @@
 ##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
 ##     negation `-x`, v1.27 the `max` / `min` intrinsics, v1.28 the
 ##     `next_up` / `next_down` intrinsics, v1.29 the `core::f64::consts`
-##     module constants, and v1.30 the `clamp` intrinsic.
+##     module constants, v1.30 the `clamp` intrinsic, and v1.31 the closed
+##     spec f64 term-call forms (`abs`, `copysign`, `max`, `min`, `clamp`,
+##     `next_up`, `next_down`).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -7228,3 +7230,250 @@ if fixturePresent:
           let gotHigh = evalClamp(d.body, 0x4000000000000000'u64, lo, hi)
           check gotLow == some(lo)
           check gotHigh == some(hi)
+
+
+# ---------------------------------------------------------------------------
+# Suite 2v1_31: v1.31 - closed spec grammar f64 term-call forms
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.31 - closed spec grammar f64 term calls":
+
+  let envX = @[(name: "x", ty: rustF64Type())]
+  let envXY = @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())]
+  let envXLoHi = @[(name: "x", ty: rustF64Type()),
+                   (name: "lo", ty: rustF64Type()),
+                   (name: "hi", ty: rustF64Type())]
+  let f64 = rustF64Type()
+
+  test "the one-argument term calls parse with sort f64 and the exact tree":
+    let x = irVar("x", irTypeBitVec64())
+    for (text, expected) in [
+        ("abs(x)", rustF64AbsExpr(x)),
+        ("next_up(x)", rustF64NextUpExpr(x)),
+        ("next_down(x)", rustF64NextDownExpr(x))]:
+      let r = parseClosedSpecPost(text, envX, f64)
+      check r.ok
+      if r.ok:
+        check r.sort.kind == rtyFloat
+        check not r.isProp
+        check canonicalizePredicate(r.expr) == canonicalizePredicate(expected)
+
+  test "the two-argument term calls parse with sort f64 and the exact tree":
+    let x = irVar("x", irTypeBitVec64())
+    let y = irVar("y", irTypeBitVec64())
+    for (text, expected) in [
+        ("copysign(x, y)", rustF64CopySignExpr(x, y)),
+        ("max(x, y)", rustF64MaxExpr(x, y)),
+        ("min(x, y)", rustF64MinExpr(x, y))]:
+      let r = parseClosedSpecPost(text, envXY, f64)
+      check r.ok
+      if r.ok:
+        check r.sort.kind == rtyFloat
+        check not r.isProp
+        check canonicalizePredicate(r.expr) == canonicalizePredicate(expected)
+
+  test "the three-argument term call clamp(x, lo, hi) parses with sort f64":
+    let x = irVar("x", irTypeBitVec64())
+    let lo = irVar("lo", irTypeBitVec64())
+    let hi = irVar("hi", irTypeBitVec64())
+    let r = parseClosedSpecPost("clamp(x, lo, hi)", envXLoHi, f64)
+    check r.ok
+    if r.ok:
+      check r.sort.kind == rtyFloat
+      check not r.isProp
+      check canonicalizePredicate(r.expr) ==
+        canonicalizePredicate(rustF64ClampExpr(x, lo, hi))
+
+  test "term calls compose with equality, ordering and the predicates":
+    check parseClosedSpecPost("result == abs(x)", envX, f64).ok
+    check parseClosedSpecPost("abs(result) == abs(x)", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || result == abs(x)", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || x <= next_up(x)", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || next_down(x) <= x", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || is_nan(y) || result == max(x, y)",
+      envXY, f64).ok
+    check parseClosedSpecPost("is_nan(x) || is_nan(y) || result == min(x, y)",
+      envXY, f64).ok
+    check parseClosedSpecPost("is_nan(x) || result == copysign(x, y)",
+      envXY, f64).ok
+    check parseClosedSpecPost("is_nan(result) || result == clamp(x, lo, hi)",
+      envXLoHi, f64).ok
+    check parseClosedSpecPost("abs(x) <= abs(y)", envXY, f64).ok
+    check parseClosedSpecPost("abs(abs(x)) == abs(x)", envX, f64).ok
+    check parseClosedSpecPost("max(abs(x), abs(y)) == abs(max(x, y))",
+      envXY, f64).ok
+    check parseClosedSpecPost("!(abs(x) < 0.0)", envX, f64).ok
+    check parseClosedSpecPost("is_sign_positive(abs(x))", envX, f64).ok
+
+  test "term calls with wrong arity or non-f64 arguments fail closed":
+    check not parseClosedSpecPost("abs()", envX, f64).ok
+    check not parseClosedSpecPost("abs(x, y)", envXY, f64).ok
+    check not parseClosedSpecPost("next_up(x, y)", envXY, f64).ok
+    check not parseClosedSpecPost("copysign(x)", envX, f64).ok
+    check not parseClosedSpecPost("max(x)", envX, f64).ok
+    check not parseClosedSpecPost("max(x, y, x)", envXLoHi, f64).ok
+    check not parseClosedSpecPost("clamp(x, lo)", envXLoHi, f64).ok
+    check not parseClosedSpecPost("clamp(x, lo, hi, x)", envXLoHi, f64).ok
+    check not parseClosedSpecPost("abs(1)", envX, f64).ok
+    check not parseClosedSpecPost("abs(true)", envX, f64).ok
+    check not parseClosedSpecPost("copysign(x, 1)", envXY, f64).ok
+    check not parseClosedSpecPost("max(x, 1)", envXY, f64).ok
+    check not parseClosedSpecPost("clamp(x, lo, 1)", envXLoHi, f64).ok
+    check not parseClosedSpecPost("abs(x", envX, f64).ok
+    check not parseClosedSpecPost("max(x y)", envXY, f64).ok
+    check not parseClosedSpecPost("abs(x))", envX, f64).ok
+
+  test "the term-call names remain unknown identifiers without a call":
+    check not parseClosedSpecPost("abs", envX, f64).ok
+    check not parseClosedSpecPost("result == max", envXY, f64).ok
+    check not parseClosedSpecPost("clamp", envXLoHi, f64).ok
+
+  test "an unknown call name still fails closed":
+    check not parseClosedSpecPost("abs2(x)", envX, f64).ok
+    check not parseClosedSpecPost("clone(x)", envX, f64).ok
+
+  test "full postconditions built from term calls lower to the expected tree":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("is_nan(x) || result == abs(x)", envX, f64)
+    check r.ok
+    if r.ok:
+      check canonicalizePredicate(r.expr) == canonicalizePredicate(
+        irBinOp(boOr, rustF64IsNanPredicate(x),
+          rustF64EqPredicate(irVar("result", irTypeBitVec64()),
+            rustF64AbsExpr(x))))
+
+# ---------------------------------------------------------------------------
+# Suite 4s: v1.31 - closed-template rendering with term-call spec posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.31 - closed-template Lean obligation rendering (spec term calls)":
+
+    test "spec-term-call obligations render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      for (fn, post, envNames) in [
+          ("axiom_f64_probe::abs_f", "is_nan(x) || result == abs(x)", @["x"]),
+          ("axiom_f64_probe::copysign_f",
+            "is_nan(x) || result == copysign(x, y)", @["x", "y"]),
+          ("axiom_f64_probe::max_f",
+            "is_nan(x) || is_nan(y) || result == max(x, y)", @["x", "y"]),
+          ("axiom_f64_probe::min_f",
+            "is_nan(x) || is_nan(y) || result == min(x, y)", @["x", "y"]),
+          ("axiom_f64_probe::clamp_f",
+            "is_nan(result) || result == clamp(x, lo, hi)", @["x", "lo", "hi"]),
+          ("axiom_f64_probe::next_up_f", "is_nan(x) || result == next_up(x)",
+            @["x"]),
+          ("axiom_f64_probe::next_down_f",
+            "is_nan(x) || result == next_down(x)", @["x"])]:
+        checkpoint(fn)
+        let r = llbcFunctionToCanonical(f.root, fn)
+        check r.ok
+        if r.ok:
+          var env: seq[tuple[name: string, ty: RustType]] = @[]
+          for i, nm in envNames:
+            env.add((name: nm, ty: r.canonical.params[i].ty))
+          let postE = parseClosedSpecPost(post, env, r.canonical.retType)
+          check postE.ok
+          if postE.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              postE.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6y: v1.31 - real Lean kernel check of the term-call spec artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.31 - real Lean kernel check of the spec term-call artifacts":
+
+    proc termAccepts(fn, post: string; envNames: seq[string]): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, fn)
+      doAssert r.ok, fn & ": " & r.reason
+      var env: seq[tuple[name: string, ty: RustType]] = @[]
+      for i, nm in envNames:
+        env.add((name: nm, ty: r.canonical.params[i].ty))
+      let postE = parseClosedSpecPost(post, env, r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "abs_f honest term-call obligation 'is_nan(x) || result == abs(x)' accepted":
+      check termAccepts("axiom_f64_probe::abs_f",
+        "is_nan(x) || result == abs(x)", @["x"])
+
+    test "copysign_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::copysign_f",
+        "is_nan(x) || result == copysign(x, y)", @["x", "y"])
+
+    test "max_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || result == max(x, y)", @["x", "y"])
+
+    test "min_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::min_f",
+        "is_nan(x) || is_nan(y) || result == min(x, y)", @["x", "y"])
+
+    test "clamp_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::clamp_f",
+        "is_nan(result) || result == clamp(x, lo, hi)", @["x", "lo", "hi"])
+
+    test "next_up_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || result == next_up(x)", @["x"])
+
+    test "next_down_f honest term-call obligation accepted":
+      check termAccepts("axiom_f64_probe::next_down_f",
+        "is_nan(x) || result == next_down(x)", @["x"])
+
+    test "abs_f negative control: unguarded 'result == abs(x)' refused":
+      check not termAccepts("axiom_f64_probe::abs_f",
+        "result == abs(x)", @["x"])
+
+    test "abs_f negative control: 'is_nan(x) || is_nan(result)' refused":
+      check not termAccepts("axiom_f64_probe::abs_f",
+        "is_nan(x) || is_nan(result)", @["x"])
+
+    test "copysign_f negative control: unguarded term equality refused":
+      check not termAccepts("axiom_f64_probe::copysign_f",
+        "result == copysign(x, y)", @["x", "y"])
+
+    test "max_f negative control: unguarded max term equality refused":
+      check not termAccepts("axiom_f64_probe::max_f",
+        "result == max(x, y)", @["x", "y"])
+
+    test "max_f negative control: min term substituted for max refused":
+      check not termAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || result == min(x, y)", @["x", "y"])
+
+    test "min_f negative control: max term substituted for min refused":
+      check not termAccepts("axiom_f64_probe::min_f",
+        "is_nan(x) || is_nan(y) || result == max(x, y)", @["x", "y"])
+
+    test "clamp_f negative control: unguarded clamp term equality refused":
+      check not termAccepts("axiom_f64_probe::clamp_f",
+        "result == clamp(x, lo, hi)", @["x", "lo", "hi"])
+
+    test "next_up_f negative control: unguarded next_up equality refused":
+      check not termAccepts("axiom_f64_probe::next_up_f",
+        "result == next_up(x)", @["x"])
+
+    test "next_down_f negative control: unguarded next_down equality refused":
+      check not termAccepts("axiom_f64_probe::next_down_f",
+        "result == next_down(x)", @["x"])
+
+    test "abs_f term-call ordering is NaN-false: '!(abs(x) < 0.0)' accepted":
+      check termAccepts("axiom_f64_probe::abs_f",
+        "!(abs(x) < 0.0)", @["x"])
+
+    test "abs_f term-call bound 'is_sign_positive(abs(x))' accepted":
+      check termAccepts("axiom_f64_probe::abs_f",
+        "is_sign_positive(abs(x))", @["x"])
+
+    test "abs_f negative control: 'abs(x) <= 1.0' refused":
+      check not termAccepts("axiom_f64_probe::abs_f",
+        "is_nan(x) || abs(x) <= 1.0", @["x"])
