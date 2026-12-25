@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4e86fc947a521d1c063f3f16412873706fa18623"
+      "sha": "6b09ed1c8e148b1ba88d4ca387f2416ac3d2c04f"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6ef1af4c432cfd5ef43fe53798a18e1b1f75e4db"
+      "sha": "39bf679d773792314874dbd693270ef9e820de2a"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
