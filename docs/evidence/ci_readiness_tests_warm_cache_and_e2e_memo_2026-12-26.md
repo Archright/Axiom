@@ -117,3 +117,44 @@ inside the producer chain, the collector independence cases 1 and 1b (about
 25 s and 22 s), the collector case 2 gate invocation (about 22 s after the
 memo reuse), and the cold build of the productization end-to-end test that
 the verdict mapping suite performs once per `readiness-tests` job.
+
+## 5. Follow-up observation: the seeded entry on the next pull request, queue and push runs
+
+The evidence pull request 1597 (head `b185e185b6`, docs only) ran as pull
+request run 51843826218 from 20:30:32Z to 20:35:15Z, 283 s, success. Its
+`readiness-tests` job measured 203 s: the restore step reported a hit on the
+seeded key (decoded entry name `axiom-test-nimcache-v1-` plus the same
+`a-key`), the VKD recovery unit leg took 17 s against 48 s on the previous
+run, and the readiness decision suite step took 126 s. The job also shows
+the mark step that touches the restored objects completing in under a second.
+The pull request wall was set by the producer chain at 184 + 87 + 6 = 277 s
+(`axiom-operational-slice`, `readiness-payload`, `readiness-verdict`), with
+`func-first-oracle` scoped at 69 s and `admission-check` at 251 s.
+
+The same pull request's merge-group run 51845294088 ran from 20:42:58Z to
+20:47:21Z, 263 s, success. `readiness-tests` measured 214 s (20:43:03Z to
+20:46:37Z), the restore step again reported the seeded key as a hit, and the
+readiness decision suite showed collector independence case 2 at 18.2 s. On
+that run the pole was the companion `admission-gate` run 51845294261, which
+completed success in 366 s (20:42:58Z to 20:49:04Z), so the merge-group wall
+is set by admission-gate and not by this job.
+
+The pull request merged natively at 20:49:26Z as merge commit
+`1f590e3af998343121594419b118eff7b0366669`. Its main push run 51846049892 ran
+from 20:49:28Z to 21:04:04Z, 876 s, success: `func-first-oracle` at 868 s set
+the wall, `readiness-tests` measured 236 s (20:49:30Z to 20:53:26Z) with the
+seeded key restored as a hit, the VKD leg at 24 s and the suite step at
+147 s, `axiom-operational-slice` 152 s, `readiness-payload` 101 s, and
+`readiness-verdict` 3 s.
+
+`landing_observe.sh --main 1f590e3af998343121594419b118eff7b0366669` returned
+`VERDICT: OBSERVED_SUCCESS` bound to push run 51846049892 (attempt 1), with
+manifest verdict PASS and tier dual-verified.
+
+Across the three venues after the seed, the `readiness-tests` job is no
+longer the pole on a scoped pull request (the producer chain at 277 s was
+longer than 203 s) or on the merge-group run (admission-gate at 366 s was
+longer than 214 s). On the main push the full-tree `func-first-oracle` at
+868 s remains the pole by a wide margin. The next measured costs in this
+workflow therefore sit in the producer chain, the admission-gate merge-group
+path, and the full-tree oracle, not in `readiness-tests`.
