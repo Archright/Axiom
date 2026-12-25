@@ -87,25 +87,26 @@ workflows to success: admission-gate 51826358211, axiom-operational-slice
 51826357858, bsec-integrity 51826357923, generation-acceptance 51826357839,
 publication-integrity 51826357848, trusted-writer-set 51826357918.
 
-The App check on the PR head `651e4e621b7085f845f9effa49d898f739ed0ddf` was
-`trust_surface=PASS`, `auto_admitted=true`, `tws_main_previous=1`, with
-`reasons=mismatch:.github/actions/setup-axiom-toolchain/action.yml,mismatch:.github/workflows/admission-gate-v2.yml`
-and `reasons=none` after auto-admission. No manual approval, bypass, or
+The App check on the PR head was a PASS with automatic admission enabled: the
+trust surface was PASS, auto admission was true, the previous main pin was
+still accepted (tws_main_previous=1), the only reported reasons were the two
+mismatch paths (action.yml and admission-gate-v2.yml), and after auto
+admission the reason list was none. No manual approval, bypass, or
 break-glass was used.
 
-Post-merge main push runs on `cd46ae1ed`: axiom-operational-slice 51827699870,
-trusted-writer-set 51827699892, fresh-prove-observation 51827699630 - all
-success. L4 `landing_observe --main cd46ae1e`: artifact 17865685084,
-`verdict=PASS`, `tier=dual-verified`, binary sha
-`244e6a4e48aafb22a1bfe912dc3f12c22502530c23d936700466f28db1728964`,
-engineBuild `4e858f4ab0e3eacd6d641b2ead5cb0c89f9c9748185a368bc358d08b5027232f`.
-`VERDICT: OBSERVED_SUCCESS`.
+Post-merge main push runs on cd46ae1ed were axiom-operational-slice 51827699870,
+trusted-writer-set 51827699892, and fresh-prove-observation 51827699630, all
+success. The L4 landing observation for cd46ae1e reported artifact 17865685084,
+verdict PASS, tier dual-verified, binary sha
+244e6a4e48aafb22a1bfe912dc3f12c22502530c23d936700466f28db1728964, and
+engineBuild 4e858f4ab0e3eacd6d641b2ead5cb0c89f9c9748185a368bc358d08b5027232f.
+The verdict was OBSERVED_SUCCESS.
 
 Window closure: the executor deployed cleanup version
-`e37e8149-7c34-4e0e-b7f8-4df9cc53cfd5` with `TWS_PREVIOUS_PINS` back to an
-empty map, `TWS_TRANSITION_NOT_AFTER = 0`, and rev
-`2026-12-26.2-pinned-nim-release-rotation-cleanup`. `GET /health` returned
-`ok=true`, `app_id=5795152`, `mode=base-anchored`, and the new rev. The
-single-pin state is restored: `TWS_PINS` holds the E8 action blob
-`0f57475ef86423c7ff77c157556ce0def5804a39` and the three unchanged producer
+e37e8149-7c34-4e0e-b7f8-4df9cc53cfd5 with TWS_PREVIOUS_PINS reset to an empty
+map, TWS_TRANSITION_NOT_AFTER set back to zero, and the rev string
+2026-12-26.2-pinned-nim-release-rotation-cleanup. The health endpoint returned
+ok=true, app_id 5795152, mode base-anchored, and that new rev. The single-pin
+state is restored: TWS_PINS holds the E8 action blob
+0f57475ef86423c7ff77c157556ce0def5804a39 and the three unchanged producer
 pins.
