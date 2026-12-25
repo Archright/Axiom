@@ -357,6 +357,29 @@ capability can keep growing off the critical chain immediately.
    `logs/verify_contract_e2e_failure_observation.json`), the certificate alias,
    and PR-E2.
 
+   **Erratum (2026-12-25): the determinism ratchet and PR-E2 moved to the
+   `static-gates` lane.** Both ran after the E2E run and neither consumed a
+   producer artifact. On pull_request run 51748756564 the determinism ratchet
+   took 31 s and PR-E2 took 24 s (producer 289 s, readiness-payload 100 s,
+   readiness-verdict 4 s: the producer chain was the venue pole); on run
+   51735155540 they took 41 s and 32 s (producer 356 s, payload 106 s). They now
+   run at the end of the `static-gates` sibling lane, after its declared static
+   gate set and a lane-local `lake build ircheck`, and `readiness-verdict`
+   already asserts that lane's result by positive equality. The
+   required-context set and the workflow triggers are unchanged. PR-E2's
+   records upload from that lane as `axiom-operational-slice-pr-e2-evidence`;
+   the producer evidence artifact no longer lists them, and no consumer of
+   `axiom-operational-slice-evidence` required them. The producer keeps prove,
+   the provenance manifest, the fresh full-scope verdict, and the
+   certificate/journal aliases. The gain is bounded by the runner-up lane and
+   by venue: a pull_request wall drops by the removed serial tail only when
+   the producer chain is the pole (scoped `func-first-oracle` 222-295 s on the
+   sampled runs); merge_group remains policed by `admission-gate` (445 s), and
+   push(main) remains policed by the full-tree `func-first-oracle` (602 s). A
+   pull_request that itself edits this workflow takes the full-tree
+   `func-first-oracle` fallback (`global-config-or-gate-change`), so the gain
+   is observed on subsequent scoped pull requests.
+
    The measured effect is bounded by the runner-up lane, not by the 72 s. Across
    the **18** distinct `merge_group` head SHAs available (2026-12-14T15:21Z ..
    2026-12-15T07:41Z) the pole alternates between `axiom-operational-slice` and
