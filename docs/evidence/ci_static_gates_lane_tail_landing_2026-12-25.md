@@ -51,14 +51,11 @@ workflow, `func-first-oracle` took the full-tree fallback
 (`global-config-or-gate-change`) and ran 1019 s; that is the expected
 self-validation behavior, not a measurement of the gain.
 
-The producer chain after the move:
-
-- `axiom-operational-slice` ran 232 s (09:14:24Z to 09:18:16Z), with
-  `make verify-contract` taking 160 s; its tail now ends at the fresh-prove
-  step and the uploads;
-- `readiness-payload` ran 96 s (09:18:18Z to 09:19:54Z);
-- `readiness-verdict` waited for the full-fallback oracle and ran 6 s
-  (09:31:24Z to 09:31:30Z).
+The producer chain after the move. The `axiom-operational-slice` job ran 232 s
+(09:14:24Z to 09:18:16Z), with `make verify-contract` taking 160 s; its tail
+now ends at the fresh-prove step and the uploads. Then `readiness-payload`
+ran 96 s (09:18:18Z to 09:19:54Z), and `readiness-verdict` waited for the
+full-fallback oracle before running 6 s (09:31:24Z to 09:31:30Z).
 
 The `static-gates` lane ran 253 s (09:14:23Z to 09:18:36Z): the declared static
 gate set took 128 s, `lake build ircheck` took 1 s, the determinism ratchet
@@ -79,14 +76,14 @@ Other lanes on this run: `readiness-tests` 359 s, `kani-c3-refutation` 125 s.
 
 The queue candidate `5d657990b5` produced merge group run 51765308055 from
 09:46:16Z to 09:57:18Z (662 s, success). Because the candidate diff includes
-the workflow edit, `func-first-oracle` again ran the full-tree fallback:
-650 s, the pole of this run. The rest:
-
-- `axiom-operational-slice` 233 s, `readiness-payload` 109 s,
-  `readiness-verdict` 6 s;
-- `static-gates` 252 s (gate set 129 s, `lake build ircheck` 0 s, determinism
-  ratchet 46 s, PR-E2 32 s, upload 1 s);
-- `readiness-tests` 346 s, `kani-c3-refutation` 148 s.
+the workflow edit, `func-first-oracle` again ran the full-tree fallback at
+650 s, the pole of this run. The producer job `axiom-operational-slice` ran
+233 s, `readiness-payload` ran 109 s, and `readiness-verdict` ran 6 s. The
+`static-gates` lane ran 252 s: its declared static gate set took 129 s, the
+`lake build ircheck` step took 0 s, the determinism ratchet took 46 s, PR-E2
+took 32 s, and the artifact upload took 1 s. The `readiness-tests` lane ran
+346 s and `kani-c3-refutation` ran 148 s. These sibling lanes were not the
+pole; the full-tree oracle was.
 
 The companion `admission-gate` run 51765308389 completed success. Before the
 change, the merge-group runs sampled for the plan were policed by
