@@ -109,6 +109,11 @@ axiomLayer "domain"
 ##                                                 f64::max / f64::min
 ##                                                 intrinsic calls; two f64
 ##                                                 operands, f64 result)
+##   Call (v1.28)     RustRvalueKind.rrvF64NextUp / rrvF64NextDown (the
+##                                                 measured f64::next_up /
+##                                                 f64::next_down intrinsic
+##                                                 calls; one f64 operand,
+##                                                 f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -323,6 +328,22 @@ type
                      ## a NaN operand yields the other operand, both NaN yield
                      ## the first, and an ordered tie yields the second
                      ## operand (rustF64MinExpr).
+    rrvF64NextUp     ## v1.28 (issue #984) IEEE-754 binary64 nextUp:
+                     ## the measured `f64::next_up(x)` intrinsic call.
+                     ## `nextUpOperand` is an rtyFloat place; result f64.
+                     ## Semantics: a NaN or +infinity token yields x itself,
+                     ## both zero tokens yield the smallest positive subnormal,
+                     ## a positive token steps up and a negative token steps
+                     ## down in the unsigned bit-pattern order
+                     ## (rustF64NextUpExpr).
+    rrvF64NextDown   ## v1.28 (issue #984) IEEE-754 binary64 nextDown:
+                     ## the measured `f64::next_down(x)` intrinsic call.
+                     ## `nextDownOperand` is an rtyFloat place; result f64.
+                     ## Semantics: a NaN or -infinity token yields x itself,
+                     ## both zero tokens yield the smallest negative subnormal,
+                     ## a positive token steps down and a negative token steps
+                     ## up in the unsigned bit-pattern order
+                     ## (rustF64NextDownExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -384,6 +405,10 @@ type
       maxLhsOperand*, maxRhsOperand*: RustOperand
     of rrvF64Min:
       minLhsOperand*, minRhsOperand*: RustOperand
+    of rrvF64NextUp:
+      nextUpOperand*: RustOperand
+    of rrvF64NextDown:
+      nextDownOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -583,6 +608,13 @@ func rustF64Type*(): RustType {.inline.} =
   ## yields the other operand, both NaN yield the first, an ordered tie yields
   ## the second) over the bit-pattern token order (rrvF64Max / rrvF64Min,
   ## rustF64MaxExpr / rustF64MinExpr).
+  ## v1.28 adds the IEEE 754-2019 nextUp / nextDown intrinsics `next_up` /
+  ## `next_down` (one f64 operand, f64 result): a NaN token and +infinity
+  ## (next_up) or -infinity (next_down) yield x itself, both zero tokens yield
+  ## the smallest positive (next_up) or negative (next_down) subnormal, and
+  ## every other token steps by one in the unsigned bit-pattern order toward
+  ## the sign of x (rrvF64NextUp / rrvF64NextDown, rustF64NextUpExpr /
+  ## rustF64NextDownExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -727,6 +759,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     else:
       let a = validateRustOperand(rv.minLhsOperand)
       if a != rceNone: a else: validateRustOperand(rv.minRhsOperand)
+  of rrvF64NextUp:
+    ## v1.28: the operand is an f64 place only; constants are rejected here.
+    if rv.nextUpOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.nextUpOperand)
+  of rrvF64NextDown:
+    ## v1.28: the operand is an f64 place only; constants are rejected here.
+    if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.nextDownOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
