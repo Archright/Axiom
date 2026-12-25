@@ -1483,6 +1483,32 @@ jobs:
           set -euo pipefail
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/landing_observe_contract -o:build/landing_observe_contract tests/ci/test_landing_observe_acceptance.nim
           ./build/landing_observe_contract
+      - name: Restore the warm test-profile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof
+        # input) for the VKD recovery unit leg below, which compiles
+        # tests/cli/test_vkd_recover.nim through `make test-fast-one` into the
+        # generic test-profile cache (build/nimcache/test). Without it that
+        # compile is cold in this job (measured 39-50 s in runs 51828112645,
+        # 51827890315, 51834164577); a warm hit recompiles only changed
+        # modules (warm re-run measured 1.2 s locally). Keyed by the toolchain
+        # A-key exactly like the ci-compile cache: a stale entry is safe
+        # because Nim regenerates each module's .c and byte-compares it before
+        # the .o mtime check (compiler/cgen.nim shouldRecompile;
+        # compiler/extccomp.nim externalFileChanged). Restored AFTER the
+        # supply step, whose cold branch purges every build/nimcache child
+        # except ci-compile, and before the VKD leg. Runs on every job so an
+        # exact hit is observed (the save below stays single-flight).
+        id: test-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/test
+          key: axiom-test-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored test-profile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.test-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/test -name '*.o' -exec touch {} +
       - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
         # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
         # CI target runs. The static-gates lane's PR-E2 step drives the live
@@ -1547,6 +1573,19 @@ jobs:
           ./build/readiness_r8_sequence_test
           AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/readiness_outcome_test -o:build/readiness_outcome_test tests/unit/test_readiness_outcome_test.nim
           ./build/readiness_outcome_test
+      - name: Save the warm test-profile nimcache (main pushes only)
+        # WRITE AUTHORITY mirrors the ci-compile and G1 warm caches: push on
+        # main only, never pull_request/merge_group. The Actions cache scope
+        # lets every PR and merge_group run restore a default-branch entry; a
+        # PR- or queue-scoped entry would be invisible elsewhere and would
+        # accumulate one duplicate per landing. The post-merge main push seeds
+        # the toolchain-keyed entry for later PRs. Never re-save an exact hit
+        # (the entry is immutable and already published).
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.test-nimcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/test
+          key: axiom-test-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
 
   # kani-c3-refutation - the SPEC-SERDE-ISF64-AP refutation lane (ADR-0056).
   # A sibling lane (no needs:) so it runs on the workflow's existing

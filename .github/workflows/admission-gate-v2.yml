@@ -340,11 +340,14 @@ jobs:
         # nim-scope deferred deps ordering rotated it to 22ef4398b (the commit
         # that materializes the locked Nimble closure with --depsOnly before
         # the nim verification stamp when skip-nimble-install is 'true'; action
-        # blob 0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642). The pin is judged as
+        # blob 0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642); 2026-12-26 the
+        # pinned Nim release archive rotated it to the action body
+        # a890c15dc00af65d5241d12b5e55206acdbe429e (action blob
+        # 0f57475ef86423c7ff77c157556ce0def5804a39). The pin is judged as
         # a blob at that SHA, not against a moving origin/main; it is a bounded
         # same-PR rotation, accepted while main still carries the previous
         # action body (verify_trusted_writer_set bounded-rotation rule).
-        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@22ef4398b833e45862366ffa489d55b67e030ed6
+        uses: Archright/Axiom/.github/actions/setup-axiom-toolchain@a890c15dc00af65d5241d12b5e55206acdbe429e
         with:
           provision-scope: 'nim'
           cache-save-enabled: 'false'
@@ -697,7 +700,7 @@ jobs:
     if: ${{ !cancelled() && needs.closure-deriver.result == 'success' }}
     permissions:
       contents: read
-    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@f8d68e3cff274f685c7e4586893cad479336ec0c
+    uses: Archright/Axiom/.github/workflows/runner-pool-acceptance.yml@bf257a8fa45c826a288a70a062ba7ca81a3b020e
     with:
       target_sha: ${{ github.sha }}
       force_full: false
