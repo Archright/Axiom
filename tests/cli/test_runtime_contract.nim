@@ -144,13 +144,15 @@ suite "P3 runtime contract manifest invariants":
     let pcreDigest = digestOf(compByName(doc, "libpcre3"))
     check pcreDigest.len == 1
     check pcreDigest[0] in action
-    # nim is pinned to the official release archive by the select job of
-    # runner-pool-acceptance.yml (the setup action still carries the old
-    # choosenim init.sh pin, which is not the archive digest).
+    # nim is pinned to the official release archive by the setup action and
+    # the select job of runner-pool-acceptance.yml (the pre-2026-12-26
+    # choosenim init.sh pin is gone from both).
     let selectWorkflow = readFile(repoRootConst() / ".github" / "workflows" / "runner-pool-acceptance.yml")
     let nimDigest = digestOf(compByName(doc, "nim"))
     check nimDigest.len == 1
+    check nimDigest[0] in action
     check nimDigest[0] in selectWorkflow
+    check "nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz" in action
     check "nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz" in selectWorkflow
     let leanDigest = digestOf(compByName(doc, "lean"))
     check leanDigest.len == 1

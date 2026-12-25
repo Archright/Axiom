@@ -83,10 +83,10 @@ Component record fields:
 The `nim` entry pins the exact official 2.2.10 release archive from the
 `nim-lang/nightlies` GitHub release tag
 `2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef`
-(`nim-2.2.10-linux_x64.tar.xz`), the same archive the internal CI `select` job
-consumes. GitHub release assets are mutable, so the SHA-256 is the trust
-anchor: a digest mismatch fails closed. The `nim-lang.org` host is not a
-source dependency of this contract (it was unreachable during the
+(`nim-2.2.10-linux_x64.tar.xz`), the same archive the internal CI setup
+action and `select` job consume. GitHub release assets are mutable, so the
+SHA-256 is the trust anchor: a digest mismatch fails closed. The `nim-lang.org`
+host is not a source dependency of this contract (it was unreachable during the
 2026-12-25 HTTP 522 outage).
 
 Platforms: `linux-x86_64` is listed in `supportedPlatforms`. `linux-aarch64`,
