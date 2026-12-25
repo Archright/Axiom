@@ -78,12 +78,12 @@ and `rev=2026-12-26.1-pinned-nim-release-rotation`.
 
 ## 4. Landing and window closure
 
-PR 1594 landed through the native merge queue at 2026-12-25T18:15:37Z as merge
-commit `cd46ae1edaa5ac926a83cc03e1dd3320bab5f516` (parents
-`881fa25f3cb8ebe2cdc1bf950dbf03cbe71b4945` and
-`651e4e621b7085f845f9effa49d898f739ed0ddf`). PR checks: 32 pass, 0 fail,
-18 skipping. The merge group on the queue commit ran all six required
-workflows to success: admission-gate 51826358211, axiom-operational-slice
+PR 1594 landed through the native merge queue at 2026-12-25T18:15:37Z as the
+merge commit `cd46ae1edaa5ac926a83cc03e1dd3320bab5f516` with parents
+`881fa25f3cb8ebe2cdc1bf950dbf03cbe71b4945` and the pull request head
+`651e4e621b7085f845f9effa49d898f739ed0ddf`. The pull request checks showed
+32 pass and 0 fail with 18 skipping. The merge group on the queue commit ran
+all six required workflows to success: admission-gate 51826358211, axiom-operational-slice
 51826357858, bsec-integrity 51826357923, generation-acceptance 51826357839,
 publication-integrity 51826357848, trusted-writer-set 51826357918.
 
