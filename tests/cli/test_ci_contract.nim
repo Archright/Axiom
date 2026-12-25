@@ -1,0 +1,614 @@
+{.push raises: [CatchableError].}
+
+## Tests for the external-subject CI contract (P1 execution-bound subject
+## binding + P2 canonical CI result `ax report --ci-result`).
+##
+## Contract: docs/spec/ci_result_contract.md (schema: schemas/axiom.ci-result.v1.schema.json).
+
+import std/[json, os, osproc, strutils, times, unittest]
+
+import cli/proposition_intake
+import cli/report_cli
+import cli/cli_types
+import core/results
+import core/utils/constants
+import core/utils/repo_root
+import verification/report_engine
+import verification/accounting/execution_context
+import verification/accounting/run_accounting
+import verification/obligation/verification_decision_authority
+
+const
+  fixtureSpecDir = repoRootConst() / "tests" / "fixtures" / "spec_overlays"
+  fixtureSpecId = "SPEC-FIXTURE-CONSTRUCTED-GATE"
+  fixtureSpecRelPath = "constructed_gate_fixture.json"
+  fixtureOrigin = "https://github.com/acme/fixture-subject.git"
+  fixtureSlug = "acme/fixture-subject"
+
+proc git(repo: string; args: seq[string]): tuple[outp: string; code: int] =
+  var cmd = "git -C " & quoteShell(repo)
+  for a in args:
+    cmd.add(" " & quoteShell(a))
+  let r = execCmdEx(cmd)
+  (r.output, r.exitCode)
+
+proc freshTempDir(name: string): string =
+  result = getTempDir() / ("axiom_ci_contract_" & name & "_" &
+    $getCurrentProcessId() & "_" & $epochTime().int64)
+  createDir(result)
+
+proc subjectRepo(base: string; origin: string = fixtureOrigin): string =
+  let repo = base / "subject"
+  createDir(repo)
+  discard git(repo, @["init", "-q"])
+  discard git(repo, @["config", "user.email", "ax@test"])
+  discard git(repo, @["config", "user.name", "ax"])
+  if origin.len > 0:
+    discard git(repo, @["remote", "add", "origin", origin])
+  createDir(repo / "fixture_gate_subject")
+  writeFile(repo / "fixture_gate_subject" / "fixture_gate_subject.nim",
+    "proc gateAccept*(c: int): bool = c == 2 or c == 9 or c == 11 or c == 127\n")
+  discard git(repo, @["add", "-A"])
+  discard git(repo, @["commit", "-qm", "init"])
+  let head = git(repo, @["rev-parse", "HEAD"])
+  doAssert head.code == 0, head.outp
+  repo
+
+proc commitAnother(repo: string; label: string): string =
+  writeFile(repo / "extra.txt", label & "\n")
+  discard git(repo, @["add", "-A"])
+  discard git(repo, @["commit", "-qm", label])
+  let head = git(repo, @["rev-parse", "HEAD"])
+  doAssert head.code == 0, head.outp
+  head.outp.strip()
+
+proc proposalsJson(repoClaim, commitClaim: string): JsonNode =
+  %*{
+    "schema_version": 2,
+    "subject": {"repository": repoClaim, "commit": commitClaim},
+    "agent": {"id": "test-agent", "version": "1.0.0"},
+    "propositions": [{
+      "id": "prop-1",
+      "target": "fixture_gate_subject::gateAccept",
+      "specId": fixtureSpecId,
+      "source_location": {"file": "fixture_gate_subject.nim", "line": 1},
+      "explanation": "fixture gate"
+    }]
+  }
+
+# ---------------------------------------------------------------------------
+# P1 selector vocabulary / remote normalization (pure)
+# ---------------------------------------------------------------------------
+
+suite "P1 subject binding selector":
+  test "flag absent and env absent defaults to static":
+    delEnv(executionBoundSubjectEnv)
+    let res = resolveSubjectBindingMode("")
+    check res.isOk
+    check res.get == sbmStatic
+  test "explicit static and execution-bound parse":
+    delEnv(executionBoundSubjectEnv)
+    check resolveSubjectBindingMode("static").get == sbmStatic
+    check resolveSubjectBindingMode("execution-bound").get == sbmExecutionBound
+  test "unknown value fails closed":
+    delEnv(executionBoundSubjectEnv)
+    let res = resolveSubjectBindingMode("dynamic")
+    check res.isErr
+    check res.error.contains("--subject-binding must be one of")
+  test "env selector alone is honored":
+    putEnv(executionBoundSubjectEnv, "execution-bound")
+    defer: delEnv(executionBoundSubjectEnv)
+    check resolveSubjectBindingMode("").get == sbmExecutionBound
+  test "flag equals env is accepted":
+    putEnv(executionBoundSubjectEnv, "execution-bound")
+    defer: delEnv(executionBoundSubjectEnv)
+    check resolveSubjectBindingMode("execution-bound").get == sbmExecutionBound
+  test "flag and env disagree fail closed SUBJECT_BINDING_CONFLICT":
+    putEnv(executionBoundSubjectEnv, "static")
+    defer: delEnv(executionBoundSubjectEnv)
+    let res = resolveSubjectBindingMode("execution-bound")
+    check res.isErr
+    check res.error.contains("SUBJECT_BINDING_CONFLICT")
+
+suite "P1 git remote normalization":
+  test "https / ssh / git / scp forms normalize to owner/repo":
+    check normalizeGitRemoteToSlug("https://github.com/acme/subject.git").get == "acme/subject"
+    check normalizeGitRemoteToSlug("https://github.com/acme/subject").get == "acme/subject"
+    check normalizeGitRemoteToSlug("ssh://git@github.com/acme/subject.git").get == "acme/subject"
+    check normalizeGitRemoteToSlug("git://github.com/acme/subject.git").get == "acme/subject"
+    check normalizeGitRemoteToSlug("git@github.com:acme/subject.git").get == "acme/subject"
+  test "local paths and file URLs are rejected":
+    check normalizeGitRemoteToSlug("/home/u/repo").isErr
+    check normalizeGitRemoteToSlug("file:///home/u/repo").isErr
+    check normalizeGitRemoteToSlug("relative/repo").isErr
+    check normalizeGitRemoteToSlug("").isErr
+    check normalizeGitRemoteToSlug("https://github.com/too/many/segments").isErr
+
+# ---------------------------------------------------------------------------
+# P1 execution-bound measurement against a real temp git checkout
+# ---------------------------------------------------------------------------
+
+suite "P1 execution-bound intake (real git checkout)":
+  test "exact commit binds; declared claim preserved; measured identity recorded":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("exact")
+    let repo = subjectRepo(base)
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let tree = git(repo, @["rev-parse", "HEAD^{tree}"]).outp.strip()
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.ok
+    let intake = res.value
+    check intake.subjectBindingMode == sbmExecutionBound
+    check intake.subjectRepository == fixtureSlug
+    check intake.subjectCommit == commitClaim
+    check intake.effectiveSubjectRepository == fixtureSlug
+    check intake.effectiveSubjectCommit == commitClaim
+    check intake.documentSha256.len == 64
+    let b = intake.subjectBinding
+    check b["schemaVersion"].getStr == ciSubjectBindingSchemaVersion
+    check b["mode"].getStr == "execution-bound"
+    check b["enforcement"].getStr == "execution-bound"
+    check b["claimsBoundToMeasurement"].getBool
+    check b["claimRelation"].getStr == "exact"
+    check b["declared"]["repository"].getStr == fixtureSlug
+    check b["declared"]["commit"].getStr == commitClaim
+    check b["measured"]["repository"].getStr == fixtureSlug
+    check b["measured"]["commit"].getStr == commitClaim
+    check b["measured"]["tree"].getStr == tree
+    # zero-footprint: checkout untouched
+    check git(repo, @["status", "--porcelain"]).outp.strip().len == 0
+
+  test "PR-head claim that is an ancestor of the measured commit binds as ancestor":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("ancestor")
+    let repo = subjectRepo(base)
+    let claimCommit = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let measured = commitAnother(repo, "merge result")
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, claimCommit)))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.ok
+    check res.value.subjectCommit == claimCommit
+    check res.value.effectiveSubjectCommit == measured
+    check res.value.subjectBinding["claimRelation"].getStr == "ancestor"
+    check res.value.subjectBinding["measured"]["commit"].getStr == measured
+
+  test "repository identity mismatch fails closed SUBJECT_MISMATCH":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("repomismatch")
+    let repo = subjectRepo(base, origin = "https://github.com/acme/other.git")
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.isErr
+    check res.error.contains("SUBJECT_MISMATCH")
+    check not fileExists(stateDir / "specs" / fixtureSpecRelPath)
+
+  test "declared commit absent/unrelated fails closed SUBJECT_MISMATCH":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("commitmismatch")
+    let repo = subjectRepo(base)
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath,
+      pretty(proposalsJson(fixtureSlug, "0000000000000000000000000000000000000000")))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.isErr
+    check res.error.contains("SUBJECT_MISMATCH")
+    check not fileExists(stateDir / "specs" / fixtureSpecRelPath)
+
+  test "dirty tracked worktree fails closed (unmeasurable)":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("dirty")
+    let repo = subjectRepo(base)
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    writeFile(repo / "fixture_gate_subject" / "fixture_gate_subject.nim",
+      "proc gateAccept*(c: int): bool = true\n")
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.isErr
+    check res.error.contains("SUBJECT_BINDING_UNMEASURABLE")
+
+  test "local-path origin is not a repository identity (unmeasurable)":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("localorigin")
+    let repo = subjectRepo(base, origin = "")
+    discard git(repo, @["remote", "add", "origin", "/tmp/local/origin"])
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.isErr
+    check res.error.contains("SUBJECT_BINDING_UNMEASURABLE")
+
+  test "execution-bound without project root fails closed SUBJECT_BINDING_UNAVAILABLE":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("noproject")
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug,
+      "0000000000000000000000000000000000000000")))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = "")
+    check res.isErr
+    check res.error.contains("SUBJECT_BINDING_UNAVAILABLE")
+
+  test "env claim cross-check still applies before measurement":
+    let base = freshTempDir("envcross")
+    let repo = subjectRepo(base)
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    putEnv(subjectCommitEnv, "1111111111111111111111111111111111111111")
+    defer: delEnv(subjectCommitEnv)
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.isErr
+    check res.error.contains("SUBJECT_MISMATCH")
+
+  test "existing commit pin is rebound to the measured commit; blob pin untouched":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("rebind")
+    let repo = subjectRepo(base)
+    let claimCommit = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let measured = commitAnother(repo, "merge")
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let customSpecDir = base / "spec"
+    createDir(customSpecDir)
+    var overlay = parseJson(readFile(fixtureSpecDir / fixtureSpecRelPath))
+    overlay["subject"]["commit"] = %"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let originalBlob = overlay["subject"]["blobSha256"].getStr
+    writeFile(customSpecDir / fixtureSpecRelPath, pretty(overlay))
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, claimCommit)))
+    let res = ingestPropositionsFile(propsPath, specDir = customSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check res.ok
+    let installed = parseJson(readFile(stateDir / "specs" / fixtureSpecRelPath))
+    check installed["subject"]["repository"].getStr == fixtureSlug
+    check installed["subject"]["commit"].getStr == measured
+    check installed["subject"]["blobSha256"].getStr == originalBlob
+
+  test "static mode ignores the checkout and records no measured binding":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("static")
+    let repo = subjectRepo(base)
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug,
+      "0123456789abcdef0123456789abcdef01234567")))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmStatic, projectRoot = repo)
+    check res.ok
+    check res.value.subjectBindingMode == sbmStatic
+    check res.value.effectiveSubjectCommit == "0123456789abcdef0123456789abcdef01234567"
+    check res.value.subjectBinding.isNil
+
+  test "binding record is deterministic across clean reruns":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("determinism")
+    let repo = subjectRepo(base)
+    let commitClaim = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(proposalsJson(fixtureSlug, commitClaim)))
+    var records: seq[string] = @[]
+    for i in 0 ..< 2:
+      let stateDir = base / ("state" & $i)
+      createDir(stateDir)
+      let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+        stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+        projectRoot = repo)
+      check res.ok
+      records.add($res.value.subjectBinding)
+    check records[0] == records[1]
+
+# ---------------------------------------------------------------------------
+# P2 canonical CI result projection
+# ---------------------------------------------------------------------------
+
+proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: ReuseVerificationContext] =
+  ## Build a persisted proof-state document whose execution identity equals
+  ## the CURRENT context measured at `repo`, so the read path establishes it.
+  let ctx = captureReuseVerificationContext(repo)
+  let commit = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+  let tree = git(repo, @["rev-parse", "HEAD^{tree}"]).outp.strip()
+  var ra = %*{
+    "requiredCount": 1,
+    "notRequiredCount": 0,
+    "unresolvedDecisionCount": 0,
+    "satisfiedCount": 0,
+    "unsatisfiedCount": 0,
+    "pendingCount": 0,
+    "contestedCount": 0,
+    "satisfiedByFresh": 0,
+    "satisfiedByReused": 0,
+    "preSievedCount": 0,
+    "attemptedCount": 1,
+    "notAttemptedCount": 0,
+    "freshExecutionCount": 1,
+    "executedCount": 1,
+    "proofFailedCount": 0,
+    "timeoutUnsatCount": 0,
+    "reuseEligibleRowCount": 0,
+    "reuseRejectedRowCount": 0,
+    "units": [],
+    "anomalies": [],
+    "derivations": []
+  }
+  var units = newJArray()
+  if unitStatus == "satisfied":
+    ra["satisfiedCount"] = %1
+    ra["satisfiedByFresh"] = %1
+    units.add(%*{
+      "unitId": "u1",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "SATISFIED",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "ATTEMPTED",
+      "satisfactionSource": "FRESH"
+    })
+  elif unitStatus == "failed":
+    ra["unsatisfiedCount"] = %1
+    ra["proofFailedCount"] = %1
+    units.add(%*{
+      "unitId": "u1",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "UNSATISFIED",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "ATTEMPTED",
+      "satisfactionSource": "FRESH"
+    })
+  elif unitStatus == "blocked":
+    ra["pendingCount"] = %1
+    ra["notAttemptedCount"] = %1
+    ra["attemptedCount"] = %0
+    units.add(%*{
+      "unitId": "u1",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "PENDING",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "NOT_ATTEMPTED",
+      "satisfactionSource": "NONE"
+    })
+  elif unitStatus == "inconclusive":
+    ra["pendingCount"] = %1
+    units.add(%*{
+      "unitId": "u1",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "PENDING",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "ATTEMPTED",
+      "satisfactionSource": "NONE"
+    })
+  ra["units"] = units
+  var state = %*{
+    "schemaVersion": axiomReportSchemaVersion,
+    "runAccounting": ra,
+    "runOutcome": {
+      "verdict": "FAIL", "basis": "NONE", "gateVerdict": "FAIL",
+      "planComplete": true, "executionComplete": true, "verificationComplete": false,
+      "reuseConditions": []
+    },
+    "executionIdentity": executionIdentityToJson(ctx),
+    "canonicalRunDigest": "ab".repeat(32),
+    "runSubject": {
+      "schemaVersion": runSubjectSchema,
+      "commit": commit, "tree": tree
+    },
+    "nodeReports": [{
+      "nodeId": "u1", "status": "verified", "cacheHit": false
+    }],
+    "summary": {"verified": 99, "failedCount": 0, "timeoutCount": 0}
+  }
+  if unitStatus == "blocked":
+    state["blockedNodes"] = %*[{"nodeId": "u1"}]
+  (state, ctx)
+
+proc writeState(base, name: string; state: JsonNode): string =
+  result = base / (name & ".json")
+  writeFile(result, pretty(state))
+
+suite "P2 canonical CI result projection":
+  test "PASS state with matching identity and subject projects PASS exit 0":
+    let base = freshTempDir("cipass")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "satisfied")
+    let statePath = writeState(base, "pass", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["schemaVersion"].getStr == ciResultSchemaVersion
+    check doc["producer"]["axiomVersion"].getStr == "0.7.1"
+    check doc["producer"]["binarySha256"].getStr == "aa".repeat(32)
+    check doc["state"]["schemaVersion"].getStr == axiomReportSchemaVersion
+    check doc["state"]["canonicalRunDigest"].getStr == "ab".repeat(32)
+    check doc["runOutcome"]["verdict"].getStr == "PASS"
+    check doc["runOutcome"]["basis"].getStr == "PROVEN"
+    check doc["runOutcome"]["gateVerdict"].getStr == "PASS"
+    check doc["runOutcome"]["planComplete"].getBool
+    check doc["subjectStatus"]["matchesCurrent"].getBool
+    check doc["exit"]["axis"].getStr == "CONTINUE"
+    check doc["exit"]["exitCode"].getInt == 0
+    check doc["subject"]["commit"].getStr == built.state["runSubject"]["commit"].getStr
+    check doc["subject"]["tree"].getStr == built.state["runSubject"]["tree"].getStr
+
+  test "FAIL state projects FAIL (summary telemetry ignored) exit 1":
+    let base = freshTempDir("cifail")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "failed")
+    let statePath = writeState(base, "fail", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check doc["exit"]["axis"].getStr == "BLOCK"
+    check doc["exit"]["exitCode"].getInt == 1
+
+  test "BLOCKED state stays BLOCKED (distinct from INCONCLUSIVE) exit 1":
+    let base = freshTempDir("ciblocked")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "blocked")
+    let statePath = writeState(base, "blocked", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    check docRes.get["runOutcome"]["verdict"].getStr == "BLOCKED"
+    check docRes.get["exit"]["exitCode"].getInt == 1
+
+  test "INCONCLUSIVE state stays INCONCLUSIVE exit 1":
+    let base = freshTempDir("ciinconclusive")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "inconclusive")
+    let statePath = writeState(base, "inconclusive", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    check docRes.get["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check docRes.get["exit"]["exitCode"].getInt == 1
+
+  test "current identity mismatch demotes a recorded PASS to INCONCLUSIVE (fail-closed)":
+    let base = freshTempDir("cistale")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "satisfied")
+    let statePath = writeState(base, "pass", built.state)
+    let otherRepo = subjectRepo(base / "other", origin = fixtureOrigin)
+    discard commitAnother(otherRepo, "moved")
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: otherRepo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check doc["exit"]["exitCode"].getInt == 1
+
+  test "subject and identity mismatch demote a recorded PASS":
+    # The state was recorded under a foreign execution identity; the read
+    # path demotes the PASS to INCONCLUSIVE rather than trusting the record.
+    let base = freshTempDir("ciforeign")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "satisfied")
+    built.state["executionIdentity"]["verifierBuildId"] = %"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    let statePath = writeState(base, "foreign", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    check docRes.get["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check docRes.get["runOutcome"]["readTimeRevalidation"]["established"].getBool == false
+
+  test "unknown state schemaVersion fails closed (lookup error, not a verdict)":
+    let base = freshTempDir("cischema")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "satisfied")
+    built.state["schemaVersion"] = %"axiom.report.v2"
+    let statePath = writeState(base, "badschema", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isErr
+    check docRes.error.contains("schemaVersion")
+
+  test "missing state file / malformed JSON fail closed":
+    let base = freshTempDir("cimissing")
+    let missing = buildCiResultDocument(base / "nope.json", CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: base))
+    check missing.isErr
+    writeFile(base / "broken.json", "{not json")
+    let broken = buildCiResultDocument(base / "broken.json", CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: base))
+    check broken.isErr
+
+suite "P2 ax report --ci-result CLI surface":
+  test "closed flag vocabulary: unknown option is INVALID_INPUT class (err)":
+    let res = runReportCli(@["--ci-result", "--bogus"])
+    check res.isErr
+    check res.error.contains("unknown option for --ci-result")
+  test "missing value and unknown state file fail closed":
+    check runReportCli(@["--ci-result", "--state-file"]).isErr
+    check runReportCli(@["--ci-result", "--state-file",
+      getTempDir() / "axiom_ci_contract_absent_state.json"]).isErr
+  test "valid non-PASS state returns ok with exit 1 and JSON output (not an error)":
+    let base = freshTempDir("cifailcli")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "failed")
+    let statePath = writeState(base, "fail", built.state)
+    let res = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check res.isOk
+    let output = res.get
+    check output.exitCode == 1
+    let doc = parseJson(output.outputJson)
+    check doc["schemaVersion"].getStr == ciResultSchemaVersion
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["producer"]["binarySha256"].getStr.len == 64
+  test "valid PASS state returns ok with exit 0":
+    let base = freshTempDir("cipasscli")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "satisfied")
+    let statePath = writeState(base, "pass", built.state)
+    let res = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check res.isOk
+    check res.get.exitCode == 0
+    check parseJson(res.get.outputJson)["runOutcome"]["verdict"].getStr == "PASS"
+  test "ci-result does not require an Axiom repo root (.axiom_root)":
+    let base = freshTempDir("cinorepo")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "failed")
+    let statePath = writeState(base, "fail", built.state)
+    let emptyCwd = base / "emptycwd"
+    createDir(emptyCwd)
+    let saved = getCurrentDir()
+    setCurrentDir(emptyCwd)
+    try:
+      let res = runReportCli(@["--ci-result", "--state-file", statePath,
+        "--subject-root", repo])
+      check res.isOk
+      check res.get.exitCode == 1
+    finally:
+      setCurrentDir(saved)

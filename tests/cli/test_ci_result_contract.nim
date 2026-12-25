@@ -1,0 +1,225 @@
+{.push raises: [CatchableError].}
+
+## Fixture-driven contract tests for the canonical CI result (P5).
+## Contract: docs/spec/ci_result_contract.md
+## Schema:   schemas/axiom.ci-result.v1.schema.json
+## Fixtures: tests/specs/ci_result_*.json
+
+import std/[algorithm, json, os, strutils, unittest]
+import core/utils/constants
+import core/utils/repo_root
+
+const
+  FixtureNames = ["ci_result_pass.json", "ci_result_fail.json",
+    "ci_result_blocked.json", "ci_result_inconclusive.json"]
+  Verdicts = ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"]
+  Bases = ["PROVEN", "REUSED", "NO_OBLIGATION", "NONE"]
+
+proc loadJson(rel: string): JsonNode =
+  parseJson(readFile(repoRootConst() / rel))
+
+proc isHex(n: JsonNode; len: int): bool =
+  if n.isNil or n.kind != JString: return false
+  let s = n.getStr
+  if s.len != len: return false
+  for c in s:
+    if c notin {'0'..'9', 'a'..'f'}: return false
+  true
+
+proc nullableString(n: JsonNode): bool =
+  n.isNil or n.kind == JNull or n.kind == JString
+
+proc schemaRequired(schema: JsonNode; defName: string): seq[string] =
+  var node = schema
+  if defName.len > 0:
+    node = schema["$defs"][defName]
+  for r in node["required"]:
+    result.add(r.getStr)
+
+proc checkKeys(doc: JsonNode; schema: JsonNode; defName: string;
+    label: string): seq[string] =
+  ## Minimal structural validator over the published schema: required keys
+  ## present and schema id constants enforced (the full JSON Schema validator
+  ## runs externally; this keeps the contract test dependency-free).
+  var node = schema
+  if defName.len > 0:
+    node = schema["$defs"][defName]
+  if doc.isNil or doc.kind != JObject:
+    result.add(label & ": not an object")
+    return
+  for key in schemaRequired(schema, defName):
+    if not doc.hasKey(key):
+      result.add(label & ": missing required key '" & key & "'")
+  for key, prop in node["properties"]:
+    if doc.hasKey(key) and prop.hasKey("const"):
+      if doc[key].kind != JString or doc[key].getStr != prop["const"].getStr:
+        result.add(label & ": key '" & key & "' != const '" &
+          prop["const"].getStr & "'")
+
+proc field(n: JsonNode; key: string): JsonNode =
+  ## Null-safe object field read (absent -> nil, never raises).
+  if n.isNil or n.kind != JObject or not n.hasKey(key): nil else: n[key]
+
+proc consumerVerdictErrors(doc: JsonNode): seq[string] =
+  ## Consumer-side fail-closed checks (mirroring projectRunOutcome, never
+  ## re-deciding): closed schema id, verdict vocabulary, gateVerdict
+  ## consistency, exit axis consistency, required hex digests.
+  if doc.isNil or doc.kind != JObject:
+    return @["document is not an object"]
+  if not doc.hasKey("schemaVersion") or doc["schemaVersion"].kind != JString or
+      doc["schemaVersion"].getStr != ciResultSchemaVersion:
+    return @["unknown or missing schemaVersion (fail-closed)"]
+  let ro = field(doc, "runOutcome")
+  if ro.isNil or ro.kind != JObject:
+    return @["missing runOutcome"]
+  let verdict = field(ro, "verdict")
+  let verdictOk = not verdict.isNil and verdict.kind == JString and
+    verdict.getStr in Verdicts
+  if not verdictOk:
+    result.add("runOutcome.verdict not in canonical vocabulary")
+  let gate = field(ro, "gateVerdict")
+  if gate.isNil or gate.kind != JString or gate.getStr notin ["PASS", "FAIL"]:
+    result.add("runOutcome.gateVerdict invalid")
+  elif verdictOk:
+    let expectedGate = if verdict.getStr == "PASS": "PASS" else: "FAIL"
+    if gate.getStr != expectedGate:
+      result.add("runOutcome.gateVerdict contradicts runOutcome.verdict")
+  let basis = field(ro, "basis")
+  if basis.isNil or basis.kind != JString or basis.getStr notin Bases:
+    result.add("runOutcome.basis invalid")
+  elif basis.getStr != "NONE" and (not verdictOk or verdict.getStr != "PASS"):
+    result.add("non-PASS verdict carries a PASS basis")
+  let exit = field(doc, "exit")
+  if exit.isNil or exit.kind != JObject:
+    result.add("missing exit")
+  elif verdictOk:
+    let exitCode = field(exit, "exitCode").getInt(-1)
+    if verdict.getStr == "PASS" and
+        (exitCode != 0 or field(exit, "axis").getStr != "CONTINUE"):
+      result.add("PASS verdict must project CONTINUE/0")
+    if verdict.getStr != "PASS" and exitCode != 1:
+      result.add("non-PASS verdict must project exitCode 1")
+  let state = field(doc, "state")
+  if not isHex(field(state, "canonicalRunDigest"), 64):
+    result.add("state.canonicalRunDigest not 64-hex")
+  if not isHex(field(field(doc, "producer"), "binarySha256"), 64):
+    result.add("producer.binarySha256 not 64-hex")
+  if field(state, "schemaVersion").getStr != axiomReportSchemaVersion:
+    result.add("state.schemaVersion != axiom.report.v1")
+
+suite "P5 CI result schema contract fixtures":
+  test "schema document declares the v1 identity and required surface":
+    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    check schema["$schema"].getStr == "https://json-schema.org/draft/2020-12/schema"
+    check schema["properties"]["schemaVersion"]["const"].getStr ==
+      ciResultSchemaVersion
+    check schema["properties"]["state"]["properties"]["schemaVersion"]["const"].getStr ==
+      axiomReportSchemaVersion
+    check schema["$defs"]["subjectBinding"]["properties"]["schemaVersion"]["const"].getStr ==
+      ciSubjectBindingSchemaVersion
+    check schema["$defs"]["proposalsMeta"]["properties"]["schemaVersion"]["const"].getStr ==
+      ciProposalsMetaSchemaVersion
+    var enumVerdicts: seq[string] = @[]
+    for v in schema["properties"]["runOutcome"]["properties"]["verdict"]["enum"]:
+      enumVerdicts.add(v.getStr)
+    for v in Verdicts:
+      check v in enumVerdicts
+
+  for name in FixtureNames:
+    test "fixture " & name & " satisfies required keys, constants and consumer checks":
+      let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+      let doc = loadJson("tests/specs/" & name)
+      var errors = checkKeys(doc, schema, "", name)
+      for key in ["producer", "state", "subject", "runOutcome",
+                  "executionIdentity", "subjectStatus", "exit"]:
+        let child = doc{key}
+        if not child.isNil and child.kind == JObject:
+          errors.add checkKeys(child, schema["properties"][key], "",
+            name & "." & key)
+      if not doc["subject"]["subjectBinding"].isNil and
+          doc["subject"]["subjectBinding"].kind == JObject:
+        errors.add checkKeys(doc["subject"]["subjectBinding"], schema,
+          "subjectBinding", name & ".subject.subjectBinding")
+      errors.add consumerVerdictErrors(doc)
+      check errors.len == 0
+
+  test "all four verdicts are covered by the fixture set":
+    var seen: seq[string] = @[]
+    for name in FixtureNames:
+      let doc = loadJson("tests/specs/" & name)
+      seen.add(doc["runOutcome"]["verdict"].getStr)
+    seen.sort()
+    var expected = Verdicts
+    expected.sort()
+    check seen == expected
+
+  test "unknown schemaVersion is rejected fail-closed":
+    var doc = loadJson("tests/specs/ci_result_pass.json")
+    doc["schemaVersion"] = %"axiom.ci-result.v2"
+    check consumerVerdictErrors(doc).len > 0
+    doc["schemaVersion"] = %""
+    check consumerVerdictErrors(doc).len > 0
+
+  test "missing required field is rejected":
+    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    for key in ["schemaVersion", "producer", "state", "subject", "runOutcome",
+                "executionIdentity", "subjectStatus", "exit"]:
+      var doc = loadJson("tests/specs/ci_result_pass.json")
+      doc.delete(key)
+      var errors = checkKeys(doc, schema, "", "ci_result_pass.json")
+      if key in ["producer", "state", "subject", "runOutcome", "executionIdentity",
+                 "subjectStatus", "exit"]:
+        check not doc.hasKey(key)
+      check errors.len > 0
+    for key in ["name", "axiomVersion", "binarySha256"]:
+      var doc = loadJson("tests/specs/ci_result_pass.json")
+      doc["producer"].delete(key)
+      check checkKeys(doc["producer"], schema["properties"]["producer"], "",
+        "producer").len > 0
+    for key in ["verdict", "basis", "gateVerdict"]:
+      var doc = loadJson("tests/specs/ci_result_pass.json")
+      doc["runOutcome"].delete(key)
+      check checkKeys(doc["runOutcome"], schema["properties"]["runOutcome"], "",
+        "runOutcome").len > 0
+      check consumerVerdictErrors(doc).len > 0
+
+  test "verdict/gateVerdict contradiction is rejected":
+    var doc = loadJson("tests/specs/ci_result_pass.json")
+    doc["runOutcome"]["gateVerdict"] = %"FAIL"
+    check consumerVerdictErrors(doc).len > 0
+
+  test "telemetry-only summary document never validates as PASS":
+    var doc = loadJson("tests/specs/ci_result_pass.json")
+    doc.delete("runOutcome")
+    doc["summary"] = %*{"verified": 10, "failedCount": 0, "timeoutCount": 0}
+    check consumerVerdictErrors(doc).len > 0
+    var telemetryOnly = %*{"schemaVersion": ciResultSchemaVersion,
+      "summary": {"verified": 10, "failedCount": 0, "timeoutCount": 0}}
+    check consumerVerdictErrors(telemetryOnly).len > 0
+
+  test "display labels (BUG_FOUND / INCAPABLE) never replace runOutcome.verdict":
+    let doc = loadJson("tests/specs/ci_result_fail.json")
+    check doc["display"]["units"][0]["displayLabel"].getStr == "BUG_FOUND"
+    check consumerVerdictErrors(doc).len == 0
+    # Removing the machine verdict in favour of the label fails closed.
+    var stripped = loadJson("tests/specs/ci_result_fail.json")
+    stripped["runOutcome"].delete("verdict")
+    check consumerVerdictErrors(stripped).len > 0
+    # A document carrying only display labels (no machine verdict) is rejected.
+    var labelOnly = loadJson("tests/specs/ci_result_fail.json")
+    labelOnly.delete("runOutcome")
+    labelOnly["display"] = %*{"schemaVersion": "bug-verdict-display-v3",
+      "propositions": [{"id": "p1", "capabilityStatus": "INCAPABLE",
+                        "verdict": "BUG_SUSPECTED"}]}
+    check consumerVerdictErrors(labelOnly).len > 0
+
+  test "exit 3 (lookup failure) is never representable in a document":
+    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    let codes = schema["properties"]["exit"]["properties"]["exitCode"]["enum"]
+    check codes.len == 2
+    var found0 = false
+    var found1 = false
+    for c in codes:
+      if c.getInt == 0: found0 = true
+      if c.getInt == 1: found1 = true
+    check found0 and found1

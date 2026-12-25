@@ -173,6 +173,7 @@ type
     apBackend = "--backend"
     apFeatures = "--features"
     apCapsuleOut = "--capsule-out"
+    apSubjectBinding = "--subject-binding"
 
   AxProveFlags* = object
     ## ax prove — scan the subject source, prove frontier targets in waves
@@ -194,13 +195,18 @@ type
     fresh*: bool = false               ## --fresh — no prior verification result may satisfy a unit: vault verified-set hydration, vault spec priming, certificate hydration and the summary cache are all bypassed; every frontier candidate is executed in this invocation
     runId*: string = ""
     runAttempt*: string = ""
+    subjectBinding*: string = ""       ## --subject-binding <static|execution-bound> - explicit opt-in subject binding mode (execution-bound measures --project checkout; requires --proposals)
 
   AxReportFlag* = enum
     arJson = "--json"
+    arCiResult = "--ci-result"
+    arSubjectRoot = "--subject-root"
 
   AxReportFlags* = object
     ## ax report — Generate VKD and integrity reports
     json*: bool = false                ## --json
+    ciResult*: bool = false            ## --ci-result — canonical external-subject CI result JSON (axiom.ci-result.v1)
+    subjectRoot*: string = ""          ## --subject-root <dir> — subject checkout root for --ci-result current-identity re-measurement
 
   AxVkdSyncFlag* = enum
     avsSync = "sync"

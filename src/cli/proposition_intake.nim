@@ -42,10 +42,13 @@ axiomLayer "presentation"
 
 import std/[algorithm, json, options, os, strutils, tables]
 import cli/external_subject_registry
+import cli/verdict_display
 import core/axiom_pragmas
 import core/results
 import core/crypto/hash_kernel
 import core/json/json_utils
+import core/utils/constants
+import verification/accounting/execution_context
 import core/trusted/axiom_ir_helpers
 import core/trusted/assurance_profile
 import core/trusted/claim_authority
@@ -90,6 +93,10 @@ const subjectCommitEnv* = "AXIOM_SUBJECT_COMMIT"
   ## (SUBJECT_MISMATCH otherwise).
 
 type
+  SubjectBindingMode* = enum
+    sbmStatic = "static"
+    sbmExecutionBound = "execution-bound"
+
   PropositionForm* = enum
     pfLane      ## lane-form: catalog specId + target (overlay-parameterized)
     pfClaim     ## claim-form: logic + expression + target (capability-only)
@@ -149,6 +156,19 @@ type
       ## Structured claim IR v2 outputs (docs/spec/byo_agent_proposition_contract.md
       ## section 14.2), one deterministic JSON record per admitted claim-form
       ## proposition evaluated at intake. Empty when no v2 claim was submitted.
+    documentSha256*: string
+      ## SHA-256 of the exact propositions document bytes (P2 proposals digest).
+    subjectBindingMode*: SubjectBindingMode
+      ## static = existing v2 declared-claim behavior (unchanged default);
+      ## execution-bound = explicit opt-in measured checkout binding.
+    effectiveSubjectRepository*: string
+    effectiveSubjectCommit*: string
+      ## Identity used to rebind runtime overlays and claim evaluation:
+      ## static = the declared claim (existing behavior); execution-bound = the
+      ## Core-measured checkout repository/commit.
+    subjectBinding*: JsonNode
+      ## Execution-bound binding provenance record (nil in static mode; the
+      ## engine builds the static record at persist time from runSubject).
 
 func isFortyHexClaim(s: string): bool {.raises: [].} =
   s.len == 40 and s.allCharsInSet({'0'..'9', 'a'..'f', 'A'..'F'})
@@ -1282,11 +1302,71 @@ proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason
     return pcrClaimLaneNotEquipped
   pcrUnsupportedLogic
 
+func subjectBindingJson*(mode: SubjectBindingMode; declaredRepository,
+    declaredCommit: string; measuredRepository, measuredCommit,
+    measuredTree: string; claimRelation: string;
+    enforcement: bool): JsonNode {.raises: [].} =
+  ## Deterministic state-root provenance record for the subject binding
+  ## (docs/spec/ci_result_contract.md section 2). The declared claim is
+  ## preserved verbatim beside the measured identity; an unmeasured component
+  ## is JSON null (absence, never fabricated).
+  proc nullable(value: string): JsonNode {.raises: [].} =
+    if value.len > 0: %value else: newJNull()
+  %*{
+    "schemaVersion": ciSubjectBindingSchemaVersion,
+    "mode": $mode,
+    "enforcement": (if enforcement: "execution-bound" else: "declared-claim"),
+    "claimsBoundToMeasurement": enforcement,
+    "claimRelation": claimRelation,
+    "declared": {
+      "repository": declaredRepository,
+      "commit": declaredCommit
+    },
+    "measured": {
+      "repository": nullable(measuredRepository),
+      "commit": nullable(measuredCommit),
+      "tree": nullable(measuredTree)
+    }
+  }
+
+func proposalsMetaJson*(documentSha256, agentId, agentVersion,
+    subjectRepository, subjectCommit, target: string;
+    propositions: seq[PropositionInput]; overlaySpecRelPaths: seq[string]):
+    JsonNode {.raises: [].} =
+  ## Deterministic state-root metadata for the accepted propositions document
+  ## (CI result proposals digest + declared claim). No paths or timestamps.
+  var propsJson = newJArray()
+  for p in propositions:
+    var entry = %*{
+      "id": p.id,
+      "form": (if p.form == pfClaim: "claim" else: "lane"),
+      "target": p.target
+    }
+    if p.form == pfClaim:
+      entry["logic"] = %p.logic
+    else:
+      entry["specId"] = %p.specId
+    propsJson.add(entry)
+  %*{
+    "schemaVersion": ciProposalsMetaSchemaVersion,
+    "documentSha256": documentSha256,
+    "agent": {"id": agentId, "version": agentVersion},
+    "declaredSubject": {
+      "repository": subjectRepository,
+      "commit": subjectCommit
+    },
+    "target": target,
+    "propositionCount": propositions.len,
+    "propositions": propsJson,
+    "overlaySpecRelPaths": overlaySpecRelPaths
+  }
+
 proc resolvePropositionOverlays(doc: PropositionsDocument;
-    catalog: ExternalSubjectRegistry; authoritativeSlug: string):
+    catalog: ExternalSubjectRegistry; authoritativeSlug: string;
+    rebindCommit: string = ""):
     tuple[overlays: seq[tuple[specRelPath: string, doc: JsonNode]],
           incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]],
-          claimDrafts: seq[tuple[id: string, draft: ClaimV2Draft]]] {.
+          claimDrafts: seq[tuple[id: string; draft: ClaimV2Draft]]] {.
     raises: [].} =
   ## Per-proposition resolution against the committed catalog: claim-form
   ## seeds a specific incapable reason (no claim-form verification lane), an
@@ -1295,7 +1375,11 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
   ## catalog document as a runtime overlay with subject.repository re-bound
   ## to the authoritative slug (subject.commit / blobSha256 pins copied
   ## byte-identical — the engine's pin verification owns the actual-checkout
-  ## comparison; intake never rewrites a pin).
+  ## comparison; intake never rewrites a pin). Execution-bound opt-in
+  ## (`rebindCommit` non-empty) additionally re-binds an EXISTING commit pin
+  ## (`subject.commit` / `adoption.subject.commit`) to the measured checkout
+  ## commit the caller already proved related to the declared claim; blob pins
+  ## stay byte-identical and are verified against the measured worktree.
   var overlays: seq[tuple[specRelPath: string, doc: JsonNode]] = @[]
   var incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]] = @[]
   var claimDrafts: seq[tuple[id: string, draft: ClaimV2Draft]] = @[]
@@ -1334,6 +1418,15 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
       let subjectNode = overlayDoc{"subject"}
       if not subjectNode.isNil and subjectNode.kind == JObject:
         subjectNode["repository"] = %authoritativeSlug
+      if rebindCommit.len > 0:
+        # Execution-bound opt-in: pin re-binding for the measured commit.
+        # Blob pins stay byte-identical; the engine verifies module bytes.
+        let rebindNode = displaySubjectNode(overlayDoc)
+        if not rebindNode.isNil:
+          let commitNode = rebindNode{"commit"}
+          if not commitNode.isNil and commitNode.kind == JString and
+              commitNode.getStr("").len > 0:
+            rebindNode["commit"] = %rebindCommit
       overlays.add((entry.specRelPath, overlayDoc))
   (overlays: overlays, incapableSeeds: incapableSeeds,
     claimDrafts: claimDrafts)
@@ -1373,15 +1466,90 @@ func multipleTargetsError(targets: seq[string]): string {.raises: [].} =
     "\") — ax prove consumes one --target per run; run one " &
     "ax prove --proposals invocation per target"
 
+func parseSubjectBindingMode*(value: string): Result[SubjectBindingMode, string] {.
+    raises: [], axiomDecision.} =
+  ## Closed selector vocabulary for --subject-binding / AXIOM_SUBJECT_BINDING.
+  ## Empty is invalid here (callers treat absent as static).
+  let v = value.strip()
+  if v == "static":
+    return ok(sbmStatic)
+  if v == "execution-bound":
+    return ok(sbmExecutionBound)
+  err("--subject-binding must be one of: static, execution-bound (got \"" & value & "\")")
+
+proc resolveSubjectBindingMode*(flagValue: string): Result[SubjectBindingMode, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Explicit opt-in selector: --subject-binding flag, or AXIOM_SUBJECT_BINDING
+  ## when the flag is absent. Both set and unequal fails closed. Absent both
+  ## keeps the existing static v2 declared-claim contract unchanged.
+  let flagRaw = flagValue.strip()
+  let envRaw = getEnv(executionBoundSubjectEnv, "").strip()
+  if flagRaw.len > 0 and envRaw.len > 0 and flagRaw != envRaw:
+    return err("SUBJECT_BINDING_CONFLICT: --subject-binding \"" & flagRaw &
+      "\" != " & executionBoundSubjectEnv & "=\"" & envRaw & "\" (fail-closed)")
+  let effective = if flagRaw.len > 0: flagRaw else: envRaw
+  if effective.len == 0:
+    return ok(sbmStatic)
+  parseSubjectBindingMode(effective)
+
+proc resolveExecutionBoundSubject(doc: PropositionsDocument; projectRoot: string):
+    tuple[ok: bool, err: string, binding: JsonNode,
+          effectiveRepository, effectiveCommit, claimRelation: string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## P1 fail-closed core measurement for the explicit execution-bound opt-in:
+  ## Core measures the --project checkout (clean tracked worktree at the
+  ## worktree top level, HEAD commit/tree, origin repository identity) and
+  ## checks it against the propositions' declared claim. The declared claim is
+  ## never overwritten; mismatch / unmeasurable checkout fails the run.
+  if projectRoot.strip().len == 0:
+    return (false, "SUBJECT_BINDING_UNAVAILABLE: --subject-binding execution-bound " &
+      "requires --project <checkout> (fail-closed: Core must measure the subject " &
+      "checkout identity; a declared claim is never promoted to a measurement)", nil, "", "", "")
+  var measuredRes: Result[JsonNode, string]
+  try:
+    measuredRes = captureExecutionBoundSubjectIdentity(projectRoot)
+  except Exception as e:
+    measuredRes = Result[JsonNode, string](ok: false, err: "subject checkout measurement failed: " & e.msg)
+  if measuredRes.isErr:
+    return (false, "SUBJECT_BINDING_UNMEASURABLE: " & measuredRes.error, nil, "", "", "")
+  let measured = measuredRes.get
+  let measuredRepo = measured{"repository"}.getStr("")
+  let measuredCommit = measured{"commit"}.getStr("")
+  let measuredTree = measured{"tree"}.getStr("")
+  if measuredRepo.toLowerAscii() != doc.subjectRepository.toLowerAscii():
+    return (false, "SUBJECT_MISMATCH: measured checkout repository \"" & measuredRepo &
+      "\" != propositions subject.repository=\"" & doc.subjectRepository &
+      "\" (fail-closed: repository identity mismatch)", nil, "", "", "")
+  var relationRes: Result[string, string]
+  try:
+    relationRes = executionBoundClaimRelation(projectRoot,
+      doc.subjectCommit.toLowerAscii(), measuredCommit)
+  except Exception as e:
+    relationRes = Result[string, string](ok: false, err: "SUBJECT_MISMATCH: " & e.msg)
+  if relationRes.isErr:
+    return (false, relationRes.error, nil, "", "", "")
+  let relation = relationRes.get
+  let binding = subjectBindingJson(sbmExecutionBound, doc.subjectRepository,
+    doc.subjectCommit, measuredRepo, measuredCommit, measuredTree, relation,
+    enforcement = true)
+  (true, "", binding, measuredRepo, measuredCommit, relation)
+
 proc ingestPropositionsFile*(path: string;
     specDir: string = defaultExternalSubjectSpecDir;
-    stateDirOverride: string = ""): Result[PropositionIntake, string] {.
+    stateDirOverride: string = "";
+    bindingMode: SubjectBindingMode = sbmStatic;
+    projectRoot: string = ""): Result[PropositionIntake, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## One propositions file → validated claims + installed runtime overlay.
   ## Fail-closed at every step; the reason-code contract lives in the module
   ## doc. `specDir` / `stateDirOverride` are loader seams for tests (the
   ## engine passes defaults); `stateDirOverride` bypasses AXIOM_STATE_DIR.
+  ## `bindingMode = sbmExecutionBound` is the explicit opt-in P1 path: the
+  ## engine passes `projectRoot` (the --project checkout) to be measured by
+  ## Core before any overlay is installed or any claim is evaluated.
   var rawText = ""
   try:
     rawText = readFile(path)
@@ -1402,6 +1570,23 @@ proc ingestPropositionsFile*(path: string;
   let slugRes = crossCheckSubjectClaims(doc)
   if slugRes.isErr():
     return err(slugRes.error)
+  # P1 explicit execution-bound opt-in: measure the checkout and cross-check
+  # the declared claim BEFORE any overlay install / claim evaluation. The
+  # static path below is byte-for-byte the existing v2 contract.
+  var effectiveRepository = doc.subjectRepository
+  var effectiveCommit = doc.subjectCommit
+  var effectiveSlug = slugRes.get
+  var bindingNode: JsonNode = nil
+  var rebindCommit = ""
+  if bindingMode == sbmExecutionBound:
+    let bound = resolveExecutionBoundSubject(doc, projectRoot)
+    if not bound.ok:
+      return err(bound.err)
+    bindingNode = bound.binding
+    effectiveRepository = bound.effectiveRepository
+    effectiveCommit = bound.effectiveCommit
+    effectiveSlug = bound.effectiveRepository
+    rebindCommit = bound.effectiveCommit
   # specId resolution — the committed catalog, through the one deterministic
   # loader (envelope-validated entries; any catalog rejection fails the run
   # exactly as the engine's own load would).
@@ -1409,7 +1594,8 @@ proc ingestPropositionsFile*(path: string;
   if catalogRes.isErr():
     return err("propositions intake cannot resolve specIds: committed catalog " &
       "unavailable (fail-closed): " & catalogRes.error)
-  let resolution = resolvePropositionOverlays(doc, catalogRes.get, slugRes.get)
+  let resolution = resolvePropositionOverlays(doc, catalogRes.get, effectiveSlug,
+    rebindCommit)
   let distinctTargets = distinctPropositionTargets(doc)
   if distinctTargets.len > 1:
     return err(multipleTargetsError(distinctTargets))
@@ -1421,6 +1607,13 @@ proc ingestPropositionsFile*(path: string;
   let installedRes = installRuntimeOverlays(resolution.overlays, stateRoot)
   if installedRes.isErr():
     return err(installedRes.error)
+  # Claim-form evaluation identity: static mode keeps the declared claim
+  # (existing behavior); execution-bound mode binds claim outputs and replay
+  # witnesses to the Core-measured repository/commit.
+  var evalDoc = doc
+  if bindingMode == sbmExecutionBound:
+    evalDoc.subjectRepository = effectiveRepository
+    evalDoc.subjectCommit = effectiveCommit
   var claimOutputs: seq[JsonNode] = @[]
   for entry in resolution.claimDrafts:
     var matched = false
@@ -1431,13 +1624,18 @@ proc ingestPropositionsFile*(path: string;
         matched = true
         break
     if matched:
-      claimOutputs.add(evaluateClaimV2(proposition, entry.draft, doc))
+      claimOutputs.add(evaluateClaimV2(proposition, entry.draft, evalDoc))
   ok(PropositionIntake(
     subjectRepository: doc.subjectRepository, subjectCommit: doc.subjectCommit,
     agentId: doc.agentId, agentVersion: doc.agentVersion,
     target: distinctTargets[0], overlaySpecRelPaths: installedRes.get,
     propositions: doc.propositions, incapableSeeds: resolution.incapableSeeds,
-    claimOutputs: claimOutputs))
+    claimOutputs: claimOutputs,
+    documentSha256: sha256Hex(rawText),
+    subjectBindingMode: bindingMode,
+    effectiveSubjectRepository: effectiveRepository,
+    effectiveSubjectCommit: effectiveCommit,
+    subjectBinding: bindingNode))
 
 # ---------------------------------------------------------------------------
 # jrpc-errclass lane moved from axiom_engine (rotation batch24)
