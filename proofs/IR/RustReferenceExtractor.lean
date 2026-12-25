@@ -165,6 +165,7 @@ inductive RRvalue where
   | f64NextUp (op : ROperand)
   | f64NextDown (op : ROperand)
   | f64Clamp (x lo hi : ROperand)
+  | boolNot (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -532,6 +533,11 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
             match readROperand data off2 with
             | none => none
             | some (hi, off3) => some (RRvalue.f64Clamp x lo hi, off3)
+    -- 0x3D BoolNot (v1.34, issue #984): one operand (the bool place)
+    | 0x3D =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.boolNot op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -1259,11 +1265,34 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
               | some (he, ht) =>
                 if ht != RType.f64T then none
                 else some (f64ClampExpr xe le he, RType.f64T)
+  | .boolNot op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.boolT then none
+        else some (IRExpr.binOp BinOp.sub (IRExpr.lit 1) oe, RType.boolT)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
 private def wrapBindings (bindings : List (String × IRExpr)) (body : IRExpr) : IRExpr :=
   bindings.foldr (fun (n, v) rest => IRExpr.letIn n v rest false) body
+
+/-- A bool-return body already in Prop form (comparison/combinator) needs
+    the Int 0/1 embedding; a body already in bool-VALUE form (operand, ite,
+    etc.) is left unchanged, mirroring the Nim leg's `typ == irtBool` test.
+    Boolean negation of a Prop (`not_ e`, e.g. the v1.13 sign-bit predicate
+    or the v1.34 bool negation) is itself a Prop. -/
+private def isPropValue (e : IRExpr) : Bool :=
+  match e with
+  | .binOp op _ _ =>
+      match op with
+      | .eq | .lt | .le | .gt | .ge | .and_ | .or_ | .ltU => true
+      | _ => false
+  | .unaryOp op e =>
+      match op with
+      | .not_ => isPropValue e
+      | _ => false
+  | _ => false
 
 /-- Statement walk: accumulate let-bindings in statement order, keep the
     return-place assignment as the body expression. Single-assignment is
@@ -1293,23 +1322,14 @@ private partial def convertStmts (returnPlace : String) (env : REnv)
               match envLookup env dest with
               | some _ => none  -- re-assignment of a local (v1 is SSA-fresh)
               | none =>
-                convertStmts returnPlace (env ++ [(dest, vt)]) (bindings ++ [(dest, ve)]) bodyO rest
-
-/-- A bool-return body already in Prop form (comparison/combinator) needs
-    the Int 0/1 embedding; a body already in bool-VALUE form (operand, ite,
-    etc.) is left unchanged, mirroring the Nim leg's `typ == irtBool` test.
-    Boolean negation of a Prop (`not_ e`, e.g. the v1.13 sign-bit predicate)
-    is itself a Prop. -/
-private def isPropValue : IRExpr → Bool
-  | .binOp op _ _ =>
-      match op with
-      | .eq | .lt | .le | .gt | .ge | .and_ | .or_ | .ltU => true
-      | _ => false
-  | .unaryOp op e =>
-      match op with
-      | .not_ => isPropValue e
-      | _ => false
-  | _ => false
+                -- v1.34 bool value discipline: a non-return bool destination
+                -- bound to a Prop-valued rvalue is embedded as the Int 0/1
+                -- value ite(prop,1,0), mirroring the Nim leg.
+                let vv :=
+                  if vt == RType.boolT && isPropValue ve then
+                    IRExpr.ifThenElse ve (IRExpr.lit 1) (IRExpr.lit 0)
+                  else ve
+                convertStmts returnPlace (env ++ [(dest, vt)]) (bindings ++ [(dest, vv)]) bodyO rest
 
 /-- Func extraction: params seed the type env; the return place MUST have
     been assigned (no lit-0 default — fail-closed). A bool return whose body

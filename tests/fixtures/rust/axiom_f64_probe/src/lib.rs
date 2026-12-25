@@ -242,3 +242,28 @@ pub fn abs_const_recv_f(x: f64) -> f64 {
     let _ = x;
     -1.5_f64.abs()
 }
+
+pub fn not_bool_f(x: f64) -> bool {
+    !x.is_finite()
+}
+
+pub fn not_eq_f(x: f64, y: f64) -> bool {
+    !(x == y)
+}
+
+pub fn not_lt_f(x: f64, y: f64) -> bool {
+    !(x < y)
+}
+
+pub fn not_param_f(b: bool) -> bool {
+    !b
+}
+
+pub fn not_local_f(x: f64) -> bool {
+    let b = x.is_finite();
+    !b
+}
+
+pub fn not_and_param_f(a: bool, b: bool) -> bool {
+    !(a && b)
+}
