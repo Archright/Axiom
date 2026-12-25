@@ -36,7 +36,7 @@ const
   AChainObserve = "A-layer restore observation"
   AChainDiscard = "A-layer non-exact discard"
   AChainProbe = "Toolchain functional probes"
-  AChainNim = "Install Nim (choosenim"
+  AChainNim = "Install Nim (pinned release archive"
   AChainNimble = "Install project Nim dependencies"
   AChainLean = "Install Lean 4.33.0"
   AChainSaveAuth = "A-layer save authority"
