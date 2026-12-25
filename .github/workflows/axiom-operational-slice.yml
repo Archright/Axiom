@@ -109,6 +109,27 @@ jobs:
             rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
           fi
+      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
+        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
+        # nimble.lock), so one entry serves every tree in one toolchain generation;
+        # a stale entry is safe because Nim regenerates each module's .c and
+        # byte-compares it before the .o mtime check (compiler/cgen.nim
+        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
+        # every job so an exact hit is observed (and the save below stays
+        # single-flight); on a verified S5 B-layer hit the compile is skipped
+        # anyway, so the restored entry is only an extra download.
+        id: ci-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored ci-compile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.ci-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
       - name: Build the release verifier (ci-compile authority)
         # make ci-compile (ci/checker.mk) is THE release build authority:
         # -d:release + AXIOM_HERMETIC_BUILDING=1 for ax/gate_hook/precompile_gates/
@@ -124,8 +145,9 @@ jobs:
             make -f ci/checker.mk ci-compile-hermetic-measure
             AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
           else
-            echo "S5 COLD BUILD — verified supply absent; purging residual B-cache paths and compiling from clean state with -j4"
-            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            echo "S5 COLD BUILD — verified supply absent; purging residual B-cache paths (compiler-only nimcache/ci-compile preserved, J3) and compiling from clean state with -j4"
+            if [ -d build/nimcache ]; then find build/nimcache -mindepth 1 -maxdepth 1 ! -name ci-compile -exec rm -rf {} +; fi
+            rm -rf .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
             make ci-compile -j4
           fi
@@ -141,6 +163,19 @@ jobs:
         working-directory: proofs
       - name: Restore tracked build metadata after make build
         run: git restore src/generated/build_metadata.json
+      - name: Save the warm ci-compile nimcache (main pushes only)
+        # WRITE AUTHORITY mirrors the G1 warm cache: push on main only. GitHub
+        # Actions cache scope lets every PR and merge_group run restore a
+        # default-branch entry; a PR- or queue-scoped entry would be invisible
+        # elsewhere and accumulate one ~100 MB duplicate per landing. Never
+        # re-save an exact hit (the entry is immutable and already published).
+        # The post-merge main push (whose compile is served by the S5 B-layer
+        # supply) is what seeds the toolchain-keyed entry for later PRs.
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ci-nimcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
 
       - name: R3 relocation-invariance measurement (wp5)
         run: |
@@ -822,6 +857,27 @@ jobs:
             rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
           fi
+      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
+        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
+        # nimble.lock), so one entry serves every tree in one toolchain generation;
+        # a stale entry is safe because Nim regenerates each module's .c and
+        # byte-compares it before the .o mtime check (compiler/cgen.nim
+        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
+        # every job so an exact hit is observed (and the save below stays
+        # single-flight); on a verified S5 B-layer hit the compile is skipped
+        # anyway, so the restored entry is only an extra download.
+        id: ci-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored ci-compile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.ci-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
       - name: Build the release verifier (ci-compile authority)
         env:
           AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
@@ -832,8 +888,9 @@ jobs:
             make -f ci/checker.mk ci-compile-hermetic-measure
             AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
           else
-            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths and compiling from clean state with -j4"
-            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths (compiler-only nimcache/ci-compile preserved, J3) and compiling from clean state with -j4"
+            if [ -d build/nimcache ]; then find build/nimcache -mindepth 1 -maxdepth 1 ! -name ci-compile -exec rm -rf {} +; fi
+            rm -rf .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
             make ci-compile -j4
           fi
@@ -1289,6 +1346,27 @@ jobs:
             rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
           fi
+      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
+        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
+        # nimble.lock), so one entry serves every tree in one toolchain generation;
+        # a stale entry is safe because Nim regenerates each module's .c and
+        # byte-compares it before the .o mtime check (compiler/cgen.nim
+        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
+        # every job so an exact hit is observed (and the save below stays
+        # single-flight); on a verified S5 B-layer hit the compile is skipped
+        # anyway, so the restored entry is only an extra download.
+        id: ci-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored ci-compile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.ci-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
       - name: Build the release verifier (ci-compile authority)
         env:
           AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
@@ -1299,8 +1377,9 @@ jobs:
             make -f ci/checker.mk ci-compile-hermetic-measure
             AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
           else
-            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths and compiling from clean state with -j4"
-            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths (compiler-only nimcache/ci-compile preserved, J3) and compiling from clean state with -j4"
+            if [ -d build/nimcache ]; then find build/nimcache -mindepth 1 -maxdepth 1 ! -name ci-compile -exec rm -rf {} +; fi
+            rm -rf .axiom/cache proofs/.lake proofs/build
             rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
             make ci-compile -j4
           fi
@@ -1443,9 +1522,31 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-axiom-toolchain
+        id: setup-tc
         timeout-minutes: 15
         with:
           cache-build-source: ${{ github.sha }}
+      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
+        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
+        # nimble.lock), so one entry serves every tree in one toolchain generation;
+        # a stale entry is safe because Nim regenerates each module's .c and
+        # byte-compares it before the .o mtime check (compiler/cgen.nim
+        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
+        # every job so an exact hit is observed (and the save below stays
+        # single-flight); on a verified S5 B-layer hit the compile is skipped
+        # anyway, so the restored entry is only an extra download.
+        id: ci-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored ci-compile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.ci-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
       - name: Build the release verifier (ci-compile authority)
         timeout-minutes: 25
         run: |
