@@ -78,6 +78,16 @@
 //                  stamp when skip-nimble-install is 'true', so a cold A-layer
 //                  restore saves a complete nim payload instead of failing the
 //                  stamp before the caller's own dependency step runs.
+//   PR (E8 -- action blob re-registration, pinned Nim release archive, 2026-12-26):
+//                  the live setup-axiom-toolchain action blob is
+//                  0f57475ef86423c7ff77c157556ce0def5804a39
+//                  (git hash-object .github/actions/setup-axiom-toolchain/action.yml).
+//                  E8 enters the set (same-diff registration precedent); the
+//                  historical entries stay for grandfathering. The change
+//                  replaces the nim-lang.org choosenim bootstrap (HTTP 000
+//                  outage) with the pinned nim-lang/nightlies release archive
+//                  (sha256-checked, X64 and ARM64) and creates the
+//                  ~/.nimble/bin nim/nimble shims the archive does not ship.
 {
   "schemaVersion": 1,
   "policyId": "axiom-executor-authority-v1",
@@ -91,6 +101,7 @@
     "31cd390def1a9fbbfabd425728851ace05c67bd8",
     "eb48f902745f53e96285d33876ccf2075519add6",
     "72523a3a4ae8b1ab6644c9927306fb98d86501af",
-    "0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642"
+    "0a9c8cc934011fe4d990fe2f8ccc9f6d3508e642",
+    "0f57475ef86423c7ff77c157556ce0def5804a39"
   ]
 }
