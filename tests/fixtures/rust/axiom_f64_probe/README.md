@@ -146,11 +146,12 @@ derivation uses; the sidecar states the seven term-call postconditions for
  In v1.32 the measured `ne_f(x: f64, y: f64) -> bool { x != y }` subject is
 added; the sidecar states the honest postcondition `result == (x != y)`.
  In v1.33 the measured two- and three-argument intrinsic calls with exact f64
-constant arguments are added as five subjects: `clamp_range_f`
-(x.clamp(0.0, 1.0)), `max_half_f` (x.max(0.5)), `min_half_f` (x.min(0.5)),
-`copysign_neg_f` (x.copysign(-1.0)) and `max_half_lhs_f` (0.5_f64.max(x)),
-plus the fail-closed negative control `abs_const_recv_f` (a constant argument
-of the 1-argument abs intrinsic); the sidecar states the honest
-postconditions `is_nan(result) || result == clamp(x, 0.0, 1.0)`,
-`result == max(x, 0.5)`, `result == min(x, 0.5)`,
-`is_nan(x) || result == copysign(x, -1.0)` and `result == max(0.5, x)`.
+constant arguments are added as five subjects: `clamp_range_f` with body
+`x.clamp(0.0, 1.0)`, `max_half_f` with body `x.max(0.5)`, `min_half_f` with
+body `x.min(0.5)`, `copysign_neg_f` with body `x.copysign(-1.0)` and
+`max_half_lhs_f` with body `0.5_f64.max(x)`, plus the fail-closed negative
+control `abs_const_recv_f` (a constant argument of the 1-argument `abs`
+intrinsic); the sidecar states the honest postconditions
+`is_nan(result) || result == clamp(x, 0.0, 1.0)`, `result == max(x, 0.5)`,
+`result == min(x, 0.5)`, `is_nan(x) || result == copysign(x, -1.0)` and
+`result == max(0.5, x)`.
