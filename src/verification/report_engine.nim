@@ -284,6 +284,8 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
                       s["current"] = newJNull()
                       stateJson["subjectStatus"] = s
                       s
+    # statusRes IS stateJson (attachRunSubjectStatus returns the mutated state
+    # and writes stateJson["subjectStatus"]); read the bound flag from it.
     discard statusRes
     subjectBound = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
   else:
@@ -292,9 +294,9 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
     s["reasons"] = %*["no subject root supplied for current-identity re-measurement"]
     s["current"] = newJNull()
     stateJson["subjectStatus"] = s
-  discard applyRestoredStateSubjectBinding(stateJson, subjectBound)
+  let rebound = applyRestoredStateSubjectBinding(stateJson, subjectBound)
   subjectStatus = stateJson{"subjectStatus"}
-  let runOutcome = stateJson{"runOutcome"}
+  let runOutcome = rebound{"runOutcome"}
   let exitAxis = projectRunOutcome(stateJson)
   let exitCode =
     case exitAxis

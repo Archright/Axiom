@@ -520,7 +520,7 @@ suite "P2 canonical CI result projection":
     let built = makeSyntheticState(repo, "satisfied")
     let statePath = writeState(base, "pass", built.state)
     let otherRepo = subjectRepo(base / "other", origin = fixtureOrigin)
-    discard commitAnother(otherRepo, "moved")
+    check commitAnother(otherRepo, "moved").len == 40
     let docRes = buildCiResultDocument(statePath, CiResultFacts(
       axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: otherRepo))
     check docRes.isOk
