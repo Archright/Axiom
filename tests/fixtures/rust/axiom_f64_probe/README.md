@@ -7,21 +7,21 @@ IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
 value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
 `from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-fifty-function probe crate - nothing here is invented; `src/lib.rs` carries
+fifty-one-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (50 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`) |
+| `src/lib.rs` | the subject source (51 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-24 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f` and the v1.30 `clamp_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-24 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f` and the v1.32 `ne_f` (body `x != y`); the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `9e968293a353e10b4028cccf683d091dbdc3cf1e4951aeb007dbe59a5921fa41`
+  `97ad639f8d6e56db8691292a7541272ce692ad1141b39817d10a06e6c603e9c4`
 - `axiom_f64_probe.llbc` sha256:
-  `3cf3c0b1fb7231969de4852d8c18690fe399c02203e68509b3fc651ce09a3af2`
+  `233e6a62845fd78625da68240bfd030d99c2406188134df3c3de0155e3d3a278`
 
 ## Exact regeneration command
 
@@ -142,3 +142,5 @@ and `next_down(x)`, lowering each to the same expression tree the body
 derivation uses; the sidecar states the seven term-call postconditions for
 `abs_f`, `copysign_f`, `max_f`, `min_f`, `clamp_f`, `next_up_f` and
 `next_down_f`.
+ In v1.32 the measured `ne_f(x: f64, y: f64) -> bool { x != y }` subject is
+added; the sidecar states the honest postcondition `result == (x != y)`.

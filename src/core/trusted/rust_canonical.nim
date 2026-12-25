@@ -53,7 +53,8 @@ axiomLayer "domain"
 ##   Return           RustStmtKind.rskReturn
 ##   Panic            RustStmtKind.rskPanic
 ##   Use              RustRvalueKind.rrvUse
-##   BinaryOp         RustRvalueKind.rrvBinaryOp  (form rboEq only — plain
+##   BinaryOp         RustRvalueKind.rrvBinaryOp  (form-tagged; v1.32 adds the
+##                     measured f64 inequality form rboNe - plain
 ##                                                 `+` is AddChecked, NOT
 ##                                                 BinaryOp add, in the
 ##                                                 measured probe)
@@ -191,7 +192,10 @@ type
     ## collapse needs (`Lt`, `And`, `Or`). Plain `+` on integers remains
     ## AddChecked (a different LLBC kind), not BinaryOp add. v1.17 (issue #984)
     ## adds the measured f64 body ordering forms `Le`, `Gt`, `Ge` (the `Lt`
-    ## form was already present but unknown to the producer).
+    ## form was already present but unknown to the producer). v1.32 (issue
+    ## #984) adds the measured f64 body inequality form `Ne` (two f64
+    ## operands, bool destination, lowered to the negated IEEE-754 equality
+    ## predicate on both INV-4 legs).
     rboEq
     rboLt
     rboLe
@@ -199,6 +203,7 @@ type
     rboGe
     rboAnd
     rboOr
+    rboNe
 
   RustOperandKind* = enum
     ropCopy
@@ -222,7 +227,8 @@ type
 
   RustRvalueKind* = enum
     rrvUse           ## Use — plain read of one operand
-    rrvBinaryOp      ## BinaryOp — form-tagged (rboEq/rboLt/rboAnd/rboOr)
+    rrvBinaryOp      ## BinaryOp - form-tagged (rboEq/rboLt/rboAnd/rboOr;
+                     ## v1.32 adds the f64 inequality form rboNe)
     rrvAddChecked    ## AddChecked — property 3: the checked-add operation
                      ## form; its overflow→Panic edge is carried by
                      ## RustCanonical.failureMode (tool-layer), not re-derived
