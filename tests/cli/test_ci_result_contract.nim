@@ -2,7 +2,7 @@
 
 ## Fixture-driven contract tests for the canonical CI result (P5).
 ## Contract: docs/spec/ci_result_contract.md
-## Schema:   schemas/axiom.ci-result.v1.schema.json
+## Schema:   docs/spec/schemas/axiom.ci-result.v1.schema.json
 ## Fixtures: tests/specs/ci_result_*.json
 
 import std/[algorithm, json, os, strutils, unittest]
@@ -109,7 +109,7 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
 
 suite "P5 CI result schema contract fixtures":
   test "schema document declares the v1 identity and required surface":
-    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
     check schema["$schema"].getStr == "https://json-schema.org/draft/2020-12/schema"
     check schema["properties"]["schemaVersion"]["const"].getStr ==
       ciResultSchemaVersion
@@ -127,7 +127,7 @@ suite "P5 CI result schema contract fixtures":
 
   for name in FixtureNames:
     test "fixture " & name & " satisfies required keys, constants and consumer checks":
-      let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+      let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
       let doc = loadJson("tests/specs/" & name)
       var errors = checkKeys(doc, schema, "", name)
       for key in ["producer", "state", "subject", "runOutcome",
@@ -161,7 +161,7 @@ suite "P5 CI result schema contract fixtures":
     check consumerVerdictErrors(doc).len > 0
 
   test "missing required field is rejected":
-    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
     for key in ["schemaVersion", "producer", "state", "subject", "runOutcome",
                 "executionIdentity", "subjectStatus", "exit"]:
       var doc = loadJson("tests/specs/ci_result_pass.json")
@@ -214,7 +214,7 @@ suite "P5 CI result schema contract fixtures":
     check consumerVerdictErrors(labelOnly).len > 0
 
   test "exit 3 (lookup failure) is never representable in a document":
-    let schema = loadJson("schemas/axiom.ci-result.v1.schema.json")
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
     let codes = schema["properties"]["exit"]["properties"]["exitCode"]["enum"]
     check codes.len == 2
     var found0 = false

@@ -36,7 +36,7 @@
 3. **P5 — Public JSON Schema + this contract**: versioning rules, required and
    optional fields with producer/authority, backward-compatibility rules,
    unknown-schema-version fail-closed, and fixture-driven contract tests
-   (`schemas/axiom.ci-result.v1.schema.json`, `tests/cli/test_ci_result_contract.nim`).
+   (`docs/spec/schemas/axiom.ci-result.v1.schema.json`, `tests/cli/test_ci_result_contract.nim`).
 
 ### 1.2 Explicit non-goals
 
@@ -204,7 +204,7 @@ booleans, `reuseConditions`, optional `readTimeRevalidation`) is copied
 verbatim from the VDA-decided state block. No field is recomputed. The `exit`
 block is the single `projectRunOutcome` adapter.
 
-### 3.4 Document layout (normative; JSON Schema in `schemas/axiom.ci-result.v1.schema.json`)
+### 3.4 Document layout (normative; JSON Schema in `docs/spec/schemas/axiom.ci-result.v1.schema.json`)
 
 Top-level keys (all required unless marked optional):
 
