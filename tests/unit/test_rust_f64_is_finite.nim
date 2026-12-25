@@ -48,8 +48,8 @@
 ##     spec literals, v1.23 the `copysign` intrinsic, v1.24 the named f64
 ##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
 ##     negation `-x`, v1.27 the `max` / `min` intrinsics, v1.28 the
-##     `next_up` / `next_down` intrinsics, and v1.29 the `core::f64::consts`
-##     module constants.
+##     `next_up` / `next_down` intrinsics, v1.29 the `core::f64::consts`
+##     module constants, and v1.30 the `clamp` intrinsic.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -6915,3 +6915,316 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       for (fn, _) in ConstsV129:
         checkpoint(fn)
         check not constsAccepts(fn, "result == 1.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3q: canonical rrvF64Clamp + wire codec (v1.30)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.30 - canonical rrvF64Clamp + wire codec":
+
+  proc mkClampCanonical(rv: RustRvalue; paramTy: RustType;
+                        retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "clamp_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: paramTy),
+                RustParam(name: "lo", ty: paramTy),
+                RustParam(name: "hi", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvF64Clamp round-trips through the wire (tag 0x3C, additive)":
+    check rwF64Clamp == 0x3C'u8
+    let rv = RustRvalue(kind: rrvF64Clamp,
+      clampLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      clampLoOperand: RustOperand(kind: ropMove, place: "lo"),
+      clampHiOperand: RustOperand(kind: ropCopy, place: "hi"))
+    let c = mkClampCanonical(rv, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64Clamp
+    check dec.canonical.body[0].rvalue.clampLhsOperand.place == "x"
+    check dec.canonical.body[0].rvalue.clampLoOperand.place == "lo"
+    check dec.canonical.body[0].rvalue.clampHiOperand.place == "hi"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x3C tag byte is present and an unknown tag fails closed":
+    let rv = RustRvalue(kind: rrvF64Clamp,
+      clampLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      clampLoOperand: RustOperand(kind: ropCopy, place: "lo"),
+      clampHiOperand: RustOperand(kind: ropCopy, place: "hi"))
+    let w = serializeCanonicalWire(
+      mkClampCanonical(rv, rustF64Type(), rustF64Type()))
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in countdown(buf.len - 1, 0):
+      if buf[i] == 0x3C'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvF64Clamp derivation yields the exact expression (Nim leg)":
+    let x = irVar("x", irTypeBitVec64())
+    let lo = irVar("lo", irTypeBitVec64())
+    let hi = irVar("hi", irTypeBitVec64())
+    let c = mkClampCanonical(RustRvalue(kind: rrvF64Clamp,
+      clampLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      clampLoOperand: RustOperand(kind: ropCopy, place: "lo"),
+      clampHiOperand: RustOperand(kind: ropCopy, place: "hi")),
+      rustF64Type(), rustF64Type())
+    let d = rustCanonicalToIr(c)
+    check d.ok
+    check canonicalizePredicate(d.body) ==
+      canonicalizePredicate(rustF64ClampExpr(x, lo, hi))
+    check canonicalizePredicate(rustF64ClampExpr(x, lo, hi)) !=
+      canonicalizePredicate(rustF64ClampExpr(lo, hi, x))
+
+  test "clamp on a non-f64 operand is refused by the derivation":
+    let rv = RustRvalue(kind: rrvF64Clamp,
+      clampLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      clampLoOperand: RustOperand(kind: ropCopy, place: "lo"),
+      clampHiOperand: RustOperand(kind: ropCopy, place: "hi"))
+    for pos in 0 .. 2:
+      var c = mkClampCanonical(rv, rustF64Type(), rustF64Type())
+      c.params[pos].ty = rustU64Type()
+      let der = rustCanonicalToIr(c)
+      check not der.ok
+      check der.error.contains("on non-f64 operand")
+
+  test "clamp constant operands are refused at canonical validation":
+    for pos in [0, 1, 2]:
+      var rv = RustRvalue(kind: rrvF64Clamp,
+        clampLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+        clampLoOperand: RustOperand(kind: ropCopy, place: "lo"),
+        clampHiOperand: RustOperand(kind: ropCopy, place: "hi"))
+      let cst = RustOperand(kind: ropConstant, value: 0, ty: rustF64Type())
+      case pos
+      of 0: rv.clampLhsOperand = cst
+      of 1: rv.clampLoOperand = cst
+      else: rv.clampHiOperand = cst
+      let c = mkClampCanonical(rv, rustF64Type(), rustF64Type())
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5j: v1.30 - measured f64::clamp through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.30 - measured f64::clamp (fixture end-to-end)":
+
+    test "clamp_f: the intrinsic Call lowers to rrvF64Clamp (f64 result)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 3
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 3:
+          for i in 0 .. 2:
+            check r.canonical.params[i].ty.kind == rtyFloat
+        var sawClamp = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Clamp:
+            sawClamp = true
+            check s.rvalue.clampLhsOperand.kind in {ropCopy, ropMove}
+            check s.rvalue.clampLoOperand.kind in {ropCopy, ropMove}
+            check s.rvalue.clampHiOperand.kind in {ropCopy, ropMove}
+        check sawClamp
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        check deserializeCanonicalWire(w.bytes).ok
+
+    test "clamp_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLet
+        check d.body.typ.kind == irtBitVec64
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the clamp_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::clamp_f")
+        let post = parseClosedSpecPost(
+          specs["axiom_f64_probe::clamp_f"]["post"].getStr(),
+          @[(name: "x", ty: rustF64Type()), (name: "lo", ty: rustF64Type()),
+            (name: "hi", ty: rustF64Type())], rustF64Type())
+        check post.ok
+
+# ---------------------------------------------------------------------------
+# Suite 4r: v1.30 - closed-template rendering for the clamp subject
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.30 - closed-template Lean obligation rendering (f64 clamp)":
+
+    test "clamp_f renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_f")
+      check r.ok
+      if r.ok:
+        let post = parseClosedSpecPost(
+          "is_nan(x) || result == lo || result == hi || (!(result < lo) && !(hi < result))",
+          @[(name: "x", ty: r.canonical.params[0].ty),
+            (name: "lo", ty: r.canonical.params[1].ty),
+            (name: "hi", ty: r.canonical.params[2].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6w: v1.30 - real Lean kernel check of the rendered clamp artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.30 - real Lean kernel check of the rendered clamp artifacts":
+
+    proc clampAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "lo", ty: r.canonical.params[1].ty),
+          (name: "hi", ty: r.canonical.params[2].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the rendered clamp_f honest obligation is kernel-accepted":
+      check clampAccepts(
+        "is_nan(x) || result == lo || result == hi || (!(result < lo) && !(hi < result))")
+
+    test "alternative clamp form 'is_nan(x) || !(result < lo) || result == hi' accepted":
+      check clampAccepts("is_nan(x) || !(result < lo) || result == hi")
+
+    test "alternative clamp form 'is_nan(x) || result == lo || !(hi < result)' accepted":
+      check clampAccepts("is_nan(x) || result == lo || !(hi < result)")
+
+    test "alternative clamp form (bound disjunction) accepted":
+      check clampAccepts("is_nan(x) || (!(result < lo) || !(hi < result))")
+
+    test "alternative clamp form (value-class disjunction) accepted":
+      check clampAccepts(
+        "is_nan(x) || is_infinite(result) || is_normal(result) || is_subnormal(result) || result == 0.0")
+
+    test "negative control: clamp_f is not always lo or hi":
+      check not clampAccepts("result == lo || result == hi")
+
+    test "negative control: clamp_f is not always x":
+      check not clampAccepts("is_nan(x) || result == x")
+
+    test "negative control: clamp_f is not NaN-only":
+      check not clampAccepts("is_nan(x) || is_nan(result)")
+
+    test "negative control: clamp_f is not always within [lo, hi] without a bound guard":
+      check not clampAccepts("is_nan(x) || (lo <= result && result <= hi)")
+
+    test "negative control: clamp_f is not always <= hi":
+      check not clampAccepts("is_nan(x) || result <= hi")
+
+    test "negative control: clamp_f is not always 1.0":
+      check not clampAccepts("result == 1.0")
+
+# ---------------------------------------------------------------------------
+# Suite 6x: v1.30 - concrete IR evaluation against the measured runtime matrix
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.30 - concrete IR evaluation matches the measured clamp matrix":
+
+    proc evalClamp(e: IRExpr; a, lo, hi: uint64): Option[uint64] =
+      var env = initTable[string, ConcreteValue]()
+      env["x"] = ConcreteValue(kind: ckInt, i: cast[int64](a))
+      env["lo"] = ConcreteValue(kind: ckInt, i: cast[int64](lo))
+      env["hi"] = ConcreteValue(kind: ckInt, i: cast[int64](hi))
+      let v = evalConcreteIr(e, env)
+      if v.isNone or v.get.kind != ckInt: none(uint64)
+      else: some(cast[uint64](v.get.i))
+
+    proc isNanToken(t: uint64): bool =
+      (t and 0x7FFFFFFFFFFFFFFF'u64) > 0x7FF0000000000000'u64
+
+    proc ltToken(x, y: uint64): bool =
+      if isNanToken(x) or isNanToken(y): return false
+      if (x and 0x7FFFFFFFFFFFFFFF'u64) == 0'u64 and
+          (y and 0x7FFFFFFFFFFFFFFF'u64) == 0'u64:
+        return false
+      let sx = (x shr 63) != 0'u64
+      let sy = (y shr 63) != 0'u64
+      if sx != sy: return sx
+      if not sx: return x < y
+      y < x
+
+    proc modelClamp(a, lo, hi: uint64): uint64 =
+      if ltToken(a, lo): return lo
+      if ltToken(hi, a): return hi
+      a
+
+    test "clamp_f IR evaluation matches the measured token matrix (lo=-1.0, hi=1.0)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          let lo = 0xBFF0000000000000'u64
+          let hi = 0x3FF0000000000000'u64
+          let tok = [
+            (0x0000000000000000'u64, 0x0000000000000000'u64),
+            (0x8000000000000000'u64, 0x8000000000000000'u64),
+            (0x3FF0000000000000'u64, 0x3FF0000000000000'u64),
+            (0xBFF0000000000000'u64, 0xBFF0000000000000'u64),
+            (0x7FF0000000000000'u64, 0x3FF0000000000000'u64),
+            (0xFFF0000000000000'u64, 0xBFF0000000000000'u64),
+            (0x7FF8000000000001'u64, 0x7FF8000000000001'u64)]
+          var mismatches = 0
+          for (a, expected) in tok:
+            let got = evalClamp(d.body, a, lo, hi)
+            if got.isNone or got.get != expected or
+                got.get != modelClamp(a, lo, hi):
+              inc mismatches
+          check mismatches == 0
+          # out-of-range values clamp to the bounds
+          let gotLow = evalClamp(d.body, 0xC000000000000000'u64, lo, hi)
+          let gotHigh = evalClamp(d.body, 0x4000000000000000'u64, lo, hi)
+          check gotLow == some(lo)
+          check gotHigh == some(hi)

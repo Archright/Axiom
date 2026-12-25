@@ -56,6 +56,8 @@ axiomLayer "infrastructure"
 ##               (0x3A - one operand; the v1.28 f64::next_up lowering;
 ##               additive tag, older readers fail closed on it), F64NextDown
 ##               (0x3B - one operand; the v1.28 f64::next_down lowering;
+##               additive tag, older readers fail closed on it), F64Clamp
+##               (0x3C - three operands; the v1.30 f64::clamp lowering;
 ##               additive tag, older readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
@@ -144,6 +146,9 @@ axiomLayer "infrastructure"
 ##               f64::next_up intrinsic call, one f64 operand; additive)
 ##   f64NextDown := 0x3B + operand (v1.28, issue #984 - the measured
 ##               f64::next_down intrinsic call, one f64 operand; additive)
+##   f64Clamp   := 0x3C + operand + operand + operand (v1.30, issue #984 -
+##               the measured f64::clamp intrinsic call, three f64 operands;
+##               additive)
 
 import core/trusted/rust_canonical
 
@@ -290,6 +295,11 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwF64Clamp* = 0x3C'u8
+  ## v1.30 (issue #984): the measured `f64::clamp` intrinsic call lowered to
+  ## THREE operands (x, lo, hi). Additive on wire version 3: every existing
+  ## tag encoding stays byte-identical and older readers reject the unknown
+  ## tag with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -574,6 +584,13 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvF64NextDown:
     writeTagAligned(buf, rwF64NextDown)
     serializeOperandWire(buf, rv.nextDownOperand)
+  of rrvF64Clamp:
+    writeTagAligned(buf, rwF64Clamp)
+    let a = serializeOperandWire(buf, rv.clampLhsOperand)
+    if not a.ok: return a
+    let b = serializeOperandWire(buf, rv.clampLoOperand)
+    if not b.ok: return b
+    serializeOperandWire(buf, rv.clampHiOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -822,6 +839,30 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     outKind = "expr-tag/" & $tag
     false
 
+func deserializeOneOperandRvalue(r: var WireReader; kind: RustRvalueKind;
+                                 outRv: out RustRvalue; err: out RustWireError;
+                                 outKind: var string): bool =
+  ## v1.30 (issue #984): the shared one-operand rvalue decoder for the
+  ## single-f64-operand kinds (abs, to_bits, from_bits, signum, neg, next_up,
+  ## next_down). Keeps deserializeRvalueWire within the 150 effective-SLOC
+  ## limit.
+  var op: RustOperand
+  if not deserializeOperandWire(r, op, err, outKind):
+    return false
+  case kind
+  of rrvF64Abs: outRv = RustRvalue(kind: rrvF64Abs, absOperand: op)
+  of rrvF64ToBits: outRv = RustRvalue(kind: rrvF64ToBits, toBitsOperand: op)
+  of rrvF64FromBits:
+    outRv = RustRvalue(kind: rrvF64FromBits, fromBitsOperand: op)
+  of rrvF64Signum: outRv = RustRvalue(kind: rrvF64Signum, signumOperand: op)
+  of rrvF64Neg: outRv = RustRvalue(kind: rrvF64Neg, negOperand: op)
+  of rrvF64NextUp:
+    outRv = RustRvalue(kind: rrvF64NextUp, nextUpOperand: op)
+  of rrvF64NextDown:
+    outRv = RustRvalue(kind: rrvF64NextDown, nextDownOperand: op)
+  else: return false
+  true
+
 func deserializeTwoOperandRvalue(r: var WireReader; kind: RustRvalueKind;
                                  outRv: out RustRvalue;
                                  err: out RustWireError;
@@ -944,52 +985,37 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     outRv = RustRvalue(kind: rrvIsSubnormal, subnormalOperand: operand)
     true
   of uint64(rwF64Abs):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64Abs, absOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64Abs, outRv, err, outKind)
   of uint64(rwF64ToBits):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64ToBits, toBitsOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64ToBits, outRv, err, outKind)
   of uint64(rwF64FromBits):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64FromBits, fromBitsOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64FromBits, outRv, err, outKind)
   of uint64(rwF64CopySign):
     deserializeTwoOperandRvalue(r, rrvF64CopySign, outRv, err, outKind)
   of uint64(rwF64Signum):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64Signum, signumOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64Signum, outRv, err, outKind)
   of uint64(rwF64Neg):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64Neg, negOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64Neg, outRv, err, outKind)
   of uint64(rwF64Max):
     deserializeTwoOperandRvalue(r, rrvF64Max, outRv, err, outKind)
   of uint64(rwF64Min):
     deserializeTwoOperandRvalue(r, rrvF64Min, outRv, err, outKind)
   of uint64(rwF64NextUp):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64NextUp, nextUpOperand: operand)
-    true
+    deserializeOneOperandRvalue(r, rrvF64NextUp, outRv, err, outKind)
   of uint64(rwF64NextDown):
-    var operand: RustOperand
-    if not deserializeOperandWire(r, operand, err, outKind):
+    deserializeOneOperandRvalue(r, rrvF64NextDown, outRv, err, outKind)
+  of uint64(rwF64Clamp):
+    var lhsOp: RustOperand
+    if not deserializeOperandWire(r, lhsOp, err, outKind):
       return false
-    outRv = RustRvalue(kind: rrvF64NextDown, nextDownOperand: operand)
+    var loOp: RustOperand
+    if not deserializeOperandWire(r, loOp, err, outKind):
+      return false
+    var hiOp: RustOperand
+    if not deserializeOperandWire(r, hiOp, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64Clamp, clampLhsOperand: lhsOp,
+      clampLoOperand: loOp, clampHiOperand: hiOp)
     true
   else:
     err = rweUnsupportedKind

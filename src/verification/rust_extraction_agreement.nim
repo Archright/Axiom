@@ -654,6 +654,22 @@ func rustF64MinExpr*(a, b: IRExpr): IRExpr {.raises: [].} =
     ifElse: IRExpr(typ: bvT, kind: irIf, ifCond: aNan, ifThen: b,
       ifElse: ordered))
 
+func rustF64ClampExpr*(x, lo, hi: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 `f64::clamp(x, lo, hi)` (v1.30, issue #984) over
+  ## the width-64 bit-pattern tokens, matching the compiler's own clamp
+  ## measured over `+0.0`, `-0.0`, `+/-1.0`, both infinities and a NaN payload
+  ## with the range [-1.0, 1.0]:
+  ##   clamp(x, lo, hi) = if x < lo then lo else if hi < x then hi else x
+  ## A NaN x yields x itself (both comparisons are false). Reuses the v1.17
+  ## rustF64LtPredicate, so unsigned less-than, boolean connectives, linear
+  ## arithmetic and if-then-else only (closed omega template family).
+  let bvT = irTypeBitVec64()
+  let xBelow = rustF64LtPredicate(x, lo)
+  let xAbove = rustF64LtPredicate(hi, x)
+  IRExpr(typ: bvT, kind: irIf, ifCond: xBelow, ifThen: lo,
+    ifElse: IRExpr(typ: bvT, kind: irIf, ifCond: xAbove, ifThen: hi,
+      ifElse: x))
+
 func rustF64NextUpExpr*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 `f64::next_up(x)` (v1.28, issue #984) over the
   ## width-64 bit-pattern token `x`, matching the compiler's own next_up
@@ -896,6 +912,32 @@ func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     else: rustF64NextDownExpr(o.expr)
   (true, e, rustF64Type(), "")
 
+func f64ClampRvalueArm(env: RustTypeEnv; rv: RustRvalue):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.30 (issue #984): the rrvF64Clamp arm of rvalueExpr. All three operands
+  ## (x, lo, hi) must be rtyFloat places; the result is rustF64ClampExpr(x, lo,
+  ## hi), f64. Kept out of the dispatcher to stay within the 150 effective-SLOC
+  ## limit.
+  let x = operandExpr(env, rv.clampLhsOperand)
+  if not x.ok: return x
+  if x.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            "clamp lhs on non-f64 operand " &
+            $x.ty.kind & " outside the closed grammar")
+  let lo = operandExpr(env, rv.clampLoOperand)
+  if not lo.ok: return lo
+  if lo.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            "clamp lo on non-f64 operand " &
+            $lo.ty.kind & " outside the closed grammar")
+  let hi = operandExpr(env, rv.clampHiOperand)
+  if not hi.ok: return hi
+  if hi.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            "clamp hi on non-f64 operand " &
+            $hi.ty.kind & " outside the closed grammar")
+  (true, rustF64ClampExpr(x.expr, lo.expr, hi.expr), rustF64Type(), "")
+
 func f64MinMaxRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## v1.27 (issue #984): the rrvF64Max / rrvF64Min arm of rvalueExpr. Both
@@ -1117,6 +1159,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     f64UnaryRvalueArm(env, rv)
   of rrvF64Max, rrvF64Min:
     f64MinMaxRvalueArm(env, rv)
+  of rrvF64Clamp:
+    f64ClampRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

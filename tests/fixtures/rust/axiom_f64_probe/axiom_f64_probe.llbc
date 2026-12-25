@@ -215,7 +215,7 @@
      "Local": "src/lib.rs"
     },
     "crate_name": "axiom_f64_probe",
-    "contents": "pub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}\n\npub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}\n\npub fn is_infinite_f(x: f64) -> bool {\n    x.is_infinite()\n}\n\npub fn is_sign_negative_f(x: f64) -> bool {\n    x.is_sign_negative()\n}\n\npub fn is_sign_positive_f(x: f64) -> bool {\n    x.is_sign_positive()\n}\n\npub fn eq_f(x: f64, y: f64) -> bool {\n    x == y\n}\n\npub fn id_f(x: f64) -> f64 {\n    x\n}\n\npub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}\n\npub fn lt_f(x: f64, y: f64) -> bool {\n    x < y\n}\n\npub fn le_f(x: f64, y: f64) -> bool {\n    x <= y\n}\n\npub fn gt_f(x: f64, y: f64) -> bool {\n    x > y\n}\n\npub fn ge_f(x: f64, y: f64) -> bool {\n    x >= y\n}\n\npub fn is_normal_f(x: f64) -> bool {\n    x.is_normal()\n}\n\npub fn is_subnormal_f(x: f64) -> bool {\n    x.is_subnormal()\n}\n\npub fn abs_f(x: f64) -> f64 {\n    x.abs()\n}\n\npub fn to_bits_f(x: f64) -> u64 {\n    x.to_bits()\n}\n\npub fn from_bits_f(x: u64) -> f64 {\n    f64::from_bits(x)\n}\n\npub fn half_f(x: f64) -> f64 {\n    0.5\n}\n\npub fn neg_one_half_f(x: f64) -> f64 {\n    -1.5\n}\n\npub fn neg_zero_f(x: f64) -> f64 {\n    -0.0\n}\n\npub fn lt_half_f(x: f64) -> bool {\n    x < 0.5\n}\n\npub fn eq_half_f(x: f64) -> bool {\n    x == 0.5\n}\n\npub fn pick_half_f(x: f64) -> f64 {\n    if x == 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn tenth_f(x: f64) -> f64 {\n    0.1\n}\n\npub fn big_f(x: f64) -> f64 {\n    1e308\n}\n\npub fn copysign_f(x: f64, y: f64) -> f64 {\n    x.copysign(y)\n}\n\npub fn inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::INFINITY\n}\n\npub fn neg_inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NEG_INFINITY\n}\n\npub fn nan_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NAN\n}\n\npub fn max_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MAX\n}\n\npub fn min_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN\n}\n\npub fn min_pos_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN_POSITIVE\n}\n\npub fn eps_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::EPSILON\n}\n\npub fn eq_inf_const_f(x: f64) -> bool {\n    x == f64::INFINITY\n}\n\npub fn copysign_inf_const_f(x: f64) -> f64 {\n    x.copysign(f64::INFINITY)\n}\n\npub fn signum_f(x: f64) -> f64 {\n    x.signum()\n}\n\npub fn neg_float_f(x: f64) -> f64 {\n    -x\n}\n\npub fn max_f(x: f64, y: f64) -> f64 {\n    x.max(y)\n}\n\npub fn min_f(x: f64, y: f64) -> f64 {\n    x.min(y)\n}\n\npub fn next_up_f(x: f64) -> f64 {\n    x.next_up()\n}\n\npub fn next_down_f(x: f64) -> f64 {\n    x.next_down()\n}\n\n\npub fn pi_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::PI\n}\n\npub fn tau_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::TAU\n}\n\npub fn e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::E\n}\n\npub fn sqrt2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::SQRT_2\n}\n\npub fn frac_pi_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::FRAC_PI_2\n}\n\npub fn ln2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LN_2\n}\n\npub fn log2_e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG2_E\n}\n\npub fn log10_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG10_2\n}\n"
+    "contents": "pub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}\n\npub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}\n\npub fn is_infinite_f(x: f64) -> bool {\n    x.is_infinite()\n}\n\npub fn is_sign_negative_f(x: f64) -> bool {\n    x.is_sign_negative()\n}\n\npub fn is_sign_positive_f(x: f64) -> bool {\n    x.is_sign_positive()\n}\n\npub fn eq_f(x: f64, y: f64) -> bool {\n    x == y\n}\n\npub fn id_f(x: f64) -> f64 {\n    x\n}\n\npub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}\n\npub fn lt_f(x: f64, y: f64) -> bool {\n    x < y\n}\n\npub fn le_f(x: f64, y: f64) -> bool {\n    x <= y\n}\n\npub fn gt_f(x: f64, y: f64) -> bool {\n    x > y\n}\n\npub fn ge_f(x: f64, y: f64) -> bool {\n    x >= y\n}\n\npub fn is_normal_f(x: f64) -> bool {\n    x.is_normal()\n}\n\npub fn is_subnormal_f(x: f64) -> bool {\n    x.is_subnormal()\n}\n\npub fn abs_f(x: f64) -> f64 {\n    x.abs()\n}\n\npub fn to_bits_f(x: f64) -> u64 {\n    x.to_bits()\n}\n\npub fn from_bits_f(x: u64) -> f64 {\n    f64::from_bits(x)\n}\n\npub fn half_f(x: f64) -> f64 {\n    0.5\n}\n\npub fn neg_one_half_f(x: f64) -> f64 {\n    -1.5\n}\n\npub fn neg_zero_f(x: f64) -> f64 {\n    -0.0\n}\n\npub fn lt_half_f(x: f64) -> bool {\n    x < 0.5\n}\n\npub fn eq_half_f(x: f64) -> bool {\n    x == 0.5\n}\n\npub fn pick_half_f(x: f64) -> f64 {\n    if x == 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn tenth_f(x: f64) -> f64 {\n    0.1\n}\n\npub fn big_f(x: f64) -> f64 {\n    1e308\n}\n\npub fn copysign_f(x: f64, y: f64) -> f64 {\n    x.copysign(y)\n}\n\npub fn inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::INFINITY\n}\n\npub fn neg_inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NEG_INFINITY\n}\n\npub fn nan_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NAN\n}\n\npub fn max_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MAX\n}\n\npub fn min_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN\n}\n\npub fn min_pos_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN_POSITIVE\n}\n\npub fn eps_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::EPSILON\n}\n\npub fn eq_inf_const_f(x: f64) -> bool {\n    x == f64::INFINITY\n}\n\npub fn copysign_inf_const_f(x: f64) -> f64 {\n    x.copysign(f64::INFINITY)\n}\n\npub fn signum_f(x: f64) -> f64 {\n    x.signum()\n}\n\npub fn neg_float_f(x: f64) -> f64 {\n    -x\n}\n\npub fn max_f(x: f64, y: f64) -> f64 {\n    x.max(y)\n}\n\npub fn min_f(x: f64, y: f64) -> f64 {\n    x.min(y)\n}\n\npub fn next_up_f(x: f64) -> f64 {\n    x.next_up()\n}\n\npub fn next_down_f(x: f64) -> f64 {\n    x.next_down()\n}\n\n\npub fn pi_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::PI\n}\n\npub fn tau_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::TAU\n}\n\npub fn e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::E\n}\n\npub fn sqrt2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::SQRT_2\n}\n\npub fn frac_pi_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::FRAC_PI_2\n}\n\npub fn ln2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LN_2\n}\n\npub fn log2_e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG2_E\n}\n\npub fn log10_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG10_2\n}\n\npub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {\n    x.clamp(lo, hi)\n}\n"
    },
    {
     "id": 1,
@@ -1188,6 +1188,25 @@
     "value": [
      {
       "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "clamp_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 50
+    },
+    "value": [
+     {
+      "Ident": [
        "core",
        0
       ]
@@ -1234,7 +1253,7 @@
    },
    {
     "key": {
-     "Fun": 50
+     "Fun": 51
     },
     "value": [
      {
@@ -1278,7 +1297,7 @@
    },
    {
     "key": {
-     "Fun": 51
+     "Fun": 52
     },
     "value": [
      {
@@ -1322,7 +1341,7 @@
    },
    {
     "key": {
-     "Fun": 52
+     "Fun": 53
     },
     "value": [
      {
@@ -1366,7 +1385,7 @@
    },
    {
     "key": {
-     "Fun": 53
+     "Fun": 54
     },
     "value": [
      {
@@ -1410,7 +1429,7 @@
    },
    {
     "key": {
-     "Fun": 54
+     "Fun": 55
     },
     "value": [
      {
@@ -1454,7 +1473,7 @@
    },
    {
     "key": {
-     "Fun": 55
+     "Fun": 56
     },
     "value": [
      {
@@ -1498,7 +1517,7 @@
    },
    {
     "key": {
-     "Fun": 56
+     "Fun": 57
     },
     "value": [
      {
@@ -1542,7 +1561,7 @@
    },
    {
     "key": {
-     "Fun": 57
+     "Fun": 58
     },
     "value": [
      {
@@ -1586,7 +1605,7 @@
    },
    {
     "key": {
-     "Fun": 58
+     "Fun": 59
     },
     "value": [
      {
@@ -1630,7 +1649,7 @@
    },
    {
     "key": {
-     "Fun": 59
+     "Fun": 60
     },
     "value": [
      {
@@ -1982,7 +2001,7 @@
    },
    {
     "key": {
-     "Fun": 60
+     "Fun": 61
     },
     "value": [
      {
@@ -2026,7 +2045,7 @@
    },
    {
     "key": {
-     "Fun": 61
+     "Fun": 62
     },
     "value": [
      {
@@ -2070,7 +2089,7 @@
    },
    {
     "key": {
-     "Fun": 62
+     "Fun": 63
     },
     "value": [
      {
@@ -2114,7 +2133,7 @@
    },
    {
     "key": {
-     "Fun": 63
+     "Fun": 64
     },
     "value": [
      {
@@ -2158,7 +2177,7 @@
    },
    {
     "key": {
-     "Fun": 64
+     "Fun": 65
     },
     "value": [
      {
@@ -2450,50 +2469,6 @@
    },
    {
     "key": {
-     "Fun": 65
-    },
-    "value": [
-     {
-      "Ident": [
-       "core",
-       0
-      ]
-     },
-     {
-      "Ident": [
-       "f64",
-       0
-      ]
-     },
-     {
-      "Impl": {
-       "Ty": {
-        "params": {
-         "regions": [],
-         "types": [],
-         "const_generics": [],
-         "trait_clauses": [],
-         "regions_outlive": [],
-         "types_outlive": [],
-         "trait_type_constraints": []
-        },
-        "skip_binder": {
-         "Deduplicated": 0
-        },
-        "kind": "InherentImplBlock"
-       }
-      }
-     },
-     {
-      "Ident": [
-       "INFINITY",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
      "Fun": 66
     },
     "value": [
@@ -2530,7 +2505,7 @@
      },
      {
       "Ident": [
-       "NEG_INFINITY",
+       "clamp",
        0
       ]
      }
@@ -2574,7 +2549,7 @@
      },
      {
       "Ident": [
-       "NAN",
+       "INFINITY",
        0
       ]
      }
@@ -2618,7 +2593,7 @@
      },
      {
       "Ident": [
-       "MAX",
+       "NEG_INFINITY",
        0
       ]
      }
@@ -2662,7 +2637,7 @@
      },
      {
       "Ident": [
-       "MIN",
+       "NAN",
        0
       ]
      }
@@ -2706,7 +2681,7 @@
      },
      {
       "Ident": [
-       "MIN_POSITIVE",
+       "MAX",
        0
       ]
      }
@@ -2750,7 +2725,7 @@
      },
      {
       "Ident": [
-       "EPSILON",
+       "MIN",
        0
       ]
      }
@@ -2774,14 +2749,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "PI",
+       "MIN_POSITIVE",
        0
       ]
      }
@@ -2805,14 +2793,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "TAU",
+       "EPSILON",
        0
       ]
      }
@@ -2843,7 +2844,7 @@
      },
      {
       "Ident": [
-       "E",
+       "PI",
        0
       ]
      }
@@ -2874,7 +2875,7 @@
      },
      {
       "Ident": [
-       "SQRT_2",
+       "TAU",
        0
       ]
      }
@@ -2905,7 +2906,7 @@
      },
      {
       "Ident": [
-       "FRAC_PI_2",
+       "E",
        0
       ]
      }
@@ -2936,7 +2937,7 @@
      },
      {
       "Ident": [
-       "LN_2",
+       "SQRT_2",
        0
       ]
      }
@@ -2967,7 +2968,7 @@
      },
      {
       "Ident": [
-       "LOG2_E",
+       "FRAC_PI_2",
        0
       ]
      }
@@ -2976,6 +2977,68 @@
    {
     "key": {
      "Fun": 79
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "LN_2",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 80
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "LOG2_E",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 81
     },
     "value": [
      {
@@ -3022,7 +3085,7 @@
    },
    {
     "key": {
-     "Fun": 72
+     "Fun": 74
     },
     "value": [
      {
@@ -3061,7 +3124,7 @@
    },
    {
     "key": {
-     "Fun": 69
+     "Fun": 71
     },
     "value": [
      {
@@ -3100,7 +3163,7 @@
    },
    {
     "key": {
-     "Fun": 78
+     "Fun": 80
     },
     "value": [
      {
@@ -3152,7 +3215,7 @@
    },
    {
     "key": {
-     "Fun": 73
+     "Fun": 75
     },
     "value": [
      {
@@ -3230,7 +3293,7 @@
    },
    {
     "key": {
-     "Fun": 74
+     "Fun": 76
     },
     "value": [
      {
@@ -3282,7 +3345,7 @@
    },
    {
     "key": {
-     "Fun": 67
+     "Fun": 69
     },
     "value": [
      {
@@ -3347,7 +3410,7 @@
    },
    {
     "key": {
-     "Fun": 66
+     "Fun": 68
     },
     "value": [
      {
@@ -3373,7 +3436,7 @@
    },
    {
     "key": {
-     "Fun": 75
+     "Fun": 77
     },
     "value": [
      {
@@ -3386,7 +3449,7 @@
    },
    {
     "key": {
-     "Fun": 60
+     "Fun": 61
     },
     "value": [
      {
@@ -3451,7 +3514,7 @@
    },
    {
     "key": {
-     "Fun": 54
+     "Fun": 55
     },
     "value": [
      {
@@ -3464,7 +3527,20 @@
    },
    {
     "key": {
-     "Fun": 55
+     "Fun": 66
+    },
+    "value": [
+     {
+      "Ident": [
+       "clamp",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 56
     },
     "value": [
      {
@@ -3477,12 +3553,25 @@
    },
    {
     "key": {
-     "Fun": 63
+     "Fun": 64
     },
     "value": [
      {
       "Ident": [
        "next_up",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 49
+    },
+    "value": [
+     {
+      "Ident": [
+       "clamp_f",
        0
       ]
      }
@@ -3529,7 +3618,7 @@
    },
    {
     "key": {
-     "Fun": 61
+     "Fun": 62
     },
     "value": [
      {
@@ -3542,7 +3631,7 @@
    },
    {
     "key": {
-     "Fun": 51
+     "Fun": 52
     },
     "value": [
      {
@@ -3646,7 +3735,7 @@
    },
    {
     "key": {
-     "Fun": 49
+     "Fun": 50
     },
     "value": [
      {
@@ -3659,7 +3748,7 @@
    },
    {
     "key": {
-     "Fun": 53
+     "Fun": 54
     },
     "value": [
      {
@@ -3698,7 +3787,7 @@
    },
    {
     "key": {
-     "Fun": 68
+     "Fun": 70
     },
     "value": [
      {
@@ -3724,7 +3813,7 @@
    },
    {
     "key": {
-     "Fun": 77
+     "Fun": 79
     },
     "value": [
      {
@@ -3802,7 +3891,7 @@
    },
    {
     "key": {
-     "Fun": 79
+     "Fun": 81
     },
     "value": [
      {
@@ -3815,7 +3904,7 @@
    },
    {
     "key": {
-     "Fun": 59
+     "Fun": 60
     },
     "value": [
      {
@@ -3880,7 +3969,7 @@
    },
    {
     "key": {
-     "Fun": 52
+     "Fun": 53
     },
     "value": [
      {
@@ -3906,7 +3995,7 @@
    },
    {
     "key": {
-     "Fun": 56
+     "Fun": 57
     },
     "value": [
      {
@@ -3919,7 +4008,7 @@
    },
    {
     "key": {
-     "Fun": 58
+     "Fun": 59
     },
     "value": [
      {
@@ -4010,7 +4099,7 @@
    },
    {
     "key": {
-     "Fun": 50
+     "Fun": 51
     },
     "value": [
      {
@@ -4036,7 +4125,7 @@
    },
    {
     "key": {
-     "Fun": 65
+     "Fun": 67
     },
     "value": [
      {
@@ -4062,7 +4151,7 @@
    },
    {
     "key": {
-     "Fun": 70
+     "Fun": 72
     },
     "value": [
      {
@@ -4101,7 +4190,7 @@
    },
    {
     "key": {
-     "Fun": 62
+     "Fun": 63
     },
     "value": [
      {
@@ -4153,7 +4242,7 @@
    },
    {
     "key": {
-     "Fun": 71
+     "Fun": 73
     },
     "value": [
      {
@@ -4192,7 +4281,7 @@
    },
    {
     "key": {
-     "Fun": 57
+     "Fun": 58
     },
     "value": [
      {
@@ -4205,7 +4294,7 @@
    },
    {
     "key": {
-     "Fun": 64
+     "Fun": 65
     },
     "value": [
      {
@@ -4231,7 +4320,7 @@
    },
    {
     "key": {
-     "Fun": 76
+     "Fun": 78
     },
     "value": [
      {
@@ -4534,7 +4623,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 49
+               "Fun": 50
               },
               "generics": {
                "regions": [],
@@ -4924,7 +5013,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 50
+               "Fun": 51
               },
               "generics": {
                "regions": [],
@@ -5314,7 +5403,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 51
+               "Fun": 52
               },
               "generics": {
                "regions": [],
@@ -5704,7 +5793,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 52
+               "Fun": 53
               },
               "generics": {
                "regions": [],
@@ -6094,7 +6183,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 53
+               "Fun": 54
               },
               "generics": {
                "regions": [],
@@ -7235,7 +7324,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 49
+               "Fun": 50
               },
               "generics": {
                "regions": [],
@@ -9728,7 +9817,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 54
+               "Fun": 55
               },
               "generics": {
                "regions": [],
@@ -10118,7 +10207,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 55
+               "Fun": 56
               },
               "generics": {
                "regions": [],
@@ -10508,7 +10597,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 56
+               "Fun": 57
               },
               "generics": {
                "regions": [],
@@ -10907,7 +10996,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 57
+               "Fun": 58
               },
               "generics": {
                "regions": [],
@@ -11297,7 +11386,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 58
+               "Fun": 59
               },
               "generics": {
                "regions": [],
@@ -14491,7 +14580,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 59
+               "Fun": 60
               },
               "generics": {
                "regions": [],
@@ -17184,7 +17273,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 59
+               "Fun": 60
               },
               "generics": {
                "regions": [],
@@ -17592,7 +17681,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 60
+               "Fun": 61
               },
               "generics": {
                "regions": [],
@@ -18430,7 +18519,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 61
+               "Fun": 62
               },
               "generics": {
                "regions": [],
@@ -18941,7 +19030,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 62
+               "Fun": 63
               },
               "generics": {
                "regions": [],
@@ -19351,7 +19440,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 63
+               "Fun": 64
               },
               "generics": {
                "regions": [],
@@ -19741,7 +19830,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 64
+               "Fun": 65
               },
               "generics": {
                "regions": [],
@@ -22031,6 +22120,638 @@
      "name": [
       {
        "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "clamp_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 213,
+         "col": 0
+        },
+        "end": {
+         "line": 215,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {\n    x.clamp(lo, hi)\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      },
+      {
+       "Deduplicated": 0
+      },
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        368,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 213,
+           "col": 0
+          },
+          "end": {
+           "line": 215,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 3,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           369,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 213,
+              "col": 44
+             },
+             "end": {
+              "line": 213,
+              "col": 47
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           370,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 213,
+              "col": 15
+             },
+             "end": {
+              "line": 213,
+              "col": 16
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": "lo",
+         "span": {
+          "Value": [
+           371,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 213,
+              "col": 23
+             },
+             "end": {
+              "line": 213,
+              "col": 25
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": "hi",
+         "span": {
+          "Value": [
+           372,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 213,
+              "col": 32
+             },
+             "end": {
+              "line": 213,
+              "col": 34
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 4,
+         "name": null,
+         "span": {
+          "Value": [
+           373,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 214,
+              "col": 4
+             },
+             "end": {
+              "line": 214,
+              "col": 5
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 5,
+         "name": null,
+         "span": {
+          "Value": [
+           374,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 214,
+              "col": 12
+             },
+             "end": {
+              "line": 214,
+              "col": 14
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 6,
+         "name": null,
+         "span": {
+          "Value": [
+           375,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 214,
+              "col": 16
+             },
+             "end": {
+              "line": 214,
+              "col": 18
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         376,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 214,
+            "col": 4
+           },
+           "end": {
+            "line": 215,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 146,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 373
+         },
+         "id": 291,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 373
+         },
+         "id": 292,
+         "kind": {
+          "StorageLive": 4
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 373
+         },
+         "id": 293,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 4
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 374
+         },
+         "id": 294,
+         "kind": {
+          "StorageLive": 5
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 374
+         },
+         "id": 295,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 5
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 375
+         },
+         "id": 296,
+         "kind": {
+          "StorageLive": 6
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 375
+         },
+         "id": 297,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 6
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           377,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 214,
+              "col": 4
+             },
+             "end": {
+              "line": 214,
+              "col": 19
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 299,
+         "kind": {
+          "Call": {
+           "call": {
+            "func": {
+             "Regular": {
+              "kind": {
+               "Fun": 66
+              },
+              "generics": {
+               "regions": [],
+               "types": [],
+               "const_generics": [],
+               "trait_refs": []
+              }
+             }
+            },
+            "args": [
+             {
+              "Move": {
+               "kind": {
+                "Local": 4
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Move": {
+               "kind": {
+                "Local": 5
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Move": {
+               "kind": {
+                "Local": 6
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             }
+            ],
+            "dest": {
+             "kind": {
+              "Local": 0
+             },
+             "ty": {
+              "Deduplicated": 0
+             }
+            },
+            "safety": "Inherit"
+           },
+           "on_unwind": {
+            "span": {
+             "Deduplicated": 368
+            },
+            "id": 143,
+            "statements": [
+             {
+              "span": {
+               "Deduplicated": 368
+              },
+              "id": 298,
+              "kind": "UnwindResume",
+              "comments_before": []
+             }
+            ]
+           }
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           378,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 214,
+              "col": 18
+             },
+             "end": {
+              "line": 214,
+              "col": 19
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 300,
+         "kind": {
+          "StorageDead": 6
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 378
+         },
+         "id": 301,
+         "kind": {
+          "StorageDead": 5
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 378
+         },
+         "id": 302,
+         "kind": {
+          "StorageDead": 4
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           379,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 215,
+              "col": 1
+             },
+             "end": {
+              "line": 215,
+              "col": 1
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 303,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 50,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
         "core",
         0
        ]
@@ -22167,7 +22888,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 50,
+    "def_id": 51,
     "item_meta": {
      "name": [
       {
@@ -22293,7 +23014,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 51,
+    "def_id": 52,
     "item_meta": {
      "name": [
       {
@@ -22437,7 +23158,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 52,
+    "def_id": 53,
     "item_meta": {
      "name": [
       {
@@ -22587,7 +23308,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 53,
+    "def_id": 54,
     "item_meta": {
      "name": [
       {
@@ -22737,7 +23458,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 54,
+    "def_id": 55,
     "item_meta": {
      "name": [
       {
@@ -22893,7 +23614,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 55,
+    "def_id": 56,
     "item_meta": {
      "name": [
       {
@@ -23046,7 +23767,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 56,
+    "def_id": 57,
     "item_meta": {
      "name": [
       {
@@ -23190,7 +23911,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 57,
+    "def_id": 58,
     "item_meta": {
      "name": [
       {
@@ -23337,7 +24058,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 58,
+    "def_id": 59,
     "item_meta": {
      "name": [
       {
@@ -23544,7 +24265,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 59,
+    "def_id": 60,
     "item_meta": {
      "name": [
       {
@@ -23724,7 +24445,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 60,
+    "def_id": 61,
     "item_meta": {
      "name": [
       {
@@ -23871,7 +24592,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 61,
+    "def_id": 62,
     "item_meta": {
      "name": [
       {
@@ -24030,7 +24751,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 62,
+    "def_id": 63,
     "item_meta": {
      "name": [
       {
@@ -24189,7 +24910,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 63,
+    "def_id": 64,
     "item_meta": {
      "name": [
       {
@@ -24369,7 +25090,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 64,
+    "def_id": 65,
     "item_meta": {
      "name": [
       {
@@ -24549,7 +25270,193 @@
     "body": "Opaque"
    },
    {
-    "def_id": 65,
+    "def_id": 66,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "core",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "f64",
+        0
+       ]
+      },
+      {
+       "Impl": {
+        "Ty": {
+         "params": {
+          "regions": [],
+          "types": [],
+          "const_generics": [],
+          "trait_clauses": [],
+          "regions_outlive": [],
+          "types_outlive": [],
+          "trait_type_constraints": []
+         },
+         "skip_binder": {
+          "Deduplicated": 0
+         },
+         "kind": "InherentImplBlock"
+        }
+       }
+      },
+      {
+       "Ident": [
+        "clamp",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 1,
+        "beg": {
+         "line": 1642,
+         "col": 4
+        },
+        "end": {
+         "line": 1642,
+         "col": 59
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": null,
+     "attr_info": {
+      "attributes": [
+       {
+        "DocComment": " Restrict a value to a certain interval unless it is NaN."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " Returns `max` if `self` is greater than `max`, and `min` if `self` is"
+       },
+       {
+        "DocComment": " less than `min`. Otherwise this returns `self`."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " Note that this function returns NaN if the initial value was NaN as"
+       },
+       {
+        "DocComment": " well. If the result is zero and among the three inputs `self`, `min`, and `max` there are"
+       },
+       {
+        "DocComment": " zeros with different sign, either `0.0` or `-0.0` is returned non-deterministically."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " # Panics"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " Panics if `min > max`, `min` is NaN, or `max` is NaN."
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " # Examples"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " ```"
+       },
+       {
+        "DocComment": " assert!((-3.0f64).clamp(-2.0, 1.0) == -2.0);"
+       },
+       {
+        "DocComment": " assert!((0.0f64).clamp(-2.0, 1.0) == 0.0);"
+       },
+       {
+        "DocComment": " assert!((2.0f64).clamp(-2.0, 1.0) == 1.0);"
+       },
+       {
+        "DocComment": " assert!((f64::NAN).clamp(-2.0, 1.0).is_nan());"
+       },
+       {
+        "DocComment": ""
+       },
+       {
+        "DocComment": " // These always returns zero, but the sign (which is ignored by `==`) is non-deterministic."
+       },
+       {
+        "DocComment": " assert!((0.0f64).clamp(-0.0, -0.0) == 0.0);"
+       },
+       {
+        "DocComment": " assert!((1.0f64).clamp(-0.0, 0.0) == 0.0);"
+       },
+       {
+        "DocComment": " // This is definitely a negative zero."
+       },
+       {
+        "DocComment": " assert!((-1.0f64).clamp(-0.0, 1.0).is_sign_negative());"
+       },
+       {
+        "DocComment": " ```"
+       }
+      ],
+      "inline": "Hint",
+      "rename": null,
+      "public": true
+     },
+     "is_local": false,
+     "started_from": false,
+     "is_extern": false,
+     "opacity": "Foreign",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      },
+      {
+       "Deduplicated": 0
+      },
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": "Opaque"
+   },
+   {
+    "def_id": 67,
     "item_meta": {
      "name": [
       {
@@ -24657,7 +25564,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 66,
+    "def_id": 68,
     "item_meta": {
      "name": [
       {
@@ -24765,7 +25672,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 67,
+    "def_id": 69,
     "item_meta": {
      "name": [
       {
@@ -24906,7 +25813,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 68,
+    "def_id": 70,
     "item_meta": {
      "name": [
       {
@@ -25032,7 +25939,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 69,
+    "def_id": 71,
     "item_meta": {
      "name": [
       {
@@ -25152,7 +26059,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 70,
+    "def_id": 72,
     "item_meta": {
      "name": [
       {
@@ -25272,7 +26179,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 71,
+    "def_id": 73,
     "item_meta": {
      "name": [
       {
@@ -25401,7 +26308,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 72,
+    "def_id": 74,
     "item_meta": {
      "name": [
       {
@@ -25496,7 +26403,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 73,
+    "def_id": 75,
     "item_meta": {
      "name": [
       {
@@ -25597,7 +26504,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 74,
+    "def_id": 76,
     "item_meta": {
      "name": [
       {
@@ -25692,7 +26599,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 75,
+    "def_id": 77,
     "item_meta": {
      "name": [
       {
@@ -25787,7 +26694,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 76,
+    "def_id": 78,
     "item_meta": {
      "name": [
       {
@@ -25882,7 +26789,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 77,
+    "def_id": 79,
     "item_meta": {
      "name": [
       {
@@ -25977,7 +26884,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 78,
+    "def_id": 80,
     "item_meta": {
      "name": [
       {
@@ -26072,7 +26979,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 79,
+    "def_id": 81,
     "item_meta": {
      "name": [
       {
@@ -26358,7 +27265,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 65
+           "Fun": 67
           },
           "generics": {
            "regions": [],
@@ -26493,7 +27400,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 66
+           "Fun": 68
           },
           "generics": {
            "regions": [],
@@ -26661,7 +27568,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 67
+           "Fun": 69
           },
           "generics": {
            "regions": [],
@@ -26814,7 +27721,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 68
+           "Fun": 70
           },
           "generics": {
            "regions": [],
@@ -26961,7 +27868,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 69
+           "Fun": 71
           },
           "generics": {
            "regions": [],
@@ -27108,7 +28015,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 70
+           "Fun": 72
           },
           "generics": {
            "regions": [],
@@ -27264,7 +28171,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 71
+           "Fun": 73
           },
           "generics": {
            "regions": [],
@@ -27386,7 +28293,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 72
+           "Fun": 74
           },
           "generics": {
            "regions": [],
@@ -27514,7 +28421,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 73
+           "Fun": 75
           },
           "generics": {
            "regions": [],
@@ -27636,7 +28543,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 74
+           "Fun": 76
           },
           "generics": {
            "regions": [],
@@ -27758,7 +28665,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 75
+           "Fun": 77
           },
           "generics": {
            "regions": [],
@@ -27880,7 +28787,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 76
+           "Fun": 78
           },
           "generics": {
            "regions": [],
@@ -28002,7 +28909,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 77
+           "Fun": 79
           },
           "generics": {
            "regions": [],
@@ -28124,7 +29031,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 78
+           "Fun": 80
           },
           "generics": {
            "regions": [],
@@ -28246,7 +29153,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 79
+           "Fun": 81
           },
           "generics": {
            "regions": [],
@@ -28271,7 +29178,7 @@
   "ordered_decls": [
    {
     "Fun": {
-     "NonRec": 72
+     "NonRec": 74
     }
    },
    {
@@ -28281,7 +29188,7 @@
    },
    {
     "Fun": {
-     "NonRec": 73
+     "NonRec": 75
     }
    },
    {
@@ -28291,7 +29198,7 @@
    },
    {
     "Fun": {
-     "NonRec": 76
+     "NonRec": 78
     }
    },
    {
@@ -28301,7 +29208,7 @@
    },
    {
     "Fun": {
-     "NonRec": 75
+     "NonRec": 77
     }
    },
    {
@@ -28311,7 +29218,7 @@
    },
    {
     "Fun": {
-     "NonRec": 74
+     "NonRec": 76
     }
    },
    {
@@ -28321,7 +29228,7 @@
    },
    {
     "Fun": {
-     "NonRec": 78
+     "NonRec": 80
     }
    },
    {
@@ -28331,7 +29238,7 @@
    },
    {
     "Fun": {
-     "NonRec": 79
+     "NonRec": 81
     }
    },
    {
@@ -28341,7 +29248,7 @@
    },
    {
     "Fun": {
-     "NonRec": 77
+     "NonRec": 79
     }
    },
    {
@@ -28351,7 +29258,7 @@
    },
    {
     "Fun": {
-     "NonRec": 71
+     "NonRec": 73
     }
    },
    {
@@ -28361,7 +29268,7 @@
    },
    {
     "Fun": {
-     "NonRec": 69
+     "NonRec": 71
     }
    },
    {
@@ -28371,7 +29278,7 @@
    },
    {
     "Fun": {
-     "NonRec": 70
+     "NonRec": 72
     }
    },
    {
@@ -28381,7 +29288,7 @@
    },
    {
     "Fun": {
-     "NonRec": 68
+     "NonRec": 70
     }
    },
    {
@@ -28391,7 +29298,7 @@
    },
    {
     "Fun": {
-     "NonRec": 67
+     "NonRec": 69
     }
    },
    {
@@ -28401,7 +29308,7 @@
    },
    {
     "Fun": {
-     "NonRec": 65
+     "NonRec": 67
     }
    },
    {
@@ -28411,7 +29318,7 @@
    },
    {
     "Fun": {
-     "NonRec": 66
+     "NonRec": 68
     }
    },
    {
@@ -28421,17 +29328,22 @@
    },
    {
     "Fun": {
-     "NonRec": 50
-    }
-   },
-   {
-    "Fun": {
      "NonRec": 51
     }
    },
    {
     "Fun": {
-     "NonRec": 49
+     "NonRec": 52
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 50
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 56
     }
    },
    {
@@ -28451,22 +29363,12 @@
    },
    {
     "Fun": {
-     "NonRec": 52
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 63
-    }
-   },
-   {
-    "Fun": {
      "NonRec": 64
     }
    },
    {
     "Fun": {
-     "NonRec": 61
+     "NonRec": 65
     }
    },
    {
@@ -28476,7 +29378,7 @@
    },
    {
     "Fun": {
-     "NonRec": 57
+     "NonRec": 63
     }
    },
    {
@@ -28486,17 +29388,27 @@
    },
    {
     "Fun": {
-     "NonRec": 56
+     "NonRec": 59
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 66
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 57
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 61
     }
    },
    {
     "Fun": {
      "NonRec": 60
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 59
     }
    },
    {
@@ -28742,6 +29654,11 @@
    {
     "Fun": {
      "NonRec": 48
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 49
     }
    }
   ]
