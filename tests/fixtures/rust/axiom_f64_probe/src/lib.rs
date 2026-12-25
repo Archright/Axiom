@@ -272,3 +272,18 @@ pub fn signum_const_f(x: f64) -> f64 {
     let _ = x;
     1.5_f64.signum()
 }
+
+pub fn is_finite_const_f(x: f64) -> bool {
+    let _ = x;
+    1.5_f64.is_finite()
+}
+
+pub fn is_sign_negative_const_f(x: f64) -> bool {
+    let _ = x;
+    (-1.5_f64).is_sign_negative()
+}
+
+pub fn is_normal_const_f(x: f64) -> bool {
+    let _ = x;
+    0.5_f64.is_normal()
+}

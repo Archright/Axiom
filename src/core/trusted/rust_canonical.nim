@@ -719,37 +719,46 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvExpr:
     validateRustExpr(rv.expr)
   of rrvIsFinite:
-    ## v1.9: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.finiteOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.9/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.finiteOperand.kind == ropConstant and
+        rv.finiteOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.finiteOperand)
   of rrvIsNan:
-    ## v1.10: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.nanOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.10/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.nanOperand.kind == ropConstant and
+        rv.nanOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.nanOperand)
   of rrvIsInfinite:
-    ## v1.11: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.infiniteOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.11/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.infiniteOperand.kind == ropConstant and
+        rv.infiniteOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.infiniteOperand)
   of rrvIsSignNegative:
-    ## v1.13: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.signNegativeOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.13/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.signNegativeOperand.kind == ropConstant and
+        rv.signNegativeOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.signNegativeOperand)
   of rrvIsSignPositive:
-    ## v1.16: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.signPositiveOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.16/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.signPositiveOperand.kind == ropConstant and
+        rv.signPositiveOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.signPositiveOperand)
   of rrvIsNormal:
-    ## v1.18: the operand is an f64 place only; constants are rejected here.
-    if rv.normalOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.18/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.normalOperand.kind == ropConstant and
+        rv.normalOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.normalOperand)
   of rrvIsSubnormal:
-    ## v1.18: the operand is an f64 place only; constants are rejected here.
-    if rv.subnormalOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.18/v1.37: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.subnormalOperand.kind == ropConstant and
+        rv.subnormalOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.subnormalOperand)
   of rrvF64Abs:
     ## v1.19: the operand is an f64 place only; constants are rejected here.
