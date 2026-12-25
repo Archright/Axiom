@@ -19,6 +19,13 @@
         "hi <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::clamp_range_f": {
+      "post": "is_nan(result) || result == clamp(x, 0.0, 1.0)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::copysign_f": {
       "post": "is_nan(x) || result == copysign(x, y)",
       "conditions": [
@@ -26,6 +33,13 @@
         "x <= 18446744073709551615",
         "0 <= y",
         "y <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::copysign_neg_f": {
+      "post": "is_nan(x) || result == copysign(x, -1.0)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
       ]
     },
     "axiom_f64_probe::e_const_f": {
@@ -229,6 +243,20 @@
         "y <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::max_half_f": {
+      "post": "result == max(x, 0.5)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::max_half_lhs_f": {
+      "post": "result == max(0.5, x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::min_const_f": {
       "post": "is_finite(result) && is_normal(result) && is_sign_negative(result)",
       "conditions": [
@@ -243,6 +271,13 @@
         "x <= 18446744073709551615",
         "0 <= y",
         "y <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::min_half_f": {
+      "post": "result == min(x, 0.5)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
       ]
     },
     "axiom_f64_probe::min_pos_const_f": {

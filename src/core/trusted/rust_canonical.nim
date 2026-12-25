@@ -750,9 +750,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     if rv.fromBitsOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.fromBitsOperand)
   of rrvF64CopySign:
-    ## v1.23: both operands are f64 places only; constants are rejected here.
-    if rv.copySignMagnitudeOperand.kind == ropConstant or
-        rv.copySignSignOperand.kind == ropConstant:
+    ## v1.23/v1.33: both operands are f64 places or EXACT f64 constants; a
+    ## non-f64 constant is rejected here (the producer only admits f64
+    ## constants in this position).
+    if rv.copySignMagnitudeOperand.kind == ropConstant and
+        rv.copySignMagnitudeOperand.ty.kind != rtyFloat:
+      rceUnsupportedGrammar
+    elif rv.copySignSignOperand.kind == ropConstant and
+        rv.copySignSignOperand.ty.kind != rtyFloat:
       rceUnsupportedGrammar
     else:
       let a = validateRustOperand(rv.copySignMagnitudeOperand)
@@ -766,17 +771,25 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     if rv.negOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.negOperand)
   of rrvF64Max:
-    ## v1.27: both operands are f64 places only; constants are rejected here.
-    if rv.maxLhsOperand.kind == ropConstant or
-        rv.maxRhsOperand.kind == ropConstant:
+    ## v1.27/v1.33: both operands are f64 places or EXACT f64 constants; a
+    ## non-f64 constant is rejected here.
+    if rv.maxLhsOperand.kind == ropConstant and
+        rv.maxLhsOperand.ty.kind != rtyFloat:
+      rceUnsupportedGrammar
+    elif rv.maxRhsOperand.kind == ropConstant and
+        rv.maxRhsOperand.ty.kind != rtyFloat:
       rceUnsupportedGrammar
     else:
       let a = validateRustOperand(rv.maxLhsOperand)
       if a != rceNone: a else: validateRustOperand(rv.maxRhsOperand)
   of rrvF64Min:
-    ## v1.27: both operands are f64 places only; constants are rejected here.
-    if rv.minLhsOperand.kind == ropConstant or
-        rv.minRhsOperand.kind == ropConstant:
+    ## v1.27/v1.33: both operands are f64 places or EXACT f64 constants; a
+    ## non-f64 constant is rejected here.
+    if rv.minLhsOperand.kind == ropConstant and
+        rv.minLhsOperand.ty.kind != rtyFloat:
+      rceUnsupportedGrammar
+    elif rv.minRhsOperand.kind == ropConstant and
+        rv.minRhsOperand.ty.kind != rtyFloat:
       rceUnsupportedGrammar
     else:
       let a = validateRustOperand(rv.minLhsOperand)
@@ -790,10 +803,14 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.nextDownOperand)
   of rrvF64Clamp:
-    ## v1.30: all three operands are f64 places only; constants are rejected.
-    if rv.clampLhsOperand.kind == ropConstant or
-        rv.clampLoOperand.kind == ropConstant or
-        rv.clampHiOperand.kind == ropConstant:
+    ## v1.30/v1.33: all three operands are f64 places or EXACT f64
+    ## constants; a non-f64 constant is rejected here.
+    if (rv.clampLhsOperand.kind == ropConstant and
+        rv.clampLhsOperand.ty.kind != rtyFloat) or
+        (rv.clampLoOperand.kind == ropConstant and
+        rv.clampLoOperand.ty.kind != rtyFloat) or
+        (rv.clampHiOperand.kind == ropConstant and
+        rv.clampHiOperand.ty.kind != rtyFloat):
       rceUnsupportedGrammar
     else:
       let a = validateRustOperand(rv.clampLhsOperand)

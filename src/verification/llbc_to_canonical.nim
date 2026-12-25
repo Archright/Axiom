@@ -102,6 +102,11 @@ axiomLayer "infrastructure"
 ##                                core::f64::<impl f64>::clamp, three f64
 ##                                arguments, f64 destination) - lowered to
 ##                                RustRvalueKind.rrvF64Clamp.
+##   ADMITTED (v1.33, issue #984) the measured two- and three-argument f64
+##                                intrinsic calls (`copysign`, `max`, `min`,
+##                                `clamp`) with EXACT f64 constant arguments
+##                                (the `Const` operand kind) - the same
+##                                rvalues as their place-only forms.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2834,12 +2839,19 @@ func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
     let argNode = args.elems[i]
     let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
     if ae.err != rceNone: return ae
-    let argPayload = jField(argNode, soleKey(argNode))
-    let argTyRef = jField(argPayload, "ty")
-    if argTyRef.isNil:
-      return malformed("Call argument without a type annotation")
-    if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
-      return unsupported(notAdmitted & "argument type is not f64")
+    let argKey = soleKey(argNode)
+    if argKey == "Const" or argKey == "Constant":
+      ## v1.33 (issue #984): an exact f64 constant argument (decoded by
+      ## decodeConstOperand; its type is the operand's own ty) is admitted.
+      if argOp.ty.kind != rtyFloat:
+        return unsupported(notAdmitted & "argument type is not f64")
+    else:
+      let argPayload = jField(argNode, argKey)
+      let argTyRef = jField(argPayload, "ty")
+      if argTyRef.isNil:
+        return malformed("Call argument without a type annotation")
+      if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+        return unsupported(notAdmitted & "argument type is not f64")
     ops[i] = argOp
   let destNode = jField(callPayload, "dest")
   let (de, dest) = plainPlace(destNode, w.localNames)
@@ -2879,12 +2891,18 @@ func decodeClampCall(w: var StmtWalker; callPayload: JsonNode;
     let argNode = args.elems[i]
     let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
     if ae.err != rceNone: return ae
-    let argPayload = jField(argNode, soleKey(argNode))
-    let argTyRef = jField(argPayload, "ty")
-    if argTyRef.isNil:
-      return malformed("Call argument without a type annotation")
-    if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
-      return unsupported(notAdmitted & "argument type is not f64")
+    let argKey = soleKey(argNode)
+    if argKey == "Const" or argKey == "Constant":
+      ## v1.33 (issue #984): an exact f64 constant argument is admitted.
+      if argOp.ty.kind != rtyFloat:
+        return unsupported(notAdmitted & "argument type is not f64")
+    else:
+      let argPayload = jField(argNode, argKey)
+      let argTyRef = jField(argPayload, "ty")
+      if argTyRef.isNil:
+        return malformed("Call argument without a type annotation")
+      if not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+        return unsupported(notAdmitted & "argument type is not f64")
     ops[i] = argOp
   let destNode = jField(callPayload, "dest")
   let (de, dest) = plainPlace(destNode, w.localNames)

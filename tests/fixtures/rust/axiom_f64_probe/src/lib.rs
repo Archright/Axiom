@@ -217,3 +217,28 @@ pub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {
 pub fn ne_f(x: f64, y: f64) -> bool {
     x != y
 }
+
+pub fn clamp_range_f(x: f64) -> f64 {
+    x.clamp(0.0, 1.0)
+}
+
+pub fn max_half_f(x: f64) -> f64 {
+    x.max(0.5)
+}
+
+pub fn min_half_f(x: f64) -> f64 {
+    x.min(0.5)
+}
+
+pub fn copysign_neg_f(x: f64) -> f64 {
+    x.copysign(-1.0)
+}
+
+pub fn max_half_lhs_f(x: f64) -> f64 {
+    0.5_f64.max(x)
+}
+
+pub fn abs_const_recv_f(x: f64) -> f64 {
+    let _ = x;
+    -1.5_f64.abs()
+}
