@@ -135,7 +135,7 @@ suite "P3 runtime contract manifest invariants":
     let toolchainCfg = readFile(repoRootConst() / "src" / "core" / "config" / "toolchain_config.nim")
     check "ExpectedZ3Version* = \"4.13.3\"" in toolchainCfg
 
-  test "asset digests match the official setup-action pins":
+  test "asset digests match the official setup-action and select-job pins":
     let doc = loadContract()
     let action = readFile(repoRootConst() / ".github" / "actions" / "setup-axiom-toolchain" / "action.yml")
     let z3Digests = digestOf(compByName(doc, "z3"))
@@ -144,9 +144,14 @@ suite "P3 runtime contract manifest invariants":
     let pcreDigest = digestOf(compByName(doc, "libpcre3"))
     check pcreDigest.len == 1
     check pcreDigest[0] in action
+    # nim is pinned to the official release archive by the select job of
+    # runner-pool-acceptance.yml (the setup action still carries the old
+    # choosenim init.sh pin, which is not the archive digest).
+    let selectWorkflow = readFile(repoRootConst() / ".github" / "workflows" / "runner-pool-acceptance.yml")
     let nimDigest = digestOf(compByName(doc, "nim"))
     check nimDigest.len == 1
-    check nimDigest[0] in action
+    check nimDigest[0] in selectWorkflow
+    check "nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz" in selectWorkflow
     let leanDigest = digestOf(compByName(doc, "lean"))
     check leanDigest.len == 1
     check leanDigest[0] in action
@@ -154,7 +159,7 @@ suite "P3 runtime contract manifest invariants":
   test "official source URLs point at the pinned upstream releases":
     let doc = loadContract()
     check "github.com/Z3Prover/z3/releases/tag/z3-4.13.3" in compByName(doc, "z3")["officialSource"].getStr("")
-    check "nim-lang.org" in compByName(doc, "nim")["officialSource"].getStr("")
+    check "github.com/nim-lang/nightlies/releases/tag/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef" in compByName(doc, "nim")["officialSource"].getStr("")
     check "leanprover/lean4/releases/tag/v4.33.0" in compByName(doc, "lean")["officialSource"].getStr("")
     check "github.com/jqlang/jq/releases/tag/jq-1.7.1" in compByName(doc, "jq")["officialSource"].getStr("")
 

@@ -76,9 +76,18 @@ Component record fields:
 | `z3` | REQUIRED | all | `4.13.3` (`output-contains`) | `z3 --version` (resolved `AXIOM_Z3_PATH`, `$HOME/.local/bin/z3`, then PATH) | Z3Prover/z3 `z3-4.13.3` | `z3-4.13.3-x64-glibc-2.35.zip` `32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f` |
 | `git` | REQUIRED | all | presence | `git --version` | git-scm.com | — |
 | `libpcre3` | REQUIRED | all | `2:8.39-15build1` (`ldconfig-presence`) | `ldconfig -p` contains `libpcre.so.3` (fallback canonical library paths) | Axiom supply-pin `.deb` | `libpcre3_8.39-15build1_amd64.deb` `62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43` |
-| `nim` | CONDITIONAL | `counterexample-replay`, `claim-v2-replay` | `2.2.10` (`output-contains`) | `nim --version` | nim-lang.org `nim-2.2.10` | `choosenim init.sh` `6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c` |
+| `nim` | CONDITIONAL | `counterexample-replay`, `claim-v2-replay` | `2.2.10` (`output-contains`) | `nim --version` | nim-lang/nightlies `2026-04-24-version-2-2-bfeb3146` | `nim-2.2.10-linux_x64.tar.xz` `0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211` |
 | `lean` | CONDITIONAL | `lean-kernel-verify`, `claim-v2-replay` | `4.33.0` (`output-contains`) | `lake --version` or `lean --version` | leanprover/lean4 `v4.33.0` | elan installer `elan-x86_64-unknown-linux-gnu.tar.gz` `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
-| `jq` | NOT_REQUIRED | — | — | not probed | jqlang/jq `jq-1.7.1` | — |
+| `jq` | NOT_REQUIRED | - | - | not probed | jqlang/jq `jq-1.7.1` | - |
+
+The `nim` entry pins the exact official 2.2.10 release archive from the
+`nim-lang/nightlies` GitHub release tag
+`2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef`
+(`nim-2.2.10-linux_x64.tar.xz`), the same archive the internal CI `select` job
+consumes. GitHub release assets are mutable, so the SHA-256 is the trust
+anchor: a digest mismatch fails closed. The `nim-lang.org` host is not a
+source dependency of this contract (it was unreachable during the
+2026-12-25 HTTP 522 outage).
 
 Platforms: `linux-x86_64` is listed in `supportedPlatforms`. `linux-aarch64`,
 `macos-*`, and `windows-*` are not listed in v1; preflight reports

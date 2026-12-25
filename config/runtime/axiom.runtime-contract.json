@@ -61,11 +61,11 @@
       "expectedVersion": "2.2.10",
       "versionMatch": "output-contains",
       "probe": "nim --version (resolved from PATH)",
-      "officialSource": "https://nim-lang.org/download/nim-2.2.10.html",
+      "officialSource": "https://github.com/nim-lang/nightlies/releases/tag/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef",
       "sha256": [
         {
-          "asset": "choosenim init.sh (bootstrap installer; sha256 pin in .github/actions/setup-axiom-toolchain/action.yml)",
-          "digest": "6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c"
+          "asset": "nim-2.2.10-linux_x64.tar.xz (pinned GitHub release archive of the exact 2.2.10 tag; sha256 pin in .github/workflows/runner-pool-acceptance.yml select job)",
+          "digest": "0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211"
         }
       ],
       "failureReason": "nim 2.2.10 is missing or reports another version: the stamped counterexample replay harness cannot be compiled and the replay conjunct fails closed"
