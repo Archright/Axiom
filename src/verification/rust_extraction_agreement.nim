@@ -981,6 +981,23 @@ func f64MinMaxRvalueArm(env: RustTypeEnv; rv: RustRvalue):
           else: rustF64MinExpr(l.expr, r.expr)
   (true, e, rustF64Type(), "")
 
+func boolNotRvalueArm(env: RustTypeEnv; rv: RustRvalue):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.34 (issue #984): the rrvBoolNot arm of rvalueExpr. The operand must
+  ## be an rtyBool place holding the Int 0/1 bool value; the result is the
+  ## VALUE complement `1 - operand` (subtraction only, closed omega template
+  ## family; over the bool domain {0, 1} it is the boolean negation), typed
+  ## Bool. The Prop view `not (operand = 1)` is the existing asBoolProp rule
+  ## when a bool context needs it. Kept out of the dispatcher to stay within
+  ## the 150 effective-SLOC limit.
+  let o = operandExpr(env, rv.notOperand)
+  if not o.ok: return o
+  if o.ty.kind != rtyBool:
+    return (false, nil, rustBoolType(),
+            "bool not on non-bool operand " &
+            $o.ty.kind & " outside the closed grammar")
+  (true, irBinOpRust(boSub, irLitRust(1), o.expr), rustBoolType(), "")
+
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
@@ -1168,6 +1185,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     f64MinMaxRvalueArm(env, rv)
   of rrvF64Clamp:
     f64ClampRvalueArm(env, rv)
+  of rrvBoolNot:
+    boolNotRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).
@@ -1215,7 +1234,17 @@ func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
         if envLookup(env, s.dest).found:
           return failIr("re-assignment of place '" & s.dest & "' (v1 is single-assignment)")
         env.add((name: s.dest, ty: rv.ty))
-        bindings.add((name: s.dest, val: rv.expr))
+        # v1.34 bool value discipline: a non-return bool destination bound to
+        # a Prop-valued rvalue is embedded as the Int 0/1 value ite(prop,1,0)
+        # - the SAME embedding the bool return and the Lean convertStmts leg
+        # apply - so a later bool operand reads a well-sorted Int value.
+        var boundVal = rv.expr
+        if rv.ty.kind == rtyBool and boundVal != nil and
+            boundVal.typ != nil and boundVal.typ.kind == irtBool:
+          boundVal = IRExpr(kind: irIf, ifCond: boundVal,
+                            ifThen: irLitRust(1), ifElse: irLitRust(0),
+                            typ: irTypeBitVec64())
+        bindings.add((name: s.dest, val: boundVal))
   if not hasBody:
     return failIr("return place '" & c.returnPlace & "' never assigned")
   # v1.3 bool-expression row: the IR keeps one value sort. A bool return
