@@ -116,9 +116,8 @@ added; the sidecar states its honest postcondition
 `(is_nan(x) && is_nan(result)) || (result == 1.0 || result == -1.0)`.
  In v1.26 the measured `neg_float_f(x: f64) -> f64 { -x }` subject is
 added; the sidecar states its honest postcondition
-`is_nan(x) || result == neg(x)` (v1.35 term-call form; the earlier
-`(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))`
-is still admitted).
+`is_nan(x) || result == neg(x)` (the v1.35 term-call form; the earlier
+sign-concordance postcondition over `result` is still admitted).
  In v1.27 the measured `max_f(x: f64, y: f64) -> f64 { x.max(y) }` and
 `min_f(x: f64, y: f64) -> f64 { x.min(y) }` subjects are added; the sidecar
 states the honest postcondition `is_nan(x) || is_nan(y) || result == max(x, y)`
