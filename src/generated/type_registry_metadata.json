@@ -138067,6 +138067,20 @@
       "ignorable": false,
       "leanType": "tuple[found: bool, bits: uint64]",
       "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64ConstsNamedBits",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[found: bool, bits: uint64]",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "tuple[found: bool, bits: uint64]",
+      "module": "src/verification/llbc_to_canonical.nim",
       "name": "f64NamedConstBits",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -138250,6 +138264,21 @@
       "leanType": "Bool",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "isCoreF64AbsCallee",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "isCoreF64ConstsInitCallee",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
         "Use '(= result true) or (= result false)' instead"
