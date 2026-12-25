@@ -1236,6 +1236,31 @@ jobs:
           cache-build-source: ${{ inputs.target_sha || github.sha }}
           skip-nimble-install: 'true'
 
+      # Full-scope shard only: pre-seed the nimble official package list from
+      # the locked package set so the dependency step below never has to
+      # download the list from raw.githubusercontent.com or nim-lang.org.
+      # On 2026-12-25 19:43Z both list URLs returned HTTP 522 for the ARM64
+      # shard while the git clone endpoints of the five locked packages stayed
+      # reachable. The full-scope ARM64 A-layer entry has no default-branch
+      # seed, so that shard is cold on every run and always reaches the list
+      # download. An existing list (warm cache) is never overwritten.
+      - name: 'Seed nimble package list (full scope only)'
+        if: matrix.provision_scope == 'full'
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.nimble"
+          if [ ! -f "$HOME/.nimble/packages_official.json" ]; then
+            cat > "$HOME/.nimble/packages_official.json" <<'EOF'
+          [
+            {"name": "malebolgia", "url": "https://github.com/Araq/malebolgia", "method": "git", "tags": ["async"], "license": "MIT", "description": "Locked package malebolgia"},
+            {"name": "checksums", "url": "https://github.com/nim-lang/checksums", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package checksums"},
+            {"name": "fusion", "url": "https://github.com/nim-lang/fusion", "method": "git", "tags": ["utility"], "license": "MIT", "description": "Locked package fusion"},
+            {"name": "ed25519", "url": "https://github.com/niv/ed25519.nim", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package ed25519"},
+            {"name": "nimcrypto", "url": "https://github.com/cheatfate/nimcrypto", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package nimcrypto"}
+          ]
+          EOF
+          fi
+
       # Only the full-scope shard needs the manual in-tree dependency step.
       # nim-scope shards are already materialized by
       # the action (exact A-layer hit: lock closure verified; cold miss:
