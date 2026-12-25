@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.34)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.35)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -116,7 +116,9 @@ added; the sidecar states its honest postcondition
 `(is_nan(x) && is_nan(result)) || (result == 1.0 || result == -1.0)`.
  In v1.26 the measured `neg_float_f(x: f64) -> f64 { -x }` subject is
 added; the sidecar states its honest postcondition
-`(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))`.
+`is_nan(x) || result == neg(x)` (v1.35 term-call form; the earlier
+`(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))`
+is still admitted).
  In v1.27 the measured `max_f(x: f64, y: f64) -> f64 { x.max(y) }` and
 `min_f(x: f64, y: f64) -> f64 { x.min(y) }` subjects are added; the sidecar
 states the honest postcondition `is_nan(x) || is_nan(y) || result == max(x, y)`
@@ -168,3 +170,9 @@ using the closed term-call grammar.
  rvalue. The sidecar states the honest postconditions `result == !is_finite(x)`,
  `result == !(x == y)`, `result == !(x < y)` and `result == !b` over these
  subjects using the closed spec grammar.
+ In v1.35 the closed spec grammar admits the one-argument f64 term-call form
+ `neg(x)`, lowering it to the same expression tree the v1.26 float negation
+ body derivation uses; the sidecar states the term-call postcondition
+ `is_nan(x) || result == neg(x)` for `neg_float_f`. A `signum(x)` term call
+ stays outside the closed grammar because its lowering does not close under
+ the `omega` template in a proposition.

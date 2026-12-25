@@ -8613,3 +8613,142 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "not_param_f negative control: always-false claim refused":
       check not notAccepts("not_param_f", "result == false")
+
+# ---------------------------------------------------------------------------
+# Suite 3u: v1.35 - closed spec grammar neg(x) term call
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.35 - closed spec grammar neg(x) term call":
+
+  let envX = @[(name: "x", ty: rustF64Type())]
+  let f64 = rustF64Type()
+
+  test "neg(x) parses with sort f64 and the exact rustF64NegExpr tree":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("neg(x)", envX, f64)
+    check r.ok
+    if r.ok:
+      check r.sort.kind == rtyFloat
+      check not r.isProp
+      check canonicalizePredicate(r.expr) ==
+        canonicalizePredicate(rustF64NegExpr(x))
+
+  test "neg(x) composes with equality, ordering and the predicates":
+    check parseClosedSpecPost("is_nan(x) || result == neg(x)", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || neg(neg(x)) == x", envX, f64).ok
+    check parseClosedSpecPost("neg(neg(x)) == x", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || neg(x) == neg(neg(neg(x)))",
+      envX, f64).ok
+    check parseClosedSpecPost(
+      "is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))",
+      envX, f64).ok
+    check parseClosedSpecPost("is_nan(result) || result == neg(x)",
+      envX, f64).ok
+
+  test "neg(x) with wrong arity or non-f64 argument fails closed":
+    check not parseClosedSpecPost("neg()", envX, f64).ok
+    check not parseClosedSpecPost("neg(x, x)", envX, f64).ok
+    check not parseClosedSpecPost("neg(1)", envX, f64).ok
+    check not parseClosedSpecPost("neg(true)", envX, f64).ok
+    check not parseClosedSpecPost("neg(x", envX, f64).ok
+    check not parseClosedSpecPost("neg x", envX, f64).ok
+    check not parseClosedSpecPost("neg(x))", envX, f64).ok
+
+  test "neg remains an unknown identifier without a call":
+    check not parseClosedSpecPost("neg", envX, f64).ok
+    check not parseClosedSpecPost("result == neg", envX, f64).ok
+
+  test "an unknown call name still fails closed":
+    check not parseClosedSpecPost("neg2(x)", envX, f64).ok
+    check not parseClosedSpecPost("clone(x)", envX, f64).ok
+
+  test "signum(x) stays outside the closed spec grammar":
+    check not parseClosedSpecPost("signum(x)", envX, f64).ok
+    check not parseClosedSpecPost("is_nan(x) || result == signum(x)",
+      envX, f64).ok
+
+  test "full neg postcondition lowers to the expected tree":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("is_nan(x) || result == neg(x)", envX, f64)
+    check r.ok
+    if r.ok:
+      check canonicalizePredicate(r.expr) == canonicalizePredicate(
+        irBinOp(boOr, rustF64IsNanPredicate(x),
+          rustF64EqPredicate(irVar("result", irTypeBitVec64()),
+            rustF64NegExpr(x))))
+
+# ---------------------------------------------------------------------------
+# Suite 4w: v1.35 - closed-template rendering with the neg(x) sidecar post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.35 - closed-template Lean obligation rendering (neg(x) term call)":
+
+    test "the neg_float_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_float_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::neg_float_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ac: v1.35 - real Lean kernel check of the neg(x) term-call artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.35 - real Lean kernel check of the neg(x) term-call obligations":
+
+    proc termAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_float_f")
+      doAssert r.ok, "neg_float_f: " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "neg_float_f honest term-call obligation 'is_nan(x) || result == neg(x)' accepted":
+      check termAccepts("is_nan(x) || result == neg(x)")
+
+    test "neg_float_f alternative 'is_nan(result) || result == neg(x)' accepted":
+      check termAccepts("is_nan(result) || result == neg(x)")
+
+    test "neg_float_f alternative 'is_nan(x) || neg(x) == neg(neg(neg(x)))' accepted":
+      check termAccepts("is_nan(x) || neg(x) == neg(neg(neg(x)))")
+
+    test "neg_float_f alternative 'is_nan(x) || neg(neg(x)) == x' accepted":
+      check termAccepts("is_nan(x) || neg(neg(x)) == x")
+
+    test "neg_float_f alternative 'is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))' accepted":
+      check termAccepts(
+        "is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))")
+
+    test "neg_float_f negative control: unguarded equality refused":
+      check not termAccepts("result == neg(x)")
+
+    test "neg_float_f negative control: unguarded double-negation refused":
+      check not termAccepts("neg(neg(x)) == x")
+
+    test "neg_float_f negative control: unguarded sign predicate refused":
+      check not termAccepts("is_sign_negative(neg(x))")
+
+    test "neg_float_f negative control: unguarded order claim refused":
+      check not termAccepts("!(neg(x) < x)")
+
+    test "neg_float_f negative control: double negated into result refused":
+      check not termAccepts("is_nan(x) || result == neg(neg(x))")
