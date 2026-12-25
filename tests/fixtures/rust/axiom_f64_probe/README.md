@@ -92,9 +92,10 @@ claims (`result == 0.5`, `result == -1.5`, `result == -0.0`,
 `result == (x < 0.5)`, `result == (x == 0.5)`,
 `result == 0.5 || result == 1.5`).
  In v1.23 the measured `copysign_f(x: f64, y: f64) -> f64 { x.copysign(y) }`
-subject is added, and the sidecar states its honest sign-concordance
-postcondition `(is_sign_positive(y) && is_sign_positive(result)) ||
-(is_sign_negative(y) && is_sign_negative(result))`.
+subject is added, and the sidecar states its honest postcondition
+`is_nan(x) || result == copysign(x, y)` (v1.31 term-call form; the earlier
+sign-concordance form `(is_sign_positive(y) && is_sign_positive(result)) ||
+(is_sign_negative(y) && is_sign_negative(result))` is still admitted).
  In v1.24 the measured named f64 associated constants are added as eight
 new subjects: `inf_const_f` (f64::INFINITY), `neg_inf_const_f`
 (f64::NEG_INFINITY), `nan_const_f` (f64::NAN), `max_const_f` (f64::MAX),
@@ -117,16 +118,27 @@ added; the sidecar states its honest postcondition
 `(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))`.
  In v1.27 the measured `max_f(x: f64, y: f64) -> f64 { x.max(y) }` and
 `min_f(x: f64, y: f64) -> f64 { x.min(y) }` subjects are added; the sidecar
-states the honest postcondition `is_nan(result) || result == x || result == y`
-for both.
+states the honest postcondition `is_nan(x) || is_nan(y) || result == max(x, y)`
+and `is_nan(x) || is_nan(y) || result == min(x, y)` (v1.31 term-call form; the
+earlier `is_nan(result) || result == x || result == y` is still admitted).
  In v1.28 the measured `next_up_f(x: f64) -> f64 { x.next_up() }` and
 `next_down_f(x: f64) -> f64 { x.next_down() }` subjects are added; the sidecar
-states the honest postconditions `is_nan(x) || x <= result` and
-`is_nan(x) || result <= x`.
+states the honest postconditions `is_nan(x) || result == next_up(x)` and
+`is_nan(x) || result == next_down(x)` (v1.31 term-call form; the earlier
+order forms `is_nan(x) || x <= result` and `is_nan(x) || result <= x` are still
+admitted).
  In v1.29 the eight measured `core::f64::consts` module constants
 `pi_const_f` through `log10_2_const_f` are added; the sidecar states the
 honest postcondition `is_normal(result) && is_sign_positive(result)` for all
 eight.
  In v1.30 the measured `clamp_f` subject (`x: f64, lo: f64, hi: f64 -> f64`,
 body `x.clamp(lo, hi)`) is added; the sidecar states the honest postcondition
-`is_nan(x) || result == lo || result == hi || (!(result < lo) && !(hi < result))`.
+`is_nan(result) || result == clamp(x, lo, hi)` (v1.31 term-call form; the
+earlier `is_nan(x) || result == lo || result == hi || (!(result < lo) &&
+!(hi < result))` is still admitted).
+ In v1.31 the closed spec grammar admits the f64 term-call forms `abs(x)`,
+`copysign(x, y)`, `max(x, y)`, `min(x, y)`, `clamp(x, lo, hi)`, `next_up(x)`
+and `next_down(x)`, lowering each to the same expression tree the body
+derivation uses; the sidecar states the seven term-call postconditions for
+`abs_f`, `copysign_f`, `max_f`, `min_f`, `clamp_f`, `next_up_f` and
+`next_down_f`.
