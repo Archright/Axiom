@@ -213,3 +213,7 @@ pub fn log10_2_const_f(x: f64) -> f64 {
 pub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {
     x.clamp(lo, hi)
 }
+
+pub fn ne_f(x: f64, y: f64) -> bool {
+    x != y
+}

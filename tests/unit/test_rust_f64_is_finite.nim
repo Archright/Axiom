@@ -49,9 +49,10 @@
 ##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
 ##     negation `-x`, v1.27 the `max` / `min` intrinsics, v1.28 the
 ##     `next_up` / `next_down` intrinsics, v1.29 the `core::f64::consts`
-##     module constants, v1.30 the `clamp` intrinsic, and v1.31 the closed
+##     module constants, v1.30 the `clamp` intrinsic, v1.31 the closed
 ##     spec f64 term-call forms (`abs`, `copysign`, `max`, `min`, `clamp`,
-##     `next_up`, `next_down`).
+##     `next_up`, `next_down`), and v1.32 the body f64 inequality form
+##     `BinaryOp Ne` (`!=`).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -1925,7 +1926,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
       check canonicalizePredicate(der.body.ifCond) ==
         canonicalizePredicate(expectedPred)
 
-  test "an unknown BinaryOp form code (8) on the wire fails closed":
+  test "an unknown BinaryOp form code (9) on the wire fails closed":
     let c = mkOrdCanonical(rboLe, rustF64Type(), rustF64Type())
     let w = serializeCanonicalWire(c)
     check w.ok
@@ -1937,7 +1938,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
           buf[i + 2] == 0'u8 and buf[i + 3] == 0'u8 and
           buf[i + 4] == 0'u8 and buf[i + 5] == 0'u8 and
           buf[i + 6] == 0'u8 and buf[i + 7] == 0'u8:
-        buf[i + 8] = 8'u8
+        buf[i + 8] = 9'u8
         for k in 1 .. 7:
           buf[i + 8 + k] = 0'u8
         patched = true
@@ -4148,7 +4149,7 @@ if fixturePresent:
       check r.reason.contains("f64 ordering admits two f64 operands")
       check r.reason.contains("operand type is not f64")
 
-    test "an unmeasured ordering form stays fail-closed with the historical reason":
+    test "an unmeasured BinaryOp form stays fail-closed with the historical reason":
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
@@ -4163,14 +4164,14 @@ if fixturePresent:
             if k.kind == JObject and k.hasKey("Assign"):
               let rv = k["Assign"][1]
               if rv.hasKey("BinaryOp"):
-                rv["BinaryOp"].elems[0] = %*"Ne"
+                rv["BinaryOp"].elems[0] = %*"Mul"
                 mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
       check r.reason ==
-        "BinaryOp form 'Ne' outside the closed v1 grammar (AddChecked and Eq only)"
+        "BinaryOp form 'Mul' outside the closed v1 grammar (AddChecked and Eq only)"
 
     test "is_normal_f / is_subnormal_f: the Call lowers to the exponent rvalues":
       for (expFn, expLag) in [("is_normal_f", 0), ("is_subnormal_f", 1)]:
@@ -7477,3 +7478,270 @@ if fixturePresent and lakePresent and leanProjectBuilt:
     test "abs_f negative control: 'abs(x) <= 1.0' refused":
       check not termAccepts("axiom_f64_probe::abs_f",
         "is_nan(x) || abs(x) <= 1.0", @["x"])
+
+
+# ---------------------------------------------------------------------------
+# Suite 3r: canonical rboNe on f64 + wire form code 8 (v1.32)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEEE equality":
+
+  proc mkNeCanonical(form: RustBinOpForm; aTy, bTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "ne_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: aTy), RustParam(name: "y", ty: bTy)],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvBinaryOp, form: form,
+            lhs: RustOperand(kind: ropCopy, place: "x"),
+            rhs: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "the Ne wire form code is the additive 8":
+    check rwcBinOpNe == 8'u64
+
+  test "f64 != f64 validates, round-trips the wire and lowers to not(eqIEEE)":
+    let c = mkNeCanonical(rboNe, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvBinaryOp
+    check dec.canonical.body[0].rvalue.form == rboNe
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irIf
+    let x = irVar("x", irTypeBitVec64())
+    let y = irVar("y", irTypeBitVec64())
+    check canonicalizePredicate(der.body.ifCond) ==
+      canonicalizePredicate(irNot(rustF64EqPredicate(x, y)))
+
+  test "rboNe on non-f64 or mixed operands fails closed in the derivation":
+    let u = rustU64Type()
+    let f = rustF64Type()
+    check validateRustCanonical(mkNeCanonical(rboNe, u, u)) == rceNone
+    let derU = rustCanonicalToIr(mkNeCanonical(rboNe, u, u))
+    check not derU.ok
+    check derU.error.contains("ordering form outside the closed grammar")
+    check derU.error.contains("Le/Gt/Ge/Ne")
+    let derMix = rustCanonicalToIr(mkNeCanonical(rboNe, f, u))
+    check not derMix.ok
+
+  test "Ne inside a collapsed Expr tree stays fail-closed on both legs":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "ne_expr",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type()),
+                RustParam(name: "y", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvExpr,
+            expr: RustExpr(kind: rexBinaryOp, form: rboNe,
+              lhs: RustExpr(kind: rexOperand,
+                operand: RustOperand(kind: ropCopy, place: "x")),
+              rhs: RustExpr(kind: rexOperand,
+                operand: RustOperand(kind: ropCopy, place: "y"))))),
+        RustStmt(kind: rskReturn)
+      ])
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("collapsed expression tree")
+
+# ---------------------------------------------------------------------------
+# Suite 5k: v1.32 - measured f64 != through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.32 - measured f64 body != (BinaryOp Ne) (fixture end-to-end)":
+
+    test "ne_f: the measured BinaryOp(Ne) lowers to rrvBinaryOp rboNe":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::ne_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 2
+        check r.canonical.retType.kind == rtyBool
+        if r.canonical.params.len == 2:
+          check r.canonical.params[0].ty.kind == rtyFloat
+          check r.canonical.params[1].ty.kind == rtyFloat
+        var sawNe = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+              s.rvalue.form == rboNe:
+            sawNe = true
+        check sawNe
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          var decForm = false
+          for s in dec.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp and
+                s.rvalue.form == rboNe:
+              decForm = true
+          check decForm
+
+    test "ne_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::ne_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irLet
+        check d.body.typ.kind == irtBitVec64
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the ne_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::ne_f")
+        let post = parseClosedSpecPost(
+          specs["axiom_f64_probe::ne_f"]["post"].getStr(),
+          @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())],
+          rustBoolType())
+        check post.ok
+
+    test "a mutated BinaryOp(Ne) on a non-f64 operand stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "ne_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("BinaryOp"):
+                let op1 = rv["BinaryOp"][1]
+                if op1.hasKey("Move"):
+                  let dstTy = k["Assign"][0]["ty"].copy()
+                  op1["Move"]["ty"] = dstTy
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::ne_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("f64 inequality admits two f64 operands")
+      check r.reason.contains("operand type is not f64")
+
+    test "a mutated BinaryOp(Ne) with a non-bool destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "ne_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("BinaryOp"):
+                let op1 = rv["BinaryOp"][1]
+                if op1.hasKey("Move"):
+                  let srcTy = op1["Move"]["ty"].copy()
+                  k["Assign"].elems[0]["ty"] = srcTy
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::ne_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("f64 inequality admits two f64 operands")
+      check r.reason.contains("destination type is not bool")
+
+# ---------------------------------------------------------------------------
+# Suite 4t: v1.32 - closed-template rendering for the ne_f subject
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.32 - closed-template Lean obligation rendering (f64 body !=)":
+
+    test "ne_f renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::ne_f")
+      check r.ok
+      if r.ok:
+        let post = parseClosedSpecPost("result == (x != y)",
+          @[(name: "x", ty: r.canonical.params[0].ty),
+            (name: "y", ty: r.canonical.params[1].ty)],
+          r.canonical.retType)
+        check post.ok
+        let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+          post.expr)
+        check rend.ok
+        check rustTemplateInFamily(rend.leanSource)
+        check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6z: v1.32 - real Lean kernel check of the rendered ne_f artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.32 - real Lean kernel check of the rendered ne_f artifacts":
+
+    proc neAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::ne_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the rendered ne_f honest obligation 'result == (x != y)' is kernel-accepted":
+      check neAccepts("result == (x != y)")
+
+    test "alternative ne_f form 'result == !(x == y)' accepted":
+      check neAccepts("result == !(x == y)")
+
+    test "NaN-guarded ne_f form 'is_nan(x) || is_nan(y) || result == (x != y)' accepted":
+      check neAccepts("is_nan(x) || is_nan(y) || result == (x != y)")
+
+    test "negative control: ne_f is not equality":
+      check not neAccepts("result == (x == y)")
+
+    test "negative control: ne_f is not always true":
+      check not neAccepts("result == true")
+
+    test "negative control: ne_f is not always false":
+      check not neAccepts("result == false")
+
+    test "negative control: 'is_nan(x) || is_nan(y) || result == true' refused":
+      check not neAccepts("is_nan(x) || is_nan(y) || result == true")
+
+    test "negative control: '(x == y) || result == false' refused":
+      check not neAccepts("(x == y) || result == false")

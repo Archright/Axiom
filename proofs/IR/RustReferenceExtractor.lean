@@ -130,6 +130,7 @@ inductive RBinOpForm where
   | ge
   | and_
   | or_
+  | ne
   deriving BEq, Repr, Inhabited
 
 /-- Recursive expression tree (wire tag 0x24 payload) — the Switch collapse's
@@ -338,7 +339,8 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
         match readROperand data off0 with
         | some (op, off1) => some (RExpr.operand op, off1)
         | none => none
-    -- 0x26 BinaryOp: UInt64 form (1=Eq, 2=Lt, 3=And, 4=Or) + expr + expr
+    -- 0x26 BinaryOp: UInt64 form (1=Eq, 2=Lt, 3=And, 4=Or, 5=Le, 6=Gt, 7=Ge,
+    -- 8=Ne) + expr + expr
     | 0x26 =>
         match readU64 data off0 with
         | none => none
@@ -352,6 +354,7 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
             | 5 => some RBinOpForm.le
             | 6 => some RBinOpForm.gt
             | 7 => some RBinOpForm.ge
+            | 8 => some RBinOpForm.ne
             | _ => none
           match form with
           | none => none
@@ -385,8 +388,8 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.use op, off1)
         | none => none
-    -- 0x22 BinaryOp: UInt64 form (1=Eq, 2=Lt, 3=And, 4=Or) + operand lhs +
-    -- operand rhs
+    -- 0x22 BinaryOp: UInt64 form (1=Eq, 2=Lt, 3=And, 4=Or, 5=Le, 6=Gt, 7=Ge,
+    -- 8=Ne) + operand lhs + operand rhs
     | 0x22 =>
         match readU64 data off0 with
         | none => none
@@ -400,6 +403,7 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
             | 5 => some RBinOpForm.le
             | 6 => some RBinOpForm.gt
             | 7 => some RBinOpForm.ge
+            | 8 => some RBinOpForm.ne
             | _ => none
           match form with
           | none => none
@@ -1029,7 +1033,7 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           | .lt =>
               if !isScalarRType lt || !isScalarRType rt then none
               else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
-          | .le | .gt | .ge => none
+          | .le | .gt | .ge | .ne => none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
                       (asBoolProp re rt rp), RType.boolT, true)
@@ -1097,6 +1101,11 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
           | .ge =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (f64LePredicate re le, RType.boolT)
+              else none
+          | .ne =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (IRExpr.unaryOp UnaryOp.not_ (f64EqPredicate le re),
+                      RType.boolT)
               else none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt false)

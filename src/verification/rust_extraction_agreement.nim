@@ -806,6 +806,23 @@ func asBoolProp(e: IRExpr; ty: RustType; isProp: bool): IRExpr {.raises: [].} =
   else:
     e
 
+func f64BinaryOpFormExpr(form: RustBinOpForm; a, b: IRExpr):
+    tuple[ok: bool, expr: IRExpr] {.raises: [].} =
+  ## v1.12/v1.17/v1.32 (issue #984): the f64 BinaryOp form map over the
+  ## width-64 bit-pattern tokens. Eq -> rustF64EqPredicate; Ne -> its
+  ## negation (v1.32: IEEE-754 inequality, true iff the operands are not
+  ## IEEE-equal, so a NaN pair is unequal and +0.0 == -0.0); Lt/Le -> the
+  ## ordering predicates; Gt/Ge -> the swapped ordering predicates. The
+  ## boolean forms (And/Or) are not f64 comparisons and return ok=false.
+  case form
+  of rboEq: (true, rustF64EqPredicate(a, b))
+  of rboNe: (true, irNot(rustF64EqPredicate(a, b)))
+  of rboLt: (true, rustF64LtPredicate(a, b))
+  of rboLe: (true, rustF64LePredicate(a, b))
+  of rboGt: (true, rustF64LtPredicate(b, a))
+  of rboGe: (true, rustF64LePredicate(b, a))
+  of rboAnd, rboOr: (false, nil)
+
 func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
   ## BinaryOp forms over already-evaluated operands. Scalar pairs admit Eq
@@ -832,9 +849,9 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     let lp = asBoolProp(l.expr, l.ty, l.isProp)
     let rp = asBoolProp(r.expr, r.ty, r.isProp)
     (true, irBinOpRust(op, lp, rp), rustBoolType(), true, "")
-  of rboLe, rboGt, rboGe:
+  of rboLe, rboGt, rboGe, rboNe:
     (false, nil, rustBoolType(), true,
-     "ordering form " & $form &
+     "ordering or inequality form " & $form &
      " inside a collapsed expression tree outside the closed grammar")
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
@@ -1025,23 +1042,13 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
       return (false, nil, rustBoolType(),
               "non-scalar handle BinaryOp outside the closed grammar")
     if l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
-      case rv.form
-      of rboEq:
-        return (true, rustF64EqPredicate(l.expr, r.expr), rustBoolType(), "")
-      of rboLt:
-        return (true, rustF64LtPredicate(l.expr, r.expr), rustBoolType(), "")
-      of rboLe:
-        return (true, rustF64LePredicate(l.expr, r.expr), rustBoolType(), "")
-      of rboGt:
-        return (true, rustF64LtPredicate(r.expr, l.expr), rustBoolType(), "")
-      of rboGe:
-        return (true, rustF64LePredicate(r.expr, l.expr), rustBoolType(), "")
-      of rboAnd, rboOr:
-        discard
-    if rv.form in {rboLe, rboGt, rboGe}:
+      let fx = f64BinaryOpFormExpr(rv.form, l.expr, r.expr)
+      if fx.ok:
+        return (true, fx.expr, rustBoolType(), "")
+    if rv.form in {rboLe, rboGt, rboGe, rboNe}:
       return (false, nil, rustBoolType(),
               "ordering form outside the closed grammar " &
-              "(two f64 operands only for Le/Gt/Ge)")
+              "(two f64 operands only for Le/Gt/Ge/Ne)")
     if rv.form == rboLt and not (isScalarRustType(l.ty) and
                                  isScalarRustType(r.ty)):
       return (false, nil, rustBoolType(),

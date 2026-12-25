@@ -19,6 +19,8 @@ axiomLayer "infrastructure"
 ##   accepted rvalue kinds     Use, BinaryOp - forms AddChecked and Eq ONLY,
 ##                             plus (v1.17, issue #984) the measured f64
 ##                             ordering forms Lt/Le/Gt/Ge on two f64 operands,
+##                             plus (v1.32, issue #984) the measured f64
+##                             inequality form Ne on two f64 operands,
 ##                             plus (v1.26, issue #984) the measured float
 ##                             negation UnaryOp Neg(Wrap) on one f64 operand
 ##   accepted operand kinds    Copy, Move (plain Local places; Move
@@ -2178,20 +2180,24 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
     if e2.err != rceNone: return e2
     emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: rboEq,
                                    lhs: op1, rhs: op2))
-  of "Lt", "Le", "Gt", "Ge":
-    ## v1.17 (issue #984): measured f64 body ordering (charon 0.1.281). Both
-    ## operands are the measured Move/Copy payloads with a type annotation;
-    ## BOTH must be typed f64 (decodeTypeIsF64) and the destination must be
-    ## bool-typed. Anything else fails closed with the historical BinaryOp
-    ## form reason prefix.
+  of "Lt", "Le", "Gt", "Ge", "Ne":
+    ## v1.17/v1.32 (issue #984): measured f64 body ordering and inequality
+    ## (charon 0.1.281). Both operands are the measured Move/Copy payloads
+    ## with a type annotation; BOTH must be typed f64 (decodeTypeIsF64) and
+    ## the destination must be bool-typed. `Ne` (v1.32) is the measured f64
+    ## body `!=` and lowers to the rboNe form (the negated IEEE-754 equality
+    ## predicate on both INV-4 legs). Anything else fails closed with the
+    ## historical BinaryOp form reason prefix.
     let orderingForm = case form
                        of "Lt": rboLt
                        of "Le": rboLe
                        of "Gt": rboGt
+                       of "Ne": rboNe
                        else: rboGe
     let notOrdering = "BinaryOp form '" & form &
-      "' outside the closed v1 grammar (f64 ordering admits two f64 operands " &
-      "and a bool destination only): "
+      "' outside the closed v1 grammar (f64 " &
+      (if form == "Ne": "inequality" else: "ordering") &
+      " admits two f64 operands and a bool destination only): "
     var ops: array[2, RustOperand]
     for i in 0 .. 1:
       let argNode = payload.elems[i + 1]

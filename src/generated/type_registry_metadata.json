@@ -150074,6 +150074,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "f64BinaryOpFormExpr",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/rust_extraction_agreement.nim",
       "name": "f64ClampRvalueArm",
       "negativeConstraints": [
         "result does not exist in this function's scope",
