@@ -654,6 +654,107 @@ func rustF64MinExpr*(a, b: IRExpr): IRExpr {.raises: [].} =
     ifElse: IRExpr(typ: bvT, kind: irIf, ifCond: aNan, ifThen: b,
       ifElse: ordered))
 
+func rustF64NextUpExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 `f64::next_up(x)` (v1.28, issue #984) over the
+  ## width-64 bit-pattern token `x`, matching the compiler's own next_up
+  ## measured over zeroes, subnormals, normals, infinity and NaN payloads:
+  ##   - a NaN token or +infinity (0x7FF0000000000000) yields x itself;
+  ##   - both zero tokens (+0.0 and -0.0) yield the smallest positive subnormal
+  ##     (0x0000000000000001);
+  ##   - a positive token (sign bit clear) steps up: x + 1;
+  ##   - a negative token (sign bit set) steps down: x - 1.
+  ## Written with subtraction only on the negative half and the set-sign
+  ## subtraction form on the positive half, so a float-only body carries no
+  ## `+` node and the renderer never enters the integer overflow precondition
+  ## channel. Unsigned less-than, linear subtraction and if-then-else only
+  ## (closed omega template family).
+  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
+  let boolT = irTypeBool()
+  let bvT = irTypeBitVec64()
+  let maxU64 = irLitU64(maxU64Bits)
+  let signBit = irLitU64(RustF64SignBit)
+  let posInfBits = irLit(cast[int64](RustF64PosExpAllOnesLo))
+  let tinyBits = irLit(1)
+  let xNan = rustF64IsNanPredicate(x)
+  let xPosInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boEq, binLhs: x,
+    binRhs: posInfBits)
+  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: signBit)
+  let xSignSet = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: xSignClear)
+  let xZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: tinyBits),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: xSignSet,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64ZeroHigh))))
+  # positive step: x + 1 = MAX - ((MAX - x) - 1)  (subtraction only)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
+    binRhs: x)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxMinusX,
+    binRhs: tinyBits)
+  let xPlusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
+    binRhs: inner)
+  let xMinusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: x,
+    binRhs: tinyBits)
+  let stepped = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: xPlusOne, ifElse: xMinusOne)
+  let zeroStep = IRExpr(typ: bvT, kind: irIf, ifCond: xZero, ifThen: tinyBits,
+    ifElse: stepped)
+  let keep = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: xNan,
+    binRhs: xPosInf)
+  IRExpr(typ: bvT, kind: irIf, ifCond: keep, ifThen: x, ifElse: zeroStep)
+
+func rustF64NextDownExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 `f64::next_down(x)` (v1.28, issue #984) over the
+  ## width-64 bit-pattern token `x`, matching the compiler's own next_down
+  ## measured over zeroes, subnormals, normals, infinity and NaN payloads:
+  ##   - a NaN token or -infinity (0xFFF0000000000000) yields x itself;
+  ##   - both zero tokens (+0.0 and -0.0) yield the smallest negative subnormal
+  ##     (0x8000000000000001);
+  ##   - a positive token (sign bit clear) steps down: x - 1;
+  ##   - a negative token (sign bit set) steps up: x + 1 (subtraction-only
+  ##     form MAX - ((MAX - x) - 1)).
+  ## Unsigned less-than, linear subtraction and if-then-else only (closed
+  ## omega template family).
+  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
+  let boolT = irTypeBool()
+  let bvT = irTypeBitVec64()
+  let maxU64 = irLitU64(maxU64Bits)
+  let signBit = irLitU64(RustF64SignBit)
+  let negInfBits = irLitU64(RustF64NegExpAllOnesLo)
+  let negTinyBits = irLitU64(0x8000000000000001'u64)
+  let tinyBits = irLit(1)
+  let xNan = rustF64IsNanPredicate(x)
+  let xNegInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boEq, binLhs: x,
+    binRhs: negInfBits)
+  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: signBit)
+  let xSignSet = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: xSignClear)
+  let xZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: tinyBits),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: xSignSet,
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64ZeroHigh))))
+  # negative step up: x + 1 = MAX - ((MAX - x) - 1)  (subtraction only)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
+    binRhs: x)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxMinusX,
+    binRhs: tinyBits)
+  let xPlusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
+    binRhs: inner)
+  let xMinusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: x,
+    binRhs: tinyBits)
+  let stepped = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
+    ifThen: xMinusOne, ifElse: xPlusOne)
+  let zeroStep = IRExpr(typ: bvT, kind: irIf, ifCond: xZero,
+    ifThen: negTinyBits, ifElse: stepped)
+  let keep = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: xNan,
+    binRhs: xNegInf)
+  IRExpr(typ: bvT, kind: irIf, ifCond: keep, ifThen: x, ifElse: zeroStep)
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -764,21 +865,35 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     (true, IRExpr(kind: irIf, ifCond: cond, ifThen: tv, ifElse: ev,
                   typ: tv.typ), t.ty, false, "")
 
-func f64UnaryRvalueArm(env: RustTypeEnv; op: RustOperand; label: string;
-                       isSignum: bool):
+func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
-  ## v1.25/v1.26 (issue #984): the shared one-f64-operand arm of rvalueExpr
-  ## for rrvF64Signum (label "signum", isSignum true -> rustF64SignumExpr) and
-  ## rrvF64Neg (label "neg", isSignum false -> rustF64NegExpr), kept out of
-  ## the dispatcher to stay within the 150 effective-SLOC limit. The operand
-  ## must be an rtyFloat place; the result is the matching f64 expression.
+  ## v1.25/v1.26/v1.28 (issue #984): the shared one-f64-operand arm of
+  ## rvalueExpr for rrvF64Signum ("signum" -> rustF64SignumExpr), rrvF64Neg
+  ## ("neg" -> rustF64NegExpr), rrvF64NextUp ("next_up" -> rustF64NextUpExpr)
+  ## and rrvF64NextDown ("next_down" -> rustF64NextDownExpr), kept out of the
+  ## dispatcher to stay within the 150 effective-SLOC limit. The operand must
+  ## be an rtyFloat place; the result is the matching f64 expression.
+  let label = case rv.kind
+    of rrvF64Signum: "signum"
+    of rrvF64Neg: "neg"
+    of rrvF64NextUp: "next_up"
+    else: "next_down"
+  let op = case rv.kind
+    of rrvF64Signum: rv.signumOperand
+    of rrvF64Neg: rv.negOperand
+    of rrvF64NextUp: rv.nextUpOperand
+    else: rv.nextDownOperand
   let o = operandExpr(env, op)
   if not o.ok: return o
   if o.ty.kind != rtyFloat:
     return (false, nil, rustF64Type(),
             label & " on non-f64 operand " &
             $o.ty.kind & " outside the closed grammar")
-  let e = if isSignum: rustF64SignumExpr(o.expr) else: rustF64NegExpr(o.expr)
+  let e = case rv.kind
+    of rrvF64Signum: rustF64SignumExpr(o.expr)
+    of rrvF64Neg: rustF64NegExpr(o.expr)
+    of rrvF64NextUp: rustF64NextUpExpr(o.expr)
+    else: rustF64NextDownExpr(o.expr)
   (true, e, rustF64Type(), "")
 
 func f64MinMaxRvalueArm(env: RustTypeEnv; rv: RustRvalue):
@@ -998,10 +1113,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               "copysign sign on non-f64 operand " &
               $s.ty.kind & " outside the closed grammar")
     (true, rustF64CopySignExpr(m.expr, s.expr), rustF64Type(), "")
-  of rrvF64Signum:
-    f64UnaryRvalueArm(env, rv.signumOperand, "signum", true)
-  of rrvF64Neg:
-    f64UnaryRvalueArm(env, rv.negOperand, "neg", false)
+  of rrvF64Signum, rrvF64Neg, rrvF64NextUp, rrvF64NextDown:
+    f64UnaryRvalueArm(env, rv)
   of rrvF64Max, rrvF64Min:
     f64MinMaxRvalueArm(env, rv)
 

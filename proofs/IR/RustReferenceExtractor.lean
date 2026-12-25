@@ -47,7 +47,9 @@
                 operand; the v1.25 f64::signum lowering), F64Neg (0x37 - one
                 operand; the v1.26 float negation lowering), F64Max (0x38 -
                 two operands; the v1.27 f64::max lowering), F64Min (0x39 -
-                two operands; the v1.27 f64::min lowering)
+                two operands; the v1.27 f64::min lowering), F64NextUp (0x3A -
+                one operand; the v1.28 f64::next_up lowering), F64NextDown
+                (0x3B - one operand; the v1.28 f64::next_down lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -157,6 +159,8 @@ inductive RRvalue where
   | f64Neg (op : ROperand)
   | f64Max (lhs rhs : ROperand)
   | f64Min (lhs rhs : ROperand)
+  | f64NextUp (op : ROperand)
+  | f64NextDown (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -500,6 +504,16 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
           match readROperand data off1 with
           | none => none
           | some (r, off2) => some (RRvalue.f64Min l r, off2)
+    -- 0x3A F64NextUp (v1.28, issue #984): one operand (the f64 place)
+    | 0x3A =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64NextUp op, off1)
+        | none => none
+    -- 0x3B F64NextDown (v1.28, issue #984): one operand (the f64 place)
+    | 0x3B =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.f64NextDown op, off1)
+        | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -890,6 +904,61 @@ private def f64LtPredicate (a b : IRExpr) : IRExpr :=
 private def f64LePredicate (a b : IRExpr) : IRExpr :=
   IRExpr.binOp BinOp.or_ (f64LtPredicate a b) (f64EqPredicate a b)
 
+/-- IEEE-754 binary64 `f64::next_up(x)` (v1.28, issue #984): a NaN token or
+    +infinity yields x itself; both zero tokens yield the smallest positive
+    subnormal 0x0000000000000001; a positive token steps up x+1 (subtraction
+    only: MAX - ((MAX - x) - 1)) and a negative token steps down x-1.
+    Mirrors the Nim leg's rustF64NextUpExpr byte-for-byte. -/
+private def f64NextUpExpr (x : IRExpr) : IRExpr :=
+  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
+  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
+  let posInfLit : IRExpr := IRExpr.lit 9218868437227405312
+  let tinyLit : IRExpr := IRExpr.lit 1
+  let xNan := f64IsNanPredicate x
+  let xPosInf := IRExpr.binOp BinOp.eq x posInfLit
+  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
+  let xSignSet := IRExpr.unaryOp UnaryOp.not_ xSignClear
+  let xZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU x tinyLit)
+    (IRExpr.binOp BinOp.and_ xSignSet
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775809)))
+  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
+  let inner := IRExpr.binOp BinOp.sub maxMinusX tinyLit
+  let xPlusOne := IRExpr.binOp BinOp.sub maxU64Lit inner
+  let xMinusOne := IRExpr.binOp BinOp.sub x tinyLit
+  let stepped := IRExpr.ifThenElse xSignClear xPlusOne xMinusOne
+  let zeroStep := IRExpr.ifThenElse xZero tinyLit stepped
+  let keep := IRExpr.binOp BinOp.or_ xNan xPosInf
+  IRExpr.ifThenElse keep x zeroStep
+
+/-- IEEE-754 binary64 `f64::next_down(x)` (v1.28, issue #984): a NaN token or
+    -infinity yields x itself; both zero tokens yield the smallest negative
+    subnormal 0x8000000000000001; a positive token steps down x-1 and a
+    negative token steps up x+1 (subtraction only: MAX - ((MAX - x) - 1)).
+    Mirrors the Nim leg's rustF64NextDownExpr byte-for-byte. -/
+private def f64NextDownExpr (x : IRExpr) : IRExpr :=
+  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
+  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
+  let negInfLit : IRExpr := IRExpr.lit 18442240474082181120
+  let negTinyLit : IRExpr := IRExpr.lit 9223372036854775809
+  let tinyLit : IRExpr := IRExpr.lit 1
+  let xNan := f64IsNanPredicate x
+  let xNegInf := IRExpr.binOp BinOp.eq x negInfLit
+  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
+  let xSignSet := IRExpr.unaryOp UnaryOp.not_ xSignClear
+  let xZero := IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU x tinyLit)
+    (IRExpr.binOp BinOp.and_ xSignSet
+      (IRExpr.binOp BinOp.ltU x negTinyLit))
+  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
+  let inner := IRExpr.binOp BinOp.sub maxMinusX tinyLit
+  let xPlusOne := IRExpr.binOp BinOp.sub maxU64Lit inner
+  let xMinusOne := IRExpr.binOp BinOp.sub x tinyLit
+  let stepped := IRExpr.ifThenElse xSignClear xMinusOne xPlusOne
+  let zeroStep := IRExpr.ifThenElse xZero negTinyLit stepped
+  let keep := IRExpr.binOp BinOp.or_ xNan xNegInf
+  IRExpr.ifThenElse keep x zeroStep
+
 /-- IEEE-754 binary64 `f64::max(a, b)` (v1.27, issue #984) over the two
     width-64 bit-pattern tokens: one NaN operand yields the other operand,
     both NaN operands yield the first, otherwise `if b < a then a else b`
@@ -1130,6 +1199,18 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
           | some (re, rt) =>
             if rt != RType.f64T then none
             else some (f64MinExpr le re, RType.f64T)
+  | .f64NextUp op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64NextUpExpr oe, RType.f64T)
+  | .f64NextDown op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        if ot != RType.f64T then none
+        else some (f64NextDownExpr oe, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

@@ -84,6 +84,12 @@ axiomLayer "infrastructure"
 ##                                core::f64::<impl f64>::max / min, two f64
 ##                                arguments, f64 destination) - lowered to
 ##                                RustRvalueKind.rrvF64Max / rrvF64Min.
+##   ADMITTED (v1.28, issue #984) the measured `f64::next_up(x)` and
+##                                `f64::next_down(x)` intrinsic calls (opaque
+##                                core::f64::<impl f64>::next_up / next_down,
+##                                one f64 argument, f64 destination) - lowered
+##                                to RustRvalueKind.rrvF64NextUp /
+##                                rrvF64NextDown.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2583,6 +2589,68 @@ func isCoreF64MinCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64NextUpCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.28 (issue #984): the measured f64::next_up intrinsic callee: opaque
+  ## core::f64::<impl f64>::next_up, safe Rust ABI, non-variadic,
+  ## inputs=[F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "next_up": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
+func isCoreF64NextDownCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.28 (issue #984): the measured f64::next_down intrinsic callee: opaque
+  ## core::f64::<impl f64>::next_down, safe Rust ABI, non-variadic,
+  ## inputs=[F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "next_down": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   ## v1.9-v1.23 (issue #984): the ONE closed classification of a Call callee.
   ## Returns the admitted intrinsic name, or "" when no dedicated predicate
@@ -2601,6 +2669,8 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64SignumCallee(w, fd): return "signum"
   if isCoreF64MaxCallee(w, fd): return "max"
   if isCoreF64MinCallee(w, fd): return "min"
+  if isCoreF64NextUpCallee(w, fd): return "next_up"
+  if isCoreF64NextDownCallee(w, fd): return "next_down"
   ""
 
 func callNotAdmittedReason(): string =
@@ -2618,8 +2688,9 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::to_bits, " &
     "core::f64::<impl f64>::from_bits, " &
     "core::f64::<impl f64>::copysign, " &
-    "core::f64::<impl f64>::signum, core::f64::<impl f64>::max and " &
-    "core::f64::<impl f64>::min on one or two f64 operands; never " &
+    "core::f64::<impl f64>::signum, core::f64::<impl f64>::max, " &
+    "core::f64::<impl f64>::min, core::f64::<impl f64>::next_up and " &
+    "core::f64::<impl f64>::next_down on one or two f64 operands; never " &
     "silently dropped): "
 
 func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
@@ -2792,6 +2863,16 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
       return unsupported(notAdmitted & "destination type is not f64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64Signum,
       signumOperand: argOp))
+  if intrinsic == "next_up":
+    if destTy.kind != rtyFloat:
+      return unsupported(notAdmitted & "destination type is not f64")
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64NextUp,
+      nextUpOperand: argOp))
+  if intrinsic == "next_down":
+    if destTy.kind != rtyFloat:
+      return unsupported(notAdmitted & "destination type is not f64")
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64NextDown,
+      nextDownOperand: argOp))
   if destTy.kind != rtyBool:
     return unsupported(notAdmitted & "destination type is not bool")
   if intrinsic == "is_subnormal":

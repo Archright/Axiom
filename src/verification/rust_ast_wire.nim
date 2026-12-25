@@ -52,6 +52,10 @@ axiomLayer "infrastructure"
 ##               on it), F64Max (0x38 - two operands; the v1.27 f64::max
 ##               lowering; additive tag, older readers fail closed on it),
 ##               F64Min (0x39 - two operands; the v1.27 f64::min lowering;
+##               additive tag, older readers fail closed on it), F64NextUp
+##               (0x3A - one operand; the v1.28 f64::next_up lowering;
+##               additive tag, older readers fail closed on it), F64NextDown
+##               (0x3B - one operand; the v1.28 f64::next_down lowering;
 ##               additive tag, older readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
@@ -136,6 +140,10 @@ axiomLayer "infrastructure"
 ##               f64::max intrinsic call, two f64 operands; additive)
 ##   f64Min     := 0x39 + operand + operand (v1.27, issue #984 - the measured
 ##               f64::min intrinsic call, two f64 operands; additive)
+##   f64NextUp  := 0x3A + operand (v1.28, issue #984 - the measured
+##               f64::next_up intrinsic call, one f64 operand; additive)
+##   f64NextDown := 0x3B + operand (v1.28, issue #984 - the measured
+##               f64::next_down intrinsic call, one f64 operand; additive)
 
 import core/trusted/rust_canonical
 
@@ -270,6 +278,18 @@ const
   ## TWO operands (lhs then rhs, same shape as rwF64CopySign). Additive on
   ## wire version 3: every existing tag encoding stays byte-identical and
   ## older readers reject the unknown tag with rweUnsupportedKind.
+  rwF64NextUp* = 0x3A'u8
+  ## v1.28 (issue #984): the measured `f64::next_up` intrinsic call lowered
+  ## to ONE operand (payload = operand, same shape as rwUse/rwF64Signum).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwF64NextDown* = 0x3B'u8
+  ## v1.28 (issue #984): the measured `f64::next_down` intrinsic call lowered
+  ## to ONE operand (payload = operand, same shape as rwUse/rwF64Signum).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -548,6 +568,12 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
     let a = serializeOperandWire(buf, rv.minLhsOperand)
     if not a.ok: return a
     serializeOperandWire(buf, rv.minRhsOperand)
+  of rrvF64NextUp:
+    writeTagAligned(buf, rwF64NextUp)
+    serializeOperandWire(buf, rv.nextUpOperand)
+  of rrvF64NextDown:
+    writeTagAligned(buf, rwF64NextDown)
+    serializeOperandWire(buf, rv.nextDownOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -953,6 +979,18 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     deserializeTwoOperandRvalue(r, rrvF64Max, outRv, err, outKind)
   of uint64(rwF64Min):
     deserializeTwoOperandRvalue(r, rrvF64Min, outRv, err, outKind)
+  of uint64(rwF64NextUp):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64NextUp, nextUpOperand: operand)
+    true
+  of uint64(rwF64NextDown):
+    var operand: RustOperand
+    if not deserializeOperandWire(r, operand, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvF64NextDown, nextDownOperand: operand)
+    true
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag

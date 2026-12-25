@@ -47,7 +47,8 @@
 ##   v1.21 adds exact representable f64 literal constants, v1.22 exact f64
 ##     spec literals, v1.23 the `copysign` intrinsic, v1.24 the named f64
 ##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
-##     negation `-x`, and v1.27 the `max` / `min` intrinsics.
+##     negation `-x`, v1.27 the `max` / `min` intrinsics, and v1.28 the
+##     `next_up` / `next_down` intrinsics.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -2801,6 +2802,122 @@ suite "issue #984 v1.27 - canonical rrvF64Max / rrvF64Min + wire codec":
           minRhsOperand: RustOperand(kind: ropConstant, value: 0,
             ty: rustF64Type()))]:
       let c = mkMinMaxCanonical(rv, rustF64Type(), rustF64Type())
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 3p: canonical rrvF64NextUp / rrvF64NextDown + wire codec (v1.28)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.28 - canonical rrvF64NextUp / rrvF64NextDown + wire codec":
+
+  proc mkNextCanonical(rv: RustRvalue; paramTy: RustType;
+                       retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "next_up_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvF64NextUp round-trips through the wire (tag 0x3A, additive)":
+    check rwF64NextUp == 0x3A'u8
+    check rwF64NextDown == 0x3B'u8
+    let rv = RustRvalue(kind: rrvF64NextUp,
+      nextUpOperand: RustOperand(kind: ropCopy, place: "x"))
+    let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64NextUp
+    check dec.canonical.body[0].rvalue.nextUpOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "rrvF64NextDown round-trips through the wire (tag 0x3B, additive)":
+    let rv = RustRvalue(kind: rrvF64NextDown,
+      nextDownOperand: RustOperand(kind: ropCopy, place: "x"))
+    let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64NextDown
+    check dec.canonical.body[0].rvalue.nextDownOperand.place == "x"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x3A and 0x3B tag bytes are present and an unknown tag fails closed":
+    for (tag, rv) in [
+        (0x3A'u8, RustRvalue(kind: rrvF64NextUp,
+          nextUpOperand: RustOperand(kind: ropCopy, place: "x"))),
+        (0x3B'u8, RustRvalue(kind: rrvF64NextDown,
+          nextDownOperand: RustOperand(kind: ropCopy, place: "x")))]:
+      let w = serializeCanonicalWire(
+        mkNextCanonical(rv, rustF64Type(), rustF64Type()))
+      check w.ok
+      var buf = w.bytes
+      var flipped = false
+      # Flip the LAST 8-byte-aligned occurrence of the tag (the rvalue tag
+      # itself; an earlier byte at a smaller offset can coincide with the
+      # tag value inside another field, as 0x3A does here).
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == tag and (i mod 8) == 0:
+          buf[i] = 0x7F'u8
+          flipped = true
+          break
+      check flipped
+      let dec = deserializeCanonicalWire(buf)
+      check not dec.ok
+      check dec.error == rweUnsupportedKind
+
+  test "rrvF64NextUp / rrvF64NextDown derivations yield the exact expressions (Nim leg)":
+    let x = irVar("x", irTypeBitVec64())
+    let cUp = mkNextCanonical(RustRvalue(kind: rrvF64NextUp,
+      nextUpOperand: RustOperand(kind: ropCopy, place: "x")),
+      rustF64Type(), rustF64Type())
+    let dUp = rustCanonicalToIr(cUp)
+    check dUp.ok
+    check canonicalizePredicate(dUp.body) ==
+      canonicalizePredicate(rustF64NextUpExpr(x))
+    let cDown = mkNextCanonical(RustRvalue(kind: rrvF64NextDown,
+      nextDownOperand: RustOperand(kind: ropCopy, place: "x")),
+      rustF64Type(), rustF64Type())
+    let dDown = rustCanonicalToIr(cDown)
+    check dDown.ok
+    check canonicalizePredicate(dDown.body) ==
+      canonicalizePredicate(rustF64NextDownExpr(x))
+    check canonicalizePredicate(rustF64NextUpExpr(x)) !=
+      canonicalizePredicate(rustF64NextDownExpr(x))
+
+  test "next_up / next_down on a non-f64 operand is refused by the derivation":
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp,
+          nextUpOperand: RustOperand(kind: ropCopy, place: "x")),
+        RustRvalue(kind: rrvF64NextDown,
+          nextDownOperand: RustOperand(kind: ropCopy, place: "x"))]:
+      let c = mkNextCanonical(rv, rustU64Type(), rustF64Type())
+      let der = rustCanonicalToIr(c)
+      check not der.ok
+      check der.error.contains("on non-f64 operand")
+
+  test "next_up / next_down constant operands are refused at canonical validation":
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp,
+          nextUpOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type())),
+        RustRvalue(kind: rrvF64NextDown,
+          nextDownOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type()))]:
+      let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
       check validateRustCanonical(c) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
@@ -6391,4 +6508,244 @@ if fixturePresent:
               let got = evalToken(d.body, a, b)
               if got.isNone or got.get != modelMin(a, b):
                 inc mismatches
+          check mismatches == 0
+
+
+# ---------------------------------------------------------------------------
+# Suite 5h: v1.28 - measured f64::next_up / f64::next_down through producer
+# and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.28 - measured f64::next_up / f64::next_down (fixture end-to-end)":
+
+    test "next_up_f: the intrinsic Call lowers to rrvF64NextUp (f64 result)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_up_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawNextUp = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextUp:
+            sawNextUp = true
+            check s.rvalue.nextUpOperand.kind in {ropCopy, ropMove}
+        check sawNextUp
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "next_down_f: the intrinsic Call lowers to rrvF64NextDown (f64 result)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_down_f")
+      check r.ok
+      if r.ok:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawNextDown = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextDown:
+            sawNextDown = true
+            check s.rvalue.nextDownOperand.kind in {ropCopy, ropMove}
+        check sawNextDown
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        check deserializeCanonicalWire(w.bytes).ok
+
+    test "next_up_f / next_down_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      for fn in ["axiom_f64_probe::next_up_f", "axiom_f64_probe::next_down_f"]:
+        let r = llbcFunctionToCanonical(f.root, fn)
+        check r.ok
+        if r.ok:
+          let d = rustCanonicalToIr(r.canonical)
+          check d.ok
+          check d.body.kind == irLet
+          check d.body.typ.kind == irtBitVec64
+          if lakePresent and leanProjectBuilt:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the next_up_f and next_down_f specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["axiom_f64_probe::next_up_f", "axiom_f64_probe::next_down_f"]:
+          check specs.hasKey(fn)
+          let post = parseClosedSpecPost(specs[fn]["post"].getStr(),
+            @[(name: "x", ty: rustF64Type())], rustF64Type())
+          check post.ok
+
+# ---------------------------------------------------------------------------
+# Suite 4p: v1.28 - closed-template rendering for next_up/next_down subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.28 - closed-template Lean obligation rendering (f64 next_up/next_down)":
+
+    test "next_up_f and next_down_f render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      for (fn, spec) in [
+          ("axiom_f64_probe::next_up_f", "is_nan(x) || x <= result"),
+          ("axiom_f64_probe::next_down_f", "is_nan(x) || result <= x")]:
+        let r = llbcFunctionToCanonical(f.root, fn)
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(spec,
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+            post.expr)
+          check rend.ok
+          check rustTemplateInFamily(rend.leanSource)
+          check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6s: v1.28 - real Lean kernel check of the rendered next_up/next_down
+# artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.28 - real Lean kernel check of the rendered next_up/next_down artifacts":
+
+    proc nextAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the rendered next_up_f honest obligation is kernel-accepted":
+      check nextAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || x <= result")
+
+    test "the rendered next_down_f honest obligation is kernel-accepted":
+      check nextAccepts("axiom_f64_probe::next_down_f",
+        "is_nan(x) || result <= x")
+
+    test "alternative next_up form 'is_nan(x) || !(result < x)' accepted":
+      check nextAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || !(result < x)")
+
+    test "alternative next_down form 'is_nan(x) || !(x < result)' accepted":
+      check nextAccepts("axiom_f64_probe::next_down_f",
+        "is_nan(x) || !(x < result)")
+
+    test "alternative next_up form (value-class disjunction) accepted":
+      check nextAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || is_infinite(result) || is_normal(result) || is_subnormal(result) || result == 0.0")
+
+    test "alternative next_down form (value-class disjunction) accepted":
+      check nextAccepts("axiom_f64_probe::next_down_f",
+        "is_nan(x) || is_infinite(result) || is_normal(result) || is_subnormal(result) || result == 0.0")
+
+    test "negative control: next_up_f is not always <= x":
+      check not nextAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || result <= x")
+
+    test "negative control: next_down_f is not always >= x":
+      check not nextAccepts("axiom_f64_probe::next_down_f",
+        "is_nan(x) || x <= result")
+
+    test "negative control: next_up_f is not always the identity":
+      check not nextAccepts("axiom_f64_probe::next_up_f", "result == x")
+
+    test "negative control: next_up_f is not NaN-only":
+      check not nextAccepts("axiom_f64_probe::next_up_f",
+        "is_nan(x) || is_nan(result)")
+
+    test "negative control: next_up_f does not keep NaN inputs NaN-free":
+      check not nextAccepts("axiom_f64_probe::next_up_f", "is_nan(result)")
+
+    test "negative control: next_down_f is not always the identity":
+      check not nextAccepts("axiom_f64_probe::next_down_f", "result == x")
+
+    test "negative control: next_up_f is not always 1.0":
+      check not nextAccepts("axiom_f64_probe::next_up_f", "result == 1.0")
+
+# ---------------------------------------------------------------------------
+# Suite 6t: v1.28 - concrete IR evaluation against the measured runtime matrix
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.28 - concrete IR evaluation matches the measured next_up/next_down matrix":
+
+    proc evalToken1(e: IRExpr; a: uint64): Option[uint64] =
+      var env = initTable[string, ConcreteValue]()
+      env["x"] = ConcreteValue(kind: ckInt, i: cast[int64](a))
+      let v = evalConcreteIr(e, env)
+      if v.isNone or v.get.kind != ckInt: none(uint64)
+      else: some(cast[uint64](v.get.i))
+
+    proc isNanToken(t: uint64): bool =
+      (t and 0x7FFFFFFFFFFFFFFF'u64) > 0x7FF0000000000000'u64
+
+    proc modelNextUp(t: uint64): uint64 =
+      if isNanToken(t) or t == 0x7FF0000000000000'u64: return t
+      let abs = t and 0x7FFFFFFFFFFFFFFF'u64
+      if abs == 0'u64: return 1'u64
+      if t == abs: return t + 1'u64
+      t - 1'u64
+
+    proc modelNextDown(t: uint64): uint64 =
+      if isNanToken(t) or t == 0xFFF0000000000000'u64: return t
+      let abs = t and 0x7FFFFFFFFFFFFFFF'u64
+      if abs == 0'u64: return 0x8000000000000001'u64
+      if t == abs: return t - 1'u64
+      t + 1'u64
+
+    const MatrixTokens = [
+      0x0000000000000000'u64, 0x8000000000000000'u64,
+      0x0000000000000001'u64, 0x8000000000000001'u64,
+      0x000FFFFFFFFFFFFF'u64, 0x3FF0000000000000'u64,
+      0xBFF0000000000000'u64, 0x7FEFFFFFFFFFFFFF'u64,
+      0xFFEFFFFFFFFFFFFF'u64, 0x7FF0000000000000'u64,
+      0xFFF0000000000000'u64, 0x7FF8000000000001'u64,
+      0xFFF8000000000001'u64, 0x7FF0000000000001'u64]
+
+    test "next_up_f IR evaluation matches the compiler-measured 14-token matrix":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_up_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          var mismatches = 0
+          for a in MatrixTokens:
+            let got = evalToken1(d.body, a)
+            if got.isNone or got.get != modelNextUp(a):
+              inc mismatches
+          check mismatches == 0
+
+    test "next_down_f IR evaluation matches the compiler-measured 14-token matrix":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_down_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          var mismatches = 0
+          for a in MatrixTokens:
+            let got = evalToken1(d.body, a)
+            if got.isNone or got.get != modelNextDown(a):
+              inc mismatches
           check mismatches == 0

@@ -160,3 +160,11 @@ pub fn max_f(x: f64, y: f64) -> f64 {
 pub fn min_f(x: f64, y: f64) -> f64 {
     x.min(y)
 }
+
+pub fn next_up_f(x: f64) -> f64 {
+    x.next_up()
+}
+
+pub fn next_down_f(x: f64) -> f64 {
+    x.next_down()
+}
