@@ -378,31 +378,37 @@ jobs:
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
 
-      # Nim 2.2.10 pin required (determinism) — choosenim official path. selector/gate
-      # do not import compiler internals, so the
-      # compiler-source self-heal is unnecessary (reduced).
-      - name: Install Nim 2.2.10 (choosenim, pinned)
+      # Nim 2.2.10 pin required (determinism) - pinned GitHub release archive
+      # (nim-lang/nightlies tag 2026-04-24-version-2-2-bfeb3146..., the exact
+      # official 2.2.10 binary). The SHA-256 is the trust anchor: GitHub
+      # release assets are mutable, so a mismatch fails closed. This job runs
+      # on the x64 runner only: RUNNER_ARCH must be X64 (official value) and
+      # the pin is exactly 2.2.10; any other pair fails closed.
+      - name: Install Nim 2.2.10 (pinned release archive)
         run: |
           set -euo pipefail
-          export CHOOSENIM_NO_COLOR=1 CHOOSE_NIM_QUIET=1
-          # The bootstrap script is a moving target — pin the content hash, and on mismatch
-          # fail without executing (no partial file/pipe execution). To re-pin:
-          #   curl -sSfL https://nim-lang.org/choosenim/init.sh | sha256sum
-          # failure class exit 35 (SSL connect) is not retried by --retry alone, so
-          # --retry-all-errors is required. Put the cap in --retry-max-time (curl docs:
-          # "before retrying it removes output data from a failed partial transfer
-          # that was written to an output file" — `-o` is cleared and `|` is not cleared).
-          init_sha256=6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c
-          curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
-            --retry-max-time 5 --connect-timeout 3 --max-time 20 \
-            -o "$RUNNER_TEMP/choosenim-init.sh" https://nim-lang.org/choosenim/init.sh
-          if ! printf '%s  %s\n' "$init_sha256" "$RUNNER_TEMP/choosenim-init.sh" | sha256sum -c -; then
-            echo "::error::choosenim init.sh content changed upstream — review the diff, re-pin init_sha256, then re-run. Not executing the downloaded script." >&2
+          if [ "${RUNNER_ARCH:-unknown}" != "X64" ]; then
+            echo "Unsupported pinned Nim toolchain: 2.2.10:${RUNNER_ARCH:-unknown}" >&2
             exit 1
           fi
-          sh "$RUNNER_TEMP/choosenim-init.sh" -y
-          "$HOME/.nimble/bin/choosenim" 2.2.10
+          nim_url="https://github.com/nim-lang/nightlies/releases/download/2026-04-24-version-2-2-bfeb3146d1638b39f69007a4ae5a23e23ae4e5ef/nim-2.2.10-linux_x64.tar.xz"
+          nim_sha256="0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211"
+          curl -sSfL --retry 4 --retry-all-errors --retry-delay 2 \
+            --retry-max-time 60 --connect-timeout 10 --max-time 180 \
+            -o "$RUNNER_TEMP/nim-2.2.10.tar.xz" "$nim_url"
+          printf '%s  %s\n' "$nim_sha256" "$RUNNER_TEMP/nim-2.2.10.tar.xz" | sha256sum -c -
+          rm -rf "$HOME/.choosenim/toolchains/nim-2.2.10"
+          mkdir -p "$HOME/.choosenim/toolchains/nim-2.2.10"
+          tar -xJf "$RUNNER_TEMP/nim-2.2.10.tar.xz" -C "$HOME/.choosenim/toolchains/nim-2.2.10" --strip-components=1
+          test -f "$HOME/.choosenim/toolchains/nim-2.2.10/compiler/ast.nim"
+          "$HOME/.choosenim/toolchains/nim-2.2.10/bin/nim" --version | grep -q "Version 2.2.10"
+          # admission-check.yml's hardcoded PATH lists ~/.nimble/bin only (not
+          # the toolchain bin); choosenim used to place the nim shim there.
+          mkdir -p "$HOME/.nimble/bin"
+          ln -sfn "$HOME/.choosenim/toolchains/nim-2.2.10/bin/nim" "$HOME/.nimble/bin/nim"
+          ln -sfn "$HOME/.choosenim/toolchains/nim-2.2.10/bin/nimble" "$HOME/.nimble/bin/nimble"
           echo "$HOME/.nimble/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.choosenim/toolchains/nim-2.2.10/bin" >> "$GITHUB_PATH"
 
       # Δ = base..head. workflow_dispatch (no before in the event): HEAD~1;
       # root commit → HEAD (1-commit root G4_ROOT compatibility: B must be a

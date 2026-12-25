@@ -22,6 +22,13 @@
 # independent contract checks (VS-0, L4 reader, G2, VKD unit) that were steps
 # of the producer until 2026-12-15: none of them consumes a producer artifact,
 # so all of them belong on a lane, not on the producer's serial body.
+# `static-gates` also carries the DEBT#508 determinism ratchet and the #697
+# PR-E2 vkd recovery step, both moved off the producer on 2026-12-25 for the
+# same reason: neither consumes a producer artifact, and together they were
+# 50-73 s of serial tail on the producer -> readiness-payload ->
+# readiness-verdict chain that was the pull_request-venue pole. The lane
+# builds `ircheck` for them and uploads the PR-E2 records as its own artifact;
+# `readiness-verdict` asserts the lane by the same positive equality.
 # A check added to a lane is absorbed by the join's wait - it costs the max of
 # the DAG, not the sum. A check added to a job that sits between evidence and
 # verdict extends the merge queue's wall clock by its full duration. That is the
@@ -240,8 +247,8 @@ jobs:
         # ci-compile/ircheck supply, so the aggregate replaces the former
         # `verify-contract-release-e2e-full` step here instead of adding a lane
         # that would need a second prove or a second toolchain. The producer's
-        # downstream steps (manifest, determinism, fresh-prove) read the same
-        # evidence this step seals.
+        # downstream steps (manifest, fresh-prove) read the same evidence this
+        # step seals.
         run: make verify-contract
       - name: Save the G1 warm nimcache (main pushes only)
         # WRITE AUTHORITY: `push` on `main` only, never pull_request/merge_group.
@@ -314,26 +321,6 @@ jobs:
           [ "$(sha256sum build/ci_run_manifest.json | cut -d' ' -f1)" = "$(cat logs/run-manifest.sha256)" ] || fail "CI manifest digest != sealed logs/run-manifest.sha256"
           [ "$(jq -r '.sourceTree.gitHead' logs/run-manifest.json)" = "$EXPECTED_GIT_HEAD" ] || fail "manifest gitHead != $EXPECTED_GIT_HEAD"
           echo "PROVENANCE ASSERTION: OK — gitHead/binary.sha256/engineBuild/buildSourceHash expected==actual==state (tree=$ACTUAL_BUILD_SOURCE_HASH engine=$ENGINE_BUILD)"
-      - name: Determinism ratchet — cold serial↔parallel prove equality (DEBT#508)
-        # The end-to-end determinism ratchet (DEBT#508 closure). Two COLD
-        # `ax prove --limit 20` legs (workers=1 / workers=2, sibling vaults
-        # under one base temp dir, .axiom/cache snapshot-restored before each
-        # leg) must agree on: the SHA-256 normalized-output digest, the vault
-        # certificate substance digest, the documented exit pair serial=1 /
-        # parallel=0 (the PR #1085 "Known non-claims" VS-1 Phase-1 accounting
-        # divergence — pinned, drift fails loudly), and ZERO timeout lines
-        # (guarded on the RAW output before any normalization — a timeout is
-        # a failure, never a filter target). Wired here because this check is
-        # the live required surface that runs the real prove path on every
-        # PR/merge_group/main push; the gateway landing lane that would carry
-        # it via the LG policy is SL-09 (not yet promoted — epoch N+7).
-        # Coherent generation (AGENTS.md §2.5): single atomic step addition to
-        # this workflow's existing job — the check identity is unchanged and
-        # this PR's own run of this check self-validates the new step.
-        run: |
-          set -euo pipefail
-          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/debt508_ratchet -o:build/debt508_ratchet tests/gateway/deterministic_parallel_proof_test.nim
-          ./build/debt508_ratchet
       - name: "Fresh full-scope prove: exact inventory + pinned 4-state verdict (DEBT#549 / #698)"
         # The make step above runs a fresh full-scope `ax prove --fresh` under
         # AXIOM_STATE_DIR=build/tmp/r5_failure (Makefile R5 block) but accepts any
@@ -500,13 +487,249 @@ jobs:
           else
             echo "no $CERT_PATH (E2E did not reach certificate emission) — honest absence (collector measures null, fail-closed)"
           fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: axiom-operational-slice-evidence
+          path: |
+            logs/verify_contract_e2e_report.json
+            logs/verify_contract_e2e_report_exit.txt
+            logs/verify_contract_e2e_cert_path.txt
+            logs/verify_contract_e2e_kernel.out
+            logs/verify_contract_e2e_binary.sha256
+            logs/verify_contract_e2e_cert.sha256
+            logs/verify_contract_e2e_complete.sha256
+            logs/e2e_trust_journal.json
+            logs/e2e_trust_journal_path.txt
+            logs/run-manifest.json
+            logs/run-manifest.sha256
+            logs/ax_proof_state.json
+            logs/e2e_certificate.json
+            bin/ax
+            build/tmp/r5_failure/logs/ax_proof_state.json
+            build/tmp/r5_failure/report.json
+            logs/verify_contract_e2e_failure_observation.json
+            logs/fresh-prove-ratchet.json
+            logs/fresh-prove-verdict.json
+          # upload-artifact v4+ artifacts are immutable and name-unique per run;
+          # a re-run re-uploads this fixed name — overwrite replaces it
+          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
+          overwrite: true
+      - name: Upload R3 relocation evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: axiom-operational-slice-r3
+          path: |
+            logs/r3_relocation.json
+            logs/r3_relocation.sha256
+          retention-days: 30
+          # upload-artifact v4+ artifacts are immutable and name-unique per run;
+          # a re-run re-uploads this fixed name — overwrite replaces it
+          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
+          overwrite: true
+
+  # static-gates - the GATES_FAST union GATES_STATIC enforcement, as a PARALLEL
+  # sibling of the producer instead of a serial step inside it.
+  #
+  # DEBT#573 put the declared static gate set on the pole: the step measured
+  # 79-133 s inside the job that is the merge_group's last finisher, so every
+  # second of it was added to the queue's wall clock. The set is a free-standing
+  # detector - it writes no artifact the producer reads and no later producer
+  # step consumes its output - so it belongs on a second lane of the same DAG,
+  # where its cost is absorbed by the producer's own runtime instead of
+  # extending it (AGENTS.md 2.6: a check on a lane with slack costs the max of
+  # the DAG, never the sum).
+  #
+  # It lives in THIS file, not in a new workflow, because the gate set must be
+  # enforced by a required check: a second workflow would be a second authority
+  # and a second context set. Its verdict reaches the required surface through
+  # `readiness-verdict` (`needs:` plus the explicit result assertion below), so
+  # the required context set is unchanged at seven.
+  #
+  # The job id IS a check-run context (no job-level `name:` key) and the job
+  # carries no `if:` of its own - the file header's rule. It has no `needs:`,
+  # which is what makes it a sibling lane: with no upstream it cannot be skipped
+  # by a failed dependency, and the workflow-level concurrency group cancels
+  # whole runs (`cancel-in-progress: false`), never this job alone.
+  #
+  # Supply policy is the producer's, duplicated rather than simplified:
+  # ci/checker.mk's AXIOM_S5_BUILD_SKIP contract requires the CALLER to have
+  # passed this B-verify before it sets the flag, so a cheaper variant here would
+  # be a second and weaker supply policy inside one workflow. The gate set needs
+  # bin/ax (`check-scope-consistency` runs `bin/ax scope`), so the supply block
+  # must come first.
+  #
+  # Lane tail (2026-12-25): the DEBT#508 determinism ratchet and the #697 PR-E2
+  # vkd recovery step moved here from the producer's serial body. Neither
+  # consumes a producer artifact; each drives the real prove path from this
+  # job's own supply, so per the header placement rule they belong on a lane.
+  # Measured on pull_request the producer -> readiness-payload -> verdict chain
+  # was the pole (producer 289 s + payload 100 s on run 51748756564; 356 s +
+  # 106 s on run 51735155540) while this lane finished at 185 s / 192 s; the
+  # moved steps were 31 s + 24 s and 41 s + 32 s of that producer tail. They
+  # need the Lean kernel toolchain and the reference extractor, so this lane
+  # also runs `lake build ircheck` before them (on a verified S5 B-layer hit
+  # the restored ircheck is already verified and Lake replays the traces), and
+  # PR-E2's records upload as `axiom-operational-slice-pr-e2-evidence`.
+  static-gates:
+    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-axiom-toolchain
+        id: setup-tc
+        with:
+          cache-build-source: ${{ github.sha }}
+      - name: "S5 gate: B-verified supply-reuse eligibility (5-member SHA-256 + 4x SourceCoherence)"
+        id: s5-gate
+        if: steps.setup-tc.outputs.b-cache-hit == 'true'
+        env:
+          EXPECT_B_IDENTITY: ${{ steps.setup-tc.outputs.b-identity }}
+          EXPECT_B_KEY: ${{ steps.setup-tc.outputs.b-key }}
+        run: |
+          set -uo pipefail
+          probe_fail=0
+          if [ ! -f build/.axiom-b-fingerprint.json ]; then
+            echo "[S5] gate: FAIL - build/.axiom-b-fingerprint.json missing; eligibility withheld"
+            probe_fail=1
+          elif ! jq -e --arg bsha "$EXPECT_B_IDENTITY" --arg bkey "$EXPECT_B_KEY" \
+            '.schema == "axiom-b-fingerprint-v1" and .buildSha == $bsha and .bKey == $bkey' \
+            build/.axiom-b-fingerprint.json >/dev/null 2>&1; then
+            echo "[S5] gate: FAIL - fingerprint manifest identity mismatch; eligibility withheld"
+            probe_fail=1
+          else
+            for f in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas proofs/.lake/build/bin/ircheck; do
+              if [ ! -x "$f" ]; then
+                echo "[S5] gate: FAIL - required supply binary missing or not executable: $f"
+                probe_fail=1
+              else
+                exp_sha="$(jq -r --arg k "$f" '.files[$k] // empty' build/.axiom-b-fingerprint.json 2>/dev/null || true)"
+                act_sha="$(sha256sum "$f" | cut -d' ' -f1)"
+                if [ -z "$exp_sha" ] || [ "$exp_sha" != "$act_sha" ]; then
+                  echo "[S5] gate: FAIL - SHA-256 mismatch for $f (expected=$exp_sha actual=$act_sha)"
+                  probe_fail=1
+                fi
+              fi
+            done
+          fi
+          for b in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas; do
+            if [ -x "$b" ] && AXIOM_ROOT= "$b" --check-provenance >/dev/null 2>&1; then
+              echo "[S5] gate: OK - restored $b embedded BuildSourceHash == live trusted tree"
+            else
+              echo "[S5] gate: FAIL - restored $b provenance mismatch (SourceCoherence FATAL); eligibility withheld"
+              probe_fail=1
+            fi
+          done
+          if [ "$probe_fail" -eq 0 ]; then
+            echo "s5-skip=true" >> "$GITHUB_OUTPUT"
+            echo "[S5] gate: ELIGIBLE - 5/5 SHA-256 digests and 4/4 SourceCoherence probes passed; 4-binary recompile skipped"
+          else
+            echo "[S5] gate: DISCARD - purging B-cache paths to enforce clean cold build"
+            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
+            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
+          fi
+      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
+        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
+        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
+        # nimble.lock), so one entry serves every tree in one toolchain generation;
+        # a stale entry is safe because Nim regenerates each module's .c and
+        # byte-compares it before the .o mtime check (compiler/cgen.nim
+        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
+        # every job so an exact hit is observed (and the save below stays
+        # single-flight); on a verified S5 B-layer hit the compile is skipped
+        # anyway, so the restored entry is only an extra download.
+        id: ci-nimcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/nimcache/ci-compile
+          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
+      - name: Mark restored ci-compile objects newer than their generated C sources
+        # Make the skip decision independent of whether the cache transport
+        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
+        # .c (reuse) and older than a regenerated .c (recompile).
+        if: steps.ci-nimcache.outputs.cache-hit == 'true'
+        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
+      - name: Build the release verifier (ci-compile authority)
+        env:
+          AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          if [ "$AXIOM_S5_BUILD_SKIP" = "1" ]; then
+            echo "SUPPLY REUSE - verified payload restored; measuring build_env.nim VerifierBuildId then skipping 4-binary recompile (J3 3.1)"
+            make -f ci/checker.mk ci-compile-hermetic-measure
+            AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
+          else
+            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths (compiler-only nimcache/ci-compile preserved, J3) and compiling from clean state with -j4"
+            if [ -d build/nimcache ]; then find build/nimcache -mindepth 1 -maxdepth 1 ! -name ci-compile -exec rm -rf {} +; fi
+            rm -rf .axiom/cache proofs/.lake proofs/build
+            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
+            make ci-compile -j4
+          fi
+      - name: Restore tracked build metadata after make build
+        run: git restore src/generated/build_metadata.json
+      - name: "Enforce the declared static gate set (GATES_FAST + GATES_STATIC)"
+        # DEBT#573: the declared set was executed by NO required check - only the
+        # local L2 target and the bypassable pre-push hook. This step is the
+        # merge-admission enforcement, and it must stay unconditional: this file
+        # forbids `if:` gating because a skipped required check reports SUCCESS
+        # and the guarantee would silently vanish. It closes through
+        # `readiness-verdict`, which fails when this job's result is not success.
+        # The gate set has exactly one definition: the Makefile target. Do not
+        # inline gate names here.
+        run: |
+          set -euo pipefail
+          make local-verify-static-ci
+
+      - name: Build the Lean reference extractor (ircheck)
+        # The determinism ratchet and PR-E2 below run `ax prove` / `ax vkd
+        # recover`, whose canonical path seals subject binding through
+        # proofs/.lake/build/bin/ircheck (lakefile.lean: `lean_exe ircheck`).
+        # A cold B-layer cache does not restore it and a reference-extractor
+        # miss demotes nodes to NOT_VERIFIABLE, so build it before those steps.
+        # On a verified S5 B-layer hit the S5 gate has already checked the
+        # restored ircheck and Lake's content-addressed traces replay quickly.
+        run: lake build ircheck
+        working-directory: proofs
+      - name: Determinism ratchet — cold serial↔parallel prove equality (DEBT#508)
+        # The end-to-end determinism ratchet (DEBT#508 closure). Two COLD
+        # `ax prove --limit 20` legs (workers=1 / workers=2, sibling vaults
+        # under one base temp dir, .axiom/cache snapshot-restored before each
+        # leg) must agree on: the SHA-256 normalized-output digest, the vault
+        # certificate substance digest, the documented exit pair serial=1 /
+        # parallel=1 (the PR #1085 "Known non-claims" VS-1 Phase-1 accounting
+        # divergence — pinned, drift fails loudly), and ZERO timeout lines
+        # (guarded on the RAW output before any normalization — a timeout is
+        # a failure, never a filter target). Wired on the static-gates lane
+        # (moved off the producer's serial tail on 2026-12-25: it consumes no
+        # producer artifact, and the producer -> readiness-payload ->
+        # readiness-verdict chain is the pull_request-venue pole). The lane
+        # builds ircheck above, so the real prove path runs on every
+        # PR/merge_group/main push and readiness-verdict asserts this lane by
+        # positive equality; the gateway landing lane that would carry it via
+        # the LG policy is SL-09 (not yet promoted — epoch N+7). Coherent
+        # generation (AGENTS.md §2.5): one atomic move inside this workflow —
+        # the check identity and required contexts are unchanged, and this
+        # PR's own run self-validates the new placement.
+        run: |
+          set -euo pipefail
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off --nimcache:build/nimcache/debt508_ratchet -o:build/debt508_ratchet tests/gateway/deterministic_parallel_proof_test.nim
+          ./build/debt508_ratchet
+
       - name: "PR-E2 stale -> recovered: scoped vkd recovery across two byte-identical cycles (#697 AC6/AC8)"
         # AC6/AC8 of docs/spec/697_cache_recovery_design.md: the recovery surface
         # (`ax vkd recover`) must restore a STALE scoped unit to RECOVERED/exit 0
         # on a byte-identical replay, with the baseline untouched. PR-E1 proved
         # the scoped prove path (AC5); this step exercises the recovery lifecycle
-        # itself on the same scoped target, in the same required check that runs
-        # on pull_request / merge_group / push(main), so the stale->recovered
+        # itself on the same scoped target, in the same required workflow (the
+        # static-gates lane, joined by readiness-verdict's positive equality)
+        # that runs on pull_request / merge_group / push(main), so the stale->recovered
         # transition is recorded by the authority check rather than an offline
         # measurement (AGENTS.md 0.9: a check no CI target executes is a
         # declaration, not a check).
@@ -535,9 +758,11 @@ jobs:
         #     recovery is only meaningful if the kernel replay agrees.
         #
         # No product code, CLI surface, ledger schema, or required-context change
-        # rides this step. It is a single atomic addition to an existing job
-        # (AGENTS.md 2.5), so this PR's own run of `axiom-operational-slice`
-        # self-validates it.
+        # rides this step. Moved 2026-12-25 from the producer's serial tail to
+        # the static-gates lane as one atomic edit (AGENTS.md 2.5): it consumes
+        # no producer artifact (it seeds its own state roots under $RUNNER_TEMP),
+        # and readiness-verdict asserts this lane by positive equality, so the
+        # workflow's own run self-validates the new placement.
         run: |
           set -euo pipefail
           fail() { echo "PR-E2 VKD RECOVERY FAIL: $1" >&2; exit 1; }
@@ -559,9 +784,9 @@ jobs:
           # The prove path binds the run subject to HEAD only on a clean tracked
           # worktree (execution_context.captureRunSubject); an unbound subject
           # demotes every PASS branch to INCONCLUSIVE (contract 17.2), which would
-          # make recovery look broken for an unrelated reason. The e2e PASS
-          # assertion earlier in this job already depends on this same invariant,
-          # so this is a restatement, not a new assumption.
+          # make recovery look broken for an unrelated reason. The producer's
+          # e2e PASS assertion already depends on this same invariant, so this
+          # is a restatement, not a new assumption.
           DIRTY_TRACKED="$(git status --porcelain --untracked-files=no)"
           [ -z "$DIRTY_TRACKED" ] ||
             fail "tracked worktree is dirty, cannot bind the run subject: $DIRTY_TRACKED"
@@ -717,27 +942,8 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: axiom-operational-slice-evidence
+          name: axiom-operational-slice-pr-e2-evidence
           path: |
-            logs/verify_contract_e2e_report.json
-            logs/verify_contract_e2e_report_exit.txt
-            logs/verify_contract_e2e_cert_path.txt
-            logs/verify_contract_e2e_kernel.out
-            logs/verify_contract_e2e_binary.sha256
-            logs/verify_contract_e2e_cert.sha256
-            logs/verify_contract_e2e_complete.sha256
-            logs/e2e_trust_journal.json
-            logs/e2e_trust_journal_path.txt
-            logs/run-manifest.json
-            logs/run-manifest.sha256
-            logs/ax_proof_state.json
-            logs/e2e_certificate.json
-            bin/ax
-            build/tmp/r5_failure/logs/ax_proof_state.json
-            build/tmp/r5_failure/report.json
-            logs/verify_contract_e2e_failure_observation.json
-            logs/fresh-prove-ratchet.json
-            logs/fresh-prove-verdict.json
             logs/pr-e2-scope.lock
             logs/pr-e2-recovery/observation.json
             logs/pr-e2-recovery/cycle1-ledger.json
@@ -750,164 +956,6 @@ jobs:
           # a re-run re-uploads this fixed name — overwrite replaces it
           # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
           overwrite: true
-      - name: Upload R3 relocation evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: axiom-operational-slice-r3
-          path: |
-            logs/r3_relocation.json
-            logs/r3_relocation.sha256
-          retention-days: 30
-          # upload-artifact v4+ artifacts are immutable and name-unique per run;
-          # a re-run re-uploads this fixed name — overwrite replaces it
-          # deterministically instead of failing (Q1: docs/spec/github_artifact_attempt_quirks.md).
-          overwrite: true
-
-  # static-gates - the GATES_FAST union GATES_STATIC enforcement, as a PARALLEL
-  # sibling of the producer instead of a serial step inside it.
-  #
-  # DEBT#573 put the declared static gate set on the pole: the step measured
-  # 79-133 s inside the job that is the merge_group's last finisher, so every
-  # second of it was added to the queue's wall clock. The set is a free-standing
-  # detector - it writes no artifact the producer reads and no later producer
-  # step consumes its output - so it belongs on a second lane of the same DAG,
-  # where its cost is absorbed by the producer's own runtime instead of
-  # extending it (AGENTS.md 2.6: a check on a lane with slack costs the max of
-  # the DAG, never the sum).
-  #
-  # It lives in THIS file, not in a new workflow, because the gate set must be
-  # enforced by a required check: a second workflow would be a second authority
-  # and a second context set. Its verdict reaches the required surface through
-  # `readiness-verdict` (`needs:` plus the explicit result assertion below), so
-  # the required context set is unchanged at seven.
-  #
-  # The job id IS a check-run context (no job-level `name:` key) and the job
-  # carries no `if:` of its own - the file header's rule. It has no `needs:`,
-  # which is what makes it a sibling lane: with no upstream it cannot be skipped
-  # by a failed dependency, and the workflow-level concurrency group cancels
-  # whole runs (`cancel-in-progress: false`), never this job alone.
-  #
-  # Supply policy is the producer's, duplicated rather than simplified:
-  # ci/checker.mk's AXIOM_S5_BUILD_SKIP contract requires the CALLER to have
-  # passed this B-verify before it sets the flag, so a cheaper variant here would
-  # be a second and weaker supply policy inside one workflow. The gate set needs
-  # bin/ax (`check-scope-consistency` runs `bin/ax scope`), so the supply block
-  # must come first; it does not need Lean, so no `lake build` here.
-  static-gates:
-    runs-on: [ "${{ fromJSON(vars.CI_RUNNER_MAP).x64 }}" ]
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 6
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: ./.github/actions/setup-axiom-toolchain
-        id: setup-tc
-        with:
-          cache-build-source: ${{ github.sha }}
-      - name: "S5 gate: B-verified supply-reuse eligibility (5-member SHA-256 + 4x SourceCoherence)"
-        id: s5-gate
-        if: steps.setup-tc.outputs.b-cache-hit == 'true'
-        env:
-          EXPECT_B_IDENTITY: ${{ steps.setup-tc.outputs.b-identity }}
-          EXPECT_B_KEY: ${{ steps.setup-tc.outputs.b-key }}
-        run: |
-          set -uo pipefail
-          probe_fail=0
-          if [ ! -f build/.axiom-b-fingerprint.json ]; then
-            echo "[S5] gate: FAIL - build/.axiom-b-fingerprint.json missing; eligibility withheld"
-            probe_fail=1
-          elif ! jq -e --arg bsha "$EXPECT_B_IDENTITY" --arg bkey "$EXPECT_B_KEY" \
-            '.schema == "axiom-b-fingerprint-v1" and .buildSha == $bsha and .bKey == $bkey' \
-            build/.axiom-b-fingerprint.json >/dev/null 2>&1; then
-            echo "[S5] gate: FAIL - fingerprint manifest identity mismatch; eligibility withheld"
-            probe_fail=1
-          else
-            for f in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas proofs/.lake/build/bin/ircheck; do
-              if [ ! -x "$f" ]; then
-                echo "[S5] gate: FAIL - required supply binary missing or not executable: $f"
-                probe_fail=1
-              else
-                exp_sha="$(jq -r --arg k "$f" '.files[$k] // empty' build/.axiom-b-fingerprint.json 2>/dev/null || true)"
-                act_sha="$(sha256sum "$f" | cut -d' ' -f1)"
-                if [ -z "$exp_sha" ] || [ "$exp_sha" != "$act_sha" ]; then
-                  echo "[S5] gate: FAIL - SHA-256 mismatch for $f (expected=$exp_sha actual=$act_sha)"
-                  probe_fail=1
-                fi
-              fi
-            done
-          fi
-          for b in bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas; do
-            if [ -x "$b" ] && AXIOM_ROOT= "$b" --check-provenance >/dev/null 2>&1; then
-              echo "[S5] gate: OK - restored $b embedded BuildSourceHash == live trusted tree"
-            else
-              echo "[S5] gate: FAIL - restored $b provenance mismatch (SourceCoherence FATAL); eligibility withheld"
-              probe_fail=1
-            fi
-          done
-          if [ "$probe_fail" -eq 0 ]; then
-            echo "s5-skip=true" >> "$GITHUB_OUTPUT"
-            echo "[S5] gate: ELIGIBLE - 5/5 SHA-256 digests and 4/4 SourceCoherence probes passed; 4-binary recompile skipped"
-          else
-            echo "[S5] gate: DISCARD - purging B-cache paths to enforce clean cold build"
-            rm -rf build/nimcache .axiom/cache proofs/.lake proofs/build
-            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
-          fi
-      - name: Restore the warm ci-compile nimcache (exact key only, no restore-keys)
-        # Pure compiler cache (J3 acceleration, never evidence, not a proof input).
-        # Key = the toolchain A-key (OS/arch + gcc/glibc fingerprint + action body +
-        # nimble.lock), so one entry serves every tree in one toolchain generation;
-        # a stale entry is safe because Nim regenerates each module's .c and
-        # byte-compares it before the .o mtime check (compiler/cgen.nim
-        # shouldRecompile; compiler/extccomp.nim externalFileChanged). Runs on
-        # every job so an exact hit is observed (and the save below stays
-        # single-flight); on a verified S5 B-layer hit the compile is skipped
-        # anyway, so the restored entry is only an extra download.
-        id: ci-nimcache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/nimcache/ci-compile
-          key: axiom-ci-nimcache-v1-${{ steps.setup-tc.outputs.a-key }}
-      - name: Mark restored ci-compile objects newer than their generated C sources
-        # Make the skip decision independent of whether the cache transport
-        # preserved nanosecond mtimes: a touched .o is newer than an unchanged
-        # .c (reuse) and older than a regenerated .c (recompile).
-        if: steps.ci-nimcache.outputs.cache-hit == 'true'
-        run: find build/nimcache/ci-compile -name '*.o' -exec touch {} +
-      - name: Build the release verifier (ci-compile authority)
-        env:
-          AXIOM_S5_BUILD_SKIP: ${{ steps.s5-gate.outputs.s5-skip == 'true' && '1' || '0' }}
-        run: |
-          set -euo pipefail
-          if [ "$AXIOM_S5_BUILD_SKIP" = "1" ]; then
-            echo "SUPPLY REUSE - verified payload restored; measuring build_env.nim VerifierBuildId then skipping 4-binary recompile (J3 3.1)"
-            make -f ci/checker.mk ci-compile-hermetic-measure
-            AXIOM_S5_BUILD_SKIP=1 make ci-compile -j4
-          else
-            echo "S5 COLD BUILD - verified supply absent; purging residual B-cache paths (compiler-only nimcache/ci-compile preserved, J3) and compiling from clean state with -j4"
-            if [ -d build/nimcache ]; then find build/nimcache -mindepth 1 -maxdepth 1 ! -name ci-compile -exec rm -rf {} +; fi
-            rm -rf .axiom/cache proofs/.lake proofs/build
-            rm -f build/.axiom-b-fingerprint.json bin/ax bin/gate_hook bin/precompile_gates bin/install_ax_cas
-            make ci-compile -j4
-          fi
-      - name: Restore tracked build metadata after make build
-        run: git restore src/generated/build_metadata.json
-      - name: "Enforce the declared static gate set (GATES_FAST + GATES_STATIC)"
-        # DEBT#573: the declared set was executed by NO required check - only the
-        # local L2 target and the bypassable pre-push hook. This step is the
-        # merge-admission enforcement, and it must stay unconditional: this file
-        # forbids `if:` gating because a skipped required check reports SUCCESS
-        # and the guarantee would silently vanish. It closes through
-        # `readiness-verdict`, which fails when this job's result is not success.
-        # The gate set has exactly one definition: the Makefile target. Do not
-        # inline gate names here.
-        run: |
-          set -euo pipefail
-          make local-verify-static-ci
 
   # func-first-oracle - B-owned, compile-isolated func-first oracle lane.
   #
@@ -1437,7 +1485,7 @@ jobs:
           ./build/landing_observe_contract
       - name: "VKD recovery unit leg: wire tests/cli/test_vkd_recover.nim into a CI target (#697 / DEBT#548)"
         # tests/cli/test_vkd_recover.nim is listed in `make test-unit`, which no
-        # CI target runs. The producer job's PR-E2 step drives the live
+        # CI target runs. The static-gates lane's PR-E2 step drives the live
         # `ax vkd recover` CLI route, but the unit contract (classification
         # reasons, exit codes, ledger schema, digest stability) ran in no
         # CI target. A check no CI target executes is a declaration, not a check
@@ -1715,7 +1763,7 @@ jobs:
   # docs/spec/readiness_verdict_check.md.
   # Why the work is here and not in the join (Slice A, 2026-11-26): every step
   # below consumes the PRODUCER job's artifacts. None of it reads `static-gates`
-  # output - the gate set writes no artifact and feeds no step here - yet the old
+  # output - nothing that lane writes feeds a step here - yet the old
   # single job declared that lane as a dependency and therefore started only
   # after it ended: 175 s measured on merge_group 46143448551, added to this
   # work's start time for zero information. Trimming the dependency would have

@@ -349,6 +349,14 @@ Before #697 closes, record the evidence in `docs/evidence/697_vkd_recovery_accep
 
 Closure rule: if any row lacks a linked artifact/observation, #697 remains open. Do not substitute a PR-E1 `pull_request` run for AC8 `merge_group` evidence.
 
+Placement note (2026-12-25): the PR-E2 stale->recovered step runs in the
+`static-gates` sibling lane of the same `axiom-operational-slice` workflow,
+still on pull_request, merge_group, and push(main), and the required
+`readiness-verdict` context asserts that lane by positive equality. The step
+and its assertions are unchanged; its records upload as the
+`axiom-operational-slice-pr-e2-evidence` artifact. AC8's observations are
+unchanged.
+
 ---
 
 ## 8. Landing class, authority, and sequencing
