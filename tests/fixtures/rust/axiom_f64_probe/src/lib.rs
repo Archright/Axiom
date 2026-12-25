@@ -152,3 +152,11 @@ pub fn signum_f(x: f64) -> f64 {
 pub fn neg_float_f(x: f64) -> f64 {
     -x
 }
+
+pub fn max_f(x: f64, y: f64) -> f64 {
+    x.max(y)
+}
+
+pub fn min_f(x: f64, y: f64) -> f64 {
+    x.min(y)
+}

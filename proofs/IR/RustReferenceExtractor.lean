@@ -45,7 +45,9 @@
                 f64::from_bits lowering), CopySign (0x35 - two operands;
                 the v1.23 f64::copysign lowering), Signum (0x36 - one
                 operand; the v1.25 f64::signum lowering), F64Neg (0x37 - one
-                operand; the v1.26 float negation lowering)
+                operand; the v1.26 float negation lowering), F64Max (0x38 -
+                two operands; the v1.27 f64::max lowering), F64Min (0x39 -
+                two operands; the v1.27 f64::min lowering)
     operands    Copy (0x31), Move (0x32), Constant (0x33, v2 payload:
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
@@ -153,6 +155,8 @@ inductive RRvalue where
   | f64CopySign (magnitude sign : ROperand)
   | f64Signum (op : ROperand)
   | f64Neg (op : ROperand)
+  | f64Max (lhs rhs : ROperand)
+  | f64Min (lhs rhs : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -480,6 +484,22 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.f64Neg op, off1)
         | none => none
+    -- 0x38 F64Max (v1.27, issue #984): two operands (lhs, rhs)
+    | 0x38 =>
+        match readROperand data off0 with
+        | none => none
+        | some (l, off1) =>
+          match readROperand data off1 with
+          | none => none
+          | some (r, off2) => some (RRvalue.f64Max l r, off2)
+    -- 0x39 F64Min (v1.27, issue #984): two operands (lhs, rhs)
+    | 0x39 =>
+        match readROperand data off0 with
+        | none => none
+        | some (l, off1) =>
+          match readROperand data off1 with
+          | none => none
+          | some (r, off2) => some (RRvalue.f64Min l r, off2)
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -870,6 +890,28 @@ private def f64LtPredicate (a b : IRExpr) : IRExpr :=
 private def f64LePredicate (a b : IRExpr) : IRExpr :=
   IRExpr.binOp BinOp.or_ (f64LtPredicate a b) (f64EqPredicate a b)
 
+/-- IEEE-754 binary64 `f64::max(a, b)` (v1.27, issue #984) over the two
+    width-64 bit-pattern tokens: one NaN operand yields the other operand,
+    both NaN operands yield the first, otherwise `if b < a then a else b`
+    (an ordered tie yields the second operand). Mirrors the Nim leg's
+    rustF64MaxExpr byte-for-byte. -/
+private def f64MaxExpr (a b : IRExpr) : IRExpr :=
+  let bNan := f64IsNanPredicate b
+  let aNan := f64IsNanPredicate a
+  let ordered := IRExpr.ifThenElse (f64LtPredicate b a) a b
+  IRExpr.ifThenElse bNan a (IRExpr.ifThenElse aNan b ordered)
+
+/-- IEEE-754 binary64 `f64::min(a, b)` (v1.27, issue #984) over the two
+    width-64 bit-pattern tokens: one NaN operand yields the other operand,
+    both NaN operands yield the first, otherwise `if a < b then a else b`
+    (an ordered tie yields the second operand). Mirrors the Nim leg's
+    rustF64MinExpr byte-for-byte. -/
+private def f64MinExpr (a b : IRExpr) : IRExpr :=
+  let bNan := f64IsNanPredicate b
+  let aNan := f64IsNanPredicate a
+  let ordered := IRExpr.ifThenElse (f64LtPredicate a b) a b
+  IRExpr.ifThenElse bNan a (IRExpr.ifThenElse aNan b ordered)
+
 /-- Collapsed expression tree → IR + type + isProp. `isProp` distinguishes a
     Prop-valued bool node (comparison/combinator) from a bool VALUE
     (operand/ite, Int 0/1). -/
@@ -1066,6 +1108,28 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.f64T then none
         else some (f64NegExpr oe, RType.f64T)
+  | .f64Max lOp rOp =>
+      match operandExpr env lOp with
+      | none => none
+      | some (le, lt) =>
+        if lt != RType.f64T then none
+        else
+          match operandExpr env rOp with
+          | none => none
+          | some (re, rt) =>
+            if rt != RType.f64T then none
+            else some (f64MaxExpr le re, RType.f64T)
+  | .f64Min lOp rOp =>
+      match operandExpr env lOp with
+      | none => none
+      | some (le, lt) =>
+        if lt != RType.f64T then none
+        else
+          match operandExpr env rOp with
+          | none => none
+          | some (re, rt) =>
+            if rt != RType.f64T then none
+            else some (f64MinExpr le re, RType.f64T)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/

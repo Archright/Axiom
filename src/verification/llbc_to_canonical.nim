@@ -79,6 +79,11 @@ axiomLayer "infrastructure"
 ##                                (UnaryOp Neg(Wrap) on one f64 place, f64
 ##                                destination) - lowered to
 ##                                RustRvalueKind.rrvF64Neg.
+##   ADMITTED (v1.27, issue #984) the measured `f64::max(x, y)` and
+##                                `f64::min(x, y)` intrinsic calls (opaque
+##                                core::f64::<impl f64>::max / min, two f64
+##                                arguments, f64 destination) - lowered to
+##                                RustRvalueKind.rrvF64Max / rrvF64Min.
 ##   ADMITTED (v1.24, issue #984) the measured `f64::INFINITY`, `NEG_INFINITY`,
 ##                                `NAN`, `MAX`, `MIN`, `MIN_POSITIVE` and
 ##                                `EPSILON` named associated constants: a
@@ -2514,6 +2519,70 @@ func isCoreF64SignumCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64MaxCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.27 (issue #984): the measured f64::max intrinsic callee: opaque
+  ## core::f64::<impl f64>::max, safe Rust ABI, non-variadic,
+  ## inputs=[F64, F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "max": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 2:
+    return false
+  for i in 0 ..< 2:
+    if not decodeTypeIsF64(inputs.elems[i], w.interns, w.typeDecls):
+      return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
+func isCoreF64MinCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.27 (issue #984): the measured f64::min intrinsic callee: opaque
+  ## core::f64::<impl f64>::min, safe Rust ABI, non-variadic,
+  ## inputs=[F64, F64], output=F64.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 4: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "f64": return false
+  if not isInherentF64ImplElem(name.elems[2], w.interns, w.typeDecls):
+    return false
+  if calleeNameIdent(name.elems[3]) != "min": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque":
+    return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 2:
+    return false
+  for i in 0 ..< 2:
+    if not decodeTypeIsF64(inputs.elems[i], w.interns, w.typeDecls):
+      return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   ## v1.9-v1.23 (issue #984): the ONE closed classification of a Call callee.
   ## Returns the admitted intrinsic name, or "" when no dedicated predicate
@@ -2530,6 +2599,8 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64FromBitsCallee(w, fd): return "from_bits"
   if isCoreF64CopysignCallee(w, fd): return "copysign"
   if isCoreF64SignumCallee(w, fd): return "signum"
+  if isCoreF64MaxCallee(w, fd): return "max"
+  if isCoreF64MinCallee(w, fd): return "min"
   ""
 
 func callNotAdmittedReason(): string =
@@ -2546,16 +2617,18 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::abs, " &
     "core::f64::<impl f64>::to_bits, " &
     "core::f64::<impl f64>::from_bits, " &
-    "core::f64::<impl f64>::copysign and " &
-    "core::f64::<impl f64>::signum on one or two f64 operands; never " &
+    "core::f64::<impl f64>::copysign, " &
+    "core::f64::<impl f64>::signum, core::f64::<impl f64>::max and " &
+    "core::f64::<impl f64>::min on one or two f64 operands; never " &
     "silently dropped): "
 
-func decodeCopysignCall(w: var StmtWalker; callPayload: JsonNode;
-                        notAdmitted: string): Err =
-  ## v1.23 (issue #984): the measured `f64::copysign(x, y)` intrinsic call
-  ## shape (charon 0.1.281): safety Inherit, TWO f64-typed arguments
-  ## (magnitude x then sign y), f64 destination. It lowers to
-  ## rrvF64CopySign(magnitude, sign). Every other shape fails closed.
+func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
+                      notAdmitted: string; intrinsic: string): Err =
+  ## v1.23/v1.27 (issue #984): the measured two-f64-argument intrinsic call
+  ## shape (charon 0.1.281): safety Inherit, TWO f64-typed arguments, f64
+  ## destination. `copysign` lowers to rrvF64CopySign(magnitude, sign),
+  ## `max` to rrvF64Max(lhs, rhs) and `min` to rrvF64Min(lhs, rhs). Every
+  ## other shape fails closed.
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     return unsupported(notAdmitted & "safety '" & safety & "'")
@@ -2586,8 +2659,14 @@ func decodeCopysignCall(w: var StmtWalker; callPayload: JsonNode;
     return malformed("Call destination type: " & dte.reason)
   if destTy.kind != rtyFloat:
     return unsupported(notAdmitted & "destination type is not f64")
-  emitAssign(w, dest, RustRvalue(kind: rrvF64CopySign,
-    copySignMagnitudeOperand: ops[0], copySignSignOperand: ops[1]))
+  if intrinsic == "copysign":
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64CopySign,
+      copySignMagnitudeOperand: ops[0], copySignSignOperand: ops[1]))
+  if intrinsic == "max":
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64Max,
+      maxLhsOperand: ops[0], maxRhsOperand: ops[1]))
+  emitAssign(w, dest, RustRvalue(kind: rrvF64Min,
+    minLhsOperand: ops[0], minRhsOperand: ops[1]))
 
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
@@ -2663,8 +2742,8 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
       "(never silently dropped)")
-  if intrinsic == "copysign":
-    return decodeCopysignCall(w, callPayload, notAdmitted)
+  if intrinsic == "copysign" or intrinsic == "max" or intrinsic == "min":
+    return decodeTwoF64Call(w, callPayload, notAdmitted, intrinsic)
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     return unsupported(notAdmitted & "safety '" & safety & "'")
