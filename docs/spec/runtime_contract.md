@@ -78,7 +78,7 @@ Component record fields:
 | `libpcre3` | REQUIRED | all | `2:8.39-15build1` (`ldconfig-presence`) | `ldconfig -p` contains `libpcre.so.3` (fallback canonical library paths) | Axiom supply-pin `.deb` | `libpcre3_8.39-15build1_amd64.deb` `62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43` |
 | `nim` | CONDITIONAL | `counterexample-replay`, `claim-v2-replay` | `2.2.10` (`output-contains`) | `nim --version` | nim-lang/nightlies `2026-04-24-version-2-2-bfeb3146` | `nim-2.2.10-linux_x64.tar.xz` `0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211` |
 | `lean` | CONDITIONAL | `lean-kernel-verify`, `claim-v2-replay` | `4.33.0` (`output-contains`) | `lake --version` or `lean --version` | leanprover/lean4 `v4.33.0` | elan installer `elan-x86_64-unknown-linux-gnu.tar.gz` `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
-| `jq` | NOT_REQUIRED | - | - | not probed | jqlang/jq `jq-1.7.1` | - |
+| `jq` | NOT_REQUIRED | — | — | not probed | jqlang/jq `jq-1.7.1` | — |
 
 The `nim` entry pins the exact official 2.2.10 release archive from the
 `nim-lang/nightlies` GitHub release tag
