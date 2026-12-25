@@ -140,3 +140,52 @@ suite "bundle_tool proofs assembly plan (#1293)":
     defer: removeDir(root)
     removeFile(root / "proofs" / "GateInvariants" / "GateData.lean")
     check proofsPlanIssues(root, root).len > 0
+
+suite "bundle_tool runtime contract binding (P3)":
+  ## docs/spec/runtime_contract.md §2.2: the shipped runtime contract must be
+  ## the v1 schema bound to the release version; anything else fails closed.
+
+  const
+    ValidContract = """{
+  "schemaVersion": "axiom.runtime-contract.v1",
+  "axiomVersion": "0.7.1",
+  "components": [{"name": "z3", "requirement": "REQUIRED"}]
+}"""
+
+  test "valid v1 contract bound to the release version is accepted":
+    let r = validateRuntimeContractRaw(ValidContract, "0.7.1")
+    check r.isOk
+    check r.get["axiomVersion"].getStr == "0.7.1"
+
+  test "malformed JSON fails closed":
+    let r = validateRuntimeContractRaw("{not json", "0.7.1")
+    check r.isErr
+
+  test "non-object root fails closed":
+    check validateRuntimeContractRaw("[]", "0.7.1").isErr
+
+  test "unknown schemaVersion fails closed":
+    let r = validateRuntimeContractRaw(
+      ValidContract.replace("axiom.runtime-contract.v1", "axiom.runtime-contract.v2"), "0.7.1")
+    check r.isErr
+    check "schemaVersion" in r.error
+
+  test "missing or empty axiomVersion fails closed":
+    let r = validateRuntimeContractRaw(
+      ValidContract.replace("\"axiomVersion\": \"0.7.1\",", "\"axiomVersion\": \"\","), "0.7.1")
+    check r.isErr
+
+  test "version not bound to the release version fails closed (contract/release drift)":
+    let r = validateRuntimeContractRaw(ValidContract, "0.7.2")
+    check r.isErr
+    check "release version" in r.error
+
+  test "components must be a non-empty array":
+    let r = validateRuntimeContractRaw(
+      """{"schemaVersion": "axiom.runtime-contract.v1", "axiomVersion": "0.7.1", "components": []}""",
+      "0.7.1")
+    check r.isErr
+    let r2 = validateRuntimeContractRaw(
+      """{"schemaVersion": "axiom.runtime-contract.v1", "axiomVersion": "0.7.1"}""",
+      "0.7.1")
+    check r2.isErr

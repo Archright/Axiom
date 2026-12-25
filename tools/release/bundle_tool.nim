@@ -70,6 +70,7 @@ const
   BundleInputPaths = [
     ".axiom_root",
     "config/spec",
+    "config/runtime",
     "data/verification_scope.lock",
     "data/baseline.json",
     "data/bug_attribution",
@@ -77,6 +78,8 @@ const
     "LICENSES",
     "THIRD-PARTY-NOTICES.md",
   ]
+  RuntimeContractRelPath = "config/runtime/axiom.runtime-contract.json"
+  RuntimeContractSchemaVersion = "axiom.runtime-contract.v1"
   ## 부재 시 조립 불가한 필수 파일 (§1b 명시 열거).
   BundleRequiredFiles = [
     ".axiom_root",
@@ -84,6 +87,7 @@ const
     "data/baseline.json",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
+    RuntimeContractRelPath,
   ]
   ## Lean libraries that the bundled `proofs/lakefile.lean` declares as
   ## `@[default_target]`. The library sources MUST travel with the bundle or
@@ -176,6 +180,38 @@ proc neutralizeScopeLock*(raw: string): results.Result[string, string] {.raises:
       neutral.getOrDefault("vksRust").getInt() != 0:
     return results.err("neutral scope lock still carries rust targets")
   results.ok(neutral.pretty() & "\n")
+
+proc validateRuntimeContractRaw*(raw: string; expectedVersion: string): results.Result[JsonNode, string] {.raises: [].} =
+  ## Pure: read the runtime contract's identity and verify the release binding.
+  ## The contract schema id must be the v1 id and its axiomVersion must equal
+  ## the release version (axiom.nimble / manifest version) — a contract that
+  ## drifted from the bundle is never shipped (fail-closed).
+  var doc: JsonNode
+  try:
+    doc = parseJson(raw)
+  except CatchableError as e:
+    return results.err("runtime contract is not valid JSON: " & e.msg)
+  if doc.kind != JObject:
+    return results.err("runtime contract root is not a JSON object")
+  let sv = doc.getOrDefault("schemaVersion")
+  if sv.isNil or sv.kind != JString or sv.getStr() != RuntimeContractSchemaVersion:
+    return results.err("runtime contract schemaVersion != '" & RuntimeContractSchemaVersion & "'")
+  let av = doc.getOrDefault("axiomVersion")
+  if av.isNil or av.kind != JString or av.getStr().len == 0:
+    return results.err("runtime contract axiomVersion missing or not a non-empty string")
+  if av.getStr() != expectedVersion:
+    return results.err("runtime contract axiomVersion '" & av.getStr() &
+      "' != release version '" & expectedVersion & "' (contract/release binding broken)")
+  let comps = doc.getOrDefault("components")
+  if comps.isNil or comps.kind != JArray or comps.len == 0:
+    return results.err("runtime contract components must be a non-empty array")
+  results.ok(doc)
+
+proc runtimeContractSha256*(repoRoot: string): string {.raises: [CatchableError].} =
+  ## 64-hex sha256 of the tracked runtime contract bytes ("" when absent).
+  let p = repoRoot / RuntimeContractRelPath
+  if not fileExists(p): return ""
+  fileSha256(p)
 
 proc proofsPayloadSha256*(entries: seq[tuple[path: string, sha256: string]]): string {.raises: [CatchableError].} =
   ## Pure function: sort a (relative-path, sha256) list by path, then
@@ -373,7 +409,9 @@ proc makeTarGz*(stageRoot, topDir, plainTarPath, outPath: string) =
   discard mustRun("gzip -n -9 -c '" & plainTarPath & "' > '" & outPath & "'", "gzip -n -9")
 
 proc writeManifest*(outDir, tarName, tag, ver, sourceCommit, buildSha, binSha, bundleSha,
-                    proofsPayloadSha: string) =
+                    proofsPayloadSha: string; runtimeContractSha256 = "") =
+  if runtimeContractSha256.len == 0:
+    fail("internal: runtime contract sha256 is empty (the runtime contract is a required bundle input)")
   let m = %*{
     "schemaVersion": SchemaVersion,
     "product": Product,
@@ -387,6 +425,7 @@ proc writeManifest*(outDir, tarName, tag, ver, sourceCommit, buildSha, binSha, b
     "bundlePath": tarName,
     "bundleSha256": bundleSha,
     "proofsPayloadSha256": proofsPayloadSha,
+    "runtimeContractSha256": runtimeContractSha256,
   }
   writeFile(outDir / "manifest.json", m.pretty() & "\n")
 
@@ -441,6 +480,14 @@ proc runAssemble*(argv: seq[string]) =
   for f in tracked:
     if f.startsWith("config/spec/"): inc specCount
   if specCount < 1: fail("config/spec/ has no tracked files")
+  # P3 runtime contract binding: the shipped contract must be the tracked v1
+  # contract whose axiomVersion equals this release version (fail-closed).
+  if not fileExists(repoRoot / RuntimeContractRelPath):
+    fail("runtime contract '" & RuntimeContractRelPath & "' missing under --repo-root")
+  let rcRes = validateRuntimeContractRaw(readFile(repoRoot / RuntimeContractRelPath), ver)
+  if rcRes.isErr():
+    fail("runtime contract binding: " & rcRes.error)
+  let rcSha = fileSha256(repoRoot / RuntimeContractRelPath)
 
   # tracked 입력의 작업 트리 변경 거부 — 번들은 커밋된(frozen) 트리 내용물.
   let (_, diffCode) = runCmd(gitDiffQuietCmd(repoRoot))
@@ -477,7 +524,8 @@ proc runAssemble*(argv: seq[string]) =
   let bundleSha = fileSha256(work / "a.tar.gz")
   createDir(outDir)
   copyFile(work / "a.tar.gz", outDir / tarName)
-  writeManifest(outDir, tarName, tag, ver, sourceCommit, buildSha, expectedBinSha, bundleSha, proofsDigest)
+  writeManifest(outDir, tarName, tag, ver, sourceCommit, buildSha, expectedBinSha, bundleSha,
+                proofsDigest, rcSha)
 
   # SHA256SUMS — 배포 자산(바이트 확정 순서) 커버. attestation-bundle.jsonl은
   # 제외: GitHub 서명 이후 산출되고 스스로 서명으로 인증된다(subject digest 결속).
@@ -539,6 +587,12 @@ proc runVerify*(argv: seq[string]) =
     mProofsSha = pn.getStr()
     if mProofsSha.len > 0 and not isHexLower(mProofsSha, 64):
       fail("manifest.proofsPayloadSha256 malformed (expected 64-hex lowercase)")
+  if not m.hasKey("runtimeContractSha256"):
+    fail("manifest.runtimeContractSha256 missing (P3 runtime contract binding required)")
+  let rcn = m["runtimeContractSha256"]
+  if rcn.kind != JString or not isHexLower(rcn.getStr(), 64):
+    fail("manifest.runtimeContractSha256 malformed (expected 64-hex lowercase)")
+  let mRuntimeContractSha = rcn.getStr()
   if not isValidVersionTag(mTag): fail("manifest.tag '" & mTag & "' malformed")
   if mTag != "v" & mVer: fail("manifest.tag '" & mTag & "' != v + version '" & mVer & "'")
   if not isHexLower(mSourceCommit, 40): fail("manifest.sourceCommit malformed")
@@ -648,6 +702,20 @@ proc runVerify*(argv: seq[string]) =
     if measuredProofs != mProofsSha:
       fail("manifest.proofsPayloadSha256 '" & mProofsSha &
            "' != recomputed proofs payload digest '" & measuredProofs & "'")
+  # P3 runtime contract: present, sha-bound to the manifest, and still bound
+  # to this release version (fail-closed: stale contract never ships).
+  if not hasExact(RuntimeContractRelPath):
+    fail("runtime contract '" & RuntimeContractRelPath & "' missing from bundle")
+  let exContractPath = exTop / RuntimeContractRelPath
+  if not fileExists(exContractPath):
+    fail("extracted runtime contract missing: '" & exContractPath & "'")
+  let actualContractSha = fileSha256(exContractPath)
+  if actualContractSha != mRuntimeContractSha:
+    fail("manifest.runtimeContractSha256 '" & mRuntimeContractSha &
+         "' != measured extracted contract sha256 '" & actualContractSha & "'")
+  let rcVerify = validateRuntimeContractRaw(readFile(exContractPath), mVer)
+  if rcVerify.isErr():
+    fail("runtime contract binding: " & rcVerify.error)
 
   # 6. 트리와의 완전 동치 (릴리즈 빌드 측 전수 대조 — 고객측은 미제공).
   if "repo-root" in args.flags:

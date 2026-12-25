@@ -1,0 +1,102 @@
+{
+  "schemaVersion": "axiom.runtime-contract.v1",
+  "axiomVersion": "0.7.1",
+  "product": "axiom",
+  "supportedPlatforms": ["linux-x86_64"],
+  "contractDocument": "docs/spec/runtime_contract.md",
+  "provenance": {
+    "sourceRepository": "Archright/Axiom",
+    "releaseBundle": "official release bundle manifest (schemaVersion axiom.release-bundle.manifest.v1; this file travels inside the bundle at config/runtime/axiom.runtime-contract.json and its axiomVersion must equal the bundle manifest version)",
+    "note": "The digest pins below are the upstream asset digests recorded by the Axiom toolchain pins; they bind the official installer/asset bytes, not a locally built toolchain."
+  },
+  "components": [
+    {
+      "name": "z3",
+      "requirement": "REQUIRED",
+      "requiredFor": ["prove", "claim-v2-evaluation"],
+      "expectedVersion": "4.13.3",
+      "versionMatch": "output-contains",
+      "probe": "z3 --version (resolved from AXIOM_Z3_PATH, $HOME/.local/bin/z3, then PATH)",
+      "officialSource": "https://github.com/Z3Prover/z3/releases/tag/z3-4.13.3",
+      "sha256": [
+        {
+          "asset": "z3-4.13.3-x64-glibc-2.35.zip",
+          "digest": "32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f"
+        }
+      ],
+      "failureReason": "z3 4.13.3 is missing or reports another version: the SMT/BMC lanes cannot execute and the verification claim cannot be established"
+    },
+    {
+      "name": "git",
+      "requirement": "REQUIRED",
+      "requiredFor": ["subject-binding", "run-subject"],
+      "expectedVersion": "",
+      "versionMatch": "presence",
+      "probe": "git --version",
+      "officialSource": "https://git-scm.com/downloads",
+      "sha256": [],
+      "failureReason": "git is missing: Core cannot measure the subject checkout identity (commit/tree/repository) and a PASS cannot be bound"
+    },
+    {
+      "name": "libpcre3",
+      "requirement": "REQUIRED",
+      "requiredFor": ["ax-runtime"],
+      "expectedVersion": "2:8.39-15build1",
+      "versionMatch": "ldconfig-presence",
+      "probe": "ldconfig -p output contains libpcre.so.3",
+      "officialSource": "https://github.com/Archright/Axiom/releases/download/supply-pins-libpcre3-8.39-15build1/libpcre3_8.39-15build1_amd64.deb",
+      "sha256": [
+        {
+          "asset": "libpcre3_8.39-15build1_amd64.deb",
+          "digest": "62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43"
+        }
+      ],
+      "failureReason": "libpcre.so.3 is missing: the official ax binary cannot start (runtime dlopen dependency)"
+    },
+    {
+      "name": "nim",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["counterexample-replay", "claim-v2-replay"],
+      "condition": "any run whose verification executes the counterexample replay harness (nim c -r): claim-form v2 propositions and lane carriers that stamp a replay template",
+      "expectedVersion": "2.2.10",
+      "versionMatch": "output-contains",
+      "probe": "nim --version (resolved from PATH)",
+      "officialSource": "https://nim-lang.org/download/nim-2.2.10.html",
+      "sha256": [
+        {
+          "asset": "choosenim init.sh (bootstrap installer; sha256 pin in .github/actions/setup-axiom-toolchain/action.yml)",
+          "digest": "6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c"
+        }
+      ],
+      "failureReason": "nim 2.2.10 is missing or reports another version: the stamped counterexample replay harness cannot be compiled and the replay conjunct fails closed"
+    },
+    {
+      "name": "lean",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["lean-kernel-verify", "claim-v2-replay"],
+      "condition": "any run whose lane performs Lean kernel verification or Lean proof replay (`lake env lean`, proofs/ workspace)",
+      "expectedVersion": "4.33.0",
+      "versionMatch": "output-contains",
+      "probe": "lake --version or lean --version (resolved from PATH)",
+      "officialSource": "https://github.com/leanprover/lean4/releases/tag/v4.33.0",
+      "sha256": [
+        {
+          "asset": "elan-x86_64-unknown-linux-gnu.tar.gz (v4.5.0 installer)",
+          "digest": "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4"
+        }
+      ],
+      "failureReason": "Lean 4.33.0 (lake/lean) is missing or reports another version: the Lean kernel lane cannot execute and the kernel claim is not established"
+    },
+    {
+      "name": "jq",
+      "requirement": "NOT_REQUIRED",
+      "requiredFor": [],
+      "expectedVersion": "1.7.1",
+      "versionMatch": "not-required",
+      "probe": "not probed",
+      "officialSource": "https://github.com/jqlang/jq/releases/tag/jq-1.7.1",
+      "sha256": [],
+      "failureReason": "never required by the ax runtime (Axiom-internal CI helper only)"
+    }
+  ]
+}

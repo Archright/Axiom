@@ -1,0 +1,186 @@
+# Runtime Contract & Preflight (P3, `axiom.runtime-contract.v1`)
+
+Status: implemented (Phase B of the CI contract vertical slice; composes with
+`docs/spec/ci_result_contract.md`, Phase A).
+
+Authority: the committed manifest `config/runtime/axiom.runtime-contract.json`
+is the single spec-document authority for what a machine must provide to run
+the official `ax` binary for a given Axiom Core release. Core owns the manifest
+and the preflight evaluation (`ax version --preflight`); the release bundle
+tool (`tools/release/bundle_tool.nim`) binds the shipped manifest bytes and
+its `axiomVersion` to the release manifest. Neither the GitHub adapter nor a
+customer workflow re-implements any of these decisions.
+
+## 1. Scope and non-goals
+
+In scope:
+
+- An official, committed runtime contract manifest (`axiom.runtime-contract.v1`)
+  version-bound to the Axiom Core release.
+- A Core preflight surface (`ax version --preflight [--json] [--lane <lane>]...`)
+  that evaluates the manifest against the current machine and emits a
+  machine-readable `axiom.runtime-preflight.v1` document.
+- Release-bundle binding (the manifest travels in the bundle at
+  `config/runtime/axiom.runtime-contract.json` and is digest-bound in the
+  release `manifest.json` as `runtimeContractSha256`).
+
+Out of scope (explicitly not built):
+
+- No installer, package manager, downloader, or bootstrap script. The manifest
+  records official provenance and digests; installation remains the
+  consumer's responsibility (customers may keep their own provisioning).
+- The internal `.github/actions/setup-axiom-toolchain` action is not a public
+  interface and is not exposed to customers.
+- No new exit-code meaning for `ax prove`/`ax report`; preflight is not a
+  verification verdict. `ax version --preflight` exits 0 (READY) or 3
+  (INVALID_INPUT-class: NOT_READY or contract/input failure).
+
+## 2. Contract manifest (`axiom.runtime-contract.v1`)
+
+Location: `config/runtime/axiom.runtime-contract.json` (tracked; ships inside
+the release bundle at the same relative path). `config/spec/**` is not used
+because the overlay loader reads every file in `config/spec/**` as a spec
+document; the runtime contract is not an overlay.
+
+Top-level fields:
+
+| Field | Authority / producer | Required | Meaning |
+|---|---|---|---|
+| `schemaVersion` | Core (`version_cli.runtimeContractSchemaVersion`) | yes | Exact id `axiom.runtime-contract.v1`. Unknown ids fail closed. |
+| `axiomVersion` | Core release (`axiom.nimble` version) | yes | Must equal the running Core build's `axiomVersion`; preflight and bundle assembly/verify fail closed on mismatch. |
+| `product` | Core | yes | `axiom`. |
+| `supportedPlatforms` | Core | yes | Closed platform ids (`<os>-<arch>`, normalized: `linux-x86_64`, `linux-aarch64`). A host outside the list is `NOT_READY` with a `platform` blocker. |
+| `contractDocument` | Core | yes | Pointer to this document. |
+| `provenance` | Core | yes | Source repository and the statement that digests pin official upstream asset bytes. |
+| `components` | Core | yes | Non-empty array of component records (below). |
+
+Component record fields:
+
+| Field | Required | Meaning |
+|---|---|---|
+| `name` | yes | Component id (`z3`, `git`, `libpcre3`, `nim`, `lean`, `jq`). |
+| `requirement` | yes | Closed enum: `REQUIRED`, `CONDITIONAL`, `NOT_REQUIRED`. |
+| `requiredFor` | yes | Lanes (scopes) for which the component is required. For `REQUIRED`, implicitly always; for `CONDITIONAL`, the union of lanes selects it; for `NOT_REQUIRED`, empty. |
+| `condition` | CONDITIONAL only | Human-readable selection condition matching `requiredFor`. |
+| `expectedVersion` | REQUIRED/CONDITIONAL | Exact version string the probe output must contain (empty for presence-only probes). |
+| `versionMatch` | yes | Closed enum: `output-contains`, `presence`, `ldconfig-presence`, `not-required`. |
+| `probe` | yes | The check method (exact command line). |
+| `officialSource` | yes | Official upstream URL or pinned asset URL. |
+| `sha256` | yes (may be `[]`) | `{asset, digest}` list of official asset digests where available. |
+| `failureReason` | yes | Why the run cannot execute (fail-closed reason) when the component is selected and not satisfied. |
+
+### 2.1 Requirement classification (v1, platform `linux-x86_64`)
+
+| Component | Requirement | Lanes | Version pin | Probe | Official source | SHA-256 (official asset) |
+|---|---|---|---|---|---|---|
+| `z3` | REQUIRED | all | `4.13.3` (`output-contains`) | `z3 --version` (resolved `AXIOM_Z3_PATH`, `$HOME/.local/bin/z3`, then PATH) | Z3Prover/z3 `z3-4.13.3` | `z3-4.13.3-x64-glibc-2.35.zip` `32c7377026733c9d7b33c21cd77a68f50ba682367207b031a6bfd80140a8722f` |
+| `git` | REQUIRED | all | presence | `git --version` | git-scm.com | — |
+| `libpcre3` | REQUIRED | all | `2:8.39-15build1` (`ldconfig-presence`) | `ldconfig -p` contains `libpcre.so.3` (fallback canonical library paths) | Axiom supply-pin `.deb` | `libpcre3_8.39-15build1_amd64.deb` `62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43` |
+| `nim` | CONDITIONAL | `counterexample-replay`, `claim-v2-replay` | `2.2.10` (`output-contains`) | `nim --version` | nim-lang.org `nim-2.2.10` | `choosenim init.sh` `6c38d83e5f33feb0317647f4fbd757fd2128fef5cdf61b6a6e1709c63b0d8d5c` |
+| `lean` | CONDITIONAL | `lean-kernel-verify`, `claim-v2-replay` | `4.33.0` (`output-contains`) | `lake --version` or `lean --version` | leanprover/lean4 `v4.33.0` | elan installer `elan-x86_64-unknown-linux-gnu.tar.gz` `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
+| `jq` | NOT_REQUIRED | — | — | not probed | jqlang/jq `jq-1.7.1` | — |
+
+Platforms: `linux-x86_64` is listed in `supportedPlatforms`. `linux-aarch64`,
+`macos-*`, and `windows-*` are not listed in v1; preflight reports
+`NOT_READY` with a `platform` blocker (fail-closed) until a contract revision
+adds a verified platform entry (new schema version when the shape changes;
+same `v1` id with a new `axiomVersion` when only the release binding changes).
+
+### 2.2 Release binding
+
+The manifest's `axiomVersion` is bound two ways:
+
+1. At runtime: `ax version --preflight` loads the contract from the Axiom
+   root (`AXIOM_ROOT` or derived root) and fails closed with
+   `RUNTIME_CONTRACT_VERSION_MISMATCH` when `axiomVersion != axiomVersion`
+   of the running Core build. A missing/malformed manifest or an unknown
+   `schemaVersion` also fails closed (`RUNTIME_CONTRACT_MISSING`,
+   `RUNTIME_CONTRACT_MALFORMED`, `RUNTIME_CONTRACT_UNKNOWN_SCHEMA`).
+2. At release time: `bundle_tool assemble` requires
+   `config/runtime/axiom.runtime-contract.json` to be tracked, valid v1, and
+   version-equal to the release version; it records its 64-hex SHA-256 in the
+   release `manifest.json` as `runtimeContractSha256`.
+   `bundle_tool verify` requires `runtimeContractSha256` in the manifest,
+   requires the file in the tar, recomputes its SHA-256 from the extracted
+   tree, re-validates schema/version binding, and includes it in the
+   `--repo-root` byte-exact tree equality.
+
+Every release must update `axiomVersion` (and any version pins) in the same
+commit as the version bump; a stale contract fails assembly, verification, and
+preflight.
+
+## 3. Preflight interface
+
+### 3.1 Invocation
+
+```
+ax version --preflight [--json] [--lane <lane>]...
+```
+
+- `--lane <lane>` may be repeated. Lane vocabulary is closed: it is the union
+  of `requiredFor` values declared by the contract (`counterexample-replay`,
+  `claim-v2-replay`, `lean-kernel-verify`, `claim-v2-replay`). An unknown lane
+  is `exit 3` (`RUNTIME_PREFLIGHT_UNKNOWN_LANE`).
+- With no `--lane`, only `REQUIRED` components are checked; every
+  `CONDITIONAL` component is reported `NOT_SELECTED` (checked=false,
+  ok=true).
+- Closed option set: any other argument is `exit 3` (usage error).
+- Without `--preflight`, `ax version` output is unchanged (first line is
+  `ax v<version>` — the release bundle runtime check depends on it).
+
+### 3.2 Output document (`axiom.runtime-preflight.v1`)
+
+| Field | Meaning |
+|---|---|
+| `schemaVersion` | `axiom.runtime-preflight.v1`. |
+| `producer` | `{name: "ax", axiomVersion}`. |
+| `platform` | `{os, arch, id}` — `id` is the normalized `<os>-<arch>` tag. |
+| `contract` | `{schemaVersion, axiomVersion, path}` of the loaded contract. |
+| `supportedPlatform` | boolean: `platform.id` is in `supportedPlatforms`. |
+| `lanes` | Echo of requested lanes (may be empty). |
+| `status` | `READY` or `NOT_READY`. |
+| `ok` | `status == "READY"`. |
+| `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `NOT_SELECTED`, `NOT_REQUIRED`, `BLOCKED`). |
+| `blockers` | Array of `{component, reason}`: one `platform` blocker when unsupported; one per checked component that is not `ok` (reason = manifest `failureReason`). |
+
+### 3.3 Exit codes and fail-closed behavior
+
+| Condition | Exit |
+|---|---|
+| All checked components satisfied and platform supported | 0 (`READY`) |
+| Any checked component unsatisfied (missing, wrong version, probe failure) | 3 (`NOT_READY`) with blocker |
+| Unsupported platform | 3 (`NOT_READY`) with `platform` blocker |
+| Contract missing / malformed / unknown schema / version mismatch | 3 with diagnostic on stderr |
+| Unknown lane or unknown/missing option argument | 3 with diagnostic on stderr |
+
+Preflight never returns a verification verdict and never writes to the subject
+tree. A spawn failure of a probe binary is a non-running (absent) probe, never
+an exception escaping the CLI.
+
+## 4. Adapter consumption recipe
+
+A GitHub Actions adapter that ships the official `ax` binary may call, before
+`ax prove`:
+
+1. `ax version --preflight --json --lane <lanes used by the run>` and require
+   exit 0 before invoking `ax prove` (or pass the document through as a
+   precondition diagnostic; an exit 3 is an environment/lookup failure, not a
+   verification verdict and must not be reported as one).
+2. Read `components[].requiredFor` / `requirement` to know which toolchains
+   the selected lanes need; the adapter must not duplicate the version table.
+
+## 5. Tests
+
+- `tests/cli/test_runtime_contract.nim` — schema/id/version binding, platform
+  normalization, closed lane vocabulary, pure evaluate/validate helpers,
+  contract-file structural invariants (every component has the required
+  fields; pins match `tools/fetch_z3.nim` / `proofs/lean-toolchain` /
+  `src/core/config/toolchain_config.nim`; `axiomVersion` equals
+  `axiom.nimble`), and CLI behavior through the compiled binary
+  (`ax version` unchanged first line; `--preflight` text and `--json`
+  shapes; unknown lane/option; missing contract dir; version mismatch).
+- `tests/unit/test_bundle_tool_scope_lock.nim` — `validateRuntimeContractRaw`
+  pure binding (valid v1, wrong schema, malformed, version mismatch, empty
+  components).
+- `data/hermetic_test_baseline.json`: unchanged; the new test is registered
+  in `Makefile` `test-unit`.
