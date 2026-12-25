@@ -612,6 +612,48 @@ func rustF64LePredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
     binLhs: rustF64LtPredicate(a, b),
     binRhs: rustF64EqPredicate(a, b))
 
+func rustF64MaxExpr*(a, b: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 `f64::max(a, b)` (v1.27, issue #984) over the
+  ## width-64 bit-pattern tokens `a` and `b`, matching the compiler's own
+  ## `f64::max` measured over 81 operand pairs (including NaN and both zeros):
+  ##   - one NaN operand yields the other operand;
+  ##   - both NaN operands yield the FIRST operand (a);
+  ##   - otherwise: `if b < a then a else b` (an ordered tie yields b, which
+  ##     for +0.0/-0.0 means the second operand's sign is kept).
+  ## Reuses rustF64IsNanPredicate and rustF64LtPredicate, so unsigned
+  ## less-than, boolean connectives, linear arithmetic and if-then-else only
+  ## (closed omega template family).
+  let bvT = irTypeBitVec64()
+  let bNan = rustF64IsNanPredicate(b)
+  let aNan = rustF64IsNanPredicate(a)
+  let bLtA = rustF64LtPredicate(b, a)
+  let ordered = IRExpr(typ: bvT, kind: irIf, ifCond: bLtA, ifThen: a,
+    ifElse: b)
+  IRExpr(typ: bvT, kind: irIf, ifCond: bNan, ifThen: a,
+    ifElse: IRExpr(typ: bvT, kind: irIf, ifCond: aNan, ifThen: b,
+      ifElse: ordered))
+
+func rustF64MinExpr*(a, b: IRExpr): IRExpr {.raises: [].} =
+  ## Exact IEEE-754 binary64 `f64::min(a, b)` (v1.27, issue #984) over the
+  ## width-64 bit-pattern tokens `a` and `b`, matching the compiler's own
+  ## `f64::min` measured over 81 operand pairs (including NaN and both zeros):
+  ##   - one NaN operand yields the other operand;
+  ##   - both NaN operands yield the FIRST operand (a);
+  ##   - otherwise: `if a < b then a else b` (an ordered tie yields b, which
+  ##     for +0.0/-0.0 means the second operand's sign is kept).
+  ## Reuses rustF64IsNanPredicate and rustF64LtPredicate, so unsigned
+  ## less-than, boolean connectives, linear arithmetic and if-then-else only
+  ## (closed omega template family).
+  let bvT = irTypeBitVec64()
+  let bNan = rustF64IsNanPredicate(b)
+  let aNan = rustF64IsNanPredicate(a)
+  let aLtB = rustF64LtPredicate(a, b)
+  let ordered = IRExpr(typ: bvT, kind: irIf, ifCond: aLtB, ifThen: a,
+    ifElse: b)
+  IRExpr(typ: bvT, kind: irIf, ifCond: bNan, ifThen: a,
+    ifElse: IRExpr(typ: bvT, kind: irIf, ifCond: aNan, ifThen: b,
+      ifElse: ordered))
+
 func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Operand → IR. Copy and Move are reads of the same value: memory
   ## discipline (borrow/drop order) has NO IR image — both legs decode them
@@ -722,31 +764,48 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     (true, IRExpr(kind: irIf, ifCond: cond, ifThen: tv, ifElse: ev,
                   typ: tv.typ), t.ty, false, "")
 
-func negRvalueArm(env: RustTypeEnv; op: RustOperand):
+func f64UnaryRvalueArm(env: RustTypeEnv; op: RustOperand; label: string;
+                       isSignum: bool):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
-  ## v1.26 (issue #984): the rrvF64Neg arm of rvalueExpr (kept out of the
-  ## dispatcher to stay within the 150 effective-SLOC limit). The operand
-  ## must be an rtyFloat place; the result is rustF64NegExpr(operand), f64.
+  ## v1.25/v1.26 (issue #984): the shared one-f64-operand arm of rvalueExpr
+  ## for rrvF64Signum (label "signum", isSignum true -> rustF64SignumExpr) and
+  ## rrvF64Neg (label "neg", isSignum false -> rustF64NegExpr), kept out of
+  ## the dispatcher to stay within the 150 effective-SLOC limit. The operand
+  ## must be an rtyFloat place; the result is the matching f64 expression.
   let o = operandExpr(env, op)
   if not o.ok: return o
   if o.ty.kind != rtyFloat:
     return (false, nil, rustF64Type(),
-            "neg on non-f64 operand " &
+            label & " on non-f64 operand " &
             $o.ty.kind & " outside the closed grammar")
-  (true, rustF64NegExpr(o.expr), rustF64Type(), "")
+  let e = if isSignum: rustF64SignumExpr(o.expr) else: rustF64NegExpr(o.expr)
+  (true, e, rustF64Type(), "")
 
-func signumRvalueArm(env: RustTypeEnv; op: RustOperand):
+func f64MinMaxRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
-  ## v1.25 (issue #984): the rrvF64Signum arm of rvalueExpr (split out to keep
-  ## the dispatcher within the 150 effective-SLOC limit). The operand must be
-  ## an rtyFloat place; the result is rustF64SignumExpr(operand), f64.
-  let o = operandExpr(env, op)
-  if not o.ok: return o
-  if o.ty.kind != rtyFloat:
+  ## v1.27 (issue #984): the rrvF64Max / rrvF64Min arm of rvalueExpr. Both
+  ## operands must be rtyFloat places; the result is rustF64MaxExpr(l, r) or
+  ## rustF64MinExpr(l, r), f64. Kept out of the dispatcher to stay within the
+  ## 150 effective-SLOC limit.
+  let isMax = rv.kind == rrvF64Max
+  let label = if isMax: "max" else: "min"
+  let lhsOp = if isMax: rv.maxLhsOperand else: rv.minLhsOperand
+  let rhsOp = if isMax: rv.maxRhsOperand else: rv.minRhsOperand
+  let l = operandExpr(env, lhsOp)
+  if not l.ok: return l
+  if l.ty.kind != rtyFloat:
     return (false, nil, rustF64Type(),
-            "signum on non-f64 operand " &
-            $o.ty.kind & " outside the closed grammar")
-  (true, rustF64SignumExpr(o.expr), rustF64Type(), "")
+            label & " lhs on non-f64 operand " &
+            $l.ty.kind & " outside the closed grammar")
+  let r = operandExpr(env, rhsOp)
+  if not r.ok: return r
+  if r.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(),
+            label & " rhs on non-f64 operand " &
+            $r.ty.kind & " outside the closed grammar")
+  let e = if isMax: rustF64MaxExpr(l.expr, r.expr)
+          else: rustF64MinExpr(l.expr, r.expr)
+  (true, e, rustF64Type(), "")
 
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
@@ -940,9 +999,11 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
               $s.ty.kind & " outside the closed grammar")
     (true, rustF64CopySignExpr(m.expr, s.expr), rustF64Type(), "")
   of rrvF64Signum:
-    signumRvalueArm(env, rv.signumOperand)
+    f64UnaryRvalueArm(env, rv.signumOperand, "signum", true)
   of rrvF64Neg:
-    negRvalueArm(env, rv.negOperand)
+    f64UnaryRvalueArm(env, rv.negOperand, "neg", false)
+  of rrvF64Max, rrvF64Min:
+    f64MinMaxRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

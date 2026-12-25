@@ -44,6 +44,10 @@
 ##   v1.19 adds the f64-returning absolute value `abs` (sign bit 63
 ##     cleared): measured intrinsic Call -> rrvF64Abs -> wire 0x2F ->
 ##     rustF64AbsExpr (ite(x < 0x8000000000000000, x, x - 0x8000000000000000)).
+##   v1.21 adds exact representable f64 literal constants, v1.22 exact f64
+##     spec literals, v1.23 the `copysign` intrinsic, v1.24 the named f64
+##     associated constants, v1.25 the `signum` intrinsic, v1.26 float
+##     negation `-x`, and v1.27 the `max` / `min` intrinsics.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -62,7 +66,7 @@
 ## Runs standalone (not in the gateway feature glob):
 ##   nim c -r --hints:off tests/unit/test_rust_f64_is_finite.nim
 
-import std/[json, os, strutils, tables, unittest, sets]
+import std/[json, os, strutils, tables, unittest, sets, options]
 import std/osproc
 import core/results
 
@@ -79,6 +83,7 @@ import verification/rust_obligation_render
 import verification/obligation/obligation_types
 import verification/obligation/canonical_verification
 import verification/obligation/lean_kernel_boundary
+import verification/counterexample_replay
 
 ## The committed measured extraction (CI-reproducible).
 let FixturePath =
@@ -2670,6 +2675,133 @@ suite "issue #984 v1.26 - canonical rrvF64Neg + wire codec":
       RustOperand(kind: ropConstant, value: 0, ty: rustF64Type()),
       rustF64Type(), rustF64Type())
     check validateRustCanonical(cConst) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 3o: canonical rrvF64Max / rrvF64Min + wire codec (v1.27)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.27 - canonical rrvF64Max / rrvF64Min + wire codec":
+
+  proc mkMinMaxCanonical(rv: RustRvalue; paramTy: RustType;
+                         retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "max_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: paramTy),
+                RustParam(name: "y", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvF64Max round-trips through the wire (tag 0x38, additive)":
+    check rwF64Max == 0x38'u8
+    check rwF64Min == 0x39'u8
+    let rv = RustRvalue(kind: rrvF64Max,
+      maxLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      maxRhsOperand: RustOperand(kind: ropMove, place: "y"))
+    let c = mkMinMaxCanonical(rv, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64Max
+    check dec.canonical.body[0].rvalue.maxLhsOperand.place == "x"
+    check dec.canonical.body[0].rvalue.maxRhsOperand.place == "y"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "rrvF64Min round-trips through the wire (tag 0x39, additive)":
+    let rv = RustRvalue(kind: rrvF64Min,
+      minLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      minRhsOperand: RustOperand(kind: ropCopy, place: "y"))
+    let c = mkMinMaxCanonical(rv, rustF64Type(), rustF64Type())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvF64Min
+    check dec.canonical.body[0].rvalue.minLhsOperand.place == "x"
+    check dec.canonical.body[0].rvalue.minRhsOperand.place == "y"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x38 and 0x39 tag bytes are present and an unknown tag fails closed":
+    for (tag, rv) in [
+        (0x38'u8, RustRvalue(kind: rrvF64Max,
+          maxLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+          maxRhsOperand: RustOperand(kind: ropCopy, place: "y"))),
+        (0x39'u8, RustRvalue(kind: rrvF64Min,
+          minLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+          minRhsOperand: RustOperand(kind: ropCopy, place: "y")))]:
+      let w = serializeCanonicalWire(
+        mkMinMaxCanonical(rv, rustF64Type(), rustF64Type()))
+      check w.ok
+      var buf = w.bytes
+      var flipped = false
+      for i in 0 ..< buf.len:
+        if buf[i] == tag and (i mod 8) == 0:
+          buf[i] = 0x7F'u8
+          flipped = true
+          break
+      check flipped
+      let dec = deserializeCanonicalWire(buf)
+      check not dec.ok
+      check dec.error == rweUnsupportedKind
+
+  test "rrvF64Max / rrvF64Min derivations yield the exact expressions (Nim leg)":
+    let x = irVar("x", irTypeBitVec64())
+    let y = irVar("y", irTypeBitVec64())
+    let cMax = mkMinMaxCanonical(RustRvalue(kind: rrvF64Max,
+      maxLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      maxRhsOperand: RustOperand(kind: ropCopy, place: "y")),
+      rustF64Type(), rustF64Type())
+    let dMax = rustCanonicalToIr(cMax)
+    check dMax.ok
+    check canonicalizePredicate(dMax.body) ==
+      canonicalizePredicate(rustF64MaxExpr(x, y))
+    let cMin = mkMinMaxCanonical(RustRvalue(kind: rrvF64Min,
+      minLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+      minRhsOperand: RustOperand(kind: ropCopy, place: "y")),
+      rustF64Type(), rustF64Type())
+    let dMin = rustCanonicalToIr(cMin)
+    check dMin.ok
+    check canonicalizePredicate(dMin.body) ==
+      canonicalizePredicate(rustF64MinExpr(x, y))
+    check canonicalizePredicate(rustF64MaxExpr(x, y)) !=
+      canonicalizePredicate(rustF64MinExpr(x, y))
+
+  test "max/min on a non-f64 operand is refused by the derivation":
+    for rv in [
+        RustRvalue(kind: rrvF64Max,
+          maxLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+          maxRhsOperand: RustOperand(kind: ropCopy, place: "y")),
+        RustRvalue(kind: rrvF64Min,
+          minLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+          minRhsOperand: RustOperand(kind: ropCopy, place: "y"))]:
+      let c = mkMinMaxCanonical(rv, rustU64Type(), rustF64Type())
+      let der = rustCanonicalToIr(c)
+      check not der.ok
+      check der.error.contains("lhs on non-f64 operand")
+
+  test "max/min constant operands are refused at canonical validation":
+    for rv in [
+        RustRvalue(kind: rrvF64Max,
+          maxLhsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type()),
+          maxRhsOperand: RustOperand(kind: ropCopy, place: "y")),
+        RustRvalue(kind: rrvF64Min,
+          minLhsOperand: RustOperand(kind: ropCopy, place: "x"),
+          minRhsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type()))]:
+      let c = mkMinMaxCanonical(rv, rustF64Type(), rustF64Type())
+      check validateRustCanonical(c) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 3j: canonical rrvF64ToBits / rrvF64FromBits + wire codec (v1.20)
@@ -5995,3 +6127,268 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "negative control: negation cannot return zero":
       check not negAccepts("result == 0.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 5g: v1.27 - measured f64::max / f64::min through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.27 - measured f64::max / f64::min (fixture end-to-end)":
+
+    test "max_f: the intrinsic Call lowers to rrvF64Max (two f64 operands)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 2
+        check r.canonical.retType.kind == rtyFloat
+        if r.canonical.params.len == 2:
+          check r.canonical.params[0].ty.kind == rtyFloat
+          check r.canonical.params[1].ty.kind == rtyFloat
+        var sawMax = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Max:
+            sawMax = true
+            check s.rvalue.maxLhsOperand.kind in {ropCopy, ropMove}
+            check s.rvalue.maxRhsOperand.kind in {ropCopy, ropMove}
+        check sawMax
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+
+    test "min_f: the intrinsic Call lowers to rrvF64Min (two f64 operands)":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_f")
+      check r.ok
+      if r.ok:
+        check r.error == rceNone
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawMin = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Min:
+            sawMin = true
+            check s.rvalue.minLhsOperand.kind in {ropCopy, ropMove}
+            check s.rvalue.minRhsOperand.kind in {ropCopy, ropMove}
+        check sawMin
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        check deserializeCanonicalWire(w.bytes).ok
+
+    test "max_f / min_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
+      let f = parseLlbcFile(FixturePath)
+      for fn in ["axiom_f64_probe::max_f", "axiom_f64_probe::min_f"]:
+        let r = llbcFunctionToCanonical(f.root, fn)
+        check r.ok
+        if r.ok:
+          let d = rustCanonicalToIr(r.canonical)
+          check d.ok
+          check d.body.kind == irLet
+          check d.body.typ.kind == irtBitVec64
+          if lakePresent and leanProjectBuilt:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the max_f and min_f specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["axiom_f64_probe::max_f", "axiom_f64_probe::min_f"]:
+          check specs.hasKey(fn)
+          let post = parseClosedSpecPost(specs[fn]["post"].getStr(),
+            @[(name: "x", ty: rustF64Type()), (name: "y", ty: rustF64Type())],
+            rustF64Type())
+          check post.ok
+
+# ---------------------------------------------------------------------------
+# Suite 4o: v1.27 - closed-template rendering for max/min subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.27 - closed-template Lean obligation rendering (f64 max/min)":
+
+    test "max_f and min_f render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      for fn in ["axiom_f64_probe::max_f", "axiom_f64_probe::min_f"]:
+        let r = llbcFunctionToCanonical(f.root, fn)
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            "is_nan(result) || result == x || result == y",
+            @[(name: "x", ty: r.canonical.params[0].ty),
+              (name: "y", ty: r.canonical.params[1].ty)],
+            r.canonical.retType)
+          check post.ok
+          let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+            post.expr)
+          check rend.ok
+          check rustTemplateInFamily(rend.leanSource)
+          check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6q: v1.27 - real Lean kernel check of the rendered max/min artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.27 - real Lean kernel check of the rendered max/min artifacts":
+
+    proc minMaxAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty),
+          (name: "y", ty: r.canonical.params[1].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the rendered max_f honest obligation is kernel-accepted":
+      check minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(result) || result == x || result == y")
+
+    test "the rendered min_f honest obligation is kernel-accepted":
+      check minMaxAccepts("axiom_f64_probe::min_f",
+        "is_nan(result) || result == x || result == y")
+
+    test "alternative max_f form (NaN-guarded operands) accepted":
+      check minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || result == x || result == y")
+
+    test "alternative max_f form (x <= result && y <= result) accepted":
+      check minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || ((x <= result) && (y <= result))")
+
+    test "alternative min_f form (result <= x && result <= y) accepted":
+      check minMaxAccepts("axiom_f64_probe::min_f",
+        "is_nan(x) || is_nan(y) || ((result <= x) && (result <= y))")
+
+    test "alternative max_f value-class form accepted":
+      check minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(result) || is_infinite(result) || is_normal(result) || is_subnormal(result) || result == 0.0")
+
+    test "negative control: max_f is not always an operand without the NaN guard":
+      check not minMaxAccepts("axiom_f64_probe::max_f",
+        "result == x || result == y")
+
+    test "negative control: max_f is not bounded by the min direction":
+      check not minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || ((result <= x) && (result <= y))")
+
+    test "negative control: min_f is not bounded by the max direction":
+      check not minMaxAccepts("axiom_f64_probe::min_f",
+        "is_nan(x) || is_nan(y) || ((x <= result) && (y <= result))")
+
+    test "negative control: max_f is not always the second operand on NaN":
+      check not minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || result == y")
+
+    test "negative control: max_f is not always the first operand on NaN":
+      check not minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(y) || result == x")
+
+    test "negative control: max_f is not always x":
+      check not minMaxAccepts("axiom_f64_probe::max_f", "result == x")
+
+    test "negative control: max_f is not always y":
+      check not minMaxAccepts("axiom_f64_probe::max_f", "result == y")
+
+    test "negative control: max_f is not NaN-only":
+      check not minMaxAccepts("axiom_f64_probe::max_f",
+        "is_nan(x) || is_nan(y) || is_nan(result)")
+
+# ---------------------------------------------------------------------------
+# Suite 6r: v1.27 - concrete IR evaluation against the measured runtime matrix
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.27 - concrete IR evaluation matches the measured max/min matrix":
+
+    proc evalToken(e: IRExpr; a, b: uint64): Option[uint64] =
+      var env = initTable[string, ConcreteValue]()
+      env["x"] = ConcreteValue(kind: ckInt, i: cast[int64](a))
+      env["y"] = ConcreteValue(kind: ckInt, i: cast[int64](b))
+      let v = evalConcreteIr(e, env)
+      if v.isNone or v.get.kind != ckInt: none(uint64)
+      else: some(cast[uint64](v.get.i))
+
+    proc isNanToken(t: uint64): bool =
+      (t and 0x7FFFFFFFFFFFFFFF'u64) > 0x7FF0000000000000'u64
+
+    proc ltToken(x, y: uint64): bool =
+      if isNanToken(x) or isNanToken(y): return false
+      if (x and 0x7FFFFFFFFFFFFFFF'u64) == 0'u64 and
+          (y and 0x7FFFFFFFFFFFFFFF'u64) == 0'u64:
+        return false
+      let sx = (x shr 63) != 0'u64
+      let sy = (y shr 63) != 0'u64
+      if sx != sy: return sx
+      if not sx: return x < y
+      y < x
+
+    proc modelMax(a, b: uint64): uint64 =
+      if isNanToken(b): return a
+      if isNanToken(a): return b
+      if ltToken(b, a): return a
+      b
+
+    proc modelMin(a, b: uint64): uint64 =
+      if isNanToken(b): return a
+      if isNanToken(a): return b
+      if ltToken(a, b): return a
+      b
+
+    test "max_f IR evaluation matches the 81-pair compiler-measured matrix":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          const cases = [
+            0x0000000000000000'u64, 0x8000000000000000'u64,
+            0x3FF0000000000000'u64, 0xBFF0000000000000'u64,
+            0x7FF0000000000000'u64, 0xFFF0000000000000'u64,
+            0x7FF8000000000001'u64, 0xFFF8000000000001'u64,
+            0x7FF0000000000001'u64]
+          var mismatches = 0
+          for a in cases:
+            for b in cases:
+              let got = evalToken(d.body, a, b)
+              if got.isNone or got.get != modelMax(a, b):
+                inc mismatches
+          check mismatches == 0
+
+    test "min_f IR evaluation matches the 81-pair compiler-measured matrix":
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_f")
+      check r.ok
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          const cases = [
+            0x0000000000000000'u64, 0x8000000000000000'u64,
+            0x3FF0000000000000'u64, 0xBFF0000000000000'u64,
+            0x7FF0000000000000'u64, 0xFFF0000000000000'u64,
+            0x7FF8000000000001'u64, 0xFFF8000000000001'u64,
+            0x7FF0000000000001'u64]
+          var mismatches = 0
+          for a in cases:
+            for b in cases:
+              let got = evalToken(d.body, a, b)
+              if got.isNone or got.get != modelMin(a, b):
+                inc mismatches
+          check mismatches == 0

@@ -105,6 +105,10 @@ axiomLayer "domain"
 ##   UnaryOp (v1.26)  RustRvalueKind.rrvF64Neg (the measured float negation
 ##                                                 `-x`; one f64 operand,
 ##                                                 f64 result)
+##   Call (v1.27)     RustRvalueKind.rrvF64Max / rrvF64Min (the measured
+##                                                 f64::max / f64::min
+##                                                 intrinsic calls; two f64
+##                                                 operands, f64 result)
 ##   Copy             RustOperandKind.ropCopy
 ##   Move             RustOperandKind.ropMove
 ##   Constant         RustOperandKind.ropConstant
@@ -305,6 +309,20 @@ type
                      ## Semantics: XOR the sign bit (bit 63) with the operand's
                      ## sign bit (rustF64NegExpr): the identity on the
                      ## non-negative half, a subtraction on the negative half.
+    rrvF64Max        ## v1.27 (issue #984) IEEE-754 binary64 maximum:
+                     ## the measured `f64::max(x, y)` intrinsic call.
+                     ## `maxLhsOperand` (x) and `maxRhsOperand` (y) are
+                     ## rtyFloat places; result f64. Measured semantics:
+                     ## a NaN operand yields the other operand, both NaN yield
+                     ## the first, and an ordered tie yields the second
+                     ## operand (rustF64MaxExpr).
+    rrvF64Min        ## v1.27 (issue #984) IEEE-754 binary64 minimum:
+                     ## the measured `f64::min(x, y)` intrinsic call.
+                     ## `minLhsOperand` (x) and `minRhsOperand` (y) are
+                     ## rtyFloat places; result f64. Measured semantics:
+                     ## a NaN operand yields the other operand, both NaN yield
+                     ## the first, and an ordered tie yields the second
+                     ## operand (rustF64MinExpr).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -362,6 +380,10 @@ type
       signumOperand*: RustOperand
     of rrvF64Neg:
       negOperand*: RustOperand
+    of rrvF64Max:
+      maxLhsOperand*, maxRhsOperand*: RustOperand
+    of rrvF64Min:
+      minLhsOperand*, minRhsOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -556,6 +578,11 @@ func rustF64Type*(): RustType {.inline.} =
   ## v1.26 adds float negation `-x` (UnaryOp Neg(Wrap) on one f64 operand,
   ## f64 result): the sign bit flipped, payload preserved (rrvF64Neg,
   ## rustF64NegExpr).
+  ## v1.27 adds the minimum / maximum intrinsics `max` / `min` (two f64
+  ## operands, f64 result): the measured NaN-ignoring behaviour (a NaN operand
+  ## yields the other operand, both NaN yield the first, an ordered tie yields
+  ## the second) over the bit-pattern token order (rrvF64Max / rrvF64Min,
+  ## rustF64MaxExpr / rustF64MinExpr).
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
@@ -684,6 +711,22 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## v1.26: the operand is an f64 place only; constants are rejected here.
     if rv.negOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.negOperand)
+  of rrvF64Max:
+    ## v1.27: both operands are f64 places only; constants are rejected here.
+    if rv.maxLhsOperand.kind == ropConstant or
+        rv.maxRhsOperand.kind == ropConstant:
+      rceUnsupportedGrammar
+    else:
+      let a = validateRustOperand(rv.maxLhsOperand)
+      if a != rceNone: a else: validateRustOperand(rv.maxRhsOperand)
+  of rrvF64Min:
+    ## v1.27: both operands are f64 places only; constants are rejected here.
+    if rv.minLhsOperand.kind == ropConstant or
+        rv.minRhsOperand.kind == ropConstant:
+      rceUnsupportedGrammar
+    else:
+      let a = validateRustOperand(rv.minLhsOperand)
+      if a != rceNone: a else: validateRustOperand(rv.minRhsOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

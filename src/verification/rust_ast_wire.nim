@@ -49,7 +49,10 @@ axiomLayer "infrastructure"
 ##               f64::signum lowering; additive tag, older readers fail
 ##               closed on it), F64Neg (0x37 - one operand, the v1.26 float
 ##               negation lowering; additive tag, older readers fail closed
-##               on it)
+##               on it), F64Max (0x38 - two operands; the v1.27 f64::max
+##               lowering; additive tag, older readers fail closed on it),
+##               F64Min (0x39 - two operands; the v1.27 f64::min lowering;
+##               additive tag, older readers fail closed on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -129,6 +132,10 @@ axiomLayer "infrastructure"
 ##               f64::signum intrinsic call; additive)
 ##   f64Neg     := 0x37 + operand (v1.26, issue #984 - the measured float
 ##               negation UnaryOp Neg(Wrap) on an f64 operand; additive)
+##   f64Max     := 0x38 + operand + operand (v1.27, issue #984 - the measured
+##               f64::max intrinsic call, two f64 operands; additive)
+##   f64Min     := 0x39 + operand + operand (v1.27, issue #984 - the measured
+##               f64::min intrinsic call, two f64 operands; additive)
 
 import core/trusted/rust_canonical
 
@@ -253,6 +260,16 @@ const
   ## as rwUse/rwF64Signum). Additive on wire version 3: every existing tag
   ## encoding stays byte-identical and older readers reject the unknown tag
   ## with rweUnsupportedKind.
+  rwF64Max* = 0x38'u8
+  ## v1.27 (issue #984): the measured `f64::max` intrinsic call lowered to
+  ## TWO operands (lhs then rhs, same shape as rwF64CopySign). Additive on
+  ## wire version 3: every existing tag encoding stays byte-identical and
+  ## older readers reject the unknown tag with rweUnsupportedKind.
+  rwF64Min* = 0x39'u8
+  ## v1.27 (issue #984): the measured `f64::min` intrinsic call lowered to
+  ## TWO operands (lhs then rhs, same shape as rwF64CopySign). Additive on
+  ## wire version 3: every existing tag encoding stays byte-identical and
+  ## older readers reject the unknown tag with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -521,6 +538,16 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvF64Neg:
     writeTagAligned(buf, rwF64Neg)
     serializeOperandWire(buf, rv.negOperand)
+  of rrvF64Max:
+    writeTagAligned(buf, rwF64Max)
+    let a = serializeOperandWire(buf, rv.maxLhsOperand)
+    if not a.ok: return a
+    serializeOperandWire(buf, rv.maxRhsOperand)
+  of rrvF64Min:
+    writeTagAligned(buf, rwF64Min)
+    let a = serializeOperandWire(buf, rv.minLhsOperand)
+    if not a.ok: return a
+    serializeOperandWire(buf, rv.minRhsOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -769,6 +796,34 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     outKind = "expr-tag/" & $tag
     false
 
+func deserializeTwoOperandRvalue(r: var WireReader; kind: RustRvalueKind;
+                                 outRv: out RustRvalue;
+                                 err: out RustWireError;
+                                 outKind: var string): bool =
+  ## v1.23/v1.27 (issue #984): the shared two-operand rvalue decoder for
+  ## rrvF64CopySign (magnitude, sign), rrvF64Max (lhs, rhs) and rrvF64Min
+  ## (lhs, rhs). Keeps deserializeRvalueWire within the 150 effective-SLOC
+  ## limit.
+  var lhsOp: RustOperand
+  if not deserializeOperandWire(r, lhsOp, err, outKind):
+    return false
+  var rhsOp: RustOperand
+  if not deserializeOperandWire(r, rhsOp, err, outKind):
+    return false
+  case kind
+  of rrvF64CopySign:
+    outRv = RustRvalue(kind: rrvF64CopySign,
+      copySignMagnitudeOperand: lhsOp, copySignSignOperand: rhsOp)
+  of rrvF64Max:
+    outRv = RustRvalue(kind: rrvF64Max,
+      maxLhsOperand: lhsOp, maxRhsOperand: rhsOp)
+  of rrvF64Min:
+    outRv = RustRvalue(kind: rrvF64Min,
+      minLhsOperand: lhsOp, minRhsOperand: rhsOp)
+  else:
+    return false
+  true
+
 func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
                             err: out RustWireError; outKind: var string): bool =
   err = rweMalformed
@@ -881,15 +936,7 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     outRv = RustRvalue(kind: rrvF64FromBits, fromBitsOperand: operand)
     true
   of uint64(rwF64CopySign):
-    var mag: RustOperand
-    if not deserializeOperandWire(r, mag, err, outKind):
-      return false
-    var sgn: RustOperand
-    if not deserializeOperandWire(r, sgn, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvF64CopySign,
-      copySignMagnitudeOperand: mag, copySignSignOperand: sgn)
-    true
+    deserializeTwoOperandRvalue(r, rrvF64CopySign, outRv, err, outKind)
   of uint64(rwF64Signum):
     var operand: RustOperand
     if not deserializeOperandWire(r, operand, err, outKind):
@@ -902,6 +949,10 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
       return false
     outRv = RustRvalue(kind: rrvF64Neg, negOperand: operand)
     true
+  of uint64(rwF64Max):
+    deserializeTwoOperandRvalue(r, rrvF64Max, outRv, err, outKind)
+  of uint64(rwF64Min):
+    deserializeTwoOperandRvalue(r, rrvF64Min, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag
