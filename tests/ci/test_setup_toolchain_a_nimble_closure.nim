@@ -408,6 +408,33 @@ suite "per-shard toolchain scope matrix and deduplicated Project deps":
         check "nimble install -y --depsOnly" in st["run"].getStr()
     check found
 
+  test "gateway-shard pre-seeds the nimble package list for full scope only":
+    let rep = parseJson(jobReport("gateway-shard"))
+    var seedIdx = -1
+    var depsIdx = -1
+    var idx = 0
+    for st in rep["steps"].items:
+      let n = st["name"].getStr()
+      if n == "Seed nimble package list (full scope only)":
+        seedIdx = idx
+        check st["if"].getStr().strip() == "matrix.provision_scope == 'full'"
+        let run = st["run"].getStr()
+        check "packages_official.json" in run
+        check "if [ ! -f \"$HOME/.nimble/packages_official.json\" ]" in run
+        for (name, url) in [("malebolgia", "https://github.com/Araq/malebolgia"),
+                            ("checksums", "https://github.com/nim-lang/checksums"),
+                            ("fusion", "https://github.com/nim-lang/fusion"),
+                            ("ed25519", "https://github.com/niv/ed25519.nim"),
+                            ("nimcrypto", "https://github.com/cheatfate/nimcrypto")]:
+          check ("\"name\": \"" & name & "\"") in run
+          check ("\"url\": \"" & url & "\"") in run
+      elif n == "Project deps (full scope only)":
+        depsIdx = idx
+      inc idx
+    check seedIdx >= 0
+    check depsIdx >= 0
+    check seedIdx < depsIdx
+
   test "nim-scope candidate-build-arm and gateway-identity-gate have no duplicate Project deps step":
     for job in ["candidate-build-arm", "gateway-identity-gate"]:
       let rep = parseJson(jobReport(job))
