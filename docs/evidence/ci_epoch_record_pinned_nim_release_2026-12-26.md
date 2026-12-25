@@ -1,6 +1,6 @@
 # CI epoch record: pinned Nim release archive and TWS producer pin rotation (2026-12-26)
 
-Nature: per-rotation record for pull request 1595, following the rotation
+Nature: per-rotation record for pull request 1594, following the rotation
 procedure in `docs/agents/axiom_admission_verifier_ops.md` section 8. The
 producer change replaces the `nim-lang.org` choosenim bootstrap inside the
 setup action with the pinned official release archive, because `nim-lang.org`
