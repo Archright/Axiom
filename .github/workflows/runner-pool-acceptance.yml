@@ -1252,11 +1252,11 @@ jobs:
           if [ ! -f "$HOME/.nimble/packages_official.json" ]; then
             cat > "$HOME/.nimble/packages_official.json" <<'EOF'
           [
-            {"name": "malebolgia", "url": "https://github.com/Araq/malebolgia", "method": "git", "tags": ["async"], "license": "MIT", "description": "Locked package malebolgia"},
-            {"name": "checksums", "url": "https://github.com/nim-lang/checksums", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package checksums"},
-            {"name": "fusion", "url": "https://github.com/nim-lang/fusion", "method": "git", "tags": ["utility"], "license": "MIT", "description": "Locked package fusion"},
-            {"name": "ed25519", "url": "https://github.com/niv/ed25519.nim", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package ed25519"},
-            {"name": "nimcrypto", "url": "https://github.com/cheatfate/nimcrypto", "method": "git", "tags": ["crypto"], "license": "MIT", "description": "Locked package nimcrypto"}
+            {"name": "malebolgia", "url": "https://github.com/Araq/malebolgia", "method": "git", "tags": ["async"], "license": "upstream", "description": "Locked package malebolgia"},
+            {"name": "checksums", "url": "https://github.com/nim-lang/checksums", "method": "git", "tags": ["crypto"], "license": "upstream", "description": "Locked package checksums"},
+            {"name": "fusion", "url": "https://github.com/nim-lang/fusion", "method": "git", "tags": ["utility"], "license": "upstream", "description": "Locked package fusion"},
+            {"name": "ed25519", "url": "https://github.com/niv/ed25519.nim", "method": "git", "tags": ["crypto"], "license": "upstream", "description": "Locked package ed25519"},
+            {"name": "nimcrypto", "url": "https://github.com/cheatfate/nimcrypto", "method": "git", "tags": ["crypto"], "license": "upstream", "description": "Locked package nimcrypto"}
           ]
           EOF
           fi
