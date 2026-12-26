@@ -389,3 +389,8 @@ pub fn signbit_else_neg_f(x: f64) -> f64 {
 pub fn posbit_else_neg_f(x: f64) -> f64 {
     if x.is_sign_positive() { 0.0 } else { x }
 }
+
+
+pub fn normal_else_neg_f(x: f64) -> f64 {
+    if x.is_normal() { 0.0 } else { x }
+}
