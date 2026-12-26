@@ -3792,32 +3792,50 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     ## UnaryOp Not on a bool-typed place after the short-circuit Switch bound
     ## a local (charon 0.1.281: `Assign(dest, UnaryOp: ["Not", {"Move" or
     ## "Copy": <bool-typed place>}])`). The operand resolves through the
-    ## collapse environment to its expression tree and is wrapped in rexNot;
-    ## every other UnaryOp shape stays fail-closed.
+    ## collapse environment to its expression tree and is wrapped in rexNot.
+    ## v1.58 (issue #984) admits the measured float negation UnaryOp
+    ## Neg(Wrap) on one f64-typed place inside a collapsed branch block
+    ## (`if x.is_finite() { -x } else { x }`), wrapped in rexF64Neg. Every
+    ## other UnaryOp shape stays fail-closed.
     let payload = jField(rvNode, "UnaryOp")
     if payload.isNil or payload.kind != JArray or payload.elems.len != 2:
       return (malformed("malformed UnaryOp payload"), nil)
     let opNode = payload.elems[0]
-    if opNode.kind != JString or opNode.str != "Not":
+    var notOp = false
+    var negWrapOp = false
+    if opNode.kind == JString and opNode.str == "Not":
+      notOp = true
+    elif opNode.kind == JObject and soleKey(opNode) == "Neg":
+      let negForm = jField(opNode, "Neg")
+      if negForm.isNil or negForm.kind != JString or negForm.str != "Wrap":
+        return (unsupported("UnaryOp Neg form " & shapeName(negForm) &
+          " outside the boolean Switch collapse (Wrap only)"), nil)
+      negWrapOp = true
+    else:
       return (unsupported("UnaryOp operator " & shapeName(opNode) &
-        " outside the boolean Switch collapse (Not only)"), nil)
+        " outside the boolean Switch collapse (Not or Neg(Wrap) only)"), nil)
     let argNode = payload.elems[1]
     let argKey = soleKey(argNode)
     if argKey != "Copy" and argKey != "Move":
-      return (unsupported("UnaryOp Not operand kind " & shapeName(argNode) &
+      return (unsupported("UnaryOp " & (if notOp: "Not" else: "Neg") &
+        " operand kind " & shapeName(argNode) &
         " outside the boolean Switch collapse (typed place only)"), nil)
     let argTyRef = jField(jField(argNode, argKey), "ty")
     if argTyRef.isNil or argTyRef.kind != JObject:
-      return (malformed("UnaryOp Not operand without a type annotation"), nil)
+      return (malformed("UnaryOp operand without a type annotation"), nil)
     let (ate, argTy) = decodeTypeRef(argTyRef, ctx.interns, ctx.typeDecls)
     if ate.err != rceNone:
-      return (malformed("UnaryOp Not operand type: " & ate.reason), nil)
-    if argTy.kind != rtyBool:
+      return (malformed("UnaryOp operand type: " & ate.reason), nil)
+    if notOp and argTy.kind != rtyBool:
       return (unsupported("UnaryOp Not operand type is not bool"), nil)
+    if negWrapOp and argTy.kind != rtyFloat:
+      return (unsupported("UnaryOp Neg operand type is not f64"), nil)
     let (oe, op) = decodeOperand(argNode, ctx.localNames, ctx.interns)
     if oe.err != rceNone: return (oe, nil)
     let (le, lx) = collapseOperandToExpr(ctx, op, env)
     if le.err != rceNone: return (le, nil)
+    if negWrapOp:
+      return (okErr(), RustExpr(kind: rexF64Neg, negArg: lx))
     (okErr(), RustExpr(kind: rexNot, notArg: lx))
   of "Discriminant":
     let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
@@ -4156,6 +4174,16 @@ func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
     if destTy.kind != rtyBool:
       return unsupported("UnaryOp Not inside the boolean Switch collapse " &
         "requires a bool destination")
+  if expr != nil and expr.kind == rexF64Neg:
+    let destTyRef = jField(payload.elems[0], "ty")
+    if destTyRef.isNil or destTyRef.kind != JObject:
+      return malformed("UnaryOp Neg destination without a type annotation")
+    let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+    if dte.err != rceNone:
+      return malformed("UnaryOp Neg destination type: " & dte.reason)
+    if destTy.kind != rtyFloat:
+      return unsupported("UnaryOp Neg inside the boolean Switch collapse " &
+        "requires an f64 destination")
   if dest == ctx.returnPlace:
     if retSeen:
       return malformed("re-assignment of return place '" & dest & "'")
