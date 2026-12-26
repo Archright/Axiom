@@ -856,6 +856,67 @@ suite "DAG bucketing":
       check a.buckets[i].completedAt == b.buckets[i].completedAt
       check a.buckets[i].seconds == b.buckets[i].seconds
 
+  test "a negative node span keeps its signed §2.5 weight, never clamped to 0":
+    # Observed on merge_group run 51957780182: the skipped anchor-resolve
+    # reports created_at 13:58:42, started_at 13:58:42, completed_at 13:58:36
+    # (-6 s). §2.2's max(0, ..) clamp belongs to runnerSeconds only; clamping a
+    # skipped node weight to 0 breaks the telescoping invariant §2.5 and turned
+    # that measurable attempt into hard error §8 #6 (365 > 364).
+    let g = WorkflowGraph(jobs: @["anchor-resolve", "admission-check"],
+                          needs: @[(jobId: "admission-check", need: "anchor-resolve")])
+    let buckets = @[
+      Bucket(jobId: "anchor-resolve", members: 1,
+             startedAt: "2026-11-24T13:58:42Z", completedAt: "2026-11-24T13:58:36Z",
+             createdAt: "2026-11-24T13:58:42Z", allSuccess: false, seconds: -6),
+      Bucket(jobId: "admission-check", members: 1,
+             startedAt: "2026-11-24T14:04:39Z", completedAt: "2026-11-24T14:04:42Z",
+             createdAt: "2026-11-24T14:04:38Z", allSuccess: true, seconds: 3)]
+    let cp = criticalPath(g, buckets, 360)
+    check cp.status == dsMeasured
+    check cp.reason.len == 0
+    # -6 + edge(14:04:38 - 13:58:36 = 362) + 3 = 359 <= wall 360.
+    check cp.seconds == 359
+    # The clamped weight gives 0 + 362 + 3 = 365 > 360: the hard error this
+    # regression pins (the real run failed exactly this way before the fix).
+    let clamped = @[
+      Bucket(jobId: "anchor-resolve", members: 1,
+             startedAt: "2026-11-24T13:58:42Z", completedAt: "2026-11-24T13:58:36Z",
+             createdAt: "2026-11-24T13:58:42Z", allSuccess: false, seconds: 0),
+      buckets[1]]
+    let cpClamped = criticalPath(g, clamped, 360)
+    check cpClamped.status == dsFailed
+    check "exceeds wallSeconds" in cpClamped.reason
+
+  test "skipped record with completed_at < started_at yields a signed negative bucket weight":
+    # bucketRecords is the §7.1/§2.5 layer: the anomaly is recorded and the
+    # signed interval is kept. A clamp here would raise the path sum by the
+    # sink's magnitude and break the telescoping invariant.
+    let g = WorkflowGraph(jobs: @["anchor-resolve", "admission-check"],
+                          needs: @[(jobId: "admission-check", need: "anchor-resolve")])
+    let recs = @[
+      dagRecord("anchor-resolve", "2026-11-24T04:00:06Z", "2026-11-24T04:00:00Z",
+                conclusion = "skipped", created = "2026-11-24T04:00:06Z"),
+      dagRecord("admission-check", "2026-11-24T04:05:00Z", "2026-11-24T04:05:09Z",
+                created = "2026-11-24T04:05:00Z")]
+    let b = bucketRecords(g, recs, RunId, 2, RunSha)
+    check b.status == dsMeasured
+    var anchor: Bucket
+    for x in b.buckets:
+      if x.jobId == "anchor-resolve": anchor = x
+    check anchor.seconds == -6
+    var flagged = false
+    for a in b.anomalies:
+      if "negative node span 'anchor-resolve'" in a: flagged = true
+    check flagged
+    # The whole measure stays MEASURED and within the wall: wall 303
+    # (04:00:06 -> 04:05:09), path -6 + 300 + 9 = 303. The clamp gives 309 > 303.
+    let r = measureWorkflowDag(g, recs, ".github/workflows/admission-gate-v2.yml",
+                               RunId, 2, RunSha)
+    check r.status == dsMeasured
+    check r.criticalPathSeconds == 303
+    check r.criticalPath == @["anchor-resolve", "admission-check"]
+    check r.wallSeconds == 303
+
   test "a job SHA that differs from the run SHA is rejected":
     let (ok, g, _) = parseWorkflowJobs(GateYaml)
     check ok

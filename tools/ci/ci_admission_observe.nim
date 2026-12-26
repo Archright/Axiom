@@ -155,7 +155,7 @@ type
     completedAt*: string           ## MAX over the bucket — never min, never "any"
     createdAt*: string             ## min over members; "" when none carried one
     allSuccess*: bool
-    seconds*: int                  ## max(0, completed - started)
+    seconds*: int                  ## §2.5 node weight: signed max(completed) - min(started); unparsable -> 0 + anomaly
 
   JobNameDecl* = object
     jobId*: string
@@ -814,9 +814,19 @@ func bucketRecords*(graph: WorkflowGraph; records: seq[JobRecord];
               $runAttempt, @[])
     let span = secsBetween(acc[i].completedAt, acc[i].startedAt)
     if span < 0:
+      # §2.5 node weight is the SIGNED bucket interval max(completed_at) -
+      # min(started_at); the `max(0, ..)` clamp belongs to runnerSeconds (§2.2)
+      # only. Clamping a skipped record's negative span to 0 breaks the
+      # telescoping invariant and turns a measurable attempt into hard error
+      # §8 #6. Keep the negative weight and let it survive as an anomaly.
       anomalies.add "negative node span '" & acc[i].jobId &
         "' (completed_at < started_at)"
-      acc[i].seconds = 0
+      if acc[i].completedAt.len > 0 and acc[i].startedAt.len > 0 and
+         epochOf(acc[i].completedAt) >= 0 and epochOf(acc[i].startedAt) >= 0:
+        acc[i].seconds = int(epochOf(acc[i].completedAt) -
+                             epochOf(acc[i].startedAt))
+      else:
+        acc[i].seconds = 0
     else:
       acc[i].seconds = span
     if acc[i].createdAt.len > 0 and acc[i].completedAt.len > 0 and
