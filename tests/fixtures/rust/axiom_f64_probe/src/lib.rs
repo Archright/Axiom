@@ -287,3 +287,13 @@ pub fn is_normal_const_f(x: f64) -> bool {
     let _ = x;
     0.5_f64.is_normal()
 }
+
+pub fn from_bits_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::from_bits(0x3FF0000000000000)
+}
+
+pub fn to_bits_const_f(x: f64) -> u64 {
+    let _ = x;
+    1.0_f64.to_bits()
+}
