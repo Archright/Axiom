@@ -825,12 +825,16 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.minLhsOperand)
       if a != rceNone: a else: validateRustOperand(rv.minRhsOperand)
   of rrvF64NextUp:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextUpOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.28/v1.39: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.nextUpOperand.kind == ropConstant and
+        rv.nextUpOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.nextUpOperand)
   of rrvF64NextDown:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.28/v1.39: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.nextDownOperand.kind == ropConstant and
+        rv.nextDownOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.nextDownOperand)
   of rrvF64Clamp:
     ## v1.30/v1.33: all three operands are f64 places or EXACT f64

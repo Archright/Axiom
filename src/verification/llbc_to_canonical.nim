@@ -3046,12 +3046,13 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   if ae.err != rceNone: return ae
   let argKey = soleKey(argNode)
   if (argKey == "Const" or argKey == "Constant") and intrinsic in
-      ["signum", "is_finite", "is_nan", "is_infinite", "is_sign_negative",
-       "is_sign_positive", "is_normal", "is_subnormal"]:
-    ## v1.36/v1.37 (issue #984): an EXACT f64 constant argument of the
-    ## one-argument f64-returning signum and bool-returning predicate
-    ## intrinsics is admitted (decoded by decodeConstOperand; its type is the
-    ## operand's own ty).
+      ["signum", "next_up", "next_down", "is_finite", "is_nan",
+       "is_infinite", "is_sign_negative", "is_sign_positive", "is_normal",
+       "is_subnormal"]:
+    ## v1.36/v1.37/v1.39 (issue #984): an EXACT f64 constant argument of the
+    ## one-argument f64-returning signum/next_up/next_down and bool-returning
+    ## predicate intrinsics is admitted (decoded by decodeConstOperand; its
+    ## type is the operand's own ty).
     if argOp.ty.kind != rtyFloat:
       return unsupported(notAdmitted & "argument type is not f64")
   elif (argKey == "Const" or argKey == "Constant") and intrinsic == "from_bits":
