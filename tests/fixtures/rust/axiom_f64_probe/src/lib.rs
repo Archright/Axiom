@@ -242,3 +242,68 @@ pub fn abs_const_recv_f(x: f64) -> f64 {
     let _ = x;
     -1.5_f64.abs()
 }
+
+pub fn not_bool_f(x: f64) -> bool {
+    !x.is_finite()
+}
+
+pub fn not_eq_f(x: f64, y: f64) -> bool {
+    !(x == y)
+}
+
+pub fn not_lt_f(x: f64, y: f64) -> bool {
+    !(x < y)
+}
+
+pub fn not_param_f(b: bool) -> bool {
+    !b
+}
+
+pub fn not_local_f(x: f64) -> bool {
+    let b = x.is_finite();
+    !b
+}
+
+pub fn not_and_param_f(a: bool, b: bool) -> bool {
+    !(a && b)
+}
+
+pub fn signum_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.5_f64.signum()
+}
+
+pub fn is_finite_const_f(x: f64) -> bool {
+    let _ = x;
+    1.5_f64.is_finite()
+}
+
+pub fn is_sign_negative_const_f(x: f64) -> bool {
+    let _ = x;
+    (-1.5_f64).is_sign_negative()
+}
+
+pub fn is_normal_const_f(x: f64) -> bool {
+    let _ = x;
+    0.5_f64.is_normal()
+}
+
+pub fn from_bits_const_f(x: f64) -> f64 {
+    let _ = x;
+    f64::from_bits(0x3FF0000000000000)
+}
+
+pub fn to_bits_const_f(x: f64) -> u64 {
+    let _ = x;
+    1.0_f64.to_bits()
+}
+
+pub fn next_up_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.0_f64.next_up()
+}
+
+pub fn next_down_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.0_f64.next_down()
+}

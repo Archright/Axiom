@@ -59,7 +59,10 @@ axiomLayer "infrastructure"
 ##               (0x3B - one operand; the v1.28 f64::next_down lowering;
 ##               additive tag, older readers fail closed on it), F64Clamp
 ##               (0x3C - three operands; the v1.30 f64::clamp lowering;
-##               additive tag, older readers fail closed on it)
+##               additive tag, older readers fail closed on it), BoolNot
+##               (0x3D - one operand; the v1.34 UnaryOp Not boolean
+##               negation lowering; additive tag, older readers fail closed
+##               on it)
 ##   expr        Operand (0x25) | BinaryOp (0x26, form code + expr + expr) |
 ##               Ite (0x27, cond + then + else) — v3 only
 ##   operands    Copy (0x31), Move (0x32), Constant (0x33, value + domain
@@ -150,6 +153,8 @@ axiomLayer "infrastructure"
 ##   f64Clamp   := 0x3C + operand + operand + operand (v1.30, issue #984 -
 ##               the measured f64::clamp intrinsic call, three f64 operands;
 ##               additive)
+##   boolNot    := 0x3D + operand (v1.34, issue #984 - the measured
+##               straight-line UnaryOp Not on a bool operand; additive)
 
 import core/trusted/rust_canonical
 
@@ -301,6 +306,12 @@ const
   ## THREE operands (x, lo, hi). Additive on wire version 3: every existing
   ## tag encoding stays byte-identical and older readers reject the unknown
   ## tag with rweUnsupportedKind.
+  rwBoolNot* = 0x3D'u8
+  ## v1.34 (issue #984): the measured straight-line `UnaryOp Not` on a bool
+  ## place lowered to ONE operand (payload = operand, same shape as rwUse).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -596,6 +607,9 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
     let b = serializeOperandWire(buf, rv.clampLoOperand)
     if not b.ok: return b
     serializeOperandWire(buf, rv.clampHiOperand)
+  of rrvBoolNot:
+    writeTagAligned(buf, rwBoolNot)
+    serializeOperandWire(buf, rv.notOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -850,8 +864,8 @@ func deserializeOneOperandRvalue(r: var WireReader; kind: RustRvalueKind;
                                  outKind: var string): bool =
   ## v1.30 (issue #984): the shared one-operand rvalue decoder for the
   ## single-f64-operand kinds (abs, to_bits, from_bits, signum, neg, next_up,
-  ## next_down). Keeps deserializeRvalueWire within the 150 effective-SLOC
-  ## limit.
+  ## next_down) and the v1.34 bool negation (bool_not). Keeps
+  ## deserializeRvalueWire within the 150 effective-SLOC limit.
   var op: RustOperand
   if not deserializeOperandWire(r, op, err, outKind):
     return false
@@ -866,6 +880,8 @@ func deserializeOneOperandRvalue(r: var WireReader; kind: RustRvalueKind;
     outRv = RustRvalue(kind: rrvF64NextUp, nextUpOperand: op)
   of rrvF64NextDown:
     outRv = RustRvalue(kind: rrvF64NextDown, nextDownOperand: op)
+  of rrvBoolNot:
+    outRv = RustRvalue(kind: rrvBoolNot, notOperand: op)
   else: return false
   true
 
@@ -1023,6 +1039,8 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     outRv = RustRvalue(kind: rrvF64Clamp, clampLhsOperand: lhsOp,
       clampLoOperand: loOp, clampHiOperand: hiOp)
     true
+  of uint64(rwBoolNot):
+    deserializeOneOperandRvalue(r, rrvBoolNot, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag

@@ -296,13 +296,14 @@ proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   ## v1.31 (issue #984): the closed f64 TERM-CALL forms of the spec grammar.
   ## One-argument forms: `abs(x)`, `next_up(x)`, `next_down(x)`; two-argument
   ## forms: `copysign(x, y)`, `max(x, y)`, `min(x, y)`; three-argument form:
-  ## `clamp(x, lo, hi)`. Each argument is itself a closed spec term of sort
-  ## f64, and the call lowers to the SAME rustF64*Expr tree the body
-  ## derivation uses (v1.19 abs, v1.23 copysign, v1.27 max/min, v1.28
-  ## next_up/next_down, v1.30 clamp), with sort rtyFloat and isProp false so
-  ## the result composes with `==`, ordering and the predicates. Every other
-  ## arity or non-f64 argument fails closed.
-  let arity = if name in ["abs", "next_up", "next_down"]: 1
+  ## `clamp(x, lo, hi)`. v1.35 (issue #984) adds the one-argument form
+  ## `neg(x)`. Each argument is itself a closed spec term of
+  ## sort f64, and the call lowers to the SAME rustF64*Expr tree the body
+  ## derivation uses (v1.19 abs, v1.23 copysign, v1.26 neg,
+  ## v1.27 max/min, v1.28 next_up/next_down, v1.30 clamp), with sort rtyFloat
+  ## and isProp false so the result composes with `==`, ordering and the
+  ## predicates. Every other arity or non-f64 argument fails closed.
+  let arity = if name in ["abs", "next_up", "next_down", "neg"]: 1
               elif name in ["copysign", "max", "min"]: 2
               else: 3
   var args: seq[IRExpr] = @[]
@@ -328,6 +329,7 @@ proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   let expr = if name == "abs": rustF64AbsExpr(args[0])
              elif name == "next_up": rustF64NextUpExpr(args[0])
              elif name == "next_down": rustF64NextDownExpr(args[0])
+             elif name == "neg": rustF64NegExpr(args[0])
              elif name == "copysign": rustF64CopySignExpr(args[0], args[1])
              elif name == "max": rustF64MaxExpr(args[0], args[1])
              elif name == "min": rustF64MinExpr(args[0], args[1])
@@ -352,8 +354,9 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   ## rustF64IsSignPositivePredicate / rustF64IsNormalPredicate /
   ## rustF64IsSubnormalPredicate. v1.31 (issue #984) adds the closed f64
   ## term calls `abs(x)`, `copysign(x, y)`, `max(x, y)`, `min(x, y)`,
-  ## `clamp(x, lo, hi)`, `next_up(x)` and `next_down(x)` (each argument an
-  ## f64 spec term; specF64TermCall). Anything else is an explicit not-ok.
+  ## `clamp(x, lo, hi)`, `next_up(x)` and `next_down(x)`, and v1.35 (issue
+  ## #984) adds `neg(x)` (each argument an f64 spec term;
+  ## specF64TermCall). Anything else is an explicit not-ok.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
@@ -437,7 +440,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
         return SpecParseResult(ok: true, expr: pred,
           sort: rustBoolType(), isProp: true, reason: "")
     if name in ["abs", "next_up", "next_down", "copysign", "max", "min",
-        "clamp"]:
+        "clamp", "neg"]:
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
@@ -628,7 +631,8 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## term>) -> rustF64IsNormalPredicate and is_subnormal(<f64 term>) ->
   ## rustF64IsSubnormalPredicate (v1.18, issue #984); v1.31 (issue #984)
   ## admits the closed f64 term calls `abs(x)`, `copysign(x, y)`, `max(x, y)`,
-  ## `min(x, y)`, `clamp(x, lo, hi)`, `next_up(x)` and `next_down(x)`, which
+  ## `min(x, y)`, `clamp(x, lo, hi)`, `next_up(x)` and `next_down(x)`, and
+  ## v1.35 (issue #984) adds `neg(x)`, which
   ## lower to the SAME rustF64*Expr trees the body derivation uses; f64 ordering
   ## `<`/`<=`/`>`/`>=` between two f64 terms lowers to rustF64LtPredicate /
   ## rustF64LePredicate (v1.15, issue #984). Bool typing is

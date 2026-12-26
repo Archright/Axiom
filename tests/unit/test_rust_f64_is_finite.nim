@@ -52,9 +52,16 @@
 ##     module constants, v1.30 the `clamp` intrinsic, v1.31 the closed
 ##     spec f64 term-call forms (`abs`, `copysign`, `max`, `min`, `clamp`,
 ##     `next_up`, `next_down`), v1.32 the body f64 inequality form
-##     `BinaryOp Ne` (`!=`), and v1.33 exact f64 constant operands of the
+##     `BinaryOp Ne` (`!=`), v1.33 exact f64 constant operands of the
 ##     two- and three-argument f64 intrinsic calls (`copysign`, `max`,
-##     `min`, `clamp`).
+##     `min`, `clamp`), and v1.34 the straight-line boolean negation
+##     `UnaryOp Not` on a bool operand, v1.35 the `neg(x)` spec term call,
+##     v1.36 the exact f64 constant argument of the `signum` intrinsic,
+##     v1.37 the exact f64 constant argument of the seven bool-returning
+##     predicate intrinsics (`is_finite`, `is_nan`, `is_infinite`,
+##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`),
+##     v1.38 the exact constant argument of `to_bits` / `from_bits`, and
+##     v1.39 the exact f64 constant argument of `next_up` / `next_down`.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -2608,7 +2615,11 @@ suite "issue #984 v1.25 - canonical rrvF64Signum + wire codec":
     let cConst = mkSignumCanonical(
       RustOperand(kind: ropConstant, value: 0, ty: rustF64Type()),
       rustF64Type(), rustF64Type())
-    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+    check validateRustCanonical(cConst) == rceNone
+    let cConstU64 = mkSignumCanonical(
+      RustOperand(kind: ropConstant, value: 0, ty: rustU64Type()),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cConstU64) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 3n: canonical rrvF64Neg + wire codec (v1.26)
@@ -2931,7 +2942,9 @@ suite "issue #984 v1.28 - canonical rrvF64NextUp / rrvF64NextDown + wire codec":
       check not der.ok
       check der.error.contains("on non-f64 operand")
 
-  test "next_up / next_down constant operands are refused at canonical validation":
+  test "next_up / next_down constant operands: exact f64 admitted, non-f64 refused (v1.39)":
+    # v1.39 admits an EXACT f64 constant for next_up / next_down; a non-f64
+    # constant is still refused at canonical validation.
     for rv in [
         RustRvalue(kind: rrvF64NextUp,
           nextUpOperand: RustOperand(kind: ropConstant, value: 0,
@@ -2939,6 +2952,15 @@ suite "issue #984 v1.28 - canonical rrvF64NextUp / rrvF64NextDown + wire codec":
         RustRvalue(kind: rrvF64NextDown,
           nextDownOperand: RustOperand(kind: ropConstant, value: 0,
             ty: rustF64Type()))]:
+      let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
+      check validateRustCanonical(c) == rceNone
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp,
+          nextUpOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type())),
+        RustRvalue(kind: rrvF64NextDown,
+          nextDownOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type()))]:
       let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
       check validateRustCanonical(c) == rceUnsupportedGrammar
 
@@ -3054,15 +3076,28 @@ suite "issue #984 v1.20 - canonical rrvF64ToBits / rrvF64FromBits + wire codec":
     check not dFromBad.ok
     check dFromBad.error.contains("from_bits on non-u64 operand")
 
-  test "constant operands are refused at canonical validation":
-    for rv in [RustRvalue(kind: rrvF64ToBits,
-                 toBitsOperand: RustOperand(kind: ropConstant, value: 0,
-                   ty: rustU64Type())),
-               RustRvalue(kind: rrvF64FromBits,
-                 fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
-                   ty: rustU64Type()))]:
-      let c = mkConvCanonical(rv, rustF64Type(), rustU64Type())
+  test "constant operands: wrong-sort constants refused, exact-sort admitted (v1.38)":
+    # v1.38 admits an EXACT f64 constant for to_bits and an EXACT u64 constant
+    # for from_bits; a wrong-sort constant is still refused.
+    for (rv, retTy) in [
+        (RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type())), rustU64Type()),
+        (RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type())), rustF64Type())]:
+      let c = mkConvCanonical(rv, rustF64Type(), retTy)
       check validateRustCanonical(c) == rceUnsupportedGrammar
+    let cTo = mkConvCanonical(RustRvalue(kind: rrvF64ToBits,
+        toBitsOperand: RustOperand(kind: ropConstant,
+          value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type())),
+      rustF64Type(), rustU64Type())
+    check validateRustCanonical(cTo) == rceNone
+    let cFrom = mkConvCanonical(RustRvalue(kind: rrvF64FromBits,
+        fromBitsOperand: RustOperand(kind: ropConstant,
+          value: cast[int64](0x3FF0000000000000'u64), ty: rustU64Type())),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cFrom) == rceNone
 
 # ---------------------------------------------------------------------------
 # Suite 4d3: the closed-template renderer for f64 literal-returning subjects (v1.21)
@@ -7915,20 +7950,35 @@ suite "issue #984 v1.33 - exact f64 constant operands of the two/three-argument 
         @[RustParam(name: "x", ty: rustF64Type())])
       check validateRustCanonical(c) == rceUnsupportedGrammar
 
-  test "the 1-argument intrinsics still refuse a constant operand":
-    # v1.33 admits constants only in the two/three-argument intrinsic
-    # operand positions; abs/signum/neg/next_up/next_down keep refusing.
+  test "the 1-argument signum intrinsic admits an exact f64 constant operand (v1.36)":
+    # v1.36 admits an exact f64 constant operand for signum only; abs/neg/
+    # next_up/next_down keep refusing.
     let cst = f64Lit(HalfBits)
+    let signumC = mkConstCallCanonical("f",
+      RustRvalue(kind: rrvF64Signum, signumOperand: cst), rustF64Type(),
+      @[RustParam(name: "x", ty: rustF64Type())])
+    check validateRustCanonical(signumC) == rceNone
     let cases = [
       RustRvalue(kind: rrvF64Abs, absOperand: cst),
-      RustRvalue(kind: rrvF64Signum, signumOperand: cst),
-      RustRvalue(kind: rrvF64Neg, negOperand: cst),
-      RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
-      RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]
+      RustRvalue(kind: rrvF64Neg, negOperand: cst)]
     for rv in cases:
       let c = mkConstCallCanonical("f", rv, rustF64Type(),
         @[RustParam(name: "x", ty: rustF64Type())])
       check validateRustCanonical(c) == rceUnsupportedGrammar
+    # v1.39 admits next_up/next_down exact f64 constants.
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+        RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkConstCallCanonical("f", rv, rustF64Type(),
+        @[RustParam(name: "x", ty: rustF64Type())])
+      check validateRustCanonical(c) == rceNone
+
+  test "a non-f64 constant operand in the signum rvalue is refused":
+    let u = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+    let c = mkConstCallCanonical("f",
+      RustRvalue(kind: rrvF64Signum, signumOperand: u), rustF64Type(),
+      @[RustParam(name: "x", ty: rustF64Type())])
+    check validateRustCanonical(c) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 5l: v1.33 - measured constant arguments through producer and INV-4
@@ -8189,3 +8239,1418 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "max_half_lhs_f negative control: constant-only claim refused":
       check not constAccepts("max_half_lhs_f", "result == 0.5")
+
+# ---------------------------------------------------------------------------
+# Suite 3t: v1.34 - canonical rrvBoolNot + wire codec
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.34 - canonical rrvBoolNot lowers to the bool complement":
+
+  proc mkNotCanonical(op: RustOperand; paramTy: RustType;
+                      retTy: RustType): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "not_param_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "b", ty: paramTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvBoolNot, notOperand: op)),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "rrvBoolNot round-trips through the wire (tag 0x3D, additive)":
+    check rwBoolNot == 0x3D'u8
+    let c = mkNotCanonical(RustOperand(kind: ropCopy, place: "b"),
+      rustBoolType(), rustBoolType())
+    check validateRustCanonical(c) == rceNone
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    check dec.canonical.body[0].rvalue.kind == rrvBoolNot
+    check dec.canonical.body[0].rvalue.notOperand.place == "b"
+    let w2 = serializeCanonicalWire(dec.canonical)
+    check w2.ok and w2.bytes == w.bytes
+
+  test "the 0x3D tag byte is present and an unknown tag fails closed":
+    let c = mkNotCanonical(RustOperand(kind: ropCopy, place: "b"),
+      rustBoolType(), rustBoolType())
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    var buf = w.bytes
+    var flipped = false
+    for i in 0 ..< buf.len:
+      if buf[i] == 0x3D'u8 and (i mod 8) == 0:
+        buf[i] = 0x7F'u8
+        flipped = true
+        break
+    check flipped
+    let dec = deserializeCanonicalWire(buf)
+    check not dec.ok
+    check dec.error == rweUnsupportedKind
+
+  test "rrvBoolNot derivation yields the value complement 1 - operand":
+    let c = mkNotCanonical(RustOperand(kind: ropCopy, place: "b"),
+      rustBoolType(), rustBoolType())
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.typ.kind == irtBitVec64
+    check der.body.kind == irBinOp
+    check der.body.binOp == boSub
+    check canonicalizePredicate(der.body) ==
+      canonicalizePredicate(IRExpr(typ: irTypeBitVec64(), kind: irBinOp,
+        binOp: boSub, binLhs: irLit(1),
+        binRhs: irVar("b", irTypeBitVec64())))
+
+  test "rrvBoolNot on a non-bool operand is refused by the derivation":
+    let c = mkNotCanonical(RustOperand(kind: ropCopy, place: "b"),
+      rustF64Type(), rustBoolType())
+    let der = rustCanonicalToIr(c)
+    check not der.ok
+    check der.error.contains("bool not on non-bool operand")
+
+  test "rrvBoolNot with a constant operand is refused by validation":
+    let c = mkNotCanonical(
+      RustOperand(kind: ropConstant, value: 1, ty: rustBoolType()),
+      rustBoolType(), rustBoolType())
+    check validateRustCanonical(c) == rceUnsupportedGrammar
+
+  test "a non-return bool destination bound to a Prop embeds as ite(prop,1,0)":
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "bool_bind_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type()),
+                RustParam(name: "y", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_1",
+          rvalue: RustRvalue(kind: rrvBinaryOp, form: rboEq,
+            lhs: RustOperand(kind: ropCopy, place: "x"),
+            rhs: RustOperand(kind: ropCopy, place: "y"))),
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvUse,
+            operand: RustOperand(kind: ropCopy, place: "_1"))),
+        RustStmt(kind: rskReturn)
+      ])
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    check der.body.kind == irLet
+    check der.body.letVal.kind == irIf
+    check der.body.letVal.ifCond.kind == irBinOp
+    check der.body.letVal.ifThen.litVal == 1
+    check der.body.letVal.ifElse.litVal == 0
+
+# ---------------------------------------------------------------------------
+# Suite 5m: v1.34 - measured bool negation through producer and INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.34 - measured boolean negation (fixture end-to-end)":
+
+    test "the four negation subjects lower to rrvBoolNot (bool result)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let cases = [
+        ("not_bool_f", 1, rtyFloat),
+        ("not_eq_f", 2, rtyFloat),
+        ("not_lt_f", 2, rtyFloat),
+        ("not_param_f", 1, rtyBool)]
+      for (fn, nparams, pty) in cases:
+        checkpoint(fn)
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason: ", r.reason
+        else:
+          check r.error == rceNone
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.retType.kind == rtyBool
+          check r.canonical.params.len == nparams
+          for p in r.canonical.params:
+            check p.ty.kind == pty
+          var sawNot = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvBoolNot:
+              sawNot = true
+              check s.rvalue.notOperand.kind in {ropCopy, ropMove}
+          check sawNot
+          let w = serializeCanonicalWire(r.canonical)
+          check w.ok
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+
+    test "INV-4 differential: the four negation subjects agree byte-for-byte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      if lakePresent and leanProjectBuilt:
+        for fn in ["not_bool_f", "not_eq_f", "not_lt_f", "not_param_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the four v1.34 specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let cases = [
+          ("not_bool_f", @[(name: "x", ty: rustF64Type())]),
+          ("not_eq_f", @[(name: "x", ty: rustF64Type()),
+                         (name: "y", ty: rustF64Type())]),
+          ("not_lt_f", @[(name: "x", ty: rustF64Type()),
+                         (name: "y", ty: rustF64Type())]),
+          ("not_param_f", @[(name: "b", ty: rustBoolType())])]
+        for (fn, env) in cases:
+          checkpoint(fn)
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check parseClosedSpecPost(
+            specs["axiom_f64_probe::" & fn]["post"].getStr(),
+            env, rustBoolType()).ok
+
+    test "not_local_f stays fail-closed (Borrowck statement)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::not_local_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("statement kind 'Borrowck'")
+
+    test "not_and_param_f stays fail-closed (Switch collapse has no Not)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::not_and_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("rvalue kind 'UnaryOp' outside the boolean Switch collapse")
+
+    test "a mutated non-bool operand type stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      # the f64 type reference, copied from the measured not_bool_f parameter
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_bool_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                let arg = rv["UnaryOp"][1]
+                if arg.hasKey("Move"):
+                  arg["Move"]["ty"] = f64Ty.copy()
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Not outside the closed v1 grammar")
+      check r.reason.contains("operand type is not bool")
+
+    test "a mutated non-bool destination type stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_bool_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                k["Assign"].elems[0]["ty"] = f64Ty.copy()
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Not outside the closed v1 grammar")
+      check r.reason.contains("destination type is not bool")
+
+    test "a mutated float Neg(Wrap) on a bool operand stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                rv["UnaryOp"].elems[0] = %* {"Neg": "Wrap"}
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp outside the closed v1 grammar")
+      check r.reason.contains("operand type is not f64")
+
+    test "a mutated unknown UnaryOp operator stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                rv["UnaryOp"].elems[0] = %* "BitNot"
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("operator 'BitNot'")
+
+# ---------------------------------------------------------------------------
+# Suite 4v: v1.34 - closed-template rendering for the bool negation subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.34 - closed-template Lean obligation rendering (bool negation)":
+
+    test "the four negation subjects render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["not_bool_f", "not_eq_f", "not_lt_f", "not_param_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            var env: seq[tuple[name: string, ty: RustType]] = @[]
+            for p in r.canonical.params:
+              env.add((name: p.name, ty: p.ty))
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              env, r.canonical.retType)
+            check post.ok
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) ==
+              rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ab: v1.34 - real Lean kernel check of the bool negation artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.34 - real Lean kernel check of the rendered bool negation artifacts":
+
+    proc notAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      var env: seq[tuple[name: string, ty: RustType]] = @[]
+      for p in r.canonical.params:
+        env.add((name: p.name, ty: p.ty))
+      let postE = parseClosedSpecPost(post, env, r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "not_bool_f honest obligation 'result == !is_finite(x)' accepted":
+      check notAccepts("not_bool_f", "result == !is_finite(x)")
+
+    test "not_bool_f alternative 'result == is_nan(x) || result == is_infinite(x)' accepted":
+      check notAccepts("not_bool_f",
+        "result == is_nan(x) || result == is_infinite(x)")
+
+    test "not_bool_f alternative 'result == (is_nan(x) || is_infinite(x))' accepted":
+      check notAccepts("not_bool_f",
+        "result == (is_nan(x) || is_infinite(x))")
+
+    test "not_bool_f negative control: NaN-or-sign-negative claim refused":
+      check not notAccepts("not_bool_f",
+        "result == is_nan(x) || result == is_sign_negative(x)")
+
+    test "not_bool_f negative control: un-negated predicate refused":
+      check not notAccepts("not_bool_f", "result == is_finite(x)")
+
+    test "not_bool_f negative control: NaN-only claim refused":
+      check not notAccepts("not_bool_f", "result == is_nan(x)")
+
+    test "not_bool_f negative control: always-true claim refused":
+      check not notAccepts("not_bool_f", "result == true")
+
+    test "not_bool_f negative control: always-false claim refused":
+      check not notAccepts("not_bool_f", "result == false")
+
+    test "not_eq_f honest obligation 'result == !(x == y)' accepted":
+      check notAccepts("not_eq_f", "result == !(x == y)")
+
+    test "not_eq_f alternative 'result == (x != y)' accepted":
+      check notAccepts("not_eq_f", "result == (x != y)")
+
+    test "not_eq_f negative control: equality claim refused":
+      check not notAccepts("not_eq_f", "result == (x == y)")
+
+    test "not_eq_f negative control: always-true claim refused":
+      check not notAccepts("not_eq_f", "result == true")
+
+    test "not_lt_f honest obligation 'result == !(x < y)' accepted":
+      check notAccepts("not_lt_f", "result == !(x < y)")
+
+    test "not_lt_f negative control: less-than claim refused":
+      check not notAccepts("not_lt_f", "result == (x < y)")
+
+    test "not_lt_f negative control: le claim refused":
+      check not notAccepts("not_lt_f", "result == (x <= y)")
+
+    test "not_param_f honest obligation 'result == !b' accepted":
+      check notAccepts("not_param_f", "result == !b")
+
+    test "not_param_f negative control: identity claim refused":
+      check not notAccepts("not_param_f", "result == b")
+
+    test "not_param_f negative control: always-true claim refused":
+      check not notAccepts("not_param_f", "result == true")
+
+    test "not_param_f negative control: always-false claim refused":
+      check not notAccepts("not_param_f", "result == false")
+
+# ---------------------------------------------------------------------------
+# Suite 3u: v1.35 - closed spec grammar neg(x) term call
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.35 - closed spec grammar neg(x) term call":
+
+  let envX = @[(name: "x", ty: rustF64Type())]
+  let f64 = rustF64Type()
+
+  test "neg(x) parses with sort f64 and the exact rustF64NegExpr tree":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("neg(x)", envX, f64)
+    check r.ok
+    if r.ok:
+      check r.sort.kind == rtyFloat
+      check not r.isProp
+      check canonicalizePredicate(r.expr) ==
+        canonicalizePredicate(rustF64NegExpr(x))
+
+  test "neg(x) composes with equality, ordering and the predicates":
+    check parseClosedSpecPost("is_nan(x) || result == neg(x)", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || neg(neg(x)) == x", envX, f64).ok
+    check parseClosedSpecPost("neg(neg(x)) == x", envX, f64).ok
+    check parseClosedSpecPost("is_nan(x) || neg(x) == neg(neg(neg(x)))",
+      envX, f64).ok
+    check parseClosedSpecPost(
+      "is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))",
+      envX, f64).ok
+    check parseClosedSpecPost("is_nan(result) || result == neg(x)",
+      envX, f64).ok
+
+  test "neg(x) with wrong arity or non-f64 argument fails closed":
+    check not parseClosedSpecPost("neg()", envX, f64).ok
+    check not parseClosedSpecPost("neg(x, x)", envX, f64).ok
+    check not parseClosedSpecPost("neg(1)", envX, f64).ok
+    check not parseClosedSpecPost("neg(true)", envX, f64).ok
+    check not parseClosedSpecPost("neg(x", envX, f64).ok
+    check not parseClosedSpecPost("neg x", envX, f64).ok
+    check not parseClosedSpecPost("neg(x))", envX, f64).ok
+
+  test "neg remains an unknown identifier without a call":
+    check not parseClosedSpecPost("neg", envX, f64).ok
+    check not parseClosedSpecPost("result == neg", envX, f64).ok
+
+  test "an unknown call name still fails closed":
+    check not parseClosedSpecPost("neg2(x)", envX, f64).ok
+    check not parseClosedSpecPost("clone(x)", envX, f64).ok
+
+  test "signum(x) stays outside the closed spec grammar":
+    check not parseClosedSpecPost("signum(x)", envX, f64).ok
+    check not parseClosedSpecPost("is_nan(x) || result == signum(x)",
+      envX, f64).ok
+
+  test "full neg postcondition lowers to the expected tree":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("is_nan(x) || result == neg(x)", envX, f64)
+    check r.ok
+    if r.ok:
+      check canonicalizePredicate(r.expr) == canonicalizePredicate(
+        irBinOp(boOr, rustF64IsNanPredicate(x),
+          rustF64EqPredicate(irVar("result", irTypeBitVec64()),
+            rustF64NegExpr(x))))
+
+# ---------------------------------------------------------------------------
+# Suite 4w: v1.35 - closed-template rendering with the neg(x) sidecar post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.35 - closed-template Lean obligation rendering (neg(x) term call)":
+
+    test "the neg_float_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_float_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::neg_float_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ac: v1.35 - real Lean kernel check of the neg(x) term-call artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.35 - real Lean kernel check of the neg(x) term-call obligations":
+
+    proc termAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_float_f")
+      doAssert r.ok, "neg_float_f: " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "neg_float_f honest term-call obligation 'is_nan(x) || result == neg(x)' accepted":
+      check termAccepts("is_nan(x) || result == neg(x)")
+
+    test "neg_float_f alternative 'is_nan(result) || result == neg(x)' accepted":
+      check termAccepts("is_nan(result) || result == neg(x)")
+
+    test "neg_float_f alternative 'is_nan(x) || neg(x) == neg(neg(neg(x)))' accepted":
+      check termAccepts("is_nan(x) || neg(x) == neg(neg(neg(x)))")
+
+    test "neg_float_f alternative 'is_nan(x) || neg(neg(x)) == x' accepted":
+      check termAccepts("is_nan(x) || neg(neg(x)) == x")
+
+    test "neg_float_f alternative 'is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))' accepted":
+      check termAccepts(
+        "is_nan(x) || is_sign_negative(neg(x)) || is_sign_positive(neg(x))")
+
+    test "neg_float_f negative control: unguarded equality refused":
+      check not termAccepts("result == neg(x)")
+
+    test "neg_float_f negative control: unguarded double-negation refused":
+      check not termAccepts("neg(neg(x)) == x")
+
+    test "neg_float_f negative control: unguarded sign predicate refused":
+      check not termAccepts("is_sign_negative(neg(x))")
+
+    test "neg_float_f negative control: unguarded order claim refused":
+      check not termAccepts("!(neg(x) < x)")
+
+    test "neg_float_f negative control: double negated into result refused":
+      check not termAccepts("is_nan(x) || result == neg(neg(x))")
+
+# ---------------------------------------------------------------------------
+# Suite 5m: v1.36 - measured signum constant argument through producer, INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.36 - measured f64 constant argument of the signum intrinsic":
+
+    test "signum_const_f lowers to rrvF64Signum with a constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::signum_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyFloat
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Signum:
+            saw = true
+            check s.rvalue.signumOperand.kind == ropConstant
+            check s.rvalue.signumOperand.ty.kind == rtyFloat
+        check saw
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          var decSaw = false
+          for s in dec.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvF64Signum:
+              decSaw = true
+              check s.rvalue.signumOperand.kind == ropConstant
+              check s.rvalue.signumOperand.ty.kind == rtyFloat
+          check decSaw
+
+    test "the committed sidecar declares the signum_const_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        check specs.hasKey("axiom_f64_probe::signum_const_f")
+        check parseClosedSpecPost(
+          specs["axiom_f64_probe::signum_const_f"]["post"].getStr(),
+          f64, rustF64Type()).ok
+
+    test "abs_const_recv_f still stays fail-closed (a 1-argument intrinsic constant argument outside signum)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::abs_const_recv_f")
+      check not r.ok
+      check r.error == rceMalformed
+      check r.reason.contains("Call argument without a type annotation")
+
+    test "INV-4 differential: signum_const_f agrees byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::signum_const_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4x: v1.36 - closed-template rendering with the signum_const_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.36 - closed-template Lean obligation rendering (signum constant argument)":
+
+    test "the signum_const_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::signum_const_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::signum_const_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ad: v1.36 - real Lean kernel check of the signum constant artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.36 - real Lean kernel check of the signum constant argument obligations":
+
+    proc signumConstAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::signum_const_f")
+      doAssert r.ok, "signum_const_f: " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "signum_const_f honest obligation 'result == 1.0' accepted":
+      check signumConstAccepts("result == 1.0")
+
+    test "signum_const_f guard disjunction 'is_nan(result) || result == 1.0' accepted":
+      check signumConstAccepts("is_nan(result) || result == 1.0")
+
+    test "signum_const_f negative constant refused":
+      check not signumConstAccepts("result == -1.0")
+
+    test "signum_const_f negative control: identity claim refused":
+      check not signumConstAccepts("result == x")
+
+    test "signum_const_f negative control: wrong sign predicate refused":
+      check not signumConstAccepts("is_sign_negative(result)")
+
+    test "signum_const_f negative control: order claim refused":
+      check not signumConstAccepts("result < 0.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3t: v1.37 - exact f64 constant operand of the bool predicate rvalues
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.37 - exact f64 constant operands of the predicate intrinsics":
+
+  const V137Half = 0x3FE0000000000000'u64       # 0.5
+  const V137OneHalf = 0x3FF8000000000000'u64    # 1.5
+  const V137NegOneHalf = 0xBFF8000000000000'u64 # -1.5
+
+  proc predConstF64(bits: uint64): RustOperand =
+    if bits >= 0x8000000000000000'u64:
+      RustOperand(kind: ropConstant, valueU64: bits, ty: rustF64Type())
+    else:
+      RustOperand(kind: ropConstant, value: cast[int64](bits),
+        ty: rustF64Type())
+
+  proc mkPredCanonical(fn: string; rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: fn,
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "the seven predicate rvalues admit an exact f64 constant operand":
+    let cst = predConstF64(V137OneHalf)
+    let cases = [
+      RustRvalue(kind: rrvIsFinite, finiteOperand: cst),
+      RustRvalue(kind: rrvIsNan, nanOperand: cst),
+      RustRvalue(kind: rrvIsInfinite, infiniteOperand: cst),
+      RustRvalue(kind: rrvIsSignNegative, signNegativeOperand: cst),
+      RustRvalue(kind: rrvIsSignPositive, signPositiveOperand: cst),
+      RustRvalue(kind: rrvIsNormal, normalOperand: cst),
+      RustRvalue(kind: rrvIsSubnormal, subnormalOperand: cst)]
+    for rv in cases:
+      let c = mkPredCanonical("f", rv)
+      check validateRustCanonical(c) == rceNone
+
+  test "the seven predicate rvalues refuse a non-f64 constant operand":
+    let u = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+    let cases = [
+      RustRvalue(kind: rrvIsFinite, finiteOperand: u),
+      RustRvalue(kind: rrvIsNan, nanOperand: u),
+      RustRvalue(kind: rrvIsInfinite, infiniteOperand: u),
+      RustRvalue(kind: rrvIsSignNegative, signNegativeOperand: u),
+      RustRvalue(kind: rrvIsSignPositive, signPositiveOperand: u),
+      RustRvalue(kind: rrvIsNormal, normalOperand: u),
+      RustRvalue(kind: rrvIsSubnormal, subnormalOperand: u)]
+    for rv in cases:
+      let c = mkPredCanonical("f", rv)
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+  test "the one-argument f64-returning intrinsics still refuse a constant operand":
+    # v1.37 keeps the v1.36 boundary: only signum and the seven predicates
+    # admit a constant operand; abs/neg/next_up/next_down stay fail-closed.
+    let cst = predConstF64(V137Half)
+    let cases = [
+      RustRvalue(kind: rrvF64Abs, absOperand: cst),
+      RustRvalue(kind: rrvF64Neg, negOperand: cst)]
+    for rv in cases:
+      let c = mkPredCanonical("f", rv)
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+    # v1.39 admits next_up/next_down exact f64 constants.
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+        RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkPredCanonical("f", rv)
+      check validateRustCanonical(c) == rceNone
+
+  test "is_finite with an f64 constant operand derives the literal predicate (Nim leg)":
+    let c = mkPredCanonical("is_finite_const_f",
+      RustRvalue(kind: rrvIsFinite, finiteOperand: predConstF64(V137OneHalf)))
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      # bool return whose body is a Prop -> ite(pred, 1, 0) over the literal
+      check der.body.kind == irIf
+      check canonicalizePredicate(der.body.ifCond) ==
+        canonicalizePredicate(rustF64IsFinitePredicate(
+          irLit(cast[int64](V137OneHalf))))
+
+# ---------------------------------------------------------------------------
+# Suite 5n: v1.37 - measured predicate constant arguments through producer, INV-4
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.37 - measured f64 constant arguments of the predicate intrinsics":
+
+    test "is_finite_const_f lowers to rrvIsFinite with a constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.params.len == 1
+        check r.canonical.retType.kind == rtyBool
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsFinite:
+            saw = true
+            check s.rvalue.finiteOperand.kind == ropConstant
+            check s.rvalue.finiteOperand.ty.kind == rtyFloat
+        check saw
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          var decSaw = false
+          for s in dec.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvIsFinite:
+              decSaw = true
+              check s.rvalue.finiteOperand.kind == ropConstant
+              check s.rvalue.finiteOperand.ty.kind == rtyFloat
+          check decSaw
+
+    test "is_sign_negative_const_f lowers to rrvIsSignNegative with a constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_sign_negative_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsSignNegative:
+            saw = true
+            check s.rvalue.signNegativeOperand.kind == ropConstant
+            check s.rvalue.signNegativeOperand.ty.kind == rtyFloat
+            # -1.5 = 0xBFF8000000000000 rides the u64-domain half
+            check s.rvalue.signNegativeOperand.valueU64 == 0xBFF8000000000000'u64
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+
+    test "is_normal_const_f lowers to rrvIsNormal with a constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_normal_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsNormal:
+            saw = true
+            check s.rvalue.normalOperand.kind == ropConstant
+            check s.rvalue.normalOperand.ty.kind == rtyFloat
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+
+    test "the committed sidecar declares the three predicate constant specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, post) in [
+            ("is_finite_const_f", "result == is_finite(1.5)"),
+            ("is_normal_const_f", "result == is_normal(0.5)"),
+            ("is_sign_negative_const_f", "result == is_sign_negative(-1.5)")]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64, rustBoolType()).ok
+
+    test "INV-4 differential: the three predicate constant subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["is_finite_const_f", "is_sign_negative_const_f",
+                   "is_normal_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4y: v1.37 - closed-template rendering with the predicate constant posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.37 - closed-template Lean obligation rendering (predicate constant arguments)":
+
+    test "the three sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["is_finite_const_f", "is_sign_negative_const_f",
+                   "is_normal_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ae: v1.37 - real Lean kernel check of the predicate constant artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.37 - real Lean kernel check of the predicate constant argument obligations":
+
+    proc predConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "is_finite_const_f honest obligation accepted":
+      check predConstAccepts("is_finite_const_f", "result == is_finite(1.5)")
+
+    test "is_sign_negative_const_f honest obligation accepted":
+      check predConstAccepts("is_sign_negative_const_f",
+        "result == is_sign_negative(-1.5)")
+
+    test "is_normal_const_f honest obligation accepted":
+      check predConstAccepts("is_normal_const_f", "result == is_normal(0.5)")
+
+    test "is_finite_const_f negative control: negated claim refused":
+      check not predConstAccepts("is_finite_const_f",
+        "result == !is_finite(1.5)")
+
+    test "is_finite_const_f negative control: parameter claim refused":
+      check not predConstAccepts("is_finite_const_f", "result == is_finite(x)")
+
+    test "is_sign_negative_const_f negative control: opposite sign refused":
+      check not predConstAccepts("is_sign_negative_const_f",
+        "result == is_sign_negative(1.5)")
+
+    test "is_normal_const_f negative control: subnormal claim refused":
+      check not predConstAccepts("is_normal_const_f",
+        "result == is_subnormal(0.5)")
+
+    test "is_normal_const_f negative control: parameter claim refused":
+      check not predConstAccepts("is_normal_const_f", "result == is_normal(x)")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3u: v1.38 - exact constant operand of to_bits / from_bits rvalues
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.38 - exact constant operands of to_bits / from_bits":
+
+  const V138OneBits = 0x3FF0000000000000'u64  # 1.0
+
+  test "to_bits admits an exact f64 constant and derives the token literal":
+    let c = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "to_bits_const_f", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustU64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant,
+            value: cast[int64](V138OneBits), ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irLit
+      check der.body.litVal == cast[int64](V138OneBits)
+      check der.body.typ != nil and der.body.typ.kind == irtBitVec64
+
+  test "from_bits admits an exact u64 constant and derives the token literal":
+    let c = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "from_bits_const_f", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant,
+            value: cast[int64](V138OneBits), ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(c) == rceNone
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irLit
+      check der.body.litVal == cast[int64](V138OneBits)
+
+  test "wrong-sort constants are refused for to_bits / from_bits":
+    let cTo = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "to_bits_bad", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustU64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64ToBits,
+          toBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(cTo) == rceUnsupportedGrammar
+    let cFrom = RustCanonical(
+      modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "from_bits_bad", returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvF64FromBits,
+          fromBitsOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustF64Type()))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(cFrom) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5o: v1.38 - measured to_bits / from_bits constant arguments
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.38 - measured constant arguments of to_bits / from_bits":
+
+    const V138OneBits = 0x3FF0000000000000'u64  # 1.0
+
+    test "from_bits_const_f lowers to rrvF64FromBits with a u64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::from_bits_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64FromBits:
+            saw = true
+            check s.rvalue.fromBitsOperand.kind == ropConstant
+            check s.rvalue.fromBitsOperand.ty.kind == rtyInt
+            check s.rvalue.fromBitsOperand.ty.widthBits == 64
+            check s.rvalue.fromBitsOperand.value == cast[int64](V138OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "to_bits_const_f lowers to rrvF64ToBits with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::to_bits_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyInt
+        check r.canonical.retType.widthBits == 64
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64ToBits:
+            saw = true
+            check s.rvalue.toBitsOperand.kind == ropConstant
+            check s.rvalue.toBitsOperand.ty.kind == rtyFloat
+            check s.rvalue.toBitsOperand.value == cast[int64](V138OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "the committed sidecar declares the two constant-argument specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, post, rt) in [
+            ("from_bits_const_f", "result == 1.0", rustF64Type()),
+            ("to_bits_const_f", "result == 4607182418800017408",
+              rustU64Type())]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64, rt).ok
+
+    test "INV-4 differential: the two constant-argument subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["from_bits_const_f", "to_bits_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4z: v1.38 - closed-template rendering with the constant-argument posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.38 - closed-template Lean obligation rendering (to_bits / from_bits constants)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["from_bits_const_f", "to_bits_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6af: v1.38 - real Lean kernel check of the constant-argument artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.38 - real Lean kernel check of the to_bits / from_bits constant obligations":
+
+    proc bitsConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "from_bits_const_f honest obligation 'result == 1.0' accepted":
+      check bitsConstAccepts("from_bits_const_f", "result == 1.0")
+
+    test "from_bits_const_f negative control: wrong value refused":
+      check not bitsConstAccepts("from_bits_const_f", "result == 0.5")
+
+    test "to_bits_const_f honest obligation 'result == 4607182418800017408' accepted":
+      check bitsConstAccepts("to_bits_const_f",
+        "result == 4607182418800017408")
+
+    test "to_bits_const_f negative control: wrong value refused":
+      check not bitsConstAccepts("to_bits_const_f", "result == 0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3v: v1.39 - exact f64 constant operands of next_up / next_down
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.39 - exact f64 constant operands of next_up / next_down":
+
+  const V139OneBits = 0x3FF0000000000000'u64  # 1.0
+
+  proc mkNextV139(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "next_up / next_down admit an exact f64 constant and refuse a non-f64 constant":
+    let cst = RustOperand(kind: ropConstant,
+      value: cast[int64](V139OneBits), ty: rustF64Type())
+    for rv in [RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+               RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkNextV139(rv)
+      check validateRustCanonical(c) == rceNone
+      check rustCanonicalToIr(c).ok
+    let u = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+    for rv in [RustRvalue(kind: rrvF64NextUp, nextUpOperand: u),
+               RustRvalue(kind: rrvF64NextDown, nextDownOperand: u)]:
+      let c = mkNextV139(rv)
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+  test "next_up(1.0) derives nextUp over the literal token":
+    let c = mkNextV139(RustRvalue(kind: rrvF64NextUp,
+      nextUpOperand: RustOperand(kind: ropConstant,
+        value: cast[int64](V139OneBits), ty: rustF64Type())))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irIf
+
+# ---------------------------------------------------------------------------
+# Suite 3w: v1.33-boundary follow-up - abs / neg still refuse constants (v1.39)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.39 - abs / neg keep refusing constant operands":
+
+  test "abs and neg rvalues still refuse a constant operand":
+    let cst = RustOperand(kind: ropConstant, value: 0, ty: rustF64Type())
+    for rv in [RustRvalue(kind: rrvF64Abs, absOperand: cst),
+               RustRvalue(kind: rrvF64Neg, negOperand: cst)]:
+      let c = RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "f",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+          RustStmt(kind: rskReturn)
+        ])
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5p: v1.39 - measured next_up / next_down constant arguments
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.39 - measured constant arguments of next_up / next_down":
+
+    const V139OneBits = 0x3FF0000000000000'u64  # 1.0
+
+    test "next_up_const_f lowers to rrvF64NextUp with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::next_up_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextUp:
+            saw = true
+            check s.rvalue.nextUpOperand.kind == ropConstant
+            check s.rvalue.nextUpOperand.ty.kind == rtyFloat
+            check s.rvalue.nextUpOperand.value == cast[int64](V139OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "next_down_const_f lowers to rrvF64NextDown with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::next_down_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextDown:
+            saw = true
+            check s.rvalue.nextDownOperand.kind == ropConstant
+            check s.rvalue.nextDownOperand.ty.kind == rtyFloat
+            check s.rvalue.nextDownOperand.value == cast[int64](V139OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "the committed sidecar declares the two constant-argument specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, post) in [
+            ("next_up_const_f", "is_nan(result) || !(result < 1.0)"),
+            ("next_down_const_f", "is_nan(result) || !(1.0 < result)")]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64, rustF64Type()).ok
+
+    test "INV-4 differential: the two constant-argument subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["next_up_const_f", "next_down_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4aa: v1.39 - closed-template rendering with the constant-argument posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.39 - closed-template Lean obligation rendering (next_up / next_down constants)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["next_up_const_f", "next_down_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ag: v1.39 - real Lean kernel check of the constant-argument artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.39 - real Lean kernel check of the next_up / next_down constant obligations":
+
+    proc nextConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "next_up_const_f honest obligation accepted":
+      check nextConstAccepts("next_up_const_f",
+        "is_nan(result) || !(result < 1.0)")
+
+    test "next_up_const_f alternative order form accepted":
+      check nextConstAccepts("next_up_const_f",
+        "is_nan(result) || (1.0 < result)")
+
+    test "next_down_const_f honest obligation accepted":
+      check nextConstAccepts("next_down_const_f",
+        "is_nan(result) || !(1.0 < result)")
+
+    test "next_down_const_f alternative order form accepted":
+      check nextConstAccepts("next_down_const_f",
+        "is_nan(result) || (result < 1.0)")
+
+    test "next_up_const_f negative control: identity claim refused":
+      check not nextConstAccepts("next_up_const_f", "result == 1.0")
+
+    test "next_up_const_f negative control: unguarded order claim refused":
+      check not nextConstAccepts("next_up_const_f", "!(1.0 < result)")
+
+    test "next_down_const_f negative control: identity claim refused":
+      check not nextConstAccepts("next_down_const_f", "result == 1.0")
+
+    test "next_down_const_f negative control: unguarded order claim refused":
+      check not nextConstAccepts("next_down_const_f", "!(result < 1.0)")
