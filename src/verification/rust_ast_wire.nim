@@ -357,6 +357,13 @@ const
   ## expression (the f64 operand tree). Additive on wire version 3: every
   ## existing tag encoding stays byte-identical and older readers reject the
   ## unknown tag with rweUnsupportedKind.
+  rwExprIsNormal* = 0x45'u8
+  ## v1.56 (issue #984): the opaque f64::is_normal intrinsic call inside a
+  ## collapsed expression tree (the measured `if x.is_normal() { 0.0 } else
+  ## { x }`). Payload = one recursive expression (the f64 operand tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -582,6 +589,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexIsSignPositive:
     writeTagAligned(buf, rwExprIsSignPositive)
     serializeExprWire(buf, e.isSignPositiveArg)
+  of rexIsNormal:
+    writeTagAligned(buf, rwExprIsNormal)
+    serializeExprWire(buf, e.isNormalArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -950,6 +960,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
       return false
     outE = RustExpr(kind: rexIsSignPositive,
                     isSignPositiveArg: isSignPositiveArg)
+    true
+  of uint64(rwExprIsNormal):
+    var isNormalArg: RustExpr
+    if not deserializeExprWire(r, isNormalArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsNormal, isNormalArg: isNormalArg)
     true
   else:
     err = rweUnsupportedKind
