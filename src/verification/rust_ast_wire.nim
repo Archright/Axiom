@@ -371,6 +371,13 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwExprF64Neg* = 0x47'u8
+  ## v1.58 (issue #984): the measured float negation UnaryOp Neg(Wrap) on
+  ## one f64-typed place inside a collapsed expression tree (the measured
+  ## `if x.is_finite() { -x } else { x }`). Payload = one recursive
+  ## expression (the f64 operand tree). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -602,6 +609,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexIsSubnormal:
     writeTagAligned(buf, rwExprIsSubnormal)
     serializeExprWire(buf, e.isSubnormalArg)
+  of rexF64Neg:
+    writeTagAligned(buf, rwExprF64Neg)
+    serializeExprWire(buf, e.negArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -982,6 +992,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     if not deserializeExprWire(r, isSubnormalArg, err, outKind):
       return false
     outE = RustExpr(kind: rexIsSubnormal, isSubnormalArg: isSubnormalArg)
+    true
+  of uint64(rwExprF64Neg):
+    var negArg: RustExpr
+    if not deserializeExprWire(r, negArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64Neg, negArg: negArg)
     true
   else:
     err = rweUnsupportedKind

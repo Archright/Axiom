@@ -399,3 +399,8 @@ pub fn normal_else_neg_f(x: f64) -> f64 {
 pub fn subnorm_else_neg_f(x: f64) -> f64 {
     if x.is_subnormal() { 0.0 } else { x }
 }
+
+
+pub fn neg_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { -x } else { x }
+}

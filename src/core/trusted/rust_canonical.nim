@@ -416,6 +416,12 @@ type
                      ## (measured `if x.is_subnormal() { 0.0 } else { x }`).
                      ## `isSubnormalArg` is the f64 operand expression;
                      ## result bool (a Prop).
+    rexF64Neg        ## v1.58 (issue #984): the measured float negation
+                     ## UnaryOp Neg(Wrap) on one f64-typed place inside a
+                     ## collapsed expression tree (measured
+                     ## `if x.is_finite() { -x } else { x }`).
+                     ## `negArg` is the f64 operand expression; the result
+                     ## is f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -446,6 +452,8 @@ type
       isNormalArg*: RustExpr
     of rexIsSubnormal:
       isSubnormalArg*: RustExpr
+    of rexF64Neg:
+      negArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -773,6 +781,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.isNormalArg)
   of rexIsSubnormal:
     validateRustExpr(e.isSubnormalArg)
+  of rexF64Neg:
+    validateRustExpr(e.negArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

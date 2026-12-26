@@ -1026,6 +1026,18 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_subnormal on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
+  of rexF64Neg:
+    ## v1.58 (issue #984): collapsed-tree f64 negation (UnaryOp Neg(Wrap) on
+    ## one f64-typed place). The operand must be f64-typed; the result is
+    ## the v1.26 bit-pattern sign flip `rustF64NegExpr`, mirroring the Lean
+    ## leg's `RExpr.f64Neg_` arm and the straight-line rrvF64Neg lowering.
+    let inner = exprToIr(env, e.negArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustF64Type(), false,
+              "collapsed f64 neg on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64NegExpr(inner.expr), rustF64Type(), false, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

@@ -148,6 +148,7 @@ inductive RExpr where
   | isSignPositive_ (e : RExpr)
   | isNormal_ (e : RExpr)
   | isSubnormal_ (e : RExpr)
+  | f64Neg_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -432,6 +433,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x46 =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.isSubnormal_ e, off1)
+        | none => none
+    -- 0x47 F64Neg (v1.58, issue #984): one recursive expression (the
+    -- collapsed-tree float negation UnaryOp Neg(Wrap) on a f64 place)
+    | 0x47 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64Neg_ e, off1)
         | none => none
     | _ => none
 
@@ -1226,6 +1233,17 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       | some (ie, it, _) =>
         if it == RType.f64T then
           some (f64IsSubnormalPredicate ie, RType.boolT, true)
+        else none
+  | .f64Neg_ inner =>
+      -- v1.58 (issue #984): collapsed-tree float negation (UnaryOp Neg(Wrap)
+      -- on one f64-typed place). The operand must be f64-typed; the result
+      -- is the v1.26 bit-pattern sign flip `f64NegExpr`, mirroring the Nim
+      -- leg's rexF64Neg arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NegExpr ie, RType.f64T, false)
         else none
 
 /-- Rvalue → IR + result type.
