@@ -3299,6 +3299,42 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   else:
     emitAssign(w, dest, RustRvalue(kind: rrvIsFinite, finiteOperand: argOp))
 
+func decodeBorrowckFakeRead(w: var StmtWalker; kindNode: JsonNode): Err =
+  ## v1.42 (issue #984): the measured straight-line borrow-checker
+  ## placeholder (charon 0.1.281): {"Borrowck": {"FakeRead": {"kind":
+  ## {"Local": <n>}, "ty": <type ref>}}}. It is a compiler-inserted read with
+  ## no runtime effect, so it validates the place (a known local of a
+  ## supported type) and emits NO canonical statement. Any other Borrowck
+  ## shape (a projection place, a missing type annotation, an unknown local,
+  ## an unsupported type, a Borrowck variant other than FakeRead) stays
+  ## fail-closed with the named statement kind prefix.
+  let notBorrowck = "statement kind 'Borrowck' outside the closed v1 " &
+    "grammar (measured FakeRead of a typed local place only): "
+  let borrowck = jField(kindNode, "Borrowck")
+  if borrowck.isNil or borrowck.kind != JObject or
+      borrowck.fields.len != 1 or soleKey(borrowck) != "FakeRead":
+    return unsupported(notBorrowck & "shape " & shapeName(kindNode))
+  let fakeRead = jField(borrowck, "FakeRead")
+  if fakeRead.isNil or fakeRead.kind != JObject:
+    return malformed("Borrowck FakeRead without a place payload")
+  let placeKind = jField(fakeRead, "kind")
+  if placeKind.isNil or placeKind.kind != JObject or
+      placeKind.fields.len != 1 or soleKey(placeKind) != "Local":
+    return unsupported(notBorrowck & "place is not a plain local")
+  let idx = jIdx(jField(placeKind, "Local"))
+  let placeName = w.localNames.getOrDefault(idx, "")
+  if idx < 0 or placeName.len == 0:
+    return malformed("Borrowck FakeRead on unknown local index " & $idx)
+  let tyRef = jField(fakeRead, "ty")
+  if tyRef.isNil or tyRef.kind != JObject:
+    return unsupported(notBorrowck & "place without a type annotation")
+  let (te, ty) = decodeTypeRef(tyRef, w.interns, w.typeDecls)
+  if te.err != rceNone:
+    return malformed("Borrowck FakeRead place type: " & te.reason)
+  if not isSupportedRustType(ty):
+    return unsupported(notBorrowck & "place type is not in the closed v1 set")
+  okErr()
+
 func decodeOne(w: var StmtWalker; st: JsonNode): Err =
   let kindNode = jField(st, "kind")
   if kindNode.isNil:
@@ -3348,6 +3384,11 @@ func decodeOne(w: var StmtWalker; st: JsonNode): Err =
       decodeAssert(w, jField(kindNode, "Assert"))
     of "Call":
       decodeCallStmt(w, jField(kindNode, "Call"))
+    of "Borrowck":
+      if w.pending.active:
+        return malformed("statement between the checked-add tuple assign " &
+          "and its overflow assert/extraction")
+      decodeBorrowckFakeRead(w, kindNode)
     else:
       unsupported("statement kind '" & key &
         "' outside the closed v1 grammar (never silently dropped)")

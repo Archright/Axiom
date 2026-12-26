@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.41)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.42)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -162,9 +162,10 @@ using the closed term-call grammar.
  `not_bool_f` negates the finiteness predicate of the argument, the subjects
  `not_eq_f` and `not_lt_f` negate the IEEE-754 equality and less-than
  comparisons of two arguments, and `not_param_f` negates a bool parameter.
- The negative control `not_local_f` reads the predicate result from a local
- binding, which lowers through a `Borrowck` statement outside the straight-line
- grammar, and the negative control `not_and_param_f` negates a short-circuit
+ The control `not_local_f` reads the predicate result from a local binding,
+ which lowers through a `Borrowck` statement outside the straight-line grammar
+ (admitted later in v1.42, see below), and the negative control
+ `not_and_param_f` negates a short-circuit
  `&&` expression, which lowers through a `Switch` collapse that has no `Not`
  rvalue. The sidecar states the honest postconditions `result == !is_finite(x)`,
  `result == !(x == y)`, `result == !(x < y)` and `result == !b` over these
@@ -235,3 +236,13 @@ using the closed term-call grammar.
  the canonical integer literal operand and the real Lean kernel accepts the
  honest postcondition while refusing wrong values. A place operand, a
  fractional, negative, non-finite or out-of-range constant stays fail-closed.
+ In v1.42 no new function is added: the measured borrow-checker placeholder
+ statement `Borrowck(FakeRead)` on a typed local place is admitted on the
+ straight-line path (validated and emitted as no canonical statement), which
+ promotes the earlier negative control `not_local_f` (body `let b =
+ x.is_finite(); !b`) to an admitted subject. The sidecar now states its honest
+ postcondition `result == !is_finite(x)`; the derivation lowers the subject to
+ the canonical `rrvBoolNot` rvalue and the real Lean kernel accepts the honest
+ postcondition while refusing `result == is_finite(x)`. A projection place, a
+ `Borrowck` variant other than `FakeRead`, a missing type annotation and an
+ unsupported place type stay fail-closed.
