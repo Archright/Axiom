@@ -140,6 +140,17 @@ proc runGate(extraEnv: openArray[(string, string)] = @[]):
     elif fileExists(decisionPath):
       removeFile(decisionPath)
   var env = @[("AXIOM_START_GATE_AX_BIN", ProbeAx)]
+  # The gate always runs the productization E2E (part (a)) before it reads the
+  # identity (part (b)), so this case's gate invocation would compile and run
+  # that E2E a second time inside the same job (the verdict-mapping suite ran
+  # it once against identical inputs: same gate binary, same ax binary, same
+  # E2E source, same toolchain). The memo switch lets the gate reuse that
+  # recorded PASS only when its full identity matches (E2E source sha256 + ax
+  # binary sha256 + compile profile + Nim version); a cold standalone run has
+  # no memo and still compiles and runs the E2E for real. The identity chain
+  # under test is unchanged: the gate compares the bundle's repoIdentity
+  # against AXIOM_CI_REPO_HEAD/TREE_DIGEST and must reject the foreign bundle.
+  env.add(("AXIOM_READINESS_E2E_MEMO", "1"))
   for (k, v) in extraEnv:
     env.add((k, v))
   runBin(GateBin, @[], env, Root)

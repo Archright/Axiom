@@ -93,6 +93,13 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::from_bits_const_f": {
+      "post": "result == 1.0",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::ge_f": {
       "post": "result == (x >= y)",
       "conditions": [
@@ -139,6 +146,13 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::is_finite_const_f": {
+      "post": "result == is_finite(1.5)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::is_infinite_f": {
       "post": "result == is_infinite(x)",
       "conditions": [
@@ -160,8 +174,22 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::is_normal_const_f": {
+      "post": "result == is_normal(0.5)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::is_sign_negative_f": {
       "post": "result == is_sign_negative(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::is_sign_negative_const_f": {
+      "post": "result == is_sign_negative(-1.5)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
@@ -304,7 +332,7 @@
       ]
     },
     "axiom_f64_probe::neg_float_f": {
-      "post": "(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))",
+      "post": "is_nan(x) || result == neg(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
@@ -331,8 +359,22 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::next_down_const_f": {
+      "post": "is_nan(result) || !(1.0 < result)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::next_down_f": {
       "post": "is_nan(x) || result == next_down(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::next_up_const_f": {
+      "post": "is_nan(result) || !(result < 1.0)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
@@ -345,6 +387,38 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::not_bool_f": {
+      "post": "result == !is_finite(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::not_eq_f": {
+      "post": "result == !(x == y)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615",
+        "0 <= y",
+        "y <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::not_lt_f": {
+      "post": "result == !(x < y)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615",
+        "0 <= y",
+        "y <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::not_param_f": {
+      "post": "result == !b",
+      "conditions": [
+        "0 <= b",
+        "b < 2"
+      ]
+    },
     "axiom_f64_probe::pi_const_f": {
       "post": "is_normal(result) && is_sign_positive(result)",
       "conditions": [
@@ -354,6 +428,13 @@
     },
     "axiom_f64_probe::pick_half_f": {
       "post": "result == 0.5 || result == 1.5",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::signum_const_f": {
+      "post": "result == 1.0",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
@@ -382,6 +463,13 @@
     },
     "axiom_f64_probe::to_bits_f": {
       "post": "result >= 0",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::to_bits_const_f": {
+      "post": "result == 4607182418800017408",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"

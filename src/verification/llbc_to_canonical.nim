@@ -2241,14 +2241,50 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
 func decodeTypeIsF64(tref: JsonNode; interns: LlbcInternTables;
                      typeDecls: JsonNode): bool
 
+func decodeUnaryOpNotAssign(w: var StmtWalker; destNode, argNode: JsonNode;
+                            dest: string): Err =
+  ## v1.34 (issue #984): the measured straight-line boolean negation (charon
+  ## 0.1.281): Assign(dest: <bool place>, UnaryOp: ["Not", <Move/Copy of a
+  ## typed bool place>]). It lowers to rrvBoolNot(operand). Only a Move/Copy
+  ## operand of bool type with a bool destination is admitted; a non-bool
+  ## operand or destination and a non-place operand stay fail-closed.
+  let notBool = "UnaryOp Not outside the closed v1 grammar (measured " &
+    "boolean negation Not on one bool operand and a bool destination only): "
+  let argKey = soleKey(argNode)
+  if argKey != "Copy" and argKey != "Move":
+    return unsupported(notBool & "operand kind is not a typed place")
+  let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+  if oe.err != rceNone: return oe
+  let argTyRef = jField(jField(argNode, argKey), "ty")
+  if argTyRef.isNil or argTyRef.kind != JObject:
+    return malformed("UnaryOp Not operand without a type annotation")
+  let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+  if ate.err != rceNone:
+    return malformed("UnaryOp Not operand type: " & ate.reason)
+  if argTy.kind != rtyBool:
+    return unsupported(notBool & "operand type is not bool")
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil or destTyRef.kind != JObject:
+    return malformed("UnaryOp Not destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("UnaryOp Not destination type: " & dte.reason)
+  if destTy.kind != rtyBool:
+    return unsupported(notBool & "destination type is not bool")
+  emitAssign(w, dest, RustRvalue(kind: rrvBoolNot, notOperand: argOp))
+
 func decodeUnaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
                           dest: string): Err =
   ## v1.26 (issue #984): the measured float negation `-x` (charon 0.1.281):
   ##   Assign(dest: <f64 place>, UnaryOp: [{"Neg": "Wrap"}, <Move/Copy of a
   ##   typed f64 place>])
   ## It lowers to rrvF64Neg(operand). Only Neg with the measured "Wrap" form
-  ## and a Move/Copy operand of f64 type with an f64 destination is admitted;
-  ## every other UnaryOp shape stays fail-closed.
+  ## and a Move/Copy operand of f64 type with an f64 destination is admitted.
+  ## v1.34 (issue #984) adds the measured straight-line boolean negation:
+  ##   Assign(dest: <bool place>, UnaryOp: ["Not", <Move/Copy of a typed bool
+  ##   place>])   -- the operator is the JSON string "Not"
+  ## which lowers to rrvBoolNot(operand) with a bool operand and a bool
+  ## destination only. Every other UnaryOp shape stays fail-closed.
   if w.pending.active:
     return malformed("statement between the checked-add tuple assign " &
       "and its overflow assert/extraction")
@@ -2258,6 +2294,8 @@ func decodeUnaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   if payload.kind != JArray or payload.elems.len != 2:
     return malformed("malformed UnaryOp payload")
   let opNode = payload.elems[0]
+  if opNode.kind == JString and opNode.str == "Not":
+    return decodeUnaryOpNotAssign(w, destNode, payload.elems[1], dest)
   let negForm = jField(opNode, "Neg")
   if soleKey(opNode) != "Neg" or negForm.isNil or negForm.kind != JString:
     return unsupported(notUnary & "operator " & shapeName(opNode))
@@ -2918,6 +2956,30 @@ func decodeClampCall(w: var StmtWalker; callPayload: JsonNode;
   emitAssign(w, dest, RustRvalue(kind: rrvF64Clamp, clampLhsOperand: ops[0],
     clampLoOperand: ops[1], clampHiOperand: ops[2]))
 
+func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
+    tuple[handled: bool, err: Err] =
+  ## v1.36-v1.39 (issue #984): the one-argument intrinsic constant-argument
+  ## admission. A constant argument is handled for exactly the intrinsics whose
+  ## operand position admits an EXACT constant of the operand's own sort
+  ## (f64 for signum / next_up / next_down / the seven predicates / to_bits,
+  ## u64 for from_bits); a wrong-sort constant fails closed with the named
+  ## argument sort prefix. A non-constant argument returns handled=false so
+  ## the caller takes the type-annotated place path.
+  if argKey != "Const" and argKey != "Constant":
+    return (false, okErr())
+  let notAdmitted = callNotAdmittedReason()
+  if intrinsic in ["signum", "next_up", "next_down", "is_finite", "is_nan",
+      "is_infinite", "is_sign_negative", "is_sign_positive", "is_normal",
+      "is_subnormal", "to_bits"]:
+    if argOp.ty.kind != rtyFloat:
+      return (true, unsupported(notAdmitted & "argument type is not f64"))
+    return (true, okErr())
+  if intrinsic == "from_bits":
+    if argOp.ty.kind != rtyInt or argOp.ty.widthBits != 64:
+      return (true, unsupported(notAdmitted & "argument type is not u64"))
+    return (true, okErr())
+  (false, okErr())
+
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
   ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
@@ -3006,16 +3068,21 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let argNode = args.elems[0]
   let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
   if ae.err != rceNone: return ae
-  let argPayload = jField(argNode, soleKey(argNode))
-  let argTyRef = jField(argPayload, "ty")
-  if argTyRef.isNil:
-    return malformed("Call argument without a type annotation")
-  if intrinsic == "from_bits":
-    let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
-    if ate.err != rceNone or argTy.kind != rtyInt or argTy.widthBits != 64:
-      return unsupported(notAdmitted & "argument type is not u64")
-  elif not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
-    return unsupported(notAdmitted & "argument type is not f64")
+  let argKey = soleKey(argNode)
+  let (constHandled, constErr) = oneArgConstSortOk(argKey, intrinsic, argOp)
+  if constHandled:
+    if constErr.err != rceNone: return constErr
+  else:
+    let argPayload = jField(argNode, argKey)
+    let argTyRef = jField(argPayload, "ty")
+    if argTyRef.isNil:
+      return malformed("Call argument without a type annotation")
+    if intrinsic == "from_bits":
+      let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+      if ate.err != rceNone or argTy.kind != rtyInt or argTy.widthBits != 64:
+        return unsupported(notAdmitted & "argument type is not u64")
+    elif not decodeTypeIsF64(argTyRef, w.interns, w.typeDecls):
+      return unsupported(notAdmitted & "argument type is not f64")
   let destNode = jField(callPayload, "dest")
   let (de, dest) = plainPlace(destNode, w.localNames)
   if de.err != rceNone: return de

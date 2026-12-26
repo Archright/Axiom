@@ -106,6 +106,9 @@ axiomLayer "domain"
 ##   UnaryOp (v1.26)  RustRvalueKind.rrvF64Neg (the measured float negation
 ##                                                 `-x`; one f64 operand,
 ##                                                 f64 result)
+##   UnaryOp (v1.34)  RustRvalueKind.rrvBoolNot (the measured boolean
+##                                                 negation `!b`; one bool
+##                                                 operand, bool result)
 ##   Call (v1.27)     RustRvalueKind.rrvF64Max / rrvF64Min (the measured
 ##                                                 f64::max / f64::min
 ##                                                 intrinsic calls; two f64
@@ -361,6 +364,15 @@ type
                      ## else x` over the bit-pattern token order: a NaN x
                      ## yields x itself (both comparisons false)
                      ## (rustF64ClampExpr).
+    rrvBoolNot       ## v1.34 (issue #984) boolean negation: the measured
+                     ## straight-line UnaryOp Not on one bool place.
+                     ## `notOperand` is an rtyBool place; result bool.
+                     ## Semantics: the boolean complement of the bool value
+                     ## (the operand is the Int 0/1 bool value), lowered on
+                     ## both INV-4 legs to the VALUE `1 - operand`
+                     ## (subtraction only; over the bool domain {0, 1} it is
+                     ## the boolean negation, and its Prop view is
+                     ## `not (operand = 1)` via the existing coercion rule).
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -428,6 +440,8 @@ type
       nextDownOperand*: RustOperand
     of rrvF64Clamp:
       clampLhsOperand*, clampLoOperand*, clampHiOperand*: RustOperand
+    of rrvBoolNot:
+      notOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -690,6 +704,12 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     if t != rceNone: return t
     validateRustExpr(e.elseExpr)
 
+func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
+  ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
+  ## EXACT f64 constant; a non-f64 constant is refused here.
+  if op.kind == ropConstant and op.ty.kind != rtyFloat: rceUnsupportedGrammar
+  else: validateRustOperand(op)
+
 func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   case rv.kind
   of rrvUse:
@@ -705,49 +725,35 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvExpr:
     validateRustExpr(rv.expr)
   of rrvIsFinite:
-    ## v1.9: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.finiteOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.finiteOperand)
+    validateF64ConstOperand(rv.finiteOperand)
   of rrvIsNan:
-    ## v1.10: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.nanOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nanOperand)
+    validateF64ConstOperand(rv.nanOperand)
   of rrvIsInfinite:
-    ## v1.11: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.infiniteOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.infiniteOperand)
+    validateF64ConstOperand(rv.infiniteOperand)
   of rrvIsSignNegative:
-    ## v1.13: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.signNegativeOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signNegativeOperand)
+    validateF64ConstOperand(rv.signNegativeOperand)
   of rrvIsSignPositive:
-    ## v1.16: the operand is an f64 place only; constants are rejected here
-    ## (the kind of the place is enforced by both IR derivations).
-    if rv.signPositiveOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signPositiveOperand)
+    validateF64ConstOperand(rv.signPositiveOperand)
   of rrvIsNormal:
-    ## v1.18: the operand is an f64 place only; constants are rejected here.
-    if rv.normalOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.normalOperand)
+    validateF64ConstOperand(rv.normalOperand)
   of rrvIsSubnormal:
-    ## v1.18: the operand is an f64 place only; constants are rejected here.
-    if rv.subnormalOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.subnormalOperand)
+    validateF64ConstOperand(rv.subnormalOperand)
   of rrvF64Abs:
     ## v1.19: the operand is an f64 place only; constants are rejected here.
     if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.absOperand)
   of rrvF64ToBits:
-    ## v1.20: the operand is an f64 place only; constants are rejected here.
-    if rv.toBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.20/v1.38: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here.
+    if rv.toBitsOperand.kind == ropConstant and
+        rv.toBitsOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
     else: validateRustOperand(rv.toBitsOperand)
   of rrvF64FromBits:
-    ## v1.20: the operand is a u64 place only; constants are rejected here.
-    if rv.fromBitsOperand.kind == ropConstant: rceUnsupportedGrammar
+    ## v1.20/v1.38: the operand is a u64 place or an EXACT u64 constant; a
+    ## non-u64 constant is rejected here.
+    if rv.fromBitsOperand.kind == ropConstant and
+        (rv.fromBitsOperand.ty.kind != rtyInt or
+         rv.fromBitsOperand.ty.widthBits != 64): rceUnsupportedGrammar
     else: validateRustOperand(rv.fromBitsOperand)
   of rrvF64CopySign:
     ## v1.23/v1.33: both operands are f64 places or EXACT f64 constants; a
@@ -763,9 +769,7 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.copySignMagnitudeOperand)
       if a != rceNone: a else: validateRustOperand(rv.copySignSignOperand)
   of rrvF64Signum:
-    ## v1.25: the operand is an f64 place only; constants are rejected here.
-    if rv.signumOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signumOperand)
+    validateF64ConstOperand(rv.signumOperand)
   of rrvF64Neg:
     ## v1.26: the operand is an f64 place only; constants are rejected here.
     if rv.negOperand.kind == ropConstant: rceUnsupportedGrammar
@@ -795,13 +799,9 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.minLhsOperand)
       if a != rceNone: a else: validateRustOperand(rv.minRhsOperand)
   of rrvF64NextUp:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextUpOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nextUpOperand)
+    validateF64ConstOperand(rv.nextUpOperand)
   of rrvF64NextDown:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nextDownOperand)
+    validateF64ConstOperand(rv.nextDownOperand)
   of rrvF64Clamp:
     ## v1.30/v1.33: all three operands are f64 places or EXACT f64
     ## constants; a non-f64 constant is rejected here.
@@ -818,6 +818,11 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       else:
         let b = validateRustOperand(rv.clampLoOperand)
         if b != rceNone: b else: validateRustOperand(rv.clampHiOperand)
+  of rrvBoolNot:
+    ## v1.34: the operand is a bool place only; constants are rejected here
+    ## (the bool sort of the place is enforced by both IR derivations).
+    if rv.notOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.notOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
