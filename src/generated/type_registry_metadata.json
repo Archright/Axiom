@@ -139094,6 +139094,21 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/llbc_to_canonical.nim",
+      "name": "isCoreF64NegTraitCallee",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/llbc_to_canonical.nim",
       "name": "isCoreF64NextDownCallee",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",

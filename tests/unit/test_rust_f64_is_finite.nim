@@ -64,8 +64,9 @@
 ##     the exact f64 constant argument of `next_up` / `next_down`, v1.40
 ##     the exact u32/u64 constant integer-to-f64 cast, v1.41 the exact
 ##     f64 constant float-to-u32/u64 cast, v1.42 the straight-line
-##     `Borrowck` `FakeRead` placeholder statement, and v1.43 the exact f64
-##     constant argument of the `abs` intrinsic.
+##     `Borrowck` `FakeRead` placeholder statement, v1.43 the exact f64
+##     constant argument of the `abs` intrinsic, and v1.44 the `Neg`
+##     trait-method intrinsic `neg` (place or exact f64 constant operand).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -2698,10 +2699,16 @@ suite "issue #984 v1.26 - canonical rrvF64Neg + wire codec":
     let der = rustCanonicalToIr(c)
     check not der.ok
     check der.error.contains("neg on non-f64 operand")
+    # v1.44 admits an EXACT f64 constant operand for rrvF64Neg (the Neg trait
+    # method); a non-f64 constant stays refused.
     let cConst = mkNegCanonical(
       RustOperand(kind: ropConstant, value: 0, ty: rustF64Type()),
       rustF64Type(), rustF64Type())
-    check validateRustCanonical(cConst) == rceUnsupportedGrammar
+    check validateRustCanonical(cConst) == rceNone
+    let cNonF64 = mkNegCanonical(
+      RustOperand(kind: ropConstant, value: 0, ty: rustU64Type()),
+      rustF64Type(), rustF64Type())
+    check validateRustCanonical(cNonF64) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 3o: canonical rrvF64Max / rrvF64Min + wire codec (v1.27)
@@ -7962,10 +7969,11 @@ suite "issue #984 v1.33 - exact f64 constant operands of the two/three-argument 
       RustRvalue(kind: rrvF64Signum, signumOperand: cst), rustF64Type(),
       @[RustParam(name: "x", ty: rustF64Type())])
     check validateRustCanonical(signumC) == rceNone
+    # v1.44 admits an exact f64 constant operand for neg (the Neg trait method).
     let negC = mkConstCallCanonical("f",
       RustRvalue(kind: rrvF64Neg, negOperand: cst), rustF64Type(),
       @[RustParam(name: "x", ty: rustF64Type())])
-    check validateRustCanonical(negC) == rceUnsupportedGrammar
+    check validateRustCanonical(negC) == rceNone
     # v1.43 admits an exact f64 constant operand for abs.
     let absC = mkConstCallCanonical("f",
       RustRvalue(kind: rrvF64Abs, absOperand: cst), rustF64Type(),
@@ -9008,11 +9016,11 @@ suite "issue #984 v1.37 - exact f64 constant operands of the predicate intrinsic
 
   test "the one-argument f64-returning intrinsics still refuse a constant operand":
     # v1.37 keeps the v1.36 boundary: only signum and the seven predicates
-    # admit a constant operand; neg/next_up/next_down stay fail-closed, and
-    # v1.43 admits abs.
+    # admit a constant operand; next_up/next_down stay fail-closed, and
+    # v1.43 admits abs, v1.44 admits neg.
     let cst = predConstF64(V137Half)
     let negC = mkPredCanonical("f", RustRvalue(kind: rrvF64Neg, negOperand: cst))
-    check validateRustCanonical(negC) == rceUnsupportedGrammar
+    check validateRustCanonical(negC) == rceNone
     let absC = mkPredCanonical("f", RustRvalue(kind: rrvF64Abs, absOperand: cst))
     check validateRustCanonical(absC) == rceNone
     # v1.39 admits next_up/next_down exact f64 constants.
@@ -9486,7 +9494,7 @@ suite "issue #984 v1.39 - exact f64 constant operands of next_up / next_down":
 
 suite "issue #984 v1.39 - abs / neg keep refusing constant operands":
 
-  test "neg still refuses a constant operand; abs admits an exact f64 one (v1.43)":
+  test "abs and neg admit an exact f64 constant operand; a non-f64 constant is refused (v1.43/v1.44)":
     let cst = RustOperand(kind: ropConstant, value: 0, ty: rustF64Type())
     proc mkAbsNeg(rv: RustRvalue): RustCanonical =
       RustCanonical(
@@ -9502,12 +9510,14 @@ suite "issue #984 v1.39 - abs / neg keep refusing constant operands":
           RustStmt(kind: rskReturn)
         ])
     check validateRustCanonical(mkAbsNeg(
-      RustRvalue(kind: rrvF64Neg, negOperand: cst))) == rceUnsupportedGrammar
+      RustRvalue(kind: rrvF64Neg, negOperand: cst))) == rceNone
     check validateRustCanonical(mkAbsNeg(
       RustRvalue(kind: rrvF64Abs, absOperand: cst))) == rceNone
     let nonF64 = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
     check validateRustCanonical(mkAbsNeg(
       RustRvalue(kind: rrvF64Abs, absOperand: nonF64))) == rceUnsupportedGrammar
+    check validateRustCanonical(mkAbsNeg(
+      RustRvalue(kind: rrvF64Neg, negOperand: nonF64))) == rceUnsupportedGrammar
 
 # ---------------------------------------------------------------------------
 # Suite 5p: v1.39 - measured next_up / next_down constant arguments
@@ -10582,3 +10592,223 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "abs_neg_const_f negative control: another value is refused":
       check not absConstAccepts("abs_neg_const_f", "result == 0.5")
+
+
+# ---------------------------------------------------------------------------
+# Suite 5u: v1.44 - measured Neg trait-method intrinsic neg
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.44 - measured Neg trait-method intrinsic neg":
+
+    const V144HalfBits = 0x3FE0000000000000'u64        # 0.5
+    const V144NegHalfBits = 0xBFE0000000000000'u64     # -0.5
+
+    proc negCallArg(g: LlbcFile; fnName: string): JsonNode =
+      let fds = g.root["translated"]["fun_decls"]
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fnName:
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              return k["Call"]["call"]["args"].elems[0]
+      nil
+
+    test "neg_call_f lowers to rrvF64Neg with the place operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_call_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Neg:
+            saw = true
+            check s.rvalue.negOperand.kind in {ropCopy, ropMove}
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "neg_call_const_f lowers to rrvF64Neg with the exact f64 constant 0.5":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::neg_call_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64Neg:
+            saw = true
+            check s.rvalue.negOperand.kind == ropConstant
+            check s.rvalue.negOperand.ty.kind == rtyFloat
+            check cast[uint64](s.rvalue.negOperand.value) == V144HalfBits
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+
+    test "a non-f64 constant argument of neg stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let arg = negCallArg(g, "neg_call_const_f")
+      check not arg.isNil
+      check arg.hasKey("Const") and arg["Const"].hasKey("Deduplicated")
+      let constId = arg["Const"]["Deduplicated"].getInt()
+      proc retype(n: JsonNode): bool =
+        if n.kind == JObject:
+          if n.fields.len == 1 and n.hasKey("Value"):
+            let v = n["Value"]
+            if v.kind == JArray and v.elems.len == 2 and
+                v.elems[0].kind == JInt and v.elems[0].getInt() == constId and
+                v.elems[1].kind == JArray and v.elems[1].elems.len == 2:
+              v.elems[1].elems[0] = %* {"Bool": true}
+              v.elems[1].elems[1] = %* {"Deduplicated": 1}
+              return true
+          for _, c in n.fields:
+            if retype(c): return true
+        elif n.kind == JArray:
+          for c in n.elems:
+            if retype(c): return true
+        false
+      check retype(g.root)
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_call_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated callee name other than neg stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 5 and nm[4].hasKey("Ident") and
+            nm[4]["Ident"][0].getStr() == "neg":
+          nm[4]["Ident"].elems[0] = %* "neg_other"
+          mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_call_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("statement kind 'Call' outside the closed v1 grammar")
+
+    test "a non-f64 Self type in the Neg trait impl stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      # replace the Self-only trait reference type with a u64 Self type
+      let tr = g.root["translated"]
+      var mutated = false
+      for i in 0 ..< tr["trait_impls"].len:
+        let ti = tr["trait_impls"][i]
+        let it = ti["impl_trait"]
+        if it.kind == JObject and it.hasKey("generics"):
+          let tys = it["generics"]["types"]
+          if tys.kind == JArray and tys.elems.len == 1:
+            # point the Self type reference at a scalar u64 type defined inline
+            tys.elems[0] = %* {"Value": [9999, {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}
+            mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_call_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+
+    test "the committed sidecar declares the two neg trait-method specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::neg_call_f")
+        check specs["axiom_f64_probe::neg_call_f"]["post"].getStr() ==
+          "is_nan(x) || result == neg(x)"
+        check specs.hasKey("axiom_f64_probe::neg_call_const_f")
+        check specs["axiom_f64_probe::neg_call_const_f"]["post"].getStr() ==
+          "result == -0.5"
+        check parseClosedSpecPost("is_nan(x) || result == neg(x)",
+          @[(name: "x", ty: rustF64Type())], rustF64Type()).ok
+        check parseClosedSpecPost("result == -0.5",
+          @[(name: "x", ty: rustF64Type())], rustF64Type()).ok
+
+    test "INV-4 differential: the two neg trait-method subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["neg_call_f", "neg_call_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4af: v1.44 - closed-template rendering with the neg trait-method posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.44 - closed-template Lean obligation rendering (Neg trait-method intrinsic)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["neg_call_f", "neg_call_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6al: v1.44 - real Lean kernel check of the Neg trait-method artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.44 - real Lean kernel check of the Neg trait-method intrinsic obligations":
+
+    proc negCallAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "neg_call_f honest obligation 'is_nan(x) || result == neg(x)' accepted":
+      check negCallAccepts("neg_call_f", "is_nan(x) || result == neg(x)")
+
+    test "neg_call_f negative control: identity claim refused":
+      check not negCallAccepts("neg_call_f", "result == x")
+
+    test "neg_call_const_f honest obligation 'result == -0.5' accepted":
+      check negCallAccepts("neg_call_const_f", "result == -0.5")
+
+    test "neg_call_const_f guard form accepted":
+      check negCallAccepts("neg_call_const_f",
+        "is_nan(result) || result == -0.5")
+
+    test "neg_call_const_f negative control: positive value refused":
+      check not negCallAccepts("neg_call_const_f", "result == 0.5")

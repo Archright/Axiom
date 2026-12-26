@@ -1,3 +1,4 @@
+use std::ops::Neg;
 pub fn is_finite_f(x: f64) -> bool {
     x.is_finite()
 }
@@ -335,4 +336,14 @@ pub fn f64_to_u32_param_f(x: f64) -> u32 {
 pub fn abs_neg_const_f(x: f64) -> f64 {
     let _ = x;
     (-1.5_f64).abs()
+}
+
+
+pub fn neg_call_f(x: f64) -> f64 {
+    x.neg()
+}
+
+pub fn neg_call_const_f(x: f64) -> f64 {
+    let _ = x;
+    0.5_f64.neg()
 }
