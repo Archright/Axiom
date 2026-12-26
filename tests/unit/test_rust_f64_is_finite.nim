@@ -73,7 +73,9 @@
 ##     predicate on both INV-4 legs), and v1.47 the remaining f64 ordering
 ##     and inequality forms `Le`/`Gt`/`Ge`/`Ne` inside a collapsed
 ##     expression tree (same IEEE-754 predicates / negated equality as the
-##     straight-line forms, on both INV-4 legs).
+##     straight-line forms, on both INV-4 legs), and v1.48 the collapsed-tree
+##     boolean negation `UnaryOp Not` (`rexNot`, wire tag `0x3E`) on a bool
+##     place bound by the measured short-circuit `&&` Switch collapse.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -8485,14 +8487,17 @@ if fixturePresent:
         "axiom_f64_probe::not_local_f")
       check r.ok
 
-    test "not_and_param_f stays fail-closed (Switch collapse has no Not)":
+    test "not_and_param_f is admitted by v1.48 (collapsed-tree UnaryOp Not)":
+      # v1.34 left this subject fail-closed at the collapsed UnaryOp; v1.48
+      # (issue #984) admits the collapsed-tree boolean negation rexNot. The
+      # positive suites live in the v1.48 suite below.
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::not_and_param_f")
-      check not r.ok
-      check r.error == rceUnsupportedGrammar
-      check r.reason.contains("rvalue kind 'UnaryOp' outside the boolean Switch collapse")
+      check r.ok
+      check r.error == rceNone
+      check validateRustCanonical(r.canonical) == rceNone
 
     test "a mutated non-bool operand type stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -11268,3 +11273,304 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not pickV147Accepts("pick_gt_half_f", "is_nan(x) || x > 0.5 || result == 0.5")
       check not pickV147Accepts("pick_ge_half_f", "is_nan(x) || !(x >= 0.5) || result == 1.5")
       check not pickV147Accepts("pick_ne_half_f", "is_nan(x) || !(x != 0.5) || result == 1.5")
+
+# ---------------------------------------------------------------------------
+# Suite 7g: v1.48 - measured collapsed-tree boolean negation (UnaryOp Not)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.48 - measured collapsed-tree boolean negation (UnaryOp Not)":
+
+    test "not_and_param_f lowers to rrvExpr with rexNot over the and tree":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::not_and_param_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyBool
+        var sawNot = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexNot:
+            let arg = s.rvalue.expr.notArg
+            if arg.kind == rexBinaryOp and arg.form == rboAnd:
+              sawNot = true
+        check sawNot
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprNot is additive tag 0x3E and an unknown tag fails closed":
+      check rwExprNot == 0x3E'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "not_and",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "a", ty: rustBoolType()),
+                  RustParam(name: "b", ty: rustBoolType())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexNot,
+                notArg: RustExpr(kind: rexBinaryOp, form: rboAnd,
+                  lhs: RustExpr(kind: rexOperand,
+                    operand: RustOperand(kind: ropCopy, place: "a")),
+                  rhs: RustExpr(kind: rexOperand,
+                    operand: RustOperand(kind: ropCopy, place: "b")))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexNot
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in 0 ..< buf.len:
+        if buf[i] == 0x3E'u8 and (i mod 8) == 0:
+          buf[i] = 0x7F'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexNot derivation: Prop operand negates as Prop, value operand complements":
+      let propTree = RustExpr(kind: rexNot,
+        notArg: RustExpr(kind: rexBinaryOp, form: rboAnd,
+          lhs: RustExpr(kind: rexOperand,
+            operand: RustOperand(kind: ropCopy, place: "a")),
+          rhs: RustExpr(kind: rexOperand,
+            operand: RustOperand(kind: ropCopy, place: "b"))))
+      let cProp = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "not_and", returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "a", ty: rustBoolType()),
+                  RustParam(name: "b", ty: rustBoolType())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr, expr: propTree)),
+                RustStmt(kind: rskReturn)])
+      let dProp = rustCanonicalToIr(cProp)
+      check dProp.ok
+      check dProp.body.kind == irIf
+      check canonicalizePredicate(dProp.body.ifCond) ==
+        canonicalizePredicate(irNot(irBinOp(boAnd,
+          irBinOp(boEq, irVar("a", irTypeBitVec64()), irLit(1)),
+          irBinOp(boEq, irVar("b", irTypeBitVec64()), irLit(1)))))
+      let cVal = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "not_b", returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "b", ty: rustBoolType())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexNot,
+                     notArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "b"))))),
+                RustStmt(kind: rskReturn)])
+      let dVal = rustCanonicalToIr(cVal)
+      check dVal.ok
+      check dVal.body.kind == irBinOp
+      check dVal.body.binOp == boSub
+      check canonicalizePredicate(dVal.body) ==
+        canonicalizePredicate(irBinOp(boSub, irLit(1),
+          irVar("b", irTypeBitVec64())))
+
+    test "rexNot derivation refuses a non-bool operand":
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "not_x", returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexNot,
+                     notArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let der = rustCanonicalToIr(cBad)
+      check not der.ok
+      check der.error.contains("collapsed boolean not on non-bool operand")
+
+    test "INV-4 differential: not_and_param_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::not_and_param_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the not_and_param_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::not_and_param_f")
+        check specs["axiom_f64_probe::not_and_param_f"]["post"].getStr() ==
+          "result == !(a && b)"
+
+    test "a mutated non-bool collapsed UnaryOp Not operand stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_bool_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                let arg = rv["UnaryOp"][1]
+                if arg.hasKey("Move"):
+                  arg["Move"]["ty"] = f64Ty.copy()
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_and_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Not operand type is not bool")
+
+    test "a mutated non-bool collapsed UnaryOp Not destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_bool_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                k["Assign"].elems[0]["ty"] = f64Ty.copy()
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_and_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Not inside the boolean Switch collapse requires a bool destination")
+
+    test "a mutated non-Not collapsed UnaryOp operator stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
+                rv["UnaryOp"].elems[0] = %* {"Neg": "Wrap"}
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_and_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("outside the boolean Switch collapse (Not only)")
+
+# ---------------------------------------------------------------------------
+# Suite 7h: v1.48 - closed-template rendering with the not_and_param_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.48 - closed-template Lean obligation rendering (collapsed Not)":
+
+    test "the not_and_param_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::not_and_param_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::not_and_param_f"]["post"].getStr(),
+            @[(name: "a", ty: r.canonical.params[0].ty),
+              (name: "b", ty: r.canonical.params[1].ty)],
+            r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7i: v1.48 - real Lean kernel check of the collapsed Not obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.48 - real Lean kernel check of the collapsed Not obligation":
+
+    proc notAndAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::not_and_param_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "a", ty: r.canonical.params[0].ty),
+          (name: "b", ty: r.canonical.params[1].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "not_and_param_f honest obligation 'result == !(a && b)' accepted":
+      check notAndAccepts("result == !(a && b)")
+
+    test "not_and_param_f negative control: un-negated and-claim refused":
+      check not notAndAccepts("result == (a && b)")
+
+    test "not_and_param_f negative control: always-true and always-false refused":
+      check not notAndAccepts("result == true")
+      check not notAndAccepts("result == false")
+
+    test "not_and_param_f negative control: single-parameter negation refused":
+      check not notAndAccepts("result == !a")
+      check not notAndAccepts("result == !b")
