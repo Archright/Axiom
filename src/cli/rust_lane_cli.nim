@@ -337,6 +337,40 @@ proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   SpecParseResult(ok: true, expr: expr, sort: rustF64Type(), isProp: false,
                   reason: "")
 
+proc specBitsTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
+                      resultTy: RustType; name: string): SpecParseResult {.
+    raises: [].} =
+  ## v1.45 (issue #984): the closed BIT-PATTERN CONVERSION term calls of the
+  ## spec grammar: `to_bits(<f64 term>)` (sort u64) and
+  ## `from_bits(<u64 term>)` (sort f64), the spec-side twins of the v1.20 body
+  ## intrinsics. Both lower to the SAME identity-on-the-token expression the
+  ## body derivation uses (the canonical/IR representation of an f64 token IS
+  ## its width-64 bit pattern, and `to_bits`/`from_bits` are exact inverses on
+  ## every one of the 2^64 tokens with no NaN canonicalization): the call
+  ## result is the argument expression itself, with sort u64 / f64 and
+  ## `isProp` false so it composes with `==`, ordering and the predicates. A
+  ## wrong-sort argument (`to_bits` requires sort f64, `from_bits` requires a
+  ## width-64 integer sort), a wrong arity and a missing `)` fail closed.
+  let arg = specOr(s, pos, env, resultTy)
+  if not arg.ok:
+    return arg
+  while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+  if pos >= s.len or s[pos] != ')':
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' " & name & "(...) expected ')' - outside the closed grammar")
+  inc pos
+  if name == "to_bits":
+    if arg.sort.kind != rtyFloat:
+      return SpecParseResult(ok: false, reason:
+        "spec 'post' to_bits(...) requires an f64 operand - outside the closed grammar")
+    return SpecParseResult(ok: true, expr: arg.expr, sort: rustU64Type(),
+                           isProp: false, reason: "")
+  if arg.sort.kind != rtyInt or arg.sort.widthBits != 64:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' from_bits(...) requires a u64 operand - outside the closed grammar")
+  SpecParseResult(ok: true, expr: arg.expr, sort: rustF64Type(), isProp: false,
+                  reason: "")
+
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
   ## primary := ident | is_finite "(" specOr ")" | is_nan "(" specOr ")" |
@@ -356,7 +390,9 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   ## term calls `abs(x)`, `copysign(x, y)`, `max(x, y)`, `min(x, y)`,
   ## `clamp(x, lo, hi)`, `next_up(x)` and `next_down(x)`, and v1.35 (issue
   ## #984) adds `neg(x)` (each argument an f64 spec term;
-  ## specF64TermCall). Anything else is an explicit not-ok.
+  ## specF64TermCall). v1.45 (issue #984) adds the bit-pattern conversion
+  ## term calls `to_bits(<f64 term>)` (sort u64) and `from_bits(<u64 term>)`
+  ## (sort f64) (specBitsTermCall). Anything else is an explicit not-ok.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len:
     return SpecParseResult(ok: false, reason: "spec 'post' ended where a term was expected")
@@ -446,6 +482,13 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       if p < s.len and s[p] == '(':
         pos = p + 1
         return specF64TermCall(s, pos, env, resultTy, name)
+    if name in ["to_bits", "from_bits"]:
+      ## v1.45 (issue #984): the bit-pattern conversion term calls.
+      var p = pos
+      while p < s.len and s[p] in {' ', '\t'}: inc p
+      if p < s.len and s[p] == '(':
+        pos = p + 1
+        return specBitsTermCall(s, pos, env, resultTy, name)
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &

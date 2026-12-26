@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.44)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.45)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -272,3 +272,16 @@ using the closed term-call grammar.
  accepts both and refuses `result == x` and `result == 0.5`. A non-neg trait
  method, a different trait path, a non-f64 Self type and a non-f64 argument
  stay fail-closed.
+ In v1.45 the closed spec grammar admits the two bit-pattern conversion term
+ calls `to_bits(<f64 term>)` (sort u64) and `from_bits(<u64 term>)` (sort
+ f64), the spec-side twins of the v1.20 body intrinsics. Both lower to the
+ identity on the token expression the body derivation uses (the IR token of
+ an f64 value IS its width-64 bit pattern, and the two conversions are exact
+ inverses on every one of the 2^64 tokens with no NaN canonicalization), so a
+ postcondition can name the conversion directly. The sidecar now states
+ `result == to_bits(x)` for `to_bits_f` and
+ `is_nan(result) || result == from_bits(x)` for `from_bits_f`; the real Lean
+ kernel accepts both and refuses `result == to_bits(x) + 1` and the unguarded
+ `result == from_bits(x)`. A wrong-sort argument, a wrong arity and a bare
+ conversion name stay fail-closed. No new fixture function is added (the
+ measured fixture stays at seventy-nine functions, seventy-two specs).
