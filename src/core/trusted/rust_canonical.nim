@@ -739,9 +739,10 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvIsSubnormal:
     validateF64ConstOperand(rv.subnormalOperand)
   of rrvF64Abs:
-    ## v1.19: the operand is an f64 place only; constants are rejected here.
-    if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.absOperand)
+    ## v1.19/v1.43: the operand is an f64 place or an EXACT f64 constant; a
+    ## non-f64 constant is rejected here (the producer only admits f64
+    ## constants in this position).
+    validateF64ConstOperand(rv.absOperand)
   of rrvF64ToBits:
     ## v1.20/v1.38: the operand is an f64 place or an EXACT f64 constant; a
     ## non-f64 constant is rejected here.
