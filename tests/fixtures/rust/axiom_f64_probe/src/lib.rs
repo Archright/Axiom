@@ -369,3 +369,8 @@ pub fn pick_ge_half_f(x: f64) -> f64 {
 pub fn pick_ne_half_f(x: f64) -> f64 {
     if x != 0.5 { 0.5 } else { 1.5 }
 }
+
+
+pub fn nan_else_id(x: f64) -> f64 {
+    if x.is_nan() { 0.0 } else { x }
+}

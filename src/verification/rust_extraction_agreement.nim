@@ -952,6 +952,18 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_finite on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsFinitePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsNan:
+    ## v1.52 (issue #984): collapsed-tree f64::is_nan predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsNanPredicate`), mirroring the Lean leg's
+    ## `RExpr.isNan_` arm and the straight-line rrvIsNan lowering.
+    let inner = exprToIr(env, e.isNanArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_nan on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsNanPredicate(inner.expr), rustBoolType(), true, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
