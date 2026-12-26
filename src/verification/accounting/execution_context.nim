@@ -158,6 +158,121 @@ proc captureRunSubject*(repoRoot: string): Result[JsonNode, string] {.
     "commit": commitOid,
     "tree": treeOid})
 
+func normalizeGitRemoteToSlug*(remoteUrl: string): Result[string, string] {.
+    raises: [], axiomDecision.} =
+  ## Normalize a git remote URL to `<owner>/<repo>` (execution-bound subject
+  ## repository identity, docs/spec/ci_result_contract.md). Accepts
+  ## https://host/owner/repo(.git), ssh://git@host/owner/repo(.git),
+  ## git://host/owner/repo(.git) and scp-like git@host:owner/repo(.git).
+  ## Local paths, file:// URLs and any path that is not exactly two segments
+  ## are rejected (fail-closed). The returned spelling preserves the remote's
+  ## owner/repo case; comparisons are case-insensitive at call sites.
+  var s = remoteUrl.strip()
+  if s.len == 0:
+    return err("empty git remote URL")
+  for c in s:
+    if c in {'\r', '\n', '\t', ' '}:
+      return err("git remote URL contains whitespace")
+  var path = ""
+  if "://" in s:
+    let schemeEnd = s.find("://")
+    let scheme = s[0 ..< schemeEnd].toLowerAscii()
+    if scheme notin ["https", "http", "ssh", "git"]:
+      return err("unsupported git remote URL scheme (local/file remotes are not a repository identity)")
+    let afterScheme = s[schemeEnd + 3 .. ^1]
+    let slash = afterScheme.find('/')
+    if slash <= 0 or slash + 1 >= afterScheme.len:
+      return err("git remote URL has no owner/repo path")
+    path = afterScheme[slash + 1 .. ^1]
+  elif ':' in s and not s.startsWith("/"):
+    # scp-like syntax: [user@]host:owner/repo
+    let colon = s.find(':')
+    let hostPart = s[0 ..< colon]
+    if '@' notin hostPart or colon + 1 >= s.len:
+      return err("git remote URL is not a recognized owner/repo remote")
+    path = s[colon + 1 .. ^1]
+  else:
+    return err("git remote URL is not a recognized owner/repo remote (local paths are rejected)")
+  while path.endsWith("/"):
+    path = path[0 ..< path.len - 1]
+  if path.toLowerAscii().endsWith(".git"):
+    path = path[0 ..< path.len - 4]
+  while path.endsWith("/"):
+    path = path[0 ..< path.len - 1]
+  let parts = path.split('/')
+  if parts.len != 2 or parts[0].len == 0 or parts[1].len == 0:
+    return err("git remote owner/repo path must have exactly two segments")
+  for part in parts:
+    for c in part:
+      if c notin {'a'..'z', 'A'..'Z', '0'..'9', '-', '_', '.'}:
+        return err("git remote owner/repo contains unsupported characters")
+  ok(parts[0] & "/" & parts[1])
+
+proc captureRunSubjectRepository*(repoRoot: string): Result[string, string] {.
+    raises: [CatchableError, OSError, Exception], axiomDecision,
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Measure the checkout's repository identity from its `origin` remote.
+  ## Missing origin / unparseable URL fails closed.
+  let r = runGitOrErr(repoRoot, "remote get-url origin")
+  if r.isErr:
+    return err("captureRunSubjectRepository: origin remote unmeasurable: " & r.error)
+  let normalized = normalizeGitRemoteToSlug(r.get)
+  if normalized.isErr:
+    return err("captureRunSubjectRepository: " & normalized.error)
+  ok(normalized.get)
+
+proc captureExecutionBoundSubjectIdentity*(repoRoot: string):
+    Result[JsonNode, string] {.raises: [CatchableError, OSError, Exception],
+    axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Execution-bound subject measurement (P1): Core directly measures the
+  ## `--project` checkout — clean tracked worktree at the worktree top level,
+  ## HEAD commit, HEAD^{tree}, and origin repository identity. Any missing
+  ## component fails closed. Returns {repository, commit, tree}.
+  let subjectRes = captureRunSubject(repoRoot)
+  if subjectRes.isErr:
+    return err(subjectRes.error)
+  let topRes = runGitOrErr(repoRoot, "rev-parse --show-toplevel")
+  if topRes.isErr:
+    return err("subject worktree top level unmeasurable: " & topRes.error)
+  var topPath = ""
+  var rootPath = ""
+  try:
+    topPath = normalizedPath(absolutePath(topRes.get.strip()))
+    rootPath = normalizedPath(absolutePath(repoRoot))
+  except CatchableError:
+    return err("subject root canonicalization failed (fail-closed)")
+  if topPath != rootPath:
+    return err("subject root is not the git worktree top level (fail-closed)")
+  let repoRes = captureRunSubjectRepository(repoRoot)
+  if repoRes.isErr:
+    return err(repoRes.error)
+  let subject = subjectRes.get
+  ok(%*{
+    "repository": repoRes.get,
+    "commit": subject{"commit"}.getStr(""),
+    "tree": subject{"tree"}.getStr("")
+  })
+
+proc executionBoundClaimRelation*(repoRoot, claimCommit,
+    measuredCommit: string): Result[string, string] {.raises: [CatchableError,
+    OSError, Exception], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Relation of the declared subject.commit claim to the measured checkout
+  ## commit: `exact` (equal) or `ancestor` (claim is an ancestor of measured,
+  ## e.g. a PR head claim verified on the merge / merge_group commit). An
+  ## unrelated or absent claim commit fails closed.
+  if not isHexLen(claimCommit, 40) or not isHexLen(measuredCommit, 40):
+    return err("SUBJECT_MISMATCH: subject commit claim/measurement is not 40-hex (fail-closed)")
+  if claimCommit == measuredCommit:
+    return ok("exact")
+  let r = runGitOrErr(repoRoot, "merge-base --is-ancestor " & claimCommit & " " & measuredCommit)
+  if r.isOk:
+    return ok("ancestor")
+  err("SUBJECT_MISMATCH: declared subject.commit " & claimCommit &
+    " is neither the measured checkout commit " & measuredCommit &
+    " nor an ancestor of it (commit absent or unrelated; fail-closed)")
+
 proc captureSourceClosureDigest*(
   repoRoot, treeOid, entryPath: string
 ): Result[SourceClosureDigest, string] {.

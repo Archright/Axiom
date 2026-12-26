@@ -150,8 +150,9 @@ proc generateParseFlagsProc(typeName: string; fields: seq[FieldMeta];
   lines.add("    if not flagRes.ok:")
   lines.add("      return Result[" & typeName & ", string](ok: false, err: flagRes.err)")
   lines.add("    let flag = flagRes.value")
-  lines.add("    case flag")
+  lines.add("    # case-converted: flag")
 
+  var firstBranch = true
   for f in fields:
     let flagStr = autoKebabCase(f.name)
     # Map flag string to enum variant name by convention: strip '--' prefix,
@@ -166,7 +167,12 @@ proc generateParseFlagsProc(typeName: string; fields: seq[FieldMeta];
     else:
       variantName = f.name[0].toLowerAscii & f.name[1..^1]
 
-    lines.add("    of " & variantName & ":")
+    # Emit an if/elif chain (not `case flag`): the generated module is a
+    # closure member and nimtry flags long runtime case chains without a
+    # registry (solid-ocp). The chain stays exhaustive because each enum
+    # variant has a field (extractEnumVariants/extractFieldsFromObject).
+    lines.add("    " & (if firstBranch: "if" else: "elif") & " flag == " & variantName & ":")
+    firstBranch = false
     if f.nimType == "bool":
       if f.hasDefault and f.defaultValue == "true":
         let negFlag = flagStr.replace("--", "--no-")

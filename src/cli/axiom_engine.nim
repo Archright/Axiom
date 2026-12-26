@@ -849,7 +849,9 @@ proc renderPersist*(
   freshness: JsonNode = nil;
   unitEvidenceRefs: JsonNode = nil;
   runSubject: JsonNode = nil;
-  claimOutputs: JsonNode = nil
+  claimOutputs: JsonNode = nil;
+  subjectBinding: JsonNode = nil;
+  proposalsMeta: JsonNode = nil
 ): Result[string, string] {.raises: [CatchableError].} =
   ## State-file projection: the post-loop persist writes
   ## projection(RunResult, PreRunContext) — the last-wave document is never
@@ -880,6 +882,13 @@ proc renderPersist*(
     reportJson["runSubject"] = runSubject
   if not claimOutputs.isNil:
     reportJson["claimOutputs"] = claimOutputs
+  ## P1/P2 provenance records (docs/spec/ci_result_contract.md): subject
+  ## binding (declared claim beside measured identity) and proposals metadata
+  ## (document digest + declared claim). nil = not a propositions/bound run.
+  if not subjectBinding.isNil:
+    reportJson["subjectBinding"] = subjectBinding
+  if not proposalsMeta.isNil:
+    reportJson["proposals"] = proposalsMeta
   persistAxProofState(statePath, reportJson)
 
 # DEBT#458 marker removed — canonical boundary installed (Phase X1): the wave
@@ -4827,6 +4836,47 @@ func claimPropositionRollup(intake: PropositionIntake;
           co.getOrDefault("modelComplete").getBool(false))))
   none(PropositionRollupDisplay)
 
+proc resolveSubjectProvenanceNodes(intake: PropositionIntake; sourceRoot: string;
+    runSubject: JsonNode): Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string] {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## P1/P2 provenance records (docs/spec/ci_result_contract.md). Execution-bound:
+  ## the intake record already carries the measured identity; the runSubject
+  ## measured at pipeline start must agree with it (a checkout moved between
+  ## binding and execution fails closed). Static proposals: declared claim
+  ## preserved, measured commit/tree recorded from runSubject best-effort
+  ## (claims are NOT compared in static).
+  var subjectBindingNode: JsonNode = intake.subjectBinding
+  if intake.subjectBindingMode == sbmExecutionBound:
+    if runSubject.isNil or runSubject.kind != JObject:
+      return err("SUBJECT_MISMATCH: execution-bound run has no measured run subject (fail-closed)")
+    if runSubject{"commit"}.getStr("") != subjectBindingNode{"measured"}{"commit"}.getStr("") or
+        runSubject{"tree"}.getStr("") != subjectBindingNode{"measured"}{"tree"}.getStr(""):
+      return err("SUBJECT_MISMATCH: checkout identity differs between execution-bound intake and run (fail-closed)")
+  elif intake.propositions.len > 0:
+    var measuredRepo = ""
+    var measuredCommit = ""
+    var measuredTree = ""
+    if not runSubject.isNil and runSubject.kind == JObject:
+      measuredCommit = runSubject{"commit"}.getStr("")
+      measuredTree = runSubject{"tree"}.getStr("")
+    let repoProbe = captureRunSubjectRepository(sourceRoot)
+    if repoProbe.isOk:
+      measuredRepo = repoProbe.get
+    var relation = "unmeasured"
+    if measuredCommit.len == 40:
+      relation = if measuredCommit == intake.subjectCommit.toLowerAscii(): "exact" else: "different"
+    subjectBindingNode = subjectBindingJson(sbmStatic, intake.subjectRepository,
+      intake.subjectCommit, measuredRepo, measuredCommit, measuredTree,
+      relation, enforcement = false)
+  let proposalsNode =
+    if intake.propositions.len > 0:
+      proposalsMetaJson(intake.documentSha256, intake.agentId, intake.agentVersion,
+        intake.subjectRepository, intake.subjectCommit, intake.target,
+        intake.propositions, intake.overlaySpecRelPaths)
+    else: nil
+  ok((subjectBindingNode, proposalsNode))
+
 proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport;
     runResult: CanonicalRunResult; waves: WaveOutcome; projections: JsonNode;
     sourceRoot: string; runSubject: JsonNode = nil): Result[string, string] {.
@@ -4976,11 +5026,15 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     else:
       newJArray()),
     "authoritative": false}
+  let provenanceRes = resolveSubjectProvenanceNodes(intake, sourceRoot, runSubject)
+  if provenanceRes.isErr():
+    return err(provenanceRes.error)
   let persisted = renderPersist(prepared.statePath, runResult, prepared.preRun,
     projections, displayContainer,
     (if findingEvidence.len > 0: findingEvidence else: nil),
     freshnessMarker,
-    waves.unitEvidence, runSubject, claimOutputsNode)
+    waves.unitEvidence, runSubject, claimOutputsNode,
+    provenanceRes.get.subjectBindingNode, provenanceRes.get.proposalsNode)
   if persisted.isErr():
     return err(persisted.error)
   ok(persisted.get)
@@ -5015,6 +5069,13 @@ proc runProofPipeline*(
   ## refusals stay INVALID_INPUT; wave/engine failures become INTERNAL_ERROR.
   let sourceRoot = if cwdOverride.len > 0: cwdOverride else: getCurrentDir()
   let runSubject = resolveRunSubject(sourceRoot)
+  if task.propositionIntake.subjectBindingMode == sbmExecutionBound:
+    let bound = task.propositionIntake.subjectBinding
+    if runSubject.isNil or bound.isNil or
+        runSubject{"commit"}.getStr("") != bound{"measured"}{"commit"}.getStr("") or
+        runSubject{"tree"}.getStr("") != bound{"measured"}{"tree"}.getStr(""):
+      return err(documentRefusal(
+        "SUBJECT_MISMATCH: execution-bound subject identity not measurable or changed before proof pipeline (fail-closed)"))
   let prepareStartMs = getMonoTime().ticks
   let preparedRes = prepareProofRun(task, sourceRoot, shortcutStatePathOverride)
   if preparedRes.isErr():
@@ -5385,8 +5446,22 @@ proc ingestCliPropositions(
     let pinProblem = subjectPinProblem(subjectArg)
     if pinProblem.len > 0:
       return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: pinProblem), intake)
+  let bindingModeRes = resolveSubjectBindingMode(flags.subjectBinding)
+  if bindingModeRes.isErr():
+    return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: bindingModeRes.error), intake)
+  let bindingMode = bindingModeRes.get()
+  if bindingMode == sbmExecutionBound and proposals.len == 0:
+    return (false, CliError(kind: CliOutcome.INVALID_INPUT,
+      msg: "--subject-binding execution-bound requires --proposals (or --spec) (fail-closed)"), intake)
   if proposals.len > 0:
-    let intakeRes = ingestPropositionsFile(proposals)
+    var bindingProjectRoot = ""
+    if bindingMode == sbmExecutionBound:
+      bindingProjectRoot = absolutePath(expandTilde(flags.project))
+      if flags.project.strip().len == 0 or not dirExists(bindingProjectRoot):
+        return (false, CliError(kind: CliOutcome.INVALID_INPUT,
+          msg: "SUBJECT_BINDING_UNAVAILABLE: --subject-binding execution-bound requires --project <existing checkout directory> (fail-closed)"), intake)
+    let intakeRes = ingestPropositionsFile(proposals,
+      bindingMode = bindingMode, projectRoot = bindingProjectRoot)
     if intakeRes.isErr():
       return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: intakeRes.error), intake)
     intake = intakeRes.get()
@@ -5410,7 +5485,13 @@ proc ingestCliPropositions(
       "/" & intake.agentVersion & " subject=" & intake.subjectRepository &
       "@" & intake.subjectCommit & " specs=" & intake.overlaySpecRelPaths.join(",") &
       " propositions=" & $intake.propositions.len &
-      " incapable=[" & incapableLines.join(",") & "]")
+      " incapable=[" & incapableLines.join(",") & "]" &
+      " binding=" & $intake.subjectBindingMode &
+      (if intake.subjectBindingMode == sbmExecutionBound:
+        " measured=" & intake.effectiveSubjectRepository & "@" &
+        intake.effectiveSubjectCommit & " claimRelation=" &
+        intake.subjectBinding{"claimRelation"}.getStr("")
+      else: ""))
     if flags.witness and intake.claimOutputs.len > 0:
       for co in intake.claimOutputs:
         let rw = co{"replayWitness"}

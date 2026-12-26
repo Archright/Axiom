@@ -1,0 +1,321 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.dev/schemas/axiom.ci-result.v1.schema.json",
+  "title": "Axiom Canonical CI Result (axiom.ci-result.v1)",
+  "description": "Machine-readable canonical CI result emitted by `ax report --ci-result`. Normative contract: docs/spec/ci_result_contract.md. Consumers MUST verify schemaVersion == 'axiom.ci-result.v1' and state.schemaVersion == 'axiom.report.v1' before consuming any field. runOutcome is the Verdict Authority's decided block copied verbatim; display/telemetry fields are never verdicts.",
+  "type": "object",
+  "required": [
+    "schemaVersion",
+    "producer",
+    "state",
+    "subject",
+    "runOutcome",
+    "executionIdentity",
+    "subjectStatus",
+    "exit"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "axiom.ci-result.v1",
+      "description": "CI result contract identity. Any other value is rejected fail-closed."
+    },
+    "producer": {
+      "type": "object",
+      "required": ["name", "axiomVersion", "binarySha256"],
+      "properties": {
+        "name": {"const": "ax"},
+        "axiomVersion": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$",
+          "description": "Axiom product version (SSOT: axiom.nimble)."
+        },
+        "binarySha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 of the running Axiom binary (measured content digest)."
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "required": ["schemaVersion", "canonicalRunDigest"],
+      "properties": {
+        "schemaVersion": {"const": "axiom.report.v1"},
+        "canonicalRunDigest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "canonicalRunDigest of the canonical run result (runAccounting + executionEvidence + runOutcome)."
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "repository",
+        "commit",
+        "tree",
+        "declared",
+        "bindingMode",
+        "subjectBinding",
+        "proposals"
+      ],
+      "properties": {
+        "repository": {
+          "oneOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "null"}
+          ],
+          "description": "Measured checkout repository (<owner>/<repo>); null when unmeasured."
+        },
+        "commit": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+            {"type": "null"}
+          ],
+          "description": "Measured checkout commit (40-hex); null when unmeasured."
+        },
+        "tree": {
+          "oneOf": [
+            {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+            {"type": "null"}
+          ],
+          "description": "Measured checkout tree (40-hex); null when unmeasured."
+        },
+        "declared": {
+          "type": "object",
+          "required": ["repository", "commit"],
+          "properties": {
+            "repository": {
+              "oneOf": [
+                {"type": "string", "minLength": 1},
+                {"type": "null"}
+              ]
+            },
+            "commit": {
+              "oneOf": [
+                {"type": "string", "pattern": "^[0-9a-fA-F]{40}$"},
+                {"type": "null"}
+              ]
+            }
+          },
+          "description": "Declared propositions subject claim, preserved verbatim (never overwritten by measurement)."
+        },
+        "bindingMode": {
+          "enum": ["static", "execution-bound", null],
+          "description": "P1 selector mode; null for runs that did not consume propositions."
+        },
+        "subjectBinding": {
+          "oneOf": [
+            {"$ref": "#/$defs/subjectBinding"},
+            {"type": "null"}
+          ]
+        },
+        "proposals": {
+          "oneOf": [
+            {"type": "object"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "proposals": {
+      "oneOf": [
+        {"$ref": "#/$defs/proposalsMeta"},
+        {"type": "null"}
+      ],
+      "description": "Optional additive copy of subject.proposals (present when the state came from --proposals/--spec)."
+    },
+    "runOutcome": {
+      "type": "object",
+      "required": [
+        "verdict",
+        "basis",
+        "gateVerdict",
+        "planComplete",
+        "executionComplete",
+        "verificationComplete",
+        "reuseConditions"
+      ],
+      "properties": {
+        "verdict": {
+          "enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"],
+          "description": "Sole machine verdict, decided by verification_decision_authority."
+        },
+        "basis": {
+          "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "NONE"],
+          "description": "Verbal basis of a PASS; NONE for non-PASS."
+        },
+        "gateVerdict": {
+          "enum": ["PASS", "FAIL"],
+          "description": "Serialization projection: PASS iff verdict == PASS, else FAIL."
+        },
+        "planComplete": {"type": "boolean"},
+        "executionComplete": {"type": "boolean"},
+        "verificationComplete": {"type": "boolean"},
+        "reuseConditions": {
+          "type": "array",
+          "items": {"type": "string"}
+        },
+        "readTimeRevalidation": {
+          "type": "object",
+          "required": ["established", "demotedReusedUnits", "demotedCandidateUnits", "reasons"],
+          "properties": {
+            "established": {"type": "boolean"},
+            "demotedReusedUnits": {"type": "integer", "minimum": 0},
+            "demotedCandidateUnits": {"type": "integer", "minimum": 0},
+            "reasons": {"type": "array", "items": {"type": "string"}}
+          },
+          "description": "Optional: present when the read path re-decided/demoted the restored state (identity/subject not bound)."
+        }
+      }
+    },
+    "executionIdentity": {
+      "type": "object",
+      "required": [
+        "executionBundleFingerprint",
+        "executionConfigDigest",
+        "toolchainIdentity",
+        "executionEpoch",
+        "verifierBuildId",
+        "platform"
+      ],
+      "properties": {
+        "executionBundleFingerprint": {"type": "string"},
+        "executionConfigDigest": {"type": "string"},
+        "toolchainIdentity": {"type": "string"},
+        "executionEpoch": {"type": "string"},
+        "verifierBuildId": {"type": "string"},
+        "platform": {"type": "string"}
+      }
+    },
+    "subjectStatus": {
+      "type": "object",
+      "required": ["matchesCurrent", "reasons", "current"],
+      "properties": {
+        "matchesCurrent": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "current": {
+          "oneOf": [
+            {"$ref": "#/$defs/runSubject"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "exit": {
+      "type": "object",
+      "required": ["axis", "exitCode"],
+      "properties": {
+        "axis": {"enum": ["CONTINUE", "BLOCK", "UNRESOLVED"]},
+        "exitCode": {"enum": [0, 1]}
+      },
+      "description": "projectRunOutcome result: CONTINUE->0, BLOCK/UNRESOLVED->1. Exit 3 (lookup failure) never appears in a document."
+    },
+    "display": {
+      "type": "object",
+      "description": "Optional display projection (bug-verdict-display-v3 + proposition rollup). Display labels (BUG_FOUND, BUG_SUSPECTED, UNKNOWN, CAPABLE, INCAPABLE) are NOT machine verdicts."
+    },
+    "claimOutputs": {
+      "type": "array",
+      "description": "Optional claim IR v2 outputs copied verbatim from the proof state."
+    }
+  },
+  "$defs": {
+    "runSubject": {
+      "type": "object",
+      "required": ["schemaVersion", "commit", "tree"],
+      "properties": {
+        "schemaVersion": {"const": "axiom.run-subject.v1"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "tree": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+      }
+    },
+    "subjectBinding": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "mode",
+        "enforcement",
+        "claimsBoundToMeasurement",
+        "claimRelation",
+        "declared",
+        "measured"
+      ],
+      "properties": {
+        "schemaVersion": {"const": "axiom.ci-subject-binding.v1"},
+        "mode": {"enum": ["static", "execution-bound"]},
+        "enforcement": {"enum": ["execution-bound", "declared-claim"]},
+        "claimsBoundToMeasurement": {"type": "boolean"},
+        "claimRelation": {"enum": ["exact", "ancestor", "different", "unmeasured"]},
+        "declared": {
+          "type": "object",
+          "required": ["repository", "commit"],
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "commit": {"type": "string", "pattern": "^[0-9a-fA-F]{40}$"}
+          }
+        },
+        "measured": {
+          "type": "object",
+          "required": ["repository", "commit", "tree"],
+          "properties": {
+            "repository": {"oneOf": [{"type": "string", "minLength": 1}, {"type": "null"}]},
+            "commit": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{40}$"}, {"type": "null"}]},
+            "tree": {"oneOf": [{"type": "string", "pattern": "^[0-9a-f]{40}$"}, {"type": "null"}]}
+          }
+        }
+      }
+    },
+    "proposalsMeta": {
+      "type": "object",
+      "required": [
+        "schemaVersion",
+        "documentSha256",
+        "agent",
+        "declaredSubject",
+        "target",
+        "propositionCount",
+        "propositions",
+        "overlaySpecRelPaths"
+      ],
+      "properties": {
+        "schemaVersion": {"const": "axiom.proposals-meta.v1"},
+        "documentSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+        "agent": {
+          "type": "object",
+          "required": ["id", "version"],
+          "properties": {
+            "id": {"type": "string", "minLength": 1},
+            "version": {"type": "string", "minLength": 1}
+          }
+        },
+        "declaredSubject": {
+          "type": "object",
+          "required": ["repository", "commit"],
+          "properties": {
+            "repository": {"type": "string", "minLength": 1},
+            "commit": {"type": "string", "pattern": "^[0-9a-fA-F]{40}$"}
+          }
+        },
+        "target": {"type": "string", "minLength": 1},
+        "propositionCount": {"type": "integer", "minimum": 1},
+        "propositions": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["id", "form", "target"],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "form": {"enum": ["lane", "claim"]},
+              "target": {"type": "string", "minLength": 1},
+              "specId": {"type": "string", "minLength": 1},
+              "logic": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "overlaySpecRelPaths": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

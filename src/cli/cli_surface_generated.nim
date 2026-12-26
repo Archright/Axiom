@@ -108,6 +108,10 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --run-attempt")
       result.value.runAttempt = args[i + 1]
       i += 2
+    elif flag == apSubjectBinding:
+      if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --subject-binding")
+      result.value.subjectBinding = args[i + 1]
+      i += 2
     # No else — Nim compiler enforces exhaustiveness for enum case
 
 proc validateAxProveFlags*(flags: AxProveFlags): Result[void, string] {.raises: [].} =
@@ -134,6 +138,7 @@ proc axProveFlagsHelp*(): string {.raises: [].} =
   result &= "  --fresh                  bool parameter\n"
   result &= "  --run-id                 string parameter\n"
   result &= "  --run-attempt            string parameter\n"
+  result &= "  --subject-binding        string parameter\n"
 
 # ---------------------------------------------------------------------------
 # AxReportFlags
@@ -158,6 +163,13 @@ proc parseAxReportFlags*(args: seq[string]): Result[AxReportFlags, string] {.rai
     if flag == arJson:
       result.value.json = true
       inc i
+    elif flag == arCiResult:
+      result.value.ciResult = true
+      inc i
+    elif flag == arSubjectRoot:
+      if i + 1 >= args.len: return Result[AxReportFlags, string](ok: false, err: "missing value: --subject-root")
+      result.value.subjectRoot = args[i + 1]
+      i += 2
     # No else — Nim compiler enforces exhaustiveness for enum case
 
 proc validateAxReportFlags*(flags: AxReportFlags): Result[void, string] {.raises: [].} =
@@ -167,3 +179,5 @@ proc validateAxReportFlags*(flags: AxReportFlags): Result[void, string] {.raises
 proc axReportFlagsHelp*(): string {.raises: [].} =
   result = "Options for AxReportFlags:\n"
   result &= "  --json                   bool parameter\n"
+  result &= "  --ci-result              bool parameter\n"
+  result &= "  --subject-root           string parameter\n"

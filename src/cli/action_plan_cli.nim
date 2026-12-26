@@ -20,13 +20,13 @@ func axCommandHelpEntriesCore(): seq[CommandHelpEntry] =
   @[
     CommandHelpEntry(
       name: "ax prove",
-      usage: "[--limit N] [--target <sym>] [--project <dir>] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap] [--fresh [--run-id ID --run-attempt N]]",
-      description: "Scan the subject source (repo kernel registry, or an external subject with --project + AXIOM_STATE_DIR), prove frontier targets in dependency waves (Z3 BMC + Lean kernel check + counterexample replay; no source is modified)."
+      usage: "[--limit N] [--target <sym>] [--project <dir>] [--proposals <path>] [--spec <path> --subject <owner/repo>@<commit>] [--subject-binding <static|execution-bound>] [--witness] [--capsule-out <dir>] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap] [--fresh [--run-id ID --run-attempt N]]",
+      description: "Scan the subject source (repo kernel registry, or an external subject with --project + AXIOM_STATE_DIR), prove frontier targets in dependency waves (Z3 BMC + Lean kernel check + counterexample replay; no source is modified). --proposals/--spec accept BYO-agent propositions; --subject-binding execution-bound (explicit opt-in) measures the --project checkout commit/tree/repository and binds the run to that measured identity (fail-closed on mismatch; static schema v2 declared-pin behavior is unchanged by default)."
     ),
     CommandHelpEntry(
       name: "ax report",
-      usage: "[--json] [--state-file <path>] [--canonical-digest] | --upstream [--state-file <path>] [--dry-run] [--json]",
-      description: "Generate verification report from persisted proof state. --json exposes metrics.vkd (canonical VKD); default text renders the same metrics.vkd and labels node summary/tierCounts telemetry separately; --canonical-digest prints only the canonical projection digest. --upstream files upstream GitHub issues for reportable bug findings (trusted executor; GitHub accessed only through the native gh client; --dry-run runs the full preflight, fingerprint and duplicate check without any external write)."
+      usage: "[--json] [--state-file <path>] [--canonical-digest] | --ci-result [--state-file <path>] [--subject-root <dir>] | --upstream [--state-file <path>] [--dry-run] [--json]",
+      description: "Generate verification report from persisted proof state. --json exposes metrics.vkd (canonical VKD); default text renders the same metrics.vkd and labels node summary/tierCounts telemetry separately; --canonical-digest prints only the canonical projection digest. --ci-result emits the canonical external-subject CI result JSON (axiom.ci-result.v1; no Axiom repo root, VKD or TrustCommit journal required; exit 0 only on canonical PASS, 1 on non-PASS, 3 on result lookup/contract failure). --upstream files upstream GitHub issues for reportable bug findings (trusted executor; GitHub accessed only through the native gh client; --dry-run runs the full preflight, fingerprint and duplicate check without any external write)."
     ),
     CommandHelpEntry(
       name: "ax topology",
