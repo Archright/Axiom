@@ -317,3 +317,17 @@ pub fn u32_to_f64_const_f(x: u64) -> f64 {
     let _ = x;
     4294967295_u32 as f64
 }
+
+pub fn f64_to_u32_const_f(x: f64) -> u32 {
+    let _ = x;
+    7.0_f64 as u32
+}
+
+pub fn f64_to_u64_const_f(x: f64) -> u64 {
+    let _ = x;
+    4294967295.0_f64 as u64
+}
+
+pub fn f64_to_u32_param_f(x: f64) -> u32 {
+    x as u32
+}

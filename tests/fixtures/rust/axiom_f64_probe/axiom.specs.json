@@ -100,6 +100,20 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::f64_to_u32_const_f": {
+      "post": "result == 7",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::f64_to_u64_const_f": {
+      "post": "result == 4294967295",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::from_bits_f": {
       "post": "is_sign_positive(result) || is_sign_negative(result)",
       "conditions": [

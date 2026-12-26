@@ -61,8 +61,9 @@
 ##     predicate intrinsics (`is_finite`, `is_nan`, `is_infinite`,
 ##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`),
 ##     v1.38 the exact constant argument of `to_bits` / `from_bits`, v1.39
-##     the exact f64 constant argument of `next_up` / `next_down`, and v1.40
-##     the exact u32/u64 constant integer-to-f64 cast.
+##     the exact f64 constant argument of `next_up` / `next_down`, v1.40
+##     the exact u32/u64 constant integer-to-f64 cast, and v1.41 the exact
+##     f64 constant float-to-u32/u64 cast.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -9885,3 +9886,282 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "u32_to_f64_const_f negative control: zero claim refused":
       check not castConstAccepts("u32_to_f64_const_f", "result == 0.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3y: v1.41 - exact f64 constant float-to-u32/u64 cast
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.41 - exact f64 constant float-to-u32/u64 cast":
+
+  const V141SevenBits = 0x401C000000000000'u64        # 7.0
+  const V141U32MaxBits = 0x41EFFFFFFFE00000'u64       # 4294967295.0 (2^32-1)
+  const V141TwoPow32 = 0x41F0000000000000'u64         # 2^32
+  const V141TwoPow63 = 0x43E0000000000000'u64         # 2^63
+  const V141TwoPow64 = 0x43F0000000000000'u64         # 2^64
+
+  test "the exactness helper maps exact constants and refuses the rest":
+    check f64BitsToExactUnsigned(0'u64, 64) == (true, 0'u64)
+    check f64BitsToExactUnsigned(0x8000000000000000'u64, 64) == (true, 0'u64)
+    check f64BitsToExactUnsigned(V141SevenBits, 32) == (true, 7'u64)
+    check f64BitsToExactUnsigned(V141SevenBits, 64) == (true, 7'u64)
+    check f64BitsToExactUnsigned(V141U32MaxBits, 64) == (true, 4294967295'u64)
+    check f64BitsToExactUnsigned(V141U32MaxBits, 32) == (true, 4294967295'u64)
+    check f64BitsToExactUnsigned(V141TwoPow32, 32)[0] == false
+    check f64BitsToExactUnsigned(V141TwoPow63, 64) == (true, 0x8000000000000000'u64)
+    check f64BitsToExactUnsigned(V141TwoPow64, 64)[0] == false
+    check f64BitsToExactUnsigned(0x3FF8000000000000'u64, 64)[0] == false  # 1.5
+    check f64BitsToExactUnsigned(0x3FE0000000000000'u64, 64)[0] == false  # 0.5
+    check f64BitsToExactUnsigned(0xBFF0000000000000'u64, 64)[0] == false  # -1.0
+    check f64BitsToExactUnsigned(0x7FF0000000000000'u64, 64)[0] == false  # +inf
+    check f64BitsToExactUnsigned(0x7FF8000000000000'u64, 64)[0] == false  # NaN
+    check f64BitsToExactUnsigned(0x0000000000000001'u64, 64)[0] == false  # subnormal
+
+# ---------------------------------------------------------------------------
+# Suite 5r: v1.41 - measured float-to-integer cast constants through the producer
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.41 - measured exact float-to-integer cast constants":
+
+    proc f2iCastStatement(g: LlbcFile; fnName: string): JsonNode =
+      let fds = g.root["translated"]["fun_decls"]
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fnName:
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp"):
+                return rv
+      nil
+
+    test "f64_to_u32_const_f lowers to the canonical u32 literal 7":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyInt
+        check r.canonical.retType.widthBits == 32
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+              s.rvalue.operand.kind == ropConstant:
+            saw = true
+            check s.rvalue.operand.ty.kind == rtyInt
+            check s.rvalue.operand.ty.widthBits == 32
+            check s.rvalue.operand.value == 7
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "f64_to_u64_const_f lowers to the canonical u64 literal 4294967295":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::f64_to_u64_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyInt
+        check r.canonical.retType.widthBits == 64
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+              s.rvalue.operand.kind == ropConstant:
+            saw = true
+            check s.rvalue.operand.ty.kind == rtyInt
+            check s.rvalue.operand.ty.widthBits == 64
+            check s.rvalue.operand.value == 4294967295
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+
+    test "a u64 constant in the high half rides the u64-domain literal form":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u64_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[1]["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+        %* "9223372036854775808"
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u64_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.operand.kind == ropConstant:
+            saw = true
+            check s.rvalue.operand.valueU64 == 0x8000000000000000'u64
+        check saw
+
+    test "f64_to_u32_param_f stays fail-closed (place operand)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::f64_to_u32_param_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Cast outside the closed v1 grammar")
+      check r.reason.contains("operand kind is not an exact constant")
+
+    test "a fractional float constant stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u32_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[1]["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+        %* "7.5"
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("not an exact in-range non-negative integer")
+
+    test "a negative float constant stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u32_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[1]["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+        %* "-7"
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("not an exact in-range non-negative integer")
+
+    test "an out-of-range float constant stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u32_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[1]["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+        %* "4294967296"
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("not an exact in-range non-negative integer")
+
+    test "a non-u32/u64 destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u32_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[0]["Cast"]["Scalar"].elems[1] = %* {"Integer": {"Signed": "I64"}}
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination type is not u32/u64")
+
+    test "a non-f64 cast source stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let rv = f2iCastStatement(g, "f64_to_u32_const_f")
+      check not rv.isNil
+      rv["UnaryOp"].elems[0]["Cast"]["Scalar"].elems[0] = %* {"Float": "F32"}
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::f64_to_u32_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("source type is not u64/u32/f64")
+
+    test "the committed sidecar declares the two float-to-integer cast specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64p = @[(name: "x", ty: rustF64Type())]
+        for (fn, post, retTy) in [
+            ("f64_to_u32_const_f", "result == 7", rustU32Type()),
+            ("f64_to_u64_const_f", "result == 4294967295", rustU64Type())]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64p, retTy).ok
+
+    test "INV-4 differential: the two float-to-integer cast subjects agree":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["f64_to_u32_const_f", "f64_to_u64_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4ac: v1.41 - closed-template rendering with the float-to-integer cast posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.41 - closed-template Lean obligation rendering (float-to-integer cast constants)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["f64_to_u32_const_f", "f64_to_u64_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ai: v1.41 - real Lean kernel check of the float-to-integer cast artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.41 - real Lean kernel check of the float-to-integer cast constant obligations":
+
+    proc f2iConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "f64_to_u32_const_f honest obligation 'result == 7' accepted":
+      check f2iConstAccepts("f64_to_u32_const_f", "result == 7")
+
+    test "f64_to_u32_const_f negative control: wrong value refused":
+      check not f2iConstAccepts("f64_to_u32_const_f", "result == 8")
+
+    test "f64_to_u64_const_f honest obligation 'result == 4294967295' accepted":
+      check f2iConstAccepts("f64_to_u64_const_f", "result == 4294967295")
+
+    test "f64_to_u64_const_f negative control: wrong value refused":
+      check not f2iConstAccepts("f64_to_u64_const_f", "result == 4294967294")
+
+    test "f64_to_u64_const_f negative control: zero claim refused":
+      check not f2iConstAccepts("f64_to_u64_const_f", "result == 0")
