@@ -4905,3 +4905,113 @@ suite "adjudicateRotation -- Amendment A40 rotation companions (Lean proof-hash 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A41 rotation companions (external-subject CI contract Phase A)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/report_engine.nim",
+    "100644 blob b02\tsrc/verification/accounting/execution_context.nim",
+    "100644 blob b03\tsrc/cli/action_plan_cli.nim",
+    "100644 blob b04\tsrc/cli/axiom_engine.nim",
+    "100644 blob b05\tsrc/cli/cli_surface_generated.nim",
+    "100644 blob b06\tsrc/cli/cli_types.nim",
+    "100644 blob b07\tsrc/cli/proposition_intake.nim",
+    "100644 blob b08\tsrc/cli/report_cli.nim",
+    "100644 blob b09\tsrc/cli/merge_cli.nim",
+    "100644 blob b10\tsrc/core/utils/constants.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/report_engine.nim",
+    "100644 blob a02\tsrc/verification/accounting/execution_context.nim",
+    "100644 blob a03\tsrc/cli/action_plan_cli.nim",
+    "100644 blob a04\tsrc/cli/axiom_engine.nim",
+    "100644 blob a05\tsrc/cli/cli_surface_generated.nim",
+    "100644 blob a06\tsrc/cli/cli_types.nim",
+    "100644 blob a07\tsrc/cli/proposition_intake.nim",
+    "100644 blob a08\tsrc/cli/report_cli.nim",
+    "100644 blob a09\tsrc/cli/merge_cli.nim",
+    "100644 blob a10\tsrc/core/utils/constants.nim")
+  let a41Companions = @[
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/schemas/axiom.ci-result.v1.schema.json",
+    "tests/cli/test_ci_contract.nim",
+    "tests/cli/test_ci_result_contract.nim",
+    "tests/specs/ci_result_blocked.json",
+    "tests/specs/ci_result_fail.json",
+    "tests/specs/ci_result_inconclusive.json",
+    "tests/specs/ci_result_pass.json",
+    "tools/cli_surface_generator.nim"]
+  let a41Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/schemas/axiom.ci-result.v1.schema.json",
+    "src/cli/action_plan_cli.nim",
+    "src/cli/axiom_engine.nim",
+    "src/cli/cli_surface_generated.nim",
+    "src/cli/cli_types.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/proposition_intake.nim",
+    "src/cli/report_cli.nim",
+    "src/core/utils/constants.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/execution_context.nim",
+    "src/verification/report_engine.nim",
+    "tests/cli/test_ci_contract.nim",
+    "tests/cli/test_ci_result_contract.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/specs/ci_result_blocked.json",
+    "tests/specs/ci_result_fail.json",
+    "tests/specs/ci_result_inconclusive.json",
+    "tests/specs/ci_result_pass.json",
+    "tools/cli_surface_generator.nim"]
+
+  test "the measured A41 Phase A external-subject delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a41Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A41 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/ci_result_contract_v2.md",
+      "docs/spec/schemas/axiom.ci-result.v2.schema.json",
+      "tests/cli/test_ci_contract_v2.nim",
+      "tests/cli/test_ci_result_contract_v2.nim",
+      "tests/specs/ci_result_pass_v2.json",
+      "tests/specs/ci_result_extra.json",
+      "tools/cli_surface_generator_v2.nim",
+      "tools/cli_surface_generator.nim.bak"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a41Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A41 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a41Companions & @["tools/cli_surface_generator_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A41 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a41Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
