@@ -401,6 +401,11 @@ type
                      ## (measured `if x.is_sign_negative() { 0.0 } else { x }`).
                      ## `isSignNegativeArg` is the f64 operand expression;
                      ## result bool (a Prop).
+    rexIsSignPositive ## v1.55 (issue #984): the opaque f64::is_sign_positive
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_sign_positive() { 0.0 } else { x }`).
+                     ## `isSignPositiveArg` is the f64 operand expression;
+                     ## result bool (a Prop).
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -425,6 +430,8 @@ type
       isInfiniteArg*: RustExpr
     of rexIsSignNegative:
       isSignNegativeArg*: RustExpr
+    of rexIsSignPositive:
+      isSignPositiveArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -746,6 +753,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.isInfiniteArg)
   of rexIsSignNegative:
     validateRustExpr(e.isSignNegativeArg)
+  of rexIsSignPositive:
+    validateRustExpr(e.isSignPositiveArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

@@ -145,6 +145,7 @@ inductive RExpr where
   | isNan_ (e : RExpr)
   | isInfinite_ (e : RExpr)
   | isSignNegative_ (e : RExpr)
+  | isSignPositive_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -411,6 +412,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x43 =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.isSignNegative_ e, off1)
+        | none => none
+    -- 0x44 IsSignPositive (v1.55, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_sign_positive predicate call)
+    | 0x44 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isSignPositive_ e, off1)
         | none => none
     | _ => none
 
@@ -1173,6 +1180,17 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       | some (ie, it, _) =>
         if it == RType.f64T then
           some (f64IsSignNegativePredicate ie, RType.boolT, true)
+        else none
+  | .isSignPositive_ inner =>
+      -- v1.55 (issue #984): collapsed-tree f64::is_sign_positive predicate.
+      -- The operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsSignPositivePredicate`), mirroring the Nim leg's
+      -- rexIsSignPositive arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsSignPositivePredicate ie, RType.boolT, true)
         else none
 
 /-- Rvalue → IR + result type.
