@@ -976,6 +976,19 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_infinite on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsInfinitePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsSignNegative:
+    ## v1.54 (issue #984): collapsed-tree f64::is_sign_negative predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsSignNegativePredicate`), mirroring the Lean leg's
+    ## `RExpr.isSignNegative_` arm and the straight-line rrvIsSignNegative
+    ## lowering.
+    let inner = exprToIr(env, e.isSignNegativeArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_sign_negative on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSignNegativePredicate(inner.expr), rustBoolType(), true, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

@@ -379,3 +379,8 @@ pub fn nan_else_id(x: f64) -> f64 {
 pub fn inf_else_neg_f(x: f64) -> f64 {
     if x.is_infinite() { 0.0 } else { x }
 }
+
+
+pub fn signbit_else_neg_f(x: f64) -> f64 {
+    if x.is_sign_negative() { 0.0 } else { x }
+}
