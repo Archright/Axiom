@@ -307,3 +307,13 @@ pub fn next_down_const_f(x: f64) -> f64 {
     let _ = x;
     1.0_f64.next_down()
 }
+
+pub fn u64_to_f64_const_f(x: u64) -> f64 {
+    let _ = x;
+    7_u64 as f64
+}
+
+pub fn u32_to_f64_const_f(x: u64) -> f64 {
+    let _ = x;
+    4294967295_u32 as f64
+}
