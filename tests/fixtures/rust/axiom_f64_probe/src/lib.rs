@@ -409,3 +409,8 @@ pub fn neg_else_id_f(x: f64) -> f64 {
 pub fn abs_else_id_f(x: f64) -> f64 {
     if x.is_finite() { x.abs() } else { x }
 }
+
+
+pub fn next_up_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.next_up() } else { x }
+}

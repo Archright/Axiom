@@ -427,6 +427,11 @@ type
                      ## collapsed branch block (measured
                      ## `if x.is_finite() { x.abs() } else { x }`).
                      ## `absArg` is the f64 operand expression; result f64.
+    rexF64NextUp     ## v1.60 (issue #984): the opaque f64::next_up intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.next_up() } else { x }`).
+                     ## `nextUpArg` is the f64 operand expression; result f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -461,6 +466,8 @@ type
       negArg*: RustExpr
     of rexF64Abs:
       absArg*: RustExpr
+    of rexF64NextUp:
+      nextUpArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -792,6 +799,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.negArg)
   of rexF64Abs:
     validateRustExpr(e.absArg)
+  of rexF64NextUp:
+    validateRustExpr(e.nextUpArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
