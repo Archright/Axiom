@@ -65,8 +65,10 @@
 ##     the exact u32/u64 constant integer-to-f64 cast, v1.41 the exact
 ##     f64 constant float-to-u32/u64 cast, v1.42 the straight-line
 ##     `Borrowck` `FakeRead` placeholder statement, v1.43 the exact f64
-##     constant argument of the `abs` intrinsic, and v1.44 the `Neg`
-##     trait-method intrinsic `neg` (place or exact f64 constant operand).
+##     constant argument of the `abs` intrinsic, v1.44 the `Neg`
+##     trait-method intrinsic `neg` (place or exact f64 constant operand),
+##     and v1.45 the `to_bits(x)` / `from_bits(x)` spec conversion term
+##     calls (the token identity on the spec side).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -10812,3 +10814,166 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "neg_call_const_f negative control: positive value refused":
       check not negCallAccepts("neg_call_const_f", "result == 0.5")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3v: v1.45 - closed spec grammar to_bits(x) / from_bits(x) term calls
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.45 - closed spec grammar to_bits(x) / from_bits(x) term calls":
+
+  let envX = @[(name: "x", ty: rustF64Type())]
+  let envU = @[(name: "x", ty: rustU64Type())]
+  let envU32 = @[(name: "x", ty: rustU32Type())]
+  let f64 = rustF64Type()
+  let u64 = rustU64Type()
+  let u32 = rustU32Type()
+
+  test "to_bits(x) parses with sort u64, isProp false and the identity token":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("to_bits(x)", envX, u64)
+    check r.ok
+    if r.ok:
+      check r.sort.kind == rtyInt
+      check r.sort.widthBits == 64
+      check not r.isProp
+      check canonicalizePredicate(r.expr) == canonicalizePredicate(x)
+
+  test "from_bits(x) parses with sort f64, isProp false and the identity token":
+    let x = irVar("x", irTypeBitVec64())
+    let r = parseClosedSpecPost("from_bits(x)", envU, f64)
+    check r.ok
+    if r.ok:
+      check r.sort.kind == rtyFloat
+      check not r.isProp
+      check canonicalizePredicate(r.expr) == canonicalizePredicate(x)
+
+  test "the conversion term calls compose with equality, ordering and predicates":
+    check parseClosedSpecPost("result == to_bits(x)", envX, u64).ok
+    check parseClosedSpecPost("is_nan(x) || from_bits(result) == x", envX, u64).ok
+    check parseClosedSpecPost("result == from_bits(x)", envU, f64).ok
+    check parseClosedSpecPost("is_nan(result) || result == from_bits(x)",
+      envU, f64).ok
+    check parseClosedSpecPost("to_bits(result) == x", envU, f64).ok
+    check parseClosedSpecPost("from_bits(to_bits(x)) == x", envX, u64).ok
+    check parseClosedSpecPost("to_bits(from_bits(x)) == x", envU, f64).ok
+    check parseClosedSpecPost("result == to_bits(x) + 1", envX, u64).ok
+    check parseClosedSpecPost("is_nan(from_bits(to_bits(x)))", envX, u64).ok
+    check parseClosedSpecPost("is_nan(x) || from_bits(to_bits(x)) == x",
+      envX, u64).ok
+
+  test "the conversion term calls nest and the outer sort drives composition":
+    # to_bits(from_bits(x)) is a u64 term (composes with u64 equality)
+    check parseClosedSpecPost("to_bits(from_bits(x)) == x", envU, f64).ok
+    # from_bits(to_bits(x)) is an f64 term (composes with f64 equality)
+    check parseClosedSpecPost("from_bits(to_bits(x)) == x", envX, u64).ok
+    # the sort mismatch in the other direction fails closed
+    check not parseClosedSpecPost("result == from_bits(to_bits(x))",
+      envX, u64).ok
+    check not parseClosedSpecPost("result == to_bits(from_bits(x))",
+      envU, f64).ok
+
+  test "wrong-sort arguments fail closed":
+    check not parseClosedSpecPost("to_bits(1)", envX, u64).ok
+    check not parseClosedSpecPost("to_bits(true)", envX, u64).ok
+    check not parseClosedSpecPost("to_bits(x)", envU, u64).ok
+    check not parseClosedSpecPost("to_bits(x)", envU32, u64).ok
+    check not parseClosedSpecPost("from_bits(1.0)", envX, f64).ok
+    check not parseClosedSpecPost("from_bits(true)", envU, f64).ok
+    check not parseClosedSpecPost("from_bits(x)", envX, f64).ok
+    check not parseClosedSpecPost("from_bits(x)", envU32, f64).ok
+
+  test "wrong arity, missing ')' and bare names fail closed":
+    check not parseClosedSpecPost("to_bits()", envX, u64).ok
+    check not parseClosedSpecPost("to_bits(x, x)", envX, u64).ok
+    check not parseClosedSpecPost("from_bits()", envU, f64).ok
+    check not parseClosedSpecPost("from_bits(x, x)", envU, f64).ok
+    check not parseClosedSpecPost("to_bits(x", envX, u64).ok
+    check not parseClosedSpecPost("from_bits(x", envU, f64).ok
+    check not parseClosedSpecPost("to_bits", envX, u64).ok
+    check not parseClosedSpecPost("result == to_bits", envX, u64).ok
+    check not parseClosedSpecPost("from_bits", envU, f64).ok
+    check not parseClosedSpecPost("result == from_bits", envU, f64).ok
+    check not parseClosedSpecPost("to_bits2(x)", envX, u64).ok
+    check not parseClosedSpecPost("from_bits2(x)", envU, f64).ok
+
+# ---------------------------------------------------------------------------
+# Suite 4y: v1.45 - sidecar posts and closed-template rendering
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.45 - sidecar conversion term-call posts and closed-template rendering":
+
+    test "the committed sidecar now states the two conversion term-call posts":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      check fileExists(specsPath)
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for (fn, post) in [
+            ("to_bits_f", "result == to_bits(x)"),
+            ("from_bits_f", "is_nan(result) || result == from_bits(x)")]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          if r.ok:
+            let p = parseClosedSpecPost(post,
+              @[(name: "x", ty: r.canonical.params[0].ty)],
+              r.canonical.retType)
+            check p.ok
+            if p.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                p.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6am: v1.45 - real Lean kernel check of the conversion term-call posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.45 - real Lean kernel check of the conversion term-call obligations":
+
+    proc convAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "to_bits_f honest obligation 'result == to_bits(x)' accepted":
+      check convAccepts("to_bits_f", "result == to_bits(x)")
+
+    test "to_bits_f negative control: shifted pattern refused":
+      check not convAccepts("to_bits_f", "result == to_bits(x) + 1")
+
+    test "to_bits_f negative control: zero pattern refused":
+      check not convAccepts("to_bits_f", "result == 0")
+
+    test "to_bits_f composed obligation 'is_nan(x) || from_bits(result) == x' accepted":
+      check convAccepts("to_bits_f", "is_nan(x) || from_bits(result) == x")
+
+    test "to_bits_f negative control: unguarded 'from_bits(result) == x' refused":
+      check not convAccepts("to_bits_f", "from_bits(result) == x")
+
+    test "from_bits_f honest obligation 'is_nan(result) || result == from_bits(x)' accepted":
+      check convAccepts("from_bits_f",
+        "is_nan(result) || result == from_bits(x)")
+
+    test "from_bits_f composed obligation 'to_bits(result) == x' accepted":
+      check convAccepts("from_bits_f", "to_bits(result) == x")
+
+    test "from_bits_f negative control: 'to_bits(result) == 0' refused":
+      check not convAccepts("from_bits_f", "to_bits(result) == 0")
+
+    test "from_bits_f negative control: unguarded IEEE comparison refused":
+      # from_bits(x) == x is false on NaN patterns (IEEE equality)
+      check not convAccepts("from_bits_f", "result == from_bits(x)")

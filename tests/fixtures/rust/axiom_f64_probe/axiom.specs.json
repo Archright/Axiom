@@ -122,7 +122,7 @@
       ]
     },
     "axiom_f64_probe::from_bits_f": {
-      "post": "is_sign_positive(result) || is_sign_negative(result)",
+      "post": "is_nan(result) || result == from_bits(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
@@ -518,7 +518,7 @@
       ]
     },
     "axiom_f64_probe::to_bits_f": {
-      "post": "result >= 0",
+      "post": "result == to_bits(x)",
       "conditions": [
         "0 <= x",
         "x <= 18446744073709551615"
