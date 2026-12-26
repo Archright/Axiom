@@ -352,3 +352,20 @@ pub fn neg_call_const_f(x: f64) -> f64 {
 pub fn pick_lt_half_f(x: f64) -> f64 {
     if x < 0.5 { 0.5 } else { 1.5 }
 }
+
+
+pub fn pick_le_half_f(x: f64) -> f64 {
+    if x <= 0.5 { 0.5 } else { 1.5 }
+}
+
+pub fn pick_gt_half_f(x: f64) -> f64 {
+    if x > 0.5 { 0.5 } else { 1.5 }
+}
+
+pub fn pick_ge_half_f(x: f64) -> f64 {
+    if x >= 0.5 { 0.5 } else { 1.5 }
+}
+
+pub fn pick_ne_half_f(x: f64) -> f64 {
+    if x != 0.5 { 0.5 } else { 1.5 }
+}

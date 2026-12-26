@@ -68,9 +68,12 @@
 ##     constant argument of the `abs` intrinsic, v1.44 the `Neg`
 ##     trait-method intrinsic `neg` (place or exact f64 constant operand),
 ##     v1.45 the `to_bits(x)` / `from_bits(x)` spec conversion term
-##     calls (the token identity on the spec side), and v1.46 the f64
-##     `Lt` ordering inside a collapsed expression tree (IEEE-754 less-than
-##     predicate on both INV-4 legs).
+##     calls (the token identity on the spec side), v1.46 the f64 `Lt`
+##     ordering inside a collapsed expression tree (IEEE-754 less-than
+##     predicate on both INV-4 legs), and v1.47 the remaining f64 ordering
+##     and inequality forms `Le`/`Gt`/`Ge`/`Ne` inside a collapsed
+##     expression tree (same IEEE-754 predicates / negated equality as the
+##     straight-line forms, on both INV-4 legs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -1990,7 +1993,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
       let der = rustCanonicalToIr(mkOrdCanonical(form, u, u))
       check not der.ok
 
-  test "ordering inside a collapsed Expr tree: f64 Lt admitted, Le/Gt/Ge fail closed":
+  test "ordering inside a collapsed Expr tree: f64 Lt admitted, non-f64 Le/Gt/Ge fail closed":
     let f = rustF64Type()
     let u = rustU64Type()
     proc mkExprOrd(form: RustBinOpForm; ty: RustType): RustCanonical =
@@ -2014,7 +2017,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
           RustStmt(kind: rskReturn)
         ])
     for form in [rboLe, rboGt, rboGe]:
-      let derE = rustCanonicalToIr(mkExprOrd(form, f))
+      let derE = rustCanonicalToIr(mkExprOrd(form, u))
       check not derE.ok
       check derE.error.contains("collapsed expression tree")
     # v1.46: f64 Lt inside a collapsed expression tree is ADMITTED and lowers
@@ -2026,6 +2029,21 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
     let yv = irVar("y", irTypeBitVec64())
     check canonicalizePredicate(derLtF.body.ifCond) ==
       canonicalizePredicate(rustF64LtPredicate(xv, yv))
+    # v1.47: f64 Le/Gt/Ge inside a collapsed tree are ADMITTED and lower to
+    # the same IEEE-754 predicates the straight-line forms use.
+    let derLeF = rustCanonicalToIr(mkExprOrd(rboLe, f))
+    check derLeF.ok
+    check derLeF.body.kind == irIf
+    check canonicalizePredicate(derLeF.body.ifCond) ==
+      canonicalizePredicate(rustF64LePredicate(xv, yv))
+    let derGtF = rustCanonicalToIr(mkExprOrd(rboGt, f))
+    check derGtF.ok
+    check canonicalizePredicate(derGtF.body.ifCond) ==
+      canonicalizePredicate(rustF64LtPredicate(yv, xv))
+    let derGeF = rustCanonicalToIr(mkExprOrd(rboGe, f))
+    check derGeF.ok
+    check canonicalizePredicate(derGeF.body.ifCond) ==
+      canonicalizePredicate(rustF64LePredicate(yv, xv))
     let derLeU = rustCanonicalToIr(mkExprOrd(rboLe, u))
     check not derLeU.ok
 
@@ -7636,29 +7654,39 @@ suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEE
     let derMix = rustCanonicalToIr(mkNeCanonical(rboNe, f, u))
     check not derMix.ok
 
-  test "Ne inside a collapsed Expr tree stays fail-closed on both legs":
-    let c = RustCanonical(
-      modulePath: "synth",
-      sourceIdentity: "src/lib.rs:1:0-1:1",
-      funcName: "ne_expr",
-      returnPlace: "_0",
-      failureMode: rfmNoneObserved,
-      params: @[RustParam(name: "x", ty: rustF64Type()),
-                RustParam(name: "y", ty: rustF64Type())],
-      retType: rustBoolType(),
-      body: @[
-        RustStmt(kind: rskAssign, dest: "_0",
-          rvalue: RustRvalue(kind: rrvExpr,
-            expr: RustExpr(kind: rexBinaryOp, form: rboNe,
-              lhs: RustExpr(kind: rexOperand,
-                operand: RustOperand(kind: ropCopy, place: "x")),
-              rhs: RustExpr(kind: rexOperand,
-                operand: RustOperand(kind: ropCopy, place: "y"))))),
-        RustStmt(kind: rskReturn)
-      ])
-    let der = rustCanonicalToIr(c)
-    check not der.ok
-    check der.error.contains("collapsed expression tree")
+  test "Ne inside a collapsed Expr tree: f64 admitted in v1.47, non-f64 stays fail-closed":
+    let f = rustF64Type()
+    let u = rustU64Type()
+    proc mkNeExpr(ty: RustType): RustCanonical =
+      RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "ne_expr",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: ty),
+                  RustParam(name: "y", ty: ty)],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexBinaryOp, form: rboNe,
+                lhs: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                rhs: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "y"))))),
+          RustStmt(kind: rskReturn)
+        ])
+    let derU = rustCanonicalToIr(mkNeExpr(u))
+    check not derU.ok
+    check derU.error.contains("collapsed expression tree")
+    let derF = rustCanonicalToIr(mkNeExpr(f))
+    check derF.ok
+    check derF.body.kind == irIf
+    let xv = irVar("x", irTypeBitVec64())
+    let yv = irVar("y", irTypeBitVec64())
+    check canonicalizePredicate(derF.body.ifCond) ==
+      canonicalizePredicate(irNot(rustF64EqPredicate(xv, yv)))
 
 # ---------------------------------------------------------------------------
 # Suite 5k: v1.32 - measured f64 != through producer and INV-4
@@ -11103,3 +11131,140 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "pick_lt_half_f negative control: crossed branch claim refused":
       check not pickLtAccepts("is_nan(x) || x < 0.5 || result == 0.5")
+
+
+# ---------------------------------------------------------------------------
+# Suite 7d: v1.47 - measured f64 Le/Gt/Ge/Ne inside a collapsed expression tree
+# ---------------------------------------------------------------------------
+
+const V147PickFunctions = [
+  ("pick_le_half_f", rboLe, "result == 0.5 || result == 1.5"),
+  ("pick_gt_half_f", rboGt, "result == 0.5 || result == 1.5"),
+  ("pick_ge_half_f", rboGe, "result == 0.5 || result == 1.5"),
+  ("pick_ne_half_f", rboNe, "result == 0.5 || result == 1.5"),
+]
+
+if fixturePresent:
+  suite "issue #984 v1.47 - measured f64 Le/Gt/Ge/Ne in a collapsed expression tree":
+
+    test "the four pick functions lower to rrvExpr with the matching comparison form":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      for (fn, form, _) in V147PickFunctions:
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+        check r.ok
+        if not r.ok:
+          echo "    producer reason for ", fn, ": ", r.reason
+          continue
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        var sawExpr = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let c = s.rvalue.expr.cond
+            if c.kind == rexBinaryOp and c.form == form:
+              sawExpr = true
+        check sawExpr
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "INV-4 differential: the four pick functions agree byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for (fn, _, _) in V147PickFunctions:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the four pick posts":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for (fn, _, post) in V147PickFunctions:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+
+# ---------------------------------------------------------------------------
+# Suite 7e: v1.47 - closed-template rendering with the four pick posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.47 - closed-template Lean obligation rendering (collapsed Le/Gt/Ge/Ne)":
+
+    test "the four pick sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for (fn, _, _) in V147PickFunctions:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7f: v1.47 - real Lean kernel check of the collapsed Le/Gt/Ge/Ne artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.47 - real Lean kernel check of the collapsed Le/Gt/Ge/Ne obligations":
+
+    proc pickV147Accepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "the four honest obligations 'result == 0.5 || result == 1.5' accepted":
+      for (fn, _, post) in V147PickFunctions:
+        check pickV147Accepts(fn, post)
+
+    test "the four guarded branch forms accepted":
+      check pickV147Accepts("pick_le_half_f", "is_nan(x) || x <= 0.5 || result == 1.5")
+      check pickV147Accepts("pick_le_half_f", "is_nan(x) || !(x <= 0.5) || result == 0.5")
+      check pickV147Accepts("pick_gt_half_f", "is_nan(x) || x > 0.5 || result == 1.5")
+      check pickV147Accepts("pick_gt_half_f", "is_nan(x) || !(x > 0.5) || result == 0.5")
+      check pickV147Accepts("pick_ge_half_f", "is_nan(x) || x >= 0.5 || result == 1.5")
+      check pickV147Accepts("pick_ge_half_f", "is_nan(x) || !(x >= 0.5) || result == 0.5")
+      check pickV147Accepts("pick_ne_half_f", "is_nan(x) || x != 0.5 || result == 1.5")
+      check pickV147Accepts("pick_ne_half_f", "is_nan(x) || !(x != 0.5) || result == 0.5")
+
+    test "negative control: single value refused for all four":
+      for (fn, _, _) in V147PickFunctions:
+        check not pickV147Accepts(fn, "result == 0.5")
+        check not pickV147Accepts(fn, "result == 1.5")
+
+    test "negative control: crossed branch claim refused for all four":
+      check not pickV147Accepts("pick_le_half_f", "is_nan(x) || !(x <= 0.5) || result == 1.5")
+      check not pickV147Accepts("pick_gt_half_f", "is_nan(x) || x > 0.5 || result == 0.5")
+      check not pickV147Accepts("pick_ge_half_f", "is_nan(x) || !(x >= 0.5) || result == 1.5")
+      check not pickV147Accepts("pick_ne_half_f", "is_nan(x) || !(x != 0.5) || result == 1.5")

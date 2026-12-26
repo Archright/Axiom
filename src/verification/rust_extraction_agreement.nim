@@ -831,8 +831,11 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
   ## Lt, lowered to the IEEE-754 binary64 equality / less-than predicates
   ## (v1.12: NaN unequal to everything including itself, +0.0 == -0.0; v1.46:
   ## NaN operands make Lt false). The v1.17 ordering forms Le/Gt/Ge are
-  ## admitted ONLY as the measured straight-line BinaryOp rvalue shape
-  ## (rrvBinaryOp, rvalueExpr); inside a collapsed expression tree they stay
+  ## admitted as the measured straight-line BinaryOp rvalue shape
+  ## (rrvBinaryOp, rvalueExpr) and (v1.47, issue #984) inside a collapsed
+  ## expression tree on two f64 operands, lowered to the same IEEE-754
+  ## predicates (Gt/Ge swap operands; Ne is the negated equality predicate);
+  ## inside a collapsed expression tree on non-f64 operands they stay
   ## fail-closed on both INV-4 legs.
   case form
   of rboEq, rboLt:
@@ -854,6 +857,25 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     let rp = asBoolProp(r.expr, r.ty, r.isProp)
     (true, irBinOpRust(op, lp, rp), rustBoolType(), true, "")
   of rboLe, rboGt, rboGe, rboNe:
+    ## v1.47 (issue #984): f64 pairs admit the collapsed-tree ordering and
+    ## inequality forms Le/Gt/Ge/Ne, lowered to the SAME IEEE-754 predicates
+    ## the v1.15/v1.17/v1.32 straight-line forms use (Gt/Ge swap operands;
+    ## Ne is the negated IEEE equality predicate). Non-f64 operands stay
+    ## fail-closed on both INV-4 legs.
+    if l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
+      case form
+      of rboLe:
+        return (true, rustF64LePredicate(l.expr, r.expr), rustBoolType(), true,
+                "")
+      of rboGt:
+        return (true, rustF64LtPredicate(r.expr, l.expr), rustBoolType(), true,
+                "")
+      of rboGe:
+        return (true, rustF64LePredicate(r.expr, l.expr), rustBoolType(), true,
+                "")
+      else:
+        return (true, irNot(rustF64EqPredicate(l.expr, r.expr)), rustBoolType(),
+                true, "")
     (false, nil, rustBoolType(), true,
      "ordering or inequality form " & $form &
      " inside a collapsed expression tree outside the closed grammar")

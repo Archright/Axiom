@@ -1041,7 +1041,23 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
                 some (f64LtPredicate le re, RType.boolT, true)
               else if !isScalarRType lt || !isScalarRType rt then none
               else some (IRExpr.binOp BinOp.lt le re, RType.boolT, true)
-          | .le | .gt | .ge | .ne => none
+          | .le =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LePredicate le re, RType.boolT, true)
+              else none
+          | .gt =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LtPredicate re le, RType.boolT, true)
+              else none
+          | .ge =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (f64LePredicate re le, RType.boolT, true)
+              else none
+          | .ne =>
+              if lt == RType.f64T && rt == RType.f64T then
+                some (IRExpr.unaryOp UnaryOp.not_ (f64EqPredicate le re),
+                      RType.boolT, true)
+              else none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
                       (asBoolProp re rt rp), RType.boolT, true)
