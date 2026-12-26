@@ -431,6 +431,13 @@
         "y <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::not_local_f": {
+      "post": "result == !is_finite(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::not_lt_f": {
       "post": "result == !(x < y)",
       "conditions": [

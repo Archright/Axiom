@@ -62,8 +62,9 @@
 ##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`),
 ##     v1.38 the exact constant argument of `to_bits` / `from_bits`, v1.39
 ##     the exact f64 constant argument of `next_up` / `next_down`, v1.40
-##     the exact u32/u64 constant integer-to-f64 cast, and v1.41 the exact
-##     f64 constant float-to-u32/u64 cast.
+##     the exact u32/u64 constant integer-to-f64 cast, v1.41 the exact
+##     f64 constant float-to-u32/u64 cast, and v1.42 the straight-line
+##     `Borrowck` `FakeRead` placeholder statement.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -8422,14 +8423,16 @@ if fixturePresent:
             specs["axiom_f64_probe::" & fn]["post"].getStr(),
             env, rustBoolType()).ok
 
-    test "not_local_f stays fail-closed (Borrowck statement)":
+    test "not_local_f is admitted by v1.42 (straight-line Borrowck FakeRead)":
+      # v1.34 left this subject fail-closed at the Borrowck statement; v1.42
+      # (issue #984) admits the measured straight-line Borrowck(FakeRead)
+      # placeholder on a typed local place. The positive suites live in the
+      # v1.42 suite below.
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::not_local_f")
-      check not r.ok
-      check r.error == rceUnsupportedGrammar
-      check r.reason.contains("statement kind 'Borrowck'")
+      check r.ok
 
     test "not_and_param_f stays fail-closed (Switch collapse has no Not)":
       let f = parseLlbcFile(FixturePath)
@@ -10165,3 +10168,217 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "f64_to_u64_const_f negative control: zero claim refused":
       check not f2iConstAccepts("f64_to_u64_const_f", "result == 0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3z: v1.42 - straight-line Borrowck FakeRead placeholder
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.42 - straight-line Borrowck FakeRead placeholder":
+
+  test "canonical shape of a validated place and the BoolNot result is unchanged":
+    # The v1.42 statement emits NO canonical statement: the canonical of
+    # not_local_f is exactly the v1.34 straight-line rrvBoolNot chain.
+    let c = RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "not_local_f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustBoolType(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_3", rvalue: RustRvalue(kind: rrvUse,
+          operand: RustOperand(kind: ropCopy, place: "x"))),
+        RustStmt(kind: rskAssign, dest: "b", rvalue: RustRvalue(kind: rrvIsFinite,
+          finiteOperand: RustOperand(kind: ropCopy, place: "_3"))),
+        RustStmt(kind: rskAssign, dest: "_4", rvalue: RustRvalue(kind: rrvUse,
+          operand: RustOperand(kind: ropCopy, place: "b"))),
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: RustRvalue(kind: rrvBoolNot,
+          notOperand: RustOperand(kind: ropMove, place: "_4"))),
+        RustStmt(kind: rskReturn)])
+    check validateRustCanonical(c) == rceNone
+    check rustCanonicalToIr(c).ok
+    let w = serializeCanonicalWire(c)
+    check w.ok
+    let dec = deserializeCanonicalWire(w.bytes)
+    check dec.ok
+    if dec.ok:
+      check validateRustCanonical(dec.canonical) == rceNone
+
+# ---------------------------------------------------------------------------
+# Suite 5s: v1.42 - measured Borrowck FakeRead placeholder through the producer
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.42 - measured straight-line Borrowck FakeRead placeholder":
+
+    proc borrowckStatement(g: LlbcFile; fnName: string): JsonNode =
+      let fds = g.root["translated"]["fun_decls"]
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fnName:
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Borrowck"):
+              return st[j]
+      nil
+
+    test "not_local_f lowers to the canonical rrvBoolNot chain without a Borrowck statement":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::not_local_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyBool
+        var sawIsFinite = false
+        var sawNot = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsFinite:
+            sawIsFinite = true
+          if s.kind == rskAssign and s.rvalue.kind == rrvBoolNot:
+            sawNot = true
+        check sawIsFinite
+        check sawNot
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "a Borrowck variant other than FakeRead stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let st = borrowckStatement(g, "not_local_f")
+      check not st.isNil
+      st["kind"]["Borrowck"] = %* {"Fake": {"kind": {"Local": 2},
+        "ty": {"Deduplicated": 1}}}
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_local_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("statement kind 'Borrowck' outside the closed v1 grammar")
+      check r.reason.contains("FakeRead")
+
+    test "a projection place in FakeRead stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let st = borrowckStatement(g, "not_local_f")
+      check not st.isNil
+      st["kind"]["Borrowck"]["FakeRead"]["kind"] = %* {"Projection": [
+        {"kind": {"Local": 2}, "ty": {"Deduplicated": 1}},
+        {"Field": [newJNull(), 0]}]}
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_local_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("place is not a plain local")
+
+    test "a missing FakeRead type annotation stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let st = borrowckStatement(g, "not_local_f")
+      check not st.isNil
+      st["kind"]["Borrowck"]["FakeRead"].delete("ty")
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_local_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("without a type annotation")
+
+    test "an unknown local index stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let st = borrowckStatement(g, "not_local_f")
+      check not st.isNil
+      st["kind"]["Borrowck"]["FakeRead"]["kind"]["Local"] = %* 99
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_local_f")
+      check not r.ok
+      check r.error == rceMalformed
+      check r.reason.contains("unknown local index")
+
+    test "the committed sidecar declares the not_local_f spec":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::not_local_f")
+        check specs["axiom_f64_probe::not_local_f"]["post"].getStr() ==
+          "result == !is_finite(x)"
+        check parseClosedSpecPost("result == !is_finite(x)",
+          @[(name: "x", ty: rustF64Type())], rustBoolType()).ok
+
+    test "INV-4 differential: not_local_f agrees byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::not_local_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4ad: v1.42 - closed-template rendering with the not_local_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.42 - closed-template Lean obligation rendering (Borrowck FakeRead)":
+
+    test "the not_local_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::not_local_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::not_local_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6aj: v1.42 - real Lean kernel check of the not_local_f artifact
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.42 - real Lean kernel check of the Borrowck FakeRead obligation":
+
+    proc notLocalAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::not_local_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "not_local_f honest obligation 'result == !is_finite(x)' accepted":
+      check notLocalAccepts("result == !is_finite(x)")
+
+    test "not_local_f alternative 'result == (is_nan(x) || is_infinite(x))' accepted":
+      check notLocalAccepts("result == (is_nan(x) || is_infinite(x))")
+
+    test "not_local_f negative control: un-negated predicate refused":
+      check not notLocalAccepts("result == is_finite(x)")
+
+    test "not_local_f negative control: always-true claim refused":
+      check not notLocalAccepts("result == true")
