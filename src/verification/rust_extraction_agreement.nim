@@ -827,21 +827,25 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
   ## BinaryOp forms over already-evaluated operands. Scalar pairs admit Eq
   ## and Lt; opaque handles admit ONLY identity Eq between the same sort
-  ## (ordering stays scalar-only); f64 pairs admit ONLY Eq, lowered to the
-  ## IEEE-754 binary64 equality predicate (v1.12, issue #984: NaN unequal to
-  ## everything including itself, +0.0 == -0.0). The v1.17 ordering forms
-  ## Le/Gt/Ge are admitted ONLY as the measured straight-line BinaryOp
-  ## rvalue shape (rrvBinaryOp, rvalueExpr); inside a collapsed expression
-  ## tree they stay fail-closed on both INV-4 legs (as does f64 Lt here).
+  ## (ordering stays scalar-only); f64 pairs admit Eq and (v1.46, issue #984)
+  ## Lt, lowered to the IEEE-754 binary64 equality / less-than predicates
+  ## (v1.12: NaN unequal to everything including itself, +0.0 == -0.0; v1.46:
+  ## NaN operands make Lt false). The v1.17 ordering forms Le/Gt/Ge are
+  ## admitted ONLY as the measured straight-line BinaryOp rvalue shape
+  ## (rrvBinaryOp, rvalueExpr); inside a collapsed expression tree they stay
+  ## fail-closed on both INV-4 legs.
   case form
   of rboEq, rboLt:
+    if l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
+      if form == rboEq:
+        return (true, rustF64EqPredicate(l.expr, r.expr), rustBoolType(), true,
+                "")
+      return (true, rustF64LtPredicate(l.expr, r.expr), rustBoolType(), true,
+              "")
     if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
       if form != rboEq or not sameRustSort(l.ty, r.ty):
         return (false, nil, rustBoolType(), true,
                 "non-scalar handle comparison outside the closed grammar")
-    if form == rboEq and l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
-      return (true, rustF64EqPredicate(l.expr, r.expr), rustBoolType(), true,
-              "")
     let op = if form == rboEq: boEq else: boLt
     (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), true, "")
   of rboAnd, rboOr:

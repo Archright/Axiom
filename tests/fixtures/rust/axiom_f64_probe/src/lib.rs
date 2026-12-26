@@ -347,3 +347,8 @@ pub fn neg_call_const_f(x: f64) -> f64 {
     let _ = x;
     0.5_f64.neg()
 }
+
+
+pub fn pick_lt_half_f(x: f64) -> f64 {
+    if x < 0.5 { 0.5 } else { 1.5 }
+}
