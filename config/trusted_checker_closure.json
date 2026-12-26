@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d918e40f4e1558c74a23118e68c8dcd6556cac22"
+      "sha": "e3b897ab599616c999a5a35684605e26176136ca"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
