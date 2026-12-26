@@ -71912,6 +71912,20 @@
       "ignorable": false,
       "leanType": "RustCanonicalError",
       "module": "src/core/trusted/rust_canonical.nim",
+      "name": "validateF64ConstOperand",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustCanonicalError",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustCanonicalError",
+      "module": "src/core/trusted/rust_canonical.nim",
       "name": "validateRustCanonical",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -138900,6 +138914,22 @@
       "returnType": "Err",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "oneArgConstSortOk",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,

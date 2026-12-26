@@ -2956,6 +2956,30 @@ func decodeClampCall(w: var StmtWalker; callPayload: JsonNode;
   emitAssign(w, dest, RustRvalue(kind: rrvF64Clamp, clampLhsOperand: ops[0],
     clampLoOperand: ops[1], clampHiOperand: ops[2]))
 
+func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
+    tuple[handled: bool, err: Err] =
+  ## v1.36-v1.39 (issue #984): the one-argument intrinsic constant-argument
+  ## admission. A constant argument is handled for exactly the intrinsics whose
+  ## operand position admits an EXACT constant of the operand's own sort
+  ## (f64 for signum / next_up / next_down / the seven predicates / to_bits,
+  ## u64 for from_bits); a wrong-sort constant fails closed with the named
+  ## argument sort prefix. A non-constant argument returns handled=false so
+  ## the caller takes the type-annotated place path.
+  if argKey != "Const" and argKey != "Constant":
+    return (false, okErr())
+  let notAdmitted = callNotAdmittedReason()
+  if intrinsic in ["signum", "next_up", "next_down", "is_finite", "is_nan",
+      "is_infinite", "is_sign_negative", "is_sign_positive", "is_normal",
+      "is_subnormal", "to_bits"]:
+    if argOp.ty.kind != rtyFloat:
+      return (true, unsupported(notAdmitted & "argument type is not f64"))
+    return (true, okErr())
+  if intrinsic == "from_bits":
+    if argOp.ty.kind != rtyInt or argOp.ty.widthBits != 64:
+      return (true, unsupported(notAdmitted & "argument type is not u64"))
+    return (true, okErr())
+  (false, okErr())
+
 func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
   ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
@@ -3045,24 +3069,9 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
   if ae.err != rceNone: return ae
   let argKey = soleKey(argNode)
-  if (argKey == "Const" or argKey == "Constant") and intrinsic in
-      ["signum", "next_up", "next_down", "is_finite", "is_nan",
-       "is_infinite", "is_sign_negative", "is_sign_positive", "is_normal",
-       "is_subnormal"]:
-    ## v1.36/v1.37/v1.39 (issue #984): an EXACT f64 constant argument of the
-    ## one-argument f64-returning signum/next_up/next_down and bool-returning
-    ## predicate intrinsics is admitted (decoded by decodeConstOperand; its
-    ## type is the operand's own ty).
-    if argOp.ty.kind != rtyFloat:
-      return unsupported(notAdmitted & "argument type is not f64")
-  elif (argKey == "Const" or argKey == "Constant") and intrinsic == "from_bits":
-    ## v1.38 (issue #984): an EXACT u64 constant argument of from_bits.
-    if argOp.ty.kind != rtyInt or argOp.ty.widthBits != 64:
-      return unsupported(notAdmitted & "argument type is not u64")
-  elif (argKey == "Const" or argKey == "Constant") and intrinsic == "to_bits":
-    ## v1.38 (issue #984): an EXACT f64 constant argument of to_bits.
-    if argOp.ty.kind != rtyFloat:
-      return unsupported(notAdmitted & "argument type is not f64")
+  let (constHandled, constErr) = oneArgConstSortOk(argKey, intrinsic, argOp)
+  if constHandled:
+    if constErr.err != rceNone: return constErr
   else:
     let argPayload = jField(argNode, argKey)
     let argTyRef = jField(argPayload, "ty")
