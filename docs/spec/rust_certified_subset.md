@@ -1990,8 +1990,9 @@ abs(x)` form) while refusing `is_nan(x) || result == x`, `is_nan(x) || result
 accepts `is_finite(result)` and `!is_nan(result) && !is_infinite(result)`
 while refusing `is_sign_negative(result)`, `is_normal(result)`,
 `is_normal(result) && is_sign_negative(result)`, `result == 0.0`,
-`result == 1.5` and `is_infinite(result)`. Both subjects pass the INV-4
-`eaAgree` differential and the closed-template renderer. Honest limits: the
+`result == 1.5` and `is_infinite(result)`. Both subjects also agree on the
+INV-4 differential and render inside the closed template family. Honest
+limits: the
 `abs_const_recv_f` obligation states finiteness only; the exact token value
 claim is outside the closed `omega` template family for the nested constant
 expression, so no equality claim is declared there. Sidecar closure only,
