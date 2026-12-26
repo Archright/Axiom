@@ -883,6 +883,7 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
 func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1036,6 +1037,22 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     return collapsedF64AbsArm(env, e)
   of rexF64NextUp:
     return collapsedF64NextUpArm(env, e)
+  of rexF64NextDown:
+    return collapsedF64NextDownArm(env, e)
+
+func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.61 (issue #984): collapsed-tree f64::next_down Call returning into the
+  ## return place (`if x.is_finite() { x.next_down() } else { x }`). The
+  ## operand must be f64-typed; the result is the v1.28 bit-pattern nextDown
+  ## `rustF64NextDownExpr`, mirroring the Lean leg's `RExpr.f64NextDown_` arm
+  ## and the straight-line rrvF64NextDown lowering.
+  let inner = exprToIr(env, e.nextDownArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 next_down on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NextDownExpr(inner.expr), rustF64Type(), false, "")
 
 func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.60 (issue #984): collapsed-tree f64::next_up Call returning into the
