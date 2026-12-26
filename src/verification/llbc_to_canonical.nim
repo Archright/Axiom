@@ -2273,6 +2273,80 @@ func decodeUnaryOpNotAssign(w: var StmtWalker; destNode, argNode: JsonNode;
     return unsupported(notBool & "destination type is not bool")
   emitAssign(w, dest, RustRvalue(kind: rrvBoolNot, notOperand: argOp))
 
+func f64ExactBitsFromUnsigned*(value: uint64):
+    tuple[exact: bool, bits: uint64] =
+  ## v1.40 (issue #984): the EXACT binary64 bit pattern of an unsigned integer
+  ## constant. Zero maps to +0.0. Rounding is outside the closed grammar: an
+  ## integer with more than 53 significant bits fails closed (exact=false).
+  if value == 0'u64:
+    return (true, 0'u64)
+  var bitLen = 0
+  var t = value
+  while t > 0'u64:
+    inc bitLen
+    t = t shr 1
+  let shift = if bitLen > 53: bitLen - 53 else: 0
+  if shift > 0 and ((value shr shift) shl shift) != value:
+    return (false, 0'u64)
+  let exponent = bitLen - 1
+  let mantMask = (1'u64 shl 52) - 1'u64
+  let mant = if exponent <= 52: (value shl (52 - exponent)) and mantMask
+             else: (value shr (exponent - 52)) and mantMask
+  let biased = uint64(exponent + 1023)
+  (true, (biased shl 52) or mant)
+
+func decodeUnaryOpCastAssign(w: var StmtWalker; destNode, opNode, argNode: JsonNode;
+                             dest: string): Err =
+  ## v1.40 (issue #984): the measured integer-to-float cast (charon 0.1.281):
+  ##   Assign(dest: <f64 place>, UnaryOp: [{"Cast": {"Scalar": [
+  ##     {"Integer": {"Unsigned": "U32" | "U64"}}, {"Float": "F64"}]}}, <arg>])
+  ## Only an EXACT unsigned integer constant whose value is exactly representable
+  ## in binary64 is admitted; the result is the canonical f64 literal operand
+  ## (rrvUse with a ropConstant f64 token), so the tree, wire and INV-4 legs are
+  ## the v1.21 literal path. A non-constant operand, a non-exact value, a signed
+  ## integer or any other cast stays fail-closed.
+  let notCast = "UnaryOp Cast outside the closed v1 grammar (measured u32/u64 " &
+    "integer-to-f64 cast of an exact constant only): "
+  let scalar = jField(jField(opNode, "Cast"), "Scalar")
+  if scalar.isNil or scalar.kind != JArray or scalar.elems.len != 2:
+    return unsupported(notCast & "cast shape is not Scalar[from, to]")
+  let fromInt = jField(scalar.elems[0], "Integer")
+  let fromUns = if fromInt.isNil: nil else: jField(fromInt, "Unsigned")
+  let fromWidth = if fromUns.isNil or fromUns.kind != JString: 0
+                  else: (if fromUns.str == "U32": 32 elif fromUns.str == "U64": 64 else: 0)
+  if fromWidth == 0:
+    return unsupported(notCast & "source type is not u32/u64")
+  if soleKey(scalar.elems[1]) != "Float" or
+      jStr(jField(scalar.elems[1], "Float"), "") != "F64":
+    return unsupported(notCast & "destination type is not f64")
+  let argKey = soleKey(argNode)
+  if argKey != "Const" and argKey != "Constant":
+    return unsupported(notCast & "operand kind is not an exact constant")
+  let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+  if oe.err != rceNone: return oe
+  if argOp.kind != ropConstant or argOp.ty.kind != rtyInt or
+      argOp.ty.signedness != rsgUnsigned or argOp.ty.widthBits != fromWidth:
+    return unsupported(notCast & "operand type does not match the cast source")
+  let value = if argOp.valueU64 != 0'u64: argOp.valueU64
+              else: cast[uint64](argOp.value)
+  let (exact, bits) = f64ExactBitsFromUnsigned(value)
+  if not exact:
+    return unsupported(notCast & "integer constant is not exactly representable " &
+      "in binary64")
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil or destTyRef.kind != JObject:
+    return malformed("UnaryOp destination without a type annotation")
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return malformed("UnaryOp destination type: " & dte.reason)
+  if destTy.kind != rtyFloat:
+    return unsupported(notCast & "destination type is not f64")
+  let tok = if bits >= u64DomainLow: RustOperand(kind: ropConstant, valueU64: bits,
+                                                   ty: rustF64Type())
+            else: RustOperand(kind: ropConstant, value: cast[int64](bits),
+                              ty: rustF64Type())
+  emitAssign(w, dest, RustRvalue(kind: rrvUse, operand: tok))
+
 func decodeUnaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
                           dest: string): Err =
   ## v1.26 (issue #984): the measured float negation `-x` (charon 0.1.281):
@@ -2296,6 +2370,8 @@ func decodeUnaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   let opNode = payload.elems[0]
   if opNode.kind == JString and opNode.str == "Not":
     return decodeUnaryOpNotAssign(w, destNode, payload.elems[1], dest)
+  if opNode.kind == JObject and soleKey(opNode) == "Cast":
+    return decodeUnaryOpCastAssign(w, destNode, opNode, payload.elems[1], dest)
   let negForm = jField(opNode, "Neg")
   if soleKey(opNode) != "Neg" or negForm.isNil or negForm.kind != JString:
     return unsupported(notUnary & "operator " & shapeName(opNode))
