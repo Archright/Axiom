@@ -940,6 +940,18 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
       return (true, irNot(inner.expr), rustBoolType(), true, "")
     (true, irBinOpRust(boSub, irLitRust(1), inner.expr), rustBoolType(), false,
      "")
+  of rexIsFinite:
+    ## v1.49 (issue #984): collapsed-tree f64::is_finite predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsFinitePredicate`), mirroring the Lean leg's
+    ## `RExpr.isFinite_` arm and the straight-line rrvIsFinite lowering.
+    let inner = exprToIr(env, e.isFiniteArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_finite on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsFinitePredicate(inner.expr), rustBoolType(), true, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

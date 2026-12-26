@@ -141,6 +141,7 @@ inductive RExpr where
   | binaryOp (form : RBinOpForm) (lhs : RExpr) (rhs : RExpr)
   | ite (cond : RExpr) (thenE : RExpr) (elseE : RExpr)
   | not_ (e : RExpr)
+  | isFinite_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -383,6 +384,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x3E =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.not_ e, off1)
+        | none => none
+    -- 0x3F IsFinite (v1.49, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_finite predicate call)
+    | 0x3F =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isFinite_ e, off1)
         | none => none
     | _ => none
 
@@ -1104,6 +1111,16 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           some (IRExpr.unaryOp UnaryOp.not_ ie, RType.boolT, true)
         else
           some (IRExpr.binOp BinOp.sub (IRExpr.lit 1) ie, RType.boolT, false)
+  | .isFinite_ inner =>
+      -- v1.49 (issue #984): collapsed-tree f64::is_finite predicate. The
+      -- operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsFinitePredicate`), mirroring the Nim leg's rexIsFinite arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsFinitePredicate ie, RType.boolT, true)
+        else none
 
 /-- Rvalue → IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
