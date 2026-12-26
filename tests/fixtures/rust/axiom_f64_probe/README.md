@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.50)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.51)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -104,7 +104,7 @@ new subjects: `inf_const_f` (f64::INFINITY), `neg_inf_const_f`
 `eps_const_f` (f64::EPSILON) and `eq_inf_const_f` (x == f64::INFINITY), plus
 `copysign_inf_const_f` (x.copysign(f64::INFINITY), the fail-closed negative
 control of this slice; the v1.33 slice later admits exact f64 constant
-arguments); the sidecar states their honest postconditions
+arguments and v1.51 declares its closed sidecar postcondition); the sidecar states their honest postconditions
 (`is_infinite(result) && is_sign_positive(result)`,
 `is_infinite(result) && is_sign_negative(result)`, `is_nan(result)`,
 `is_finite(result) && is_normal(result) && is_sign_positive(result)`,
@@ -355,3 +355,27 @@ using the closed term-call grammar.
  (`1e309`) and underflow-to-zero of a nonzero literal (`1e-400`) stay
  fail-closed with named reasons; runtime arithmetic and rounding remain
  outside the closed subset.
+ In v1.51 the two last admitted-but-undeclared functions receive sidecar
+ postconditions inside the existing closed grammar (no producer, canonical,
+ wire or Lean change; no new wire tag). `copysign_inf_const_f` (body
+ `x.copysign(f64::INFINITY)`, the v1.24 negative control admitted by v1.33)
+ states `is_nan(x) || result == copysign(x, 1.0)` (magnitude `abs(x)`, sign
+ bit from the exact constant `1.0`, so the sign is never negative off NaN).
+ `abs_const_recv_f` (body `-1.5_f64.abs()`, the v1.33 control admitted by
+ v1.43, which lowers to `abs(1.5)` then the float negation) states
+ `is_finite(result)` (the exact constant argument is finite and negation
+ preserves finiteness; its token value is below the closed omega template
+ family, so the sidecar declares the provable finiteness claim instead of an
+ equality claim). The sidecar moves from eighty-one to eighty-three specs
+ (eighty-three of the eighty-four measured functions; only the fail-closed
+ producer control `f64_to_u32_param_f` still has no spec). Real Lean kernel
+ evidence: `copysign_inf_const_f` accepts the honest post and the guarded
+ equality `is_nan(x) || result == abs(x)` and refuses `is_nan(x) || result ==
+ x`, `is_nan(x) || result == neg(x)`, unguarded `result == copysign(x, 1.0)`,
+ `is_nan(x) || result == copysign(x, -1.0)` and `is_nan(result)`;
+ `abs_const_recv_f` accepts the honest post and `!is_nan(result) &&
+ !is_infinite(result)` and refuses `is_sign_negative(result)`,
+ `is_normal(result) && is_sign_negative(result)`, `is_normal(result)`,
+ `result == 0.0`, `result == 1.5` and `is_infinite(result)`. Honest limits:
+ sidecar closure only, never runtime arithmetic, conversions or a non-finite
+ literal.

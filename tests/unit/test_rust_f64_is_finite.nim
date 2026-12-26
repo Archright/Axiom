@@ -75,7 +75,14 @@
 ##     expression tree (same IEEE-754 predicates / negated equality as the
 ##     straight-line forms, on both INV-4 legs), and v1.48 the collapsed-tree
 ##     boolean negation `UnaryOp Not` (`rexNot`, wire tag `0x3E`) on a bool
-##     place bound by the measured short-circuit `&&` Switch collapse.
+##     place bound by the measured short-circuit `&&` Switch collapse,
+##     v1.49 the collapsed-tree f64 `is_finite` intrinsic (`rexIsFinite`,
+##     wire tag `0x3F`), v1.50 correctly rounded decimal f64 literals (IEEE
+##     round to nearest, ties to even), and v1.51 the sidecar spec closure
+##     of the last two admitted f64 fixture subjects (no producer, canonical,
+##     wire or Lean change: `copysign_inf_const_f` states
+##     `is_nan(x) || result == copysign(x, 1.0)` and `abs_const_recv_f`
+##     states `is_finite(result)`, 81 -> 83 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12197,3 +12204,158 @@ if fixturePresent and lakePresent and leanProjectBuilt:
     test "big_f negative control: wrong values refused":
       check not roundedLitAccepts("big_f", "result == 1e307")
       check not roundedLitAccepts("big_f", "result == 0.0")
+
+# ---------------------------------------------------------------------------
+# Suite 7p: v1.51 - sidecar spec closure for the last two admitted subjects
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.51 - sidecar spec closure for the last two admitted subjects":
+
+    proc fixtureFunNames(root: JsonNode): seq[string] =
+      result = @[]
+      let fds = root["translated"]["fun_decls"]
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.kind != JArray: continue
+        var parts: seq[string] = @[]
+        var good = true
+        for seg in nm.elems:
+          if seg.kind == JObject and seg.hasKey("Ident"):
+            parts.add(seg["Ident"][0].getStr())
+          else:
+            good = false
+        if good and parts.len >= 2 and parts[0] == "axiom_f64_probe":
+          result.add(parts.join("::"))
+
+    test "the committed sidecar declares the copysign_inf_const_f and abs_const_recv_f specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::copysign_inf_const_f")
+        check specs["axiom_f64_probe::copysign_inf_const_f"]["post"].getStr() ==
+          "is_nan(x) || result == copysign(x, 1.0)"
+        check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
+        check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
+          "is_finite(result)"
+        check specs.fields.len == 83
+
+    test "every admitted fixture function has a sidecar spec (83 admitted of 84; the remaining one is the fail-closed control)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if f.ok and fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let names = fixtureFunNames(f.root)
+        check names.len == 84
+        var admitted = 0
+        var refused = 0
+        for full in names:
+          checkpoint(full)
+          let r = llbcFunctionToCanonical(f.root, full)
+          if r.ok:
+            inc admitted
+            check specs.hasKey(full)
+          else:
+            inc refused
+            check not specs.hasKey(full)
+        check admitted == 83
+        check refused == 1
+        let onlyRefused = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::f64_to_u32_param_f")
+        check not onlyRefused.ok
+        check onlyRefused.error == rceUnsupportedGrammar
+
+    test "both new sidecar posts parse and render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if f.ok and fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["copysign_inf_const_f", "abs_const_recv_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)],
+              r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+    test "INV-4 differential: copysign_inf_const_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::copysign_inf_const_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 7q: v1.51 - real Lean kernel check of the sidecar closure obligations
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.51 - real Lean kernel check of the sidecar closure obligations":
+
+    proc closureAccepts(fn: string; post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "copysign_inf_const_f honest obligation accepted":
+      check closureAccepts("copysign_inf_const_f",
+        "is_nan(x) || result == copysign(x, 1.0)")
+
+    test "copysign_inf_const_f equivalent guarded abs form accepted":
+      check closureAccepts("copysign_inf_const_f",
+        "is_nan(x) || result == abs(x)")
+
+    test "copysign_inf_const_f negative controls: wrong claims refused":
+      check not closureAccepts("copysign_inf_const_f",
+        "is_nan(x) || result == x")
+      check not closureAccepts("copysign_inf_const_f",
+        "is_nan(x) || result == neg(x)")
+      check not closureAccepts("copysign_inf_const_f",
+        "result == copysign(x, 1.0)")
+      check not closureAccepts("copysign_inf_const_f",
+        "is_nan(x) || result == copysign(x, -1.0)")
+      check not closureAccepts("copysign_inf_const_f", "is_nan(result)")
+
+    test "abs_const_recv_f honest obligation accepted":
+      check closureAccepts("abs_const_recv_f", "is_finite(result)")
+
+    test "abs_const_recv_f equivalent finiteness form accepted":
+      check closureAccepts("abs_const_recv_f",
+        "!is_nan(result) && !is_infinite(result)")
+
+    test "abs_const_recv_f negative controls: wrong claims refused":
+      check not closureAccepts("abs_const_recv_f", "is_sign_negative(result)")
+      check not closureAccepts("abs_const_recv_f", "is_normal(result)")
+      check not closureAccepts("abs_const_recv_f",
+        "is_normal(result) && is_sign_negative(result)")
+      check not closureAccepts("abs_const_recv_f", "result == 0.0")
+      check not closureAccepts("abs_const_recv_f", "result == 1.5")
+      check not closureAccepts("abs_const_recv_f", "is_infinite(result)")
+
+    test "abs_const_recv_f honest limit: the exact token claim is refused by the closed template":
+      check not closureAccepts("abs_const_recv_f", "result == -1.5")
