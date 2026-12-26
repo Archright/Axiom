@@ -884,6 +884,7 @@ func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].
 func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1031,14 +1032,25 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_subnormal on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
-  of rexF64Neg:
-    return collapsedF64NegArm(env, e)
-  of rexF64Abs:
-    return collapsedF64AbsArm(env, e)
-  of rexF64NextUp:
-    return collapsedF64NextUpArm(env, e)
-  of rexF64NextDown:
-    return collapsedF64NextDownArm(env, e)
+  of rexF64Neg: return collapsedF64NegArm(env, e)
+  of rexF64Abs: return collapsedF64AbsArm(env, e)
+  of rexF64NextUp: return collapsedF64NextUpArm(env, e)
+  of rexF64NextDown: return collapsedF64NextDownArm(env, e)
+  of rexF64Signum: return collapsedF64SignumArm(env, e)
+
+func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.62 (issue #984): collapsed-tree f64::signum Call returning into the
+  ## return place (`if x.is_finite() { x.signum() } else { x }`). The operand
+  ## must be f64-typed; the result is the v1.25 bit-pattern signum
+  ## `rustF64SignumExpr`, mirroring the Lean leg's `RExpr.f64Signum_` arm and
+  ## the straight-line rrvF64Signum lowering.
+  let inner = exprToIr(env, e.signumArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 signum on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64SignumExpr(inner.expr), rustF64Type(), false, "")
 
 func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.61 (issue #984): collapsed-tree f64::next_down Call returning into the
