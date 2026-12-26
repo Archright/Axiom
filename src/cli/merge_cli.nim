@@ -1165,7 +1165,32 @@ const
     "docs/evidence/lean_verify_hash_skip_removal_2026-12-25.md",
     "docs/evidence/s2_protocol.md",
     "tests/ci/test_lean_verify_no_hash_skip.nim",
-    "tests/verification/test_lean_sandbox.nim"]
+    "tests/verification/test_lean_sandbox.nim",
+    # Amendment A41 (2026-12-25, external-subject CI contract Phase A):
+    # the rotation subject edits the trusted-closure members
+    # src/cli/action_plan_cli.nim, axiom_engine.nim, cli_surface_generated.nim,
+    # cli_types.nim, proposition_intake.nim, report_cli.nim,
+    # src/core/utils/constants.nim, src/verification/accounting/
+    # execution_context.nim and src/verification/report_engine.nim, and
+    # re-anchors the closure pin. Already admitted: those closure members,
+    # config/trusted_checker_closure.json, docs/adr/** (RotationAdrGlob), the
+    # A6 generated type registry, Makefile (A5) and tests/cli/test_merge_cli.nim
+    # (A2 companion). The nine paths below are the exact remaining companions
+    # measured by the PR #1590 merge_group ROT_ALLOWLIST verdict (run
+    # 51829996040): the P2/P5 contract and schema documents, the P1/P2/P5
+    # contract tests and fixtures, and the CLI-surface generator whose output
+    # tracks the new report/prove flags.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A41.
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/schemas/axiom.ci-result.v1.schema.json",
+    "tests/cli/test_ci_contract.nim",
+    "tests/cli/test_ci_result_contract.nim",
+    "tests/specs/ci_result_blocked.json",
+    "tests/specs/ci_result_fail.json",
+    "tests/specs/ci_result_inconclusive.json",
+    "tests/specs/ci_result_pass.json",
+    "tools/cli_surface_generator.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
