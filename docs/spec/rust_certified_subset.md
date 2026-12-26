@@ -1790,8 +1790,9 @@ the collapsed f64 `Lt` only at this slice, never `Le`/`Gt`/`Ge`/`Ne` in a
 tree at this slice, never rounding or arithmetic. Tests:
 `tests/unit/test_rust_f64_is_finite.nim`.
 
-**v1.47 f64 `Le`/`Gt`/`Ge`/`Ne` inside a collapsed expression tree (issue
-#984, thirty-eighth capability slice).** Both INV-4 derivations
+**v1.47 the f64 ordering and inequality forms `Le`, `Gt`, `Ge` and `Ne` inside
+a collapsed expression tree (issue #984, thirty-eighth capability slice).**
+Both INV-4 derivations
 (`combineBinaryOp` in `src/verification/rust_extraction_agreement.nim` and
 `exprToIR` in `proofs/IR/RustReferenceExtractor.lean`) now admit the remaining
 collapsed `rexBinaryOp` forms `rboLe`/`rboGt`/`rboGe`/`rboNe` on two f64
