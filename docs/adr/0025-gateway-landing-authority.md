@@ -2008,15 +2008,15 @@ configuration; the prior text is unchanged.
 
 1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following nine paths:
 
-   - `docs/spec/ci_result_contract.md` (P2/P5 normative contract for `axiom.ci-result.v1`)
-   - `docs/spec/schemas/axiom.ci-result.v1.schema.json` (P5 public JSON Schema)
-   - `tests/cli/test_ci_contract.nim` (P1/P2 contract tests)
-   - `tests/cli/test_ci_result_contract.nim` (P5 schema fixture contract tests)
-   - `tests/specs/ci_result_pass.json` (P2/P5 fixture)
-   - `tests/specs/ci_result_fail.json` (P2/P5 fixture)
-   - `tests/specs/ci_result_blocked.json` (P2/P5 fixture)
-   - `tests/specs/ci_result_inconclusive.json` (P2/P5 fixture)
-   - `tools/cli_surface_generator.nim` (CLI surface generator for the new report/prove flags)
+   - `docs/spec/ci_result_contract.md`: the P2/P5 normative contract document for `axiom.ci-result.v1`
+   - `docs/spec/schemas/axiom.ci-result.v1.schema.json`: the P5 public JSON Schema for the CI result document
+   - `tests/cli/test_ci_contract.nim`: contract tests for the P1 and P2 behaviour
+   - `tests/cli/test_ci_result_contract.nim`: contract tests for the P5 schema and its fixtures
+   - `tests/specs/ci_result_pass.json`: a P2/P5 fixture that shows a passing CI result
+   - `tests/specs/ci_result_fail.json`: a P2/P5 fixture that shows a failing CI result
+   - `tests/specs/ci_result_blocked.json`: a P2/P5 fixture that shows a blocked CI result
+   - `tests/specs/ci_result_inconclusive.json`: a P2/P5 fixture that shows an inconclusive CI result
+   - `tools/cli_surface_generator.nim`: the CLI surface generator updated for the new report and prove flags
 
 2. **Scope bound**: this authorizes nine exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
 
