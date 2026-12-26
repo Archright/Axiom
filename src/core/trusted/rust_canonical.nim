@@ -396,6 +396,11 @@ type
                      ## (measured `if x.is_infinite() { 0.0 } else { x }`).
                      ## `isInfiniteArg` is the f64 operand expression; result
                      ## bool (a Prop).
+    rexIsSignNegative ## v1.54 (issue #984): the opaque f64::is_sign_negative
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_sign_negative() { 0.0 } else { x }`).
+                     ## `isSignNegativeArg` is the f64 operand expression;
+                     ## result bool (a Prop).
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -418,6 +423,8 @@ type
       isNanArg*: RustExpr
     of rexIsInfinite:
       isInfiniteArg*: RustExpr
+    of rexIsSignNegative:
+      isSignNegativeArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -737,6 +744,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.isNanArg)
   of rexIsInfinite:
     validateRustExpr(e.isInfiniteArg)
+  of rexIsSignNegative:
+    validateRustExpr(e.isSignNegativeArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
