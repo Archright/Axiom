@@ -1190,7 +1190,25 @@ const
     "tests/specs/ci_result_fail.json",
     "tests/specs/ci_result_inconclusive.json",
     "tests/specs/ci_result_pass.json",
-    "tools/cli_surface_generator.nim"]
+    "tools/cli_surface_generator.nim",
+    # Amendment A42 (2026-12-26, external-subject CI contract Phase B):
+    # the rotation subject edits the trusted-closure member
+    # src/cli/version_cli.nim (the ax version --preflight surface), regenerates
+    # the A6 type registry, and re-anchors the closure pin. Already admitted:
+    # that closure member, config/trusted_checker_closure.json, docs/adr/**
+    # (RotationAdrGlob), the A6 generated type registry, Makefile (A5),
+    # tests/cli/test_merge_cli.nim (A2 companion), tools/release/bundle_tool.nim
+    # and tests/unit/test_bundle_tool_scope_lock.nim (A-allowlist), and the A41
+    # companions. The four paths below are the exact remaining companions
+    # measured by the Phase B delta against the Phase A head: the P3 runtime
+    # contract manifest and document, the P3 contract test, and the Phase C
+    # end-to-end contract test.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A42.
+    "config/runtime/axiom.runtime-contract.json",
+    "docs/spec/runtime_contract.md",
+    "tests/cli/test_runtime_contract.nim",
+    "tests/integration/test_ci_contract_e2e.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

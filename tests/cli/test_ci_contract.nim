@@ -3,7 +3,7 @@
 ## Tests for the external-subject CI contract (P1 execution-bound subject
 ## binding + P2 canonical CI result `ax report --ci-result`).
 ##
-## Contract: docs/spec/ci_result_contract.md (schema: schemas/axiom.ci-result.v1.schema.json).
+## Contract: docs/spec/ci_result_contract.md (schema: docs/spec/schemas/axiom.ci-result.v1.schema.json).
 
 import std/[json, os, osproc, strutils, times, unittest]
 

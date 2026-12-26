@@ -5,17 +5,39 @@ axiomLayer "presentation"
 
 ## Version CLI — Print version, Nim toolchain, and environment info.
 ##
-## Usage: ax version
+## Usage: ax version [--preflight [--json] [--lane <lane>]...]
+##
+## `--preflight` evaluates the committed runtime contract
+## (config/runtime/axiom.runtime-contract.json, docs/spec/runtime_contract.md)
+## against the current machine and prints a machine-readable
+## `axiom.runtime-preflight.v1` document. Fail-closed: an unknown contract
+## schema version, an axiom version not bound to this Core build, an unknown
+## lane, or any unsatisfied REQUIRED / selected CONDITIONAL component yields
+## exit 3 (INVALID_INPUT — never a verification verdict). Without
+## `--preflight` the legacy version output is unchanged.
 
-import std/osproc
-import std/streams
+import std/[algorithm, json, os, osproc, strutils, streams]
 import cli/version
 import core/axiom_pragmas
+import core/results
+import core/utils/repo_root
 
-proc detectNimVersion(): string  {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+const
+  runtimeContractSchemaVersion* = "axiom.runtime-contract.v1"
+  runtimePreflightSchemaVersion* = "axiom.runtime-preflight.v1"
+  runtimeContractRelPath* = "config/runtime/axiom.runtime-contract.json"
+
+type
+  ProbeResult* = object
+    ran*: bool
+    code*: int
+    output*: string
+  ProbeProc* = proc(kind, target: string): ProbeResult {.closure, raises: [CatchableError].}
+
+proc detectNimVersion(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   try:
-    let p = startProcess("nim", args=["--version"],
-                         options={poStdErrToStdOut, poUsePath})
+    let p = startProcess("nim", args = ["--version"],
+                         options = {poStdErrToStdOut, poUsePath})
     defer: p.close()
     var output = ""
     while not p.outputStream.atEnd:
@@ -27,10 +49,10 @@ proc detectNimVersion(): string  {.axiomEffect: IOEffect, tags: [AxiomIOEffect, 
   except CatchableError:
     return "Nim not found in PATH"
 
-proc detectLeanVersion(): string  {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc detectLeanVersion(): string {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   try:
-    let p = startProcess("lean", args=["--version"],
-                         options={poStdErrToStdOut, poUsePath})
+    let p = startProcess("lean", args = ["--version"],
+                         options = {poStdErrToStdOut, poUsePath})
     defer: p.close()
     var output = ""
     while not p.outputStream.atEnd:
@@ -42,7 +64,431 @@ proc detectLeanVersion(): string  {.axiomEffect: IOEffect, tags: [AxiomIOEffect,
   except CatchableError:
     return "Lean not found in PATH"
 
-proc runVersionCli*(args: seq[string]): int =
+# ---------------------------------------------------------------------------
+# P3 runtime contract preflight (docs/spec/runtime_contract.md)
+# ---------------------------------------------------------------------------
+
+func normalizePlatformTag*(os, cpu: string): string =
+  ## Normalized platform id shared with the release bundle manifest
+  ## (bundle_tool.Platform = "linux-x86_64"): Nim's hostCPU spells x86-64 as
+  ## "amd64"/"arm64". Unknown hosts keep the raw `<os>-<cpu>` form, which the
+  ## contract's supportedPlatforms list then rejects fail-closed.
+  # case-converted: cpu (if/elif keeps this closure member off the runtime
+  # case-dispatch chain without a registry; exact same branch semantics).
+  if cpu == "amd64" or cpu == "x86_64":
+    os & "-x86_64"
+  elif cpu == "arm64" or cpu == "aarch64":
+    os & "-aarch64"
+  else:
+    os & "-" & cpu
+
+func hostPlatformTag(): string =
+  normalizePlatformTag(hostOS, hostCPU)
+
+func firstLineOf(s: string): string =
+  for line in s.splitLines():
+    if line.strip.len > 0:
+      return line.strip()
+  ""
+
+proc runProbe(exe: string; args: seq[string]): ProbeResult {.raises: [CatchableError].} =
+  ## Run one probe process (direct argv, no shell). Any spawn failure is a
+  ## non-running probe (fail-closed), never an exception escaping preflight.
+  if exe.len == 0 or not fileExists(exe):
+    return ProbeResult(ran: false, code: 1, output: "")
+  try:
+    let p = startProcess(exe, args = args,
+                         options = {poStdErrToStdOut, poUsePath})
+    var output = ""
+    try:
+      output = p.outputStream.readAll()
+    except CatchableError:
+      output = ""
+    let code = p.waitForExit()
+    p.close()
+    ProbeResult(ran: true, code: code, output: output.strip())
+  except CatchableError:
+    ProbeResult(ran: false, code: 1, output: "")
+
+proc resolveFirstExe(candidates: seq[string]): string {.raises: [CatchableError].} =
+  for c in candidates:
+    if c.len == 0:
+      continue
+    if c.contains('/') or c.contains('\\'):
+      if fileExists(c):
+        return c
+    else:
+      let found = try: findExe(c) except CatchableError: ""
+      if found.len > 0:
+        return found
+  ""
+
+func z3Candidates(): seq[string] {.raises: [CatchableError].} =
+  ## Candidate z3 executables: AXIOM_Z3_PATH override, ~/.local/bin/z3, PATH.
+  ## Declared func: the compiler proves this candidate list has no side effects.
+  result = @[]
+  let envPath = getEnv("AXIOM_Z3_PATH", "").strip()
+  if envPath.len > 0:
+    result.add(envPath)
+  let home = try: getHomeDir() except CatchableError: ""
+  if home.len > 0:
+    result.add(home / ".local" / "bin" / "z3")
+  result.add("z3")
+
+proc probeZ3(): ProbeResult {.raises: [CatchableError].} =
+  let exe = resolveFirstExe(z3Candidates())
+  if exe.len == 0:
+    return ProbeResult(ran: false, code: 1, output: "")
+  runProbe(exe, @["--version"])
+
+proc probeSimple(exeName: string; args: seq[string]): ProbeResult {.raises: [CatchableError].} =
+  let exe = resolveFirstExe(@[exeName])
+  if exe.len == 0:
+    return ProbeResult(ran: false, code: 1, output: "")
+  runProbe(exe, args)
+
+proc probeLeanToolchain(): ProbeResult {.raises: [CatchableError].} =
+  ## `lake --version or lean --version`: lake first (the lane invokes
+  ## `lake env lean`), then lean directly.
+  let lakeExe = resolveFirstExe(@["lake"])
+  if lakeExe.len > 0:
+    let r = runProbe(lakeExe, @["--version"])
+    if r.ran and r.code == 0:
+      return r
+  let leanExe = resolveFirstExe(@["lean"])
+  if leanExe.len > 0:
+    let r = runProbe(leanExe, @["--version"])
+    if r.ran and r.code == 0:
+      return r
+  ProbeResult(ran: false, code: 1, output: "")
+
+proc probeLibpcre3(): ProbeResult {.raises: [CatchableError].} =
+  ## Runtime dlopen dependency of the official ax binary: libpcre.so.3.
+  ## Probe: `ldconfig -p` output membership; fallback to the canonical library
+  ## directory paths when ldconfig is absent from PATH.
+  for ldconfig in [resolveFirstExe(@["ldconfig"]), "/sbin/ldconfig", "/usr/sbin/ldconfig"]:
+    if ldconfig.len == 0 or not fileExists(ldconfig):
+      continue
+    let r = runProbe(ldconfig, @["-p"])
+    if r.ran and r.code == 0:
+      for line in r.output.splitLines():
+        if "libpcre.so.3" in line:
+          return ProbeResult(ran: true, code: 0, output: line.strip())
+  for dir in ["/lib/x86_64-linux-gnu", "/usr/lib/x86_64-linux-gnu",
+              "/usr/lib64", "/usr/lib", "/lib"]:
+    let candidate = dir / "libpcre.so.3"
+    if fileExists(candidate):
+      return ProbeResult(ran: true, code: 0, output: candidate)
+  ProbeResult(ran: false, code: 1, output: "")
+
+proc systemProbe(componentName, versionMatch: string): ProbeResult {.raises: [CatchableError].} =
+  ## Default probe routing: the manifest's `probe` / `versionMatch` fields pick
+  ## the measurement; nothing is inferred from a component name alone.
+  # case-converted: versionMatch (if/elif chain, same branch semantics).
+  if versionMatch == "output-contains":
+    if componentName == "z3":
+      probeZ3()
+    elif componentName == "nim":
+      probeSimple("nim", @["--version"])
+    elif componentName == "lean":
+      probeLeanToolchain()
+    else:
+      probeSimple(componentName, @["--version"])
+  elif versionMatch == "presence":
+    probeSimple(componentName, @["--version"])
+  elif versionMatch == "ldconfig-presence":
+    probeLibpcre3()
+  else:
+    ProbeResult(ran: false, code: 1, output: "")
+
+func knownLanesOf*(contract: JsonNode): seq[string] {.raises: [].} =
+  ## Closed lane vocabulary: the union of requiredFor values declared by the
+  ## contract's components (sorted for deterministic diagnostics).
+  result = @[]
+  let components = contract{"components"}
+  if components.isNil or components.kind != JArray:
+    return
+  for comp in components:
+    let rfNode = comp{"requiredFor"}
+    if rfNode.isNil or rfNode.kind != JArray:
+      continue
+    for r in rfNode:
+      if r.kind == JString and r.getStr("") notin result:
+        result.add(r.getStr(""))
+  result.sort()
+
+func selectComponents*(contract: JsonNode; lanes: seq[string]): seq[string] =
+  ## Which components are checked for the requested lanes: REQUIRED always;
+  ## CONDITIONAL when any of its `requiredFor` lanes was requested;
+  ## NOT_REQUIRED never.
+  result = @[]
+  let components = contract{"components"}
+  if components.isNil or components.kind != JArray:
+    return
+  for comp in components:
+    let req = comp{"requirement"}.getStr("")
+    if req == "REQUIRED":
+      result.add(comp{"name"}.getStr(""))
+    elif req == "CONDITIONAL":
+      let rfNode = comp{"requiredFor"}
+      if rfNode.isNil or rfNode.kind != JArray:
+        continue
+      for r in rfNode:
+        if r.kind == JString and r.getStr("") in lanes:
+          result.add(comp{"name"}.getStr(""))
+          break
+
+func componentChecked(requirement: string; requiredFor: seq[string];
+    lanes: seq[string]): bool {.raises: [].} =
+  if requirement == "REQUIRED":
+    return true
+  if requirement == "CONDITIONAL":
+    for r in requiredFor:
+      if r in lanes:
+        return true
+  false
+
+proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): JsonNode {.
+    raises: [CatchableError].} =
+  ## Evaluate one manifest component: checked set from requirement/requiredFor,
+  ## measured probe from the manifest's versionMatch rule, `ok` from the
+  ## manifest's expectedVersion. Never infers satisfaction from a count.
+  let name = comp{"name"}.getStr("")
+  let requirement = comp{"requirement"}.getStr("")
+  let condition = comp{"condition"}.getStr("")
+  let expectedVersion = comp{"expectedVersion"}.getStr("")
+  let versionMatch = comp{"versionMatch"}.getStr("")
+  let probeDesc = comp{"probe"}.getStr("")
+  let officialSource = comp{"officialSource"}.getStr("")
+  let failureReason = comp{"failureReason"}.getStr("")
+  var requiredFor: seq[string] = @[]
+  var requiredForList = newJArray()
+  let requiredForNode = comp{"requiredFor"}
+  if not requiredForNode.isNil and requiredForNode.kind == JArray:
+    for r in requiredForNode:
+      if r.kind == JString:
+        requiredFor.add(r.getStr(""))
+        requiredForList.add(%r.getStr(""))
+  var sourceAssets = newJArray()
+  let shaNode = comp{"sha256"}
+  if not shaNode.isNil and shaNode.kind == JArray:
+    for a in shaNode:
+      sourceAssets.add(a)
+  let checked = componentChecked(requirement, requiredFor, lanes)
+  var present = false
+  var observed = ""
+  var ok = true
+  var status = "NOT_REQUIRED"
+  if checked:
+    # case-converted: versionMatch (if/elif chain, same branch semantics).
+    if versionMatch == "output-contains":
+      let p = probe(name, versionMatch)
+      present = p.ran and p.code == 0
+      observed = firstLineOf(p.output)
+      ok = present and expectedVersion.len > 0 and expectedVersion in observed
+      status = if ok: "OK" else: "BLOCKED"
+    elif versionMatch == "presence":
+      let p = probe(name, versionMatch)
+      present = p.ran and p.code == 0
+      observed = firstLineOf(p.output)
+      ok = present
+      status = if ok: "OK" else: "BLOCKED"
+    elif versionMatch == "ldconfig-presence":
+      let p = probe(name, versionMatch)
+      present = p.ran and p.code == 0
+      observed = p.output
+      ok = present
+      status = if ok: "OK" else: "BLOCKED"
+    else:
+      ok = false
+      status = "BLOCKED"
+  elif requirement == "CONDITIONAL":
+    status = "NOT_SELECTED"
+  %*{
+    "name": name,
+    "requirement": requirement,
+    "requiredFor": requiredForList,
+    "condition": condition,
+    "expectedVersion": expectedVersion,
+    "versionMatch": versionMatch,
+    "probe": probeDesc,
+    "officialSource": officialSource,
+    "sourceAssetSha256": sourceAssets,
+    "failureReason": failureReason,
+    "checked": checked,
+    "present": present,
+    "observed": observed,
+    "ok": ok,
+    "status": status
+  }
+
+proc loadRuntimeContract*(root: string): Result[JsonNode, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Read and bind the committed runtime contract: schema id must be the
+  ## contract's v1 id and its axiomVersion must equal this Core build's
+  ## version (release binding); anything else fails closed.
+  let path = root / runtimeContractRelPath
+  if not fileExists(path):
+    return err("RUNTIME_CONTRACT_MISSING: " & runtimeContractRelPath &
+      " not found under Axiom root '" & root & "' (fail-closed)")
+  var doc: JsonNode
+  try:
+    doc = parseFile(path)
+  except CatchableError as e:
+    return err("RUNTIME_CONTRACT_MALFORMED: " & runtimeContractRelPath &
+      " is not valid JSON: " & e.msg)
+  if doc.kind != JObject:
+    return err("RUNTIME_CONTRACT_MALFORMED: root is not a JSON object")
+  if doc{"schemaVersion"}.getStr("") != runtimeContractSchemaVersion:
+    return err("RUNTIME_CONTRACT_UNKNOWN_SCHEMA: schemaVersion '" &
+      doc{"schemaVersion"}.getStr("") & "' != '" &
+      runtimeContractSchemaVersion & "' (fail-closed)")
+  let contractVersion = doc{"axiomVersion"}.getStr("")
+  if contractVersion.len == 0 or contractVersion != axiomVersion:
+    return err("RUNTIME_CONTRACT_VERSION_MISMATCH: contract axiomVersion '" &
+      contractVersion & "' != this Core build '" & axiomVersion &
+      "' (fail-closed: renew the runtime contract with the release)")
+  let components = doc{"components"}
+  if components.isNil or components.kind != JArray or components.len == 0:
+    return err("RUNTIME_CONTRACT_MALFORMED: components must be a non-empty array")
+  ok(doc)
+
+proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
+    lanes: seq[string]; probe: ProbeProc): JsonNode {.raises: [CatchableError].} =
+  ## Pure evaluation of a loaded contract against a platform id and a probe
+  ## source. Domain-only; called by buildPreflightDocument after load.
+  let components = contract{"components"}
+  var componentDocs = newJArray()
+  var blockers = newJArray()
+  var supported = false
+  let platformsNode = contract{"supportedPlatforms"}
+  if not platformsNode.isNil and platformsNode.kind == JArray:
+    for p in platformsNode:
+      if p.kind == JString and p.getStr("") == platformId:
+        supported = true
+  var okFlag = supported
+  if not supported:
+    blockers.add(%*{
+      "component": "platform",
+      "reason": "platform '" & platformId & "' is not in the runtime contract's supportedPlatforms (" &
+        $platformsNode & ") (fail-closed)"
+    })
+  for comp in components:
+    let evaluated = evaluateComponent(comp, lanes, probe)
+    componentDocs.add(evaluated)
+    if evaluated{"checked"}.getBool(false) and not evaluated{"ok"}.getBool(false):
+      okFlag = false
+      blockers.add(%*{
+        "component": evaluated{"name"}.getStr(""),
+        "reason": evaluated{"failureReason"}.getStr("")
+      })
+  var lanesJson = newJArray()
+  for lane in lanes:
+    lanesJson.add(%lane)
+  var osPart = platformId
+  var archPart = ""
+  let dash = platformId.find('-')
+  if dash >= 0:
+    osPart = platformId[0 ..< dash]
+    archPart = platformId[dash + 1 .. ^1]
+  %*{
+    "schemaVersion": runtimePreflightSchemaVersion,
+    "producer": {"name": "ax", "axiomVersion": axiomVersion},
+    "platform": {"os": osPart, "arch": archPart, "id": platformId},
+    "contract": {
+      "schemaVersion": contract{"schemaVersion"},
+      "axiomVersion": contract{"axiomVersion"},
+      "path": runtimeContractRelPath
+    },
+    "supportedPlatform": supported,
+    "lanes": lanesJson,
+    "status": (if okFlag: "READY" else: "NOT_READY"),
+    "ok": okFlag,
+    "components": componentDocs,
+    "blockers": blockers
+  }
+
+proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Evaluate the committed runtime contract for the requested lanes.
+  ## Returns err only for contract/lookup failures (unknown schema, version
+  ## not bound to this build, malformed manifest, unknown lane); an
+  ## unsatisfied component or unsupported platform is a NOT_READY document
+  ## (ok=false), because it is an environment observation, not a lookup error.
+  let contractRes = loadRuntimeContract(root)
+  if contractRes.isErr:
+    return err(contractRes.error)
+  let contract = contractRes.get
+  let knownLanes = knownLanesOf(contract)
+  for lane in lanes:
+    if lane notin knownLanes:
+      return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
+        "' is not a declared lane (known: " & knownLanes.join(", ") & ")")
+  try:
+    ok(buildPreflightDocumentWith(contract, hostPlatformTag(), lanes, systemProbe))
+  except CatchableError as e:
+    err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
+
+func preflightTextLines(doc: JsonNode): seq[string] =
+  result = @[]
+  result.add("ax runtime preflight: " & doc{"status"}.getStr("NOT_READY") &
+    " (axiom " & doc{"producer"}{"axiomVersion"}.getStr("") &
+    ", platform " & doc{"platform"}{"id"}.getStr("") & ")")
+  for c in doc{"components"}:
+    result.add("  " & c{"name"}.getStr("") & " [" & c{"requirement"}.getStr("") &
+      "]: " & c{"status"}.getStr("") &
+      (if c{"observed"}.getStr("").len > 0: " — " & c{"observed"}.getStr("") else: ""))
+  for b in doc{"blockers"}:
+    result.add("  BLOCKER " & b{"component"}.getStr("") & ": " & b{"reason"}.getStr(""))
+
+proc runPreflightCli(args: seq[string]): int {.
+    axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## `ax version --preflight [--json] [--lane <lane>]...`
+  ## Exit 0 = READY; exit 3 (INVALID_INPUT) = NOT_READY or contract/input
+  ## failure. Never a verification verdict.
+  var asJson = false
+  var lanes: seq[string] = @[]
+  var i = 0
+  while i < args.len:
+    let arg = args[i]
+    if arg == "--preflight":
+      inc i
+    elif arg == "--json":
+      asJson = true
+      inc i
+    elif arg == "--lane":
+      if i + 1 >= args.len:
+        stderr.writeLine("[AXIOM] ax version --preflight: missing value: --lane")
+        return 3
+      lanes.add(args[i + 1])
+      i += 2
+    else:
+      stderr.writeLine("[AXIOM] ax version --preflight: unknown argument \"" & arg &
+        "\" — usage: ax version --preflight [--json] [--lane <lane>]...")
+      return 3
+  let root = findRepoRoot(getAppDir())
+  let docRes = buildPreflightDocument(root, lanes)
+  if docRes.isErr:
+    stderr.writeLine("[AXIOM] ax version --preflight: " & docRes.error)
+    return 3
+  let doc = docRes.get
+  if asJson:
+    echo $doc
+  else:
+    for line in preflightTextLines(doc):
+      echo line
+  if doc{"ok"}.getBool(false):
+    return 0
+  3
+
+proc runVersionCli*(args: seq[string]): int {.
+    axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if "--preflight" in args:
+    return runPreflightCli(args)
   echo "ax " & axiomVersionWithPrefix
   echo ""
   echo "Toolchain:"

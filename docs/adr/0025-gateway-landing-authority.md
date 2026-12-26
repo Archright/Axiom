@@ -2025,3 +2025,24 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A41 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A40 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-26. Basis: the owner's explicit point-in-time approval of the A41 amendment (and the follow-up Phase B registration) in this session, plus the measured PR #1590 merge_group `ROT_ALLOWLIST` verdict (run `51829996040`, nine paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A42 (2026-12-26)
+
+**Scope**: finite amendment of A2 (i) for the external-subject CI contract Phase B (PR #1591: P3 runtime contract and preflight). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure member `src/cli/version_cli.nim` (the `ax version --preflight` surface), regenerates the A6 type registry, and re-anchors the closure pin. Already allowed: that closure member, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), `tests/cli/test_merge_cli.nim` (A2 companion), `tools/release/bundle_tool.nim` and `tests/unit/test_bundle_tool_scope_lock.nim` (A-allowlist), and the A41 companions. The four paths below are the exact remaining companions measured by the Phase B candidate delta against the Phase A head.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following four paths:
+
+   - `config/runtime/axiom.runtime-contract.json`: the P3 runtime contract manifest for the official release bundle
+   - `docs/spec/runtime_contract.md`: the P3 normative contract document for the runtime contract and preflight
+   - `tests/cli/test_runtime_contract.nim`: contract tests for the P3 manifest, preflight, and bundle binding
+   - `tests/integration/test_ci_contract_e2e.nim`: the Phase C end-to-end contract test over an external subject fixture
+
+2. **Scope bound**: this authorizes four exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A42 suite in `tests/cli/test_merge_cli.nim` exercises the measured Phase B delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A42 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A41 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-26. Basis: the owner's explicit point-in-time approval of the A41 amendment and the follow-up Phase B registration in this session. This approval covers this finite registration only and is not manual-merge authorization.
