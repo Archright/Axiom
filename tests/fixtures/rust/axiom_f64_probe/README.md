@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.49)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.50)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -84,11 +84,12 @@ exact `0.0` literal decodes, so the rejection moved to the `Call` inside the
 collapse path; admitted later in v1.49). The v1.21 exact-literal subjects are `half_f` (0.5),
 `neg_one_half_f` (-1.5), `neg_zero_f` (-0.0), `lt_half_f` (x < 0.5),
 `eq_half_f` (x == 0.5), and `pick_half_f` (if x == 0.5 { 0.5 } else { 1.5 });
-`tenth_f` (0.1) and `big_f` (1e308) are the fail-closed negative controls
-whose decimal literals need rounding and are NOT exactly binary64. In
-v1.22 the closed spec grammar admits exact decimal f64 literals, so the
-sidecar postconditions for those six subjects state the measured literal
-claims (`result == 0.5`, `result == -1.5`, `result == -0.0`,
+`tenth_f` (0.1) and `big_f` (1e308) were the fail-closed negative controls
+at this slice whose decimal literals need rounding and are NOT exactly
+binary64 (admitted later in v1.50). In
+v1.22 the closed spec grammar admits exactly representable decimal f64
+literals, so the sidecar postconditions for those six subjects state the
+measured literal claims (`result == 0.5`, `result == -1.5`, `result == -0.0`,
 `result == (x < 0.5)`, `result == (x == 0.5)`,
 `result == 0.5 || result == 1.5`).
  In v1.23 the measured `copysign_f(x: f64, y: f64) -> f64 { x.copysign(y) }`
@@ -339,3 +340,18 @@ using the closed term-call grammar.
  `result == x`, `result == 0.0`, `is_nan(result)` and the crossed branch
  claim. Non-f64 operands and every other `Call` shape inside a collapsed
  tree stay fail-closed.
+ In v1.50 the decimal f64 literal conversion is correctly rounded (IEEE-754
+ round to nearest, ties to even): the earlier negative controls `tenth_f`
+ (body `0.1`, LLBC decimal text `0.10000000000000001`) and `big_f` (body
+ `1e308`, LLBC decimal text `1.0E+308`) are promoted to admitted subjects.
+ The producer and the closed spec grammar share the one integer-arithmetic
+ conversion, which now locates the binary exponent with a small big unsigned
+ integer, divides out the 53-bit significand (or the subnormal quantum)
+ exactly, and rounds by the exact remainder. The sidecar states the honest
+ postconditions `result == 0.1` (0x3FB999999999999A) and `result == 1e308`
+ (0x7FE1CCF385EBC8A0) (seventy-nine -> eighty-one specs); the real Lean
+ kernel accepts both and refuses `result == 0.2`, `result == 0.0`,
+ `result == 1e307` and `result == 0.0` for `big_f`. Overflow to infinity
+ (`1e309`) and underflow-to-zero of a nonzero literal (`1e-400`) stay
+ fail-closed with named reasons; runtime arithmetic and rounding remain
+ outside the closed subset.

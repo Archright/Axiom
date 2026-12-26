@@ -247,11 +247,12 @@ func specIntLiteral(s: string; pos: var int): SpecParseResult {.raises: [].} =
 
 func specFloatLiteral(s: string; pos: var int; neg: bool): SpecParseResult {.
     raises: [].} =
-  ## v1.22 (issue #984): a decimal f64 literal in the closed spec grammar.
-  ## Accepted only when the text is a finite decimal number whose EXACT value
-  ## is representable in binary64 (the producer's one shared conversion
-  ## rustF64LiteralBits; no rounding is ever performed). The literal lowers to
-  ## the width-64 bit pattern in the two-part literal form and has sort f64.
+  ## v1.22/v1.50 (issue #984): a decimal f64 literal in the closed spec
+  ## grammar. Accepted only when the text is a finite decimal number whose
+  ## correctly rounded (round to nearest, ties to even) value is a finite
+  ## binary64 value (the producer's one shared conversion rustF64LiteralBits;
+  ## overflow and underflow-to-zero fail closed). The literal lowers to the
+  ## width-64 bit pattern in the two-part literal form and has sort f64.
   let start = pos
   if neg: inc pos
   while pos < s.len and s[pos] in {'0'..'9'}: inc pos
