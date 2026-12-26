@@ -928,6 +928,13 @@ proc fetchRunList(repo: string; venue: Venue; workflowPath, createdRange: string
         continue
       if jstr(r, "status") != "completed":
         continue
+      # A re-run (run_attempt > 1) is excluded: the canonical cohort is
+      # naturally occurring terminal attempts, and observed attempt-2 job
+      # records carry rerun-time created_at with pre-rerun started_at and
+      # completed_at (observed on run 51907997098), so their intervals do not
+      # describe one execution.
+      if jint(r, "run_attempt") != 1:
+        continue
       runs.add RunSummary(
         runId: jsonId(r, "id"), runAttempt: jint(r, "run_attempt"),
         headSha: jstr(r, "head_sha"), event: ev, workflowPath: p,
@@ -1053,6 +1060,11 @@ proc profileLiveRun(repo: string; venue: Venue; workflowPath: string;
     return (true, unknownAttempt(run.runId, run.runAttempt, run.headSha,
               run.conclusion, workflowPath, run.headSha, "", "", "",
               "UNKNOWN", "run is not completed (status=" & run.status & ")"), "")
+  if run.runAttempt != 1:
+    return (true, unknownAttempt(run.runId, run.runAttempt, run.headSha,
+              run.conclusion, workflowPath, run.headSha, "", "", "",
+              "UNKNOWN", "run_attempt " & $run.runAttempt &
+              " > 1: a manual re-run is excluded (its job records mix rerun-time created_at with pre-rerun timestamps); the canonical cohort is naturally occurring attempt 1 runs"), "")
   var auth = YamlAuthorityRes(ok: false)
   if venue == vnPullRequest:
     auth = resolvePullRequestYaml(repo, run, workflowPath)
@@ -1194,10 +1206,12 @@ func usage*(): string {.raises: [].} =
   "      [--out DIR] [--json]\n" &
   "  " & ToolName & " --input <bundle.json> [--out DIR] [--json]\n" &
   "  " & ToolName & " --help\n\n" &
-  "Live mode collects terminal attempts of one workflow at one venue through\n" &
-  "GET-only gh api calls. --created is passed verbatim to the runs API `created`\n" &
-  "filter. --run selects explicit run ids (comma separated) and verifies each\n" &
-  "run's event and workflow path against --venue/--workflow. Offline --input\n" &
+  "Live mode collects completed attempt-1 runs of one workflow at one venue\n" &
+  "through GET-only gh api calls; re-runs (run_attempt > 1) are excluded because\n" &
+  "their job records mix rerun-time created_at with pre-rerun timestamps.\n" &
+  "--created is passed verbatim to the runs API `created` filter. --run selects\n" &
+  "explicit run ids (comma separated) and verifies each run's event, workflow\n" &
+  "path and attempt against --venue/--workflow. Offline --input\n" &
   "reads a recorded snapshot and verifies each YAML against its recorded git\n" &
   "blob sha. Venues are never pooled. Exit: 0 report produced, 2 unusable input.\n"
 
