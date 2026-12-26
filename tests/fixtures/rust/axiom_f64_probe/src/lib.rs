@@ -297,3 +297,13 @@ pub fn to_bits_const_f(x: f64) -> u64 {
     let _ = x;
     1.0_f64.to_bits()
 }
+
+pub fn next_up_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.0_f64.next_up()
+}
+
+pub fn next_down_const_f(x: f64) -> f64 {
+    let _ = x;
+    1.0_f64.next_down()
+}

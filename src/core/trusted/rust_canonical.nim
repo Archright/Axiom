@@ -704,6 +704,12 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     if t != rceNone: return t
     validateRustExpr(e.elseExpr)
 
+func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
+  ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
+  ## EXACT f64 constant; a non-f64 constant is refused here.
+  if op.kind == ropConstant and op.ty.kind != rtyFloat: rceUnsupportedGrammar
+  else: validateRustOperand(op)
+
 func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   case rv.kind
   of rrvUse:
@@ -719,47 +725,19 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvExpr:
     validateRustExpr(rv.expr)
   of rrvIsFinite:
-    ## v1.9/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.finiteOperand.kind == ropConstant and
-        rv.finiteOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.finiteOperand)
+    validateF64ConstOperand(rv.finiteOperand)
   of rrvIsNan:
-    ## v1.10/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.nanOperand.kind == ropConstant and
-        rv.nanOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nanOperand)
+    validateF64ConstOperand(rv.nanOperand)
   of rrvIsInfinite:
-    ## v1.11/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.infiniteOperand.kind == ropConstant and
-        rv.infiniteOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.infiniteOperand)
+    validateF64ConstOperand(rv.infiniteOperand)
   of rrvIsSignNegative:
-    ## v1.13/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.signNegativeOperand.kind == ropConstant and
-        rv.signNegativeOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signNegativeOperand)
+    validateF64ConstOperand(rv.signNegativeOperand)
   of rrvIsSignPositive:
-    ## v1.16/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.signPositiveOperand.kind == ropConstant and
-        rv.signPositiveOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signPositiveOperand)
+    validateF64ConstOperand(rv.signPositiveOperand)
   of rrvIsNormal:
-    ## v1.18/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.normalOperand.kind == ropConstant and
-        rv.normalOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.normalOperand)
+    validateF64ConstOperand(rv.normalOperand)
   of rrvIsSubnormal:
-    ## v1.18/v1.37: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.subnormalOperand.kind == ropConstant and
-        rv.subnormalOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.subnormalOperand)
+    validateF64ConstOperand(rv.subnormalOperand)
   of rrvF64Abs:
     ## v1.19: the operand is an f64 place only; constants are rejected here.
     if rv.absOperand.kind == ropConstant: rceUnsupportedGrammar
@@ -791,11 +769,7 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.copySignMagnitudeOperand)
       if a != rceNone: a else: validateRustOperand(rv.copySignSignOperand)
   of rrvF64Signum:
-    ## v1.25/v1.36: the operand is an f64 place or an EXACT f64 constant; a
-    ## non-f64 constant is rejected here.
-    if rv.signumOperand.kind == ropConstant and
-        rv.signumOperand.ty.kind != rtyFloat: rceUnsupportedGrammar
-    else: validateRustOperand(rv.signumOperand)
+    validateF64ConstOperand(rv.signumOperand)
   of rrvF64Neg:
     ## v1.26: the operand is an f64 place only; constants are rejected here.
     if rv.negOperand.kind == ropConstant: rceUnsupportedGrammar
@@ -825,13 +799,9 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let a = validateRustOperand(rv.minLhsOperand)
       if a != rceNone: a else: validateRustOperand(rv.minRhsOperand)
   of rrvF64NextUp:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextUpOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nextUpOperand)
+    validateF64ConstOperand(rv.nextUpOperand)
   of rrvF64NextDown:
-    ## v1.28: the operand is an f64 place only; constants are rejected here.
-    if rv.nextDownOperand.kind == ropConstant: rceUnsupportedGrammar
-    else: validateRustOperand(rv.nextDownOperand)
+    validateF64ConstOperand(rv.nextDownOperand)
   of rrvF64Clamp:
     ## v1.30/v1.33: all three operands are f64 places or EXACT f64
     ## constants; a non-f64 constant is rejected here.

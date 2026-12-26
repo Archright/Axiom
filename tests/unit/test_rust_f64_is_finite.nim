@@ -60,7 +60,8 @@
 ##     v1.37 the exact f64 constant argument of the seven bool-returning
 ##     predicate intrinsics (`is_finite`, `is_nan`, `is_infinite`,
 ##     `is_sign_negative`, `is_sign_positive`, `is_normal`, `is_subnormal`),
-##     and v1.38 the exact constant argument of `to_bits` / `from_bits`.
+##     v1.38 the exact constant argument of `to_bits` / `from_bits`, and
+##     v1.39 the exact f64 constant argument of `next_up` / `next_down`.
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -2941,7 +2942,9 @@ suite "issue #984 v1.28 - canonical rrvF64NextUp / rrvF64NextDown + wire codec":
       check not der.ok
       check der.error.contains("on non-f64 operand")
 
-  test "next_up / next_down constant operands are refused at canonical validation":
+  test "next_up / next_down constant operands: exact f64 admitted, non-f64 refused (v1.39)":
+    # v1.39 admits an EXACT f64 constant for next_up / next_down; a non-f64
+    # constant is still refused at canonical validation.
     for rv in [
         RustRvalue(kind: rrvF64NextUp,
           nextUpOperand: RustOperand(kind: ropConstant, value: 0,
@@ -2949,6 +2952,15 @@ suite "issue #984 v1.28 - canonical rrvF64NextUp / rrvF64NextDown + wire codec":
         RustRvalue(kind: rrvF64NextDown,
           nextDownOperand: RustOperand(kind: ropConstant, value: 0,
             ty: rustF64Type()))]:
+      let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
+      check validateRustCanonical(c) == rceNone
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp,
+          nextUpOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type())),
+        RustRvalue(kind: rrvF64NextDown,
+          nextDownOperand: RustOperand(kind: ropConstant, value: 0,
+            ty: rustU64Type()))]:
       let c = mkNextCanonical(rv, rustF64Type(), rustF64Type())
       check validateRustCanonical(c) == rceUnsupportedGrammar
 
@@ -7948,13 +7960,18 @@ suite "issue #984 v1.33 - exact f64 constant operands of the two/three-argument 
     check validateRustCanonical(signumC) == rceNone
     let cases = [
       RustRvalue(kind: rrvF64Abs, absOperand: cst),
-      RustRvalue(kind: rrvF64Neg, negOperand: cst),
-      RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
-      RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]
+      RustRvalue(kind: rrvF64Neg, negOperand: cst)]
     for rv in cases:
       let c = mkConstCallCanonical("f", rv, rustF64Type(),
         @[RustParam(name: "x", ty: rustF64Type())])
       check validateRustCanonical(c) == rceUnsupportedGrammar
+    # v1.39 admits next_up/next_down exact f64 constants.
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+        RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkConstCallCanonical("f", rv, rustF64Type(),
+        @[RustParam(name: "x", ty: rustF64Type())])
+      check validateRustCanonical(c) == rceNone
 
   test "a non-f64 constant operand in the signum rvalue is refused":
     let u = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
@@ -8988,12 +9005,16 @@ suite "issue #984 v1.37 - exact f64 constant operands of the predicate intrinsic
     let cst = predConstF64(V137Half)
     let cases = [
       RustRvalue(kind: rrvF64Abs, absOperand: cst),
-      RustRvalue(kind: rrvF64Neg, negOperand: cst),
-      RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
-      RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]
+      RustRvalue(kind: rrvF64Neg, negOperand: cst)]
     for rv in cases:
       let c = mkPredCanonical("f", rv)
       check validateRustCanonical(c) == rceUnsupportedGrammar
+    # v1.39 admits next_up/next_down exact f64 constants.
+    for rv in [
+        RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+        RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkPredCanonical("f", rv)
+      check validateRustCanonical(c) == rceNone
 
   test "is_finite with an f64 constant operand derives the literal predicate (Nim leg)":
     let c = mkPredCanonical("is_finite_const_f",
@@ -9406,3 +9427,230 @@ if fixturePresent and lakePresent and leanProjectBuilt:
 
     test "to_bits_const_f negative control: wrong value refused":
       check not bitsConstAccepts("to_bits_const_f", "result == 0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 3v: v1.39 - exact f64 constant operands of next_up / next_down
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.39 - exact f64 constant operands of next_up / next_down":
+
+  const V139OneBits = 0x3FF0000000000000'u64  # 1.0
+
+  proc mkNextV139(rv: RustRvalue): RustCanonical =
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: "f",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+        RustStmt(kind: rskReturn)
+      ])
+
+  test "next_up / next_down admit an exact f64 constant and refuse a non-f64 constant":
+    let cst = RustOperand(kind: ropConstant,
+      value: cast[int64](V139OneBits), ty: rustF64Type())
+    for rv in [RustRvalue(kind: rrvF64NextUp, nextUpOperand: cst),
+               RustRvalue(kind: rrvF64NextDown, nextDownOperand: cst)]:
+      let c = mkNextV139(rv)
+      check validateRustCanonical(c) == rceNone
+      check rustCanonicalToIr(c).ok
+    let u = RustOperand(kind: ropConstant, value: 0, ty: rustU64Type())
+    for rv in [RustRvalue(kind: rrvF64NextUp, nextUpOperand: u),
+               RustRvalue(kind: rrvF64NextDown, nextDownOperand: u)]:
+      let c = mkNextV139(rv)
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+  test "next_up(1.0) derives nextUp over the literal token":
+    let c = mkNextV139(RustRvalue(kind: rrvF64NextUp,
+      nextUpOperand: RustOperand(kind: ropConstant,
+        value: cast[int64](V139OneBits), ty: rustF64Type())))
+    let der = rustCanonicalToIr(c)
+    check der.ok
+    if der.ok:
+      check der.body.kind == irIf
+
+# ---------------------------------------------------------------------------
+# Suite 3w: v1.33-boundary follow-up - abs / neg still refuse constants (v1.39)
+# ---------------------------------------------------------------------------
+
+suite "issue #984 v1.39 - abs / neg keep refusing constant operands":
+
+  test "abs and neg rvalues still refuse a constant operand":
+    let cst = RustOperand(kind: ropConstant, value: 0, ty: rustF64Type())
+    for rv in [RustRvalue(kind: rrvF64Abs, absOperand: cst),
+               RustRvalue(kind: rrvF64Neg, negOperand: cst)]:
+      let c = RustCanonical(
+        modulePath: "synth",
+        sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "f",
+        returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0", rvalue: rv),
+          RustStmt(kind: rskReturn)
+        ])
+      check validateRustCanonical(c) == rceUnsupportedGrammar
+
+# ---------------------------------------------------------------------------
+# Suite 5p: v1.39 - measured next_up / next_down constant arguments
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.39 - measured constant arguments of next_up / next_down":
+
+    const V139OneBits = 0x3FF0000000000000'u64  # 1.0
+
+    test "next_up_const_f lowers to rrvF64NextUp with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::next_up_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextUp:
+            saw = true
+            check s.rvalue.nextUpOperand.kind == ropConstant
+            check s.rvalue.nextUpOperand.ty.kind == rtyFloat
+            check s.rvalue.nextUpOperand.value == cast[int64](V139OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "next_down_const_f lowers to rrvF64NextDown with an f64 constant operand":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::next_down_const_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvF64NextDown:
+            saw = true
+            check s.rvalue.nextDownOperand.kind == ropConstant
+            check s.rvalue.nextDownOperand.ty.kind == rtyFloat
+            check s.rvalue.nextDownOperand.value == cast[int64](V139OneBits)
+        check saw
+        check rustCanonicalToIr(r.canonical).ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+
+    test "the committed sidecar declares the two constant-argument specs":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let f64 = @[(name: "x", ty: rustF64Type())]
+        for (fn, post) in [
+            ("next_up_const_f", "is_nan(result) || !(result < 1.0)"),
+            ("next_down_const_f", "is_nan(result) || !(1.0 < result)")]:
+          check specs.hasKey("axiom_f64_probe::" & fn)
+          check specs["axiom_f64_probe::" & fn]["post"].getStr() == post
+          check parseClosedSpecPost(post, f64, rustF64Type()).ok
+
+    test "INV-4 differential: the two constant-argument subjects agree byte-for-byte":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["next_up_const_f", "next_down_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 4aa: v1.39 - closed-template rendering with the constant-argument posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.39 - closed-template Lean obligation rendering (next_up / next_down constants)":
+
+    test "the two sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["next_up_const_f", "next_down_const_f"]:
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 6ag: v1.39 - real Lean kernel check of the constant-argument artifacts
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.39 - real Lean kernel check of the next_up / next_down constant obligations":
+
+    proc nextConstAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, fn & ": " & r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "next_up_const_f honest obligation accepted":
+      check nextConstAccepts("next_up_const_f",
+        "is_nan(result) || !(result < 1.0)")
+
+    test "next_up_const_f alternative order form accepted":
+      check nextConstAccepts("next_up_const_f",
+        "is_nan(result) || (1.0 < result)")
+
+    test "next_down_const_f honest obligation accepted":
+      check nextConstAccepts("next_down_const_f",
+        "is_nan(result) || !(1.0 < result)")
+
+    test "next_down_const_f alternative order form accepted":
+      check nextConstAccepts("next_down_const_f",
+        "is_nan(result) || (result < 1.0)")
+
+    test "next_up_const_f negative control: identity claim refused":
+      check not nextConstAccepts("next_up_const_f", "result == 1.0")
+
+    test "next_up_const_f negative control: unguarded order claim refused":
+      check not nextConstAccepts("next_up_const_f", "!(1.0 < result)")
+
+    test "next_down_const_f negative control: identity claim refused":
+      check not nextConstAccepts("next_down_const_f", "result == 1.0")
+
+    test "next_down_const_f negative control: unguarded order claim refused":
+      check not nextConstAccepts("next_down_const_f", "!(result < 1.0)")
