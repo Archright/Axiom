@@ -385,6 +385,13 @@ const
   ## expression (the f64 operand tree). Additive on wire version 3: every
   ## existing tag encoding stays byte-identical and older readers reject the
   ## unknown tag with rweUnsupportedKind.
+  rwExprF64NextUp* = 0x49'u8
+  ## v1.60 (issue #984): the opaque f64::next_up intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.next_up() } else { x }`). Payload = one
+  ## recursive expression (the f64 operand tree). Additive on wire version 3:
+  ## every existing tag encoding stays byte-identical and older readers reject
+  ## the unknown tag with rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -622,6 +629,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexF64Abs:
     writeTagAligned(buf, rwExprF64Abs)
     serializeExprWire(buf, e.absArg)
+  of rexF64NextUp:
+    writeTagAligned(buf, rwExprF64NextUp)
+    serializeExprWire(buf, e.nextUpArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -1014,6 +1024,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     if not deserializeExprWire(r, absArg, err, outKind):
       return false
     outE = RustExpr(kind: rexF64Abs, absArg: absArg)
+    true
+  of uint64(rwExprF64NextUp):
+    var nextUpArg: RustExpr
+    if not deserializeExprWire(r, nextUpArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64NextUp, nextUpArg: nextUpArg)
     true
   else:
     err = rweUnsupportedKind

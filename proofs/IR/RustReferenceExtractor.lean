@@ -150,6 +150,7 @@ inductive RExpr where
   | isSubnormal_ (e : RExpr)
   | f64Neg_ (e : RExpr)
   | f64Abs_ (e : RExpr)
+  | f64NextUp_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -446,6 +447,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x48 =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.f64Abs_ e, off1)
+        | none => none
+    -- 0x49 F64NextUp (v1.60, issue #984): one recursive expression (the
+    -- collapsed-tree f64::next_up Call returning into the return place)
+    | 0x49 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64NextUp_ e, off1)
         | none => none
     | _ => none
 
@@ -1262,6 +1269,17 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       | some (ie, it, _) =>
         if it == RType.f64T then
           some (f64AbsExpr ie, RType.f64T, false)
+        else none
+  | .f64NextUp_ inner =>
+      -- v1.60 (issue #984): collapsed-tree f64::next_up Call returning into
+      -- the return place. The operand must be f64-typed; the result is the
+      -- v1.28 bit-pattern nextUp `f64NextUpExpr`, mirroring the Nim leg's
+      -- rexF64NextUp arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NextUpExpr ie, RType.f64T, false)
         else none
 
 /-- Rvalue → IR + result type.
