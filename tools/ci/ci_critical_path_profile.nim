@@ -1007,18 +1007,58 @@ proc resolvePullRequestYaml(repo: string; run: RunSummary;
     let baseRef = jstr(at(p, "base"), "ref")
     if headSha == run.headSha and baseRef == "main":
       matches.add p
-  if matches.len == 0:
-    result.err = "no pull request to main is associated with head " & run.headSha
-    return
   var numbers: seq[string] = @[]
   for p in matches:
     numbers.add jsonId(p, "number")
   numbers = distinctSorted(numbers)
+  # Observed quirk: after a PR is merged, commits/{head}/pulls no longer
+  # returns the PR for a superseded head commit (only for the final head), and
+  # a pull_request run's own pull_requests field is empty. An earlier head of
+  # a merged PR would therefore be wrongly UNKNOWN. Fall back to closed PRs
+  # targeting main whose closed_at is not earlier than the run's creation and
+  # whose commit list contains the head sha.
+  if numbers.len == 0:
+    for page in 1 .. MaxPages:
+      let (lok, lst, lerr) = ghGetJson("repos/" & repo & "/pulls?state=closed" &
+        "&base=main&sort=updated&direction=desc&per_page=100&page=" & $page)
+      if not lok:
+        result.err = "closed PR list unavailable: " & lerr
+        return
+      if lst.kind != JArray:
+        result.err = "closed PR list payload is not an array"
+        return
+      for p in items(lst):
+        let closedAt = jstr(p, "closed_at")
+        if run.createdAt.len > 0 and closedAt.len > 0 and closedAt < run.createdAt:
+          continue
+        let pnum = jsonId(p, "number")
+        if jstr(at(p, "head"), "sha") == run.headSha:
+          numbers.add pnum
+          matches.add p
+          continue
+        let (cok, commits, cerr) = ghGetJson("repos/" & repo & "/pulls/" & pnum &
+                                             "/commits?per_page=100")
+        if not cok or commits.kind != JArray:
+          continue
+        for c in items(commits):
+          if jstr(c, "sha") == run.headSha:
+            numbers.add pnum
+            matches.add p
+            break
+      if numbers.len > 0 or lst.len < 100:
+        break
+    numbers = distinctSorted(numbers)
+    if numbers.len == 0:
+      result.err = "no pull request to main is associated with head " & run.headSha
+      return
   if numbers.len != 1:
     result.err = "ambiguous PR association for head " & run.headSha &
                  ": " & numbers.join(", ")
     return
-  let pr = matches[0]
+  var pr = matches[0]
+  for p in matches:
+    if jsonId(p, "number") == numbers[0]:
+      pr = p
   let baseSha = jstr(at(pr, "base"), "sha")
   if baseSha.len == 0:
     result.err = "PR base sha is absent"
