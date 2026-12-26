@@ -364,6 +364,13 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwExprIsSubnormal* = 0x46'u8
+  ## v1.57 (issue #984): the opaque f64::is_subnormal intrinsic call inside
+  ## a collapsed expression tree (the measured `if x.is_subnormal() { 0.0 }
+  ## else { x }`). Payload = one recursive expression (the f64 operand tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -592,6 +599,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexIsNormal:
     writeTagAligned(buf, rwExprIsNormal)
     serializeExprWire(buf, e.isNormalArg)
+  of rexIsSubnormal:
+    writeTagAligned(buf, rwExprIsSubnormal)
+    serializeExprWire(buf, e.isSubnormalArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -966,6 +976,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     if not deserializeExprWire(r, isNormalArg, err, outKind):
       return false
     outE = RustExpr(kind: rexIsNormal, isNormalArg: isNormalArg)
+    true
+  of uint64(rwExprIsSubnormal):
+    var isSubnormalArg: RustExpr
+    if not deserializeExprWire(r, isSubnormalArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsSubnormal, isSubnormalArg: isSubnormalArg)
     true
   else:
     err = rweUnsupportedKind
