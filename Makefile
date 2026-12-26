@@ -2071,6 +2071,8 @@ test-unit:
 	@nim c -r tests/cli/test_merge_cli.nim
 	@nim c -r tests/cli/test_ax_help.nim
 	@nim c -r tests/cli/test_report_cli.nim
+	@nim c -r tests/cli/test_ci_contract.nim
+	@nim c -r tests/cli/test_ci_result_contract.nim
 	@nim c -r tests/cli/test_evidence_bundle_v2.nim
 	@nim c -r tests/verification/test_strict_json_number_semantics.nim
 	@nim c -r tests/cli/test_axiom_status.nim

@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.7.1",
+    "binarySha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "ancestor",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "proposals": null
+  },
+  "runOutcome": {
+    "verdict": "INCONCLUSIVE",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": false,
+    "verificationComplete": false,
+    "reuseConditions": [],
+    "readTimeRevalidation": {
+      "established": false,
+      "demotedReusedUnits": 0,
+      "demotedCandidateUnits": 0,
+      "reasons": ["verifier build identity mismatch (e)"]
+    }
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+    "executionConfigDigest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "6666666666666666666666666666666666666666666666666666666666666666",
+    "verifierBuildId": "7777777777777777777777777777777777777777777777777777777777777777",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": false,
+    "reasons": ["current run subject unmeasurable"],
+    "current": null
+  },
+  "exit": {"axis": "BLOCK", "exitCode": 1}
+}

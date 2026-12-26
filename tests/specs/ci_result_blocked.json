@@ -1,0 +1,44 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.7.1",
+    "binarySha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "subject": {
+    "repository": null,
+    "commit": null,
+    "tree": null,
+    "declared": {"repository": null, "commit": null},
+    "bindingMode": null,
+    "subjectBinding": null,
+    "proposals": null
+  },
+  "runOutcome": {
+    "verdict": "BLOCKED",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": false,
+    "verificationComplete": false,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+    "executionConfigDigest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "6666666666666666666666666666666666666666666666666666666666666666",
+    "verifierBuildId": "7777777777777777777777777777777777777777777777777777777777777777",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": false,
+    "reasons": ["state carries no run subject"],
+    "current": null
+  },
+  "exit": {"axis": "BLOCK", "exitCode": 1}
+}

@@ -1,0 +1,99 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.7.1",
+    "binarySha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "bindingMode": "execution-bound",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "execution-bound",
+      "enforcement": "execution-bound",
+      "claimsBoundToMeasurement": true,
+      "claimRelation": "exact",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "proposals": {
+      "schemaVersion": "axiom.proposals-meta.v1",
+      "documentSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+      "agent": {"id": "test-agent", "version": "1.0.0"},
+      "declaredSubject": {
+        "repository": "acme/subject",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "target": "fixture_gate_subject::gateAccept",
+      "propositionCount": 1,
+      "propositions": [
+        {"id": "prop-1", "form": "lane", "target": "fixture_gate_subject::gateAccept",
+         "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"}
+      ],
+      "overlaySpecRelPaths": ["constructed_gate_fixture.json"]
+    }
+  },
+  "proposals": {
+    "schemaVersion": "axiom.proposals-meta.v1",
+    "documentSha256": "3333333333333333333333333333333333333333333333333333333333333333",
+    "agent": {"id": "test-agent", "version": "1.0.0"},
+    "declaredSubject": {
+      "repository": "acme/subject",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "target": "fixture_gate_subject::gateAccept",
+    "propositionCount": 1,
+    "propositions": [
+      {"id": "prop-1", "form": "lane", "target": "fixture_gate_subject::gateAccept",
+       "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"}
+    ],
+    "overlaySpecRelPaths": ["constructed_gate_fixture.json"]
+  },
+  "runOutcome": {
+    "verdict": "PASS",
+    "basis": "PROVEN",
+    "gateVerdict": "PASS",
+    "planComplete": true,
+    "executionComplete": true,
+    "verificationComplete": true,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+    "executionConfigDigest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "6666666666666666666666666666666666666666666666666666666666666666",
+    "verifierBuildId": "7777777777777777777777777777777777777777777777777777777777777777",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "exit": {"axis": "CONTINUE", "exitCode": 0},
+  "display": {"schemaVersion": "bug-verdict-display-v3", "units": []},
+  "claimOutputs": []
+}

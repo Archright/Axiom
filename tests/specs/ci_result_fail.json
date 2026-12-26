@@ -1,0 +1,70 @@
+{
+  "schemaVersion": "axiom.ci-result.v1",
+  "producer": {
+    "name": "ax",
+    "axiomVersion": "0.7.1",
+    "binarySha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "state": {
+    "schemaVersion": "axiom.report.v1",
+    "canonicalRunDigest": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "subject": {
+    "repository": "acme/subject",
+    "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "declared": {
+      "repository": "acme/subject",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    },
+    "bindingMode": "static",
+    "subjectBinding": {
+      "schemaVersion": "axiom.ci-subject-binding.v1",
+      "mode": "static",
+      "enforcement": "declared-claim",
+      "claimsBoundToMeasurement": false,
+      "claimRelation": "different",
+      "declared": {
+        "repository": "acme/subject",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      },
+      "measured": {
+        "repository": "acme/subject",
+        "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    "proposals": null
+  },
+  "runOutcome": {
+    "verdict": "FAIL",
+    "basis": "NONE",
+    "gateVerdict": "FAIL",
+    "planComplete": true,
+    "executionComplete": false,
+    "verificationComplete": false,
+    "reuseConditions": []
+  },
+  "executionIdentity": {
+    "executionBundleFingerprint": "4444444444444444444444444444444444444444444444444444444444444444",
+    "executionConfigDigest": "5555555555555555555555555555555555555555555555555555555555555555",
+    "toolchainIdentity": "nim-2.2.10|linux-amd64",
+    "executionEpoch": "6666666666666666666666666666666666666666666666666666666666666666",
+    "verifierBuildId": "7777777777777777777777777777777777777777777777777777777777777777",
+    "platform": "linux-amd64"
+  },
+  "subjectStatus": {
+    "matchesCurrent": true,
+    "reasons": [],
+    "current": {
+      "schemaVersion": "axiom.run-subject.v1",
+      "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    }
+  },
+  "exit": {"axis": "BLOCK", "exitCode": 1},
+  "display": {"schemaVersion": "bug-verdict-display-v3", "units": [
+    {"schemaVersion": "bug-verdict-display-v3", "unitKey": "u1",
+     "displayLabel": "BUG_FOUND", "machineVerdict": "FAIL"}
+  ]}
+}

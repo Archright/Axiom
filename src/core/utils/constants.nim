@@ -75,6 +75,19 @@ const
   ## freeze). Consumers MUST check this before parsing the report document;
   ## a mismatched value means the state was produced by an incompatible build.
   axiomReportSchemaVersion* = "axiom.report.v1"
+  ## Canonical CI result contract (docs/spec/ci_result_contract.md):
+  ## schema identity of the machine-readable result emitted by
+  ## `ax report --ci-result`. Consumers MUST reject any other value.
+  ciResultSchemaVersion* = "axiom.ci-result.v1"
+  ## State-root provenance record for the subject binding that governed a
+  ## propositions run (execution-bound measured identity + declared claim).
+  ciSubjectBindingSchemaVersion* = "axiom.ci-subject-binding.v1"
+  ## State-root metadata record for the accepted propositions document
+  ## (raw-document SHA-256 + declared claim; never overwritten by measurement).
+  ciProposalsMetaSchemaVersion* = "axiom.proposals-meta.v1"
+  ## Explicit opt-in selector for execution-bound subject binding
+  ## (`ax prove --subject-binding execution-bound`; env form must agree).
+  executionBoundSubjectEnv* = "AXIOM_SUBJECT_BINDING"
   ## Cross-path skReport reproduction comparison (productization_contract.md §6c)
   ## — the versioned comparison record and its declared per-side identity bundle.
   axiomSkReportComparisonSchemaVersion* = "axiom.skreport-comparison.v3"

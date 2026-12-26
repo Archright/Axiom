@@ -6,7 +6,9 @@ import cli/kani_lane_cli
 import cli/shared/proof_hydration
 import cli/upstream_report_cli
 import core/axiom_pragmas
+import core/json/json_utils
 import core/json/std_redirect
+import core/release/version_derive
 import core/resilience/resilience_config
 import core/results
 import core/telemetry/verification_scope
@@ -25,6 +27,7 @@ import std/strutils
 import std/tables
 import std/times
 import verification/report_engine
+import verification/obligation/measured_digests
 import verification/obligation/verification_decision_authority
 const
   axProofStatePath = "logs/ax_proof_state.json"
@@ -417,11 +420,68 @@ proc bindReportRunSubject(stateJson: JsonNode; repoRoot: string): bool {.
 
 ## Run Report Cli — thin wrapper for `ax report`.
 ## Business logic lives in verification/report_engine.nim.
+proc runCiResultCli(args: seq[string]): Result[AxCommandCliResult, string] {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## `ax report --ci-result [--state-file <path>] [--subject-root <dir>]`
+  ## (docs/spec/ci_result_contract.md): canonical external-subject CI result.
+  ## Dispatched BEFORE the VKD report path — it never reads `.axiom_root`, the
+  ## TrustCommit journal or VKD metrics, and it never treats the customer
+  ## checkout as an Axiom repository root. The flag vocabulary is closed
+  ## (unknown options fail closed with INVALID_INPUT at the CLI boundary).
+  var stateFileOverride = ""
+  var subjectRoot = ""
+  var i = 0
+  while i < args.len:
+    let arg = args[i]
+    if arg == "--ci-result":
+      inc i
+    elif arg == "--json":
+      inc i
+    elif arg == "--state-file":
+      if i + 1 >= args.len:
+        return err("missing value: --state-file")
+      if stateFileOverride.len > 0:
+        return err("duplicate option: --state-file")
+      stateFileOverride = args[i + 1]
+      i += 2
+    elif arg == "--subject-root":
+      if i + 1 >= args.len:
+        return err("missing value: --subject-root")
+      if subjectRoot.len > 0:
+        return err("duplicate option: --subject-root")
+      subjectRoot = args[i + 1]
+      i += 2
+    else:
+      return err("unknown option for --ci-result: " & arg)
+  if subjectRoot.len > 0 and not dirExists(subjectRoot):
+    return err("--subject-root requires an existing directory (fail-closed): " & subjectRoot)
+  let stateFilePath = resolveAxStatePath(stateFileOverride)
+  let binarySha = measuredBinaryDigest(getAppFilename())
+  if binarySha.len != 64:
+    return err("axiom binary identity unmeasurable (fail-closed): " & getAppFilename())
+  let facts = CiResultFacts(
+    axiomVersion: axiomVersion,
+    binarySha256: binarySha,
+    subjectRoot: subjectRoot)
+  let docRes = buildCiResultDocument(stateFilePath, facts)
+  if docRes.isErr:
+    return err(docRes.error)
+  let doc = docRes.get
+  let exitCode = doc{"exit"}{"exitCode"}.getInt(1)
+  ok(AxCommandCliResult(
+    outputJson: renderJsonMultiline(doc),
+    logLines: @[renderJsonMultiline(doc)],
+    exitCode: exitCode,
+    emitJson: true))
+
 proc runReportCli*(args: seq[string]): Result[AxCommandCliResult, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if args.len > 0 and args[0] == "resilience":
     return runResilienceCli(args)
   if "--canonical-digest" in args:
     return runCanonicalDigestCli(args)
+  if "--ci-result" in args:
+    return runCiResultCli(args)
 
   var stateFilePath = resolveAxStatePath("")
   for i in 0 ..< args.len:

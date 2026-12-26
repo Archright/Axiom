@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b24360d06f0973caf95e606563f132dac6a88740"
+      "sha": "f76212829e75573b7a091a7193ff201a64744dad"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4a11ee97daaa981d3abe8a20ef7979434f6daa84"
+      "sha": "ffd3b5534ee4ae196acab09b75719ab4fa9a019c"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bf9804ae112da8b8e0b19c3f61ed0bd7a958b37c"
+      "sha": "2d0fcf2b4c5f0d97cc5c12e6f9c33dd1f047003a"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c2ca6daeca9b4200acea662ad20b78f882c05ea8"
+      "sha": "be02a3b1c1949f7749686d10b885645c6295458f"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e92e3ba42dd71d6de02778ca61228d26c7e6e665"
+      "sha": "308a38ef1b22d3c2b9baa5349dd47689786dcb5f"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2f4dd55ba64833357245ee7046cb3f98f4abc925"
+      "sha": "cec5e1f7570ad519c2baa8470fa6bdc3fd40346f"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -254,7 +254,7 @@
     "src/cli/report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f525db8a5113edfa906fe18ffc20bd4030485308"
+      "sha": "9847133dbb9d80a6f04ee166b84476bc1ce0492b"
     },
     "src/cli/report_format.nim": {
       "mode": "100644",
@@ -2629,7 +2629,7 @@
     "src/core/utils/constants.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f1a80995be23baf0b69e6ca8db43c39df85139f8"
+      "sha": "f7615bb67104b5d76c55e2c420369b69ecf62412"
     },
     "src/core/utils/debt_params.nim": {
       "mode": "100644",
@@ -3414,7 +3414,7 @@
     "src/verification/accounting/execution_context.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "dc9e04372c575e989b0d369ba49ce4e1b88ab3f8"
+      "sha": "cd86a8ef3115f241ae0ef8881bee44a78200a356"
     },
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
@@ -4134,7 +4134,7 @@
     "src/verification/report_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bef6f6b82929923f18a9f461f1df815af1a13248"
+      "sha": "f7d7c216980b0405eef85048ff0a9f80d3d0a86d"
     },
     "src/verification/reporter.nim": {
       "mode": "100644",

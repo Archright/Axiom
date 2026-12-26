@@ -13,6 +13,7 @@ import core/parsers/safe_parsers
 import core/results
 import core/trusted/stdlib_shield
 import core/trusted/axiom_pragmas
+import core/utils/constants
 import core/utils/decision_algebra
 import verification/accounting/execution_context
 import verification/accounting/run_accounting
@@ -20,7 +21,7 @@ import verification/obligation/verification_decision_authority
 import verification/semantic_set_derivation
 # axiomIoBoundary
 
-proc loadReportProofState*(stateFilePath: string): Result[JsonNode, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc loadReportProofState*(stateFilePath: string; repoRoot: string = ""): Result[JsonNode, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Load a proof-state JSON file and re-validate its recorded verdict against
   ## the CURRENT execution context before handing it out.
   ##
@@ -55,7 +56,7 @@ proc loadReportProofState*(stateFilePath: string): Result[JsonNode, string] {.ra
     return err("failed to parse proof state: " & e.msg)
   # Fail-closed measurement: an unmeasurable context re-validates nothing, so a
   # catch here leaves the envelope unpinned and the state demoted below.
-  let currentCtx = try: captureReuseVerificationContext()
+  let currentCtx = try: captureReuseVerificationContext(repoRoot)
                      except CatchableError: defaultReuseVerificationContext()
   let reval = revalidateRestoredStateIdentity(stateJson, currentCtx)
   # PR-C: an established STATE envelope is necessary but not sufficient for a
@@ -144,6 +145,205 @@ func computeReportExitCode*(stateJson: JsonNode): int {.raises: [].} =
   of OutcomeContinue: 0
   of OutcomeBlock, OutcomeUnresolved: 1
   else: 1
+
+# ---------------------------------------------------------------------------
+# Canonical external-subject CI result document (`axiom.ci-result.v1`)
+#
+# Contract: docs/spec/ci_result_contract.md. This is a PROJECTION of the
+# canonical proof-state document after the same read-time re-validation
+# (`loadReportProofState`) and run-subject re-binding
+# (`attachRunSubjectStatus` + `applyRestoredStateSubjectBinding`) that
+# `ax report` already performs. Verdict semantics are never re-implemented
+# here: `runOutcome.verdict`/`gateVerdict`/`basis` come verbatim from the
+# VDA-decided state block, and the exit-axis decision comes from
+# `projectRunOutcome` (never `summary`/telemetry).
+# ---------------------------------------------------------------------------
+
+type
+  CiResultFacts* = object
+    ## Measured facts the CI result projection needs. The caller (CLI layer)
+    ## supplies axiomVersion, binarySha256, subjectRoot; everything else is
+    ## read from the already re-validated canonical proof-state document.
+    axiomVersion*: string
+    binarySha256*: string
+    subjectRoot*: string
+
+func jsonOrNull(v: JsonNode): JsonNode {.raises: [].} =
+  if v.isNil: newJNull() else: v
+
+func jsonStringOrNull(s: string): JsonNode {.raises: [].} =
+  if s.len > 0: %s else: newJNull()
+
+func ciResultStateProblem(stateJson: JsonNode): string {.raises: [].} =
+  ## Fail-closed shape gate on the canonical proof-state document before it
+  ## is projected into the CI result. Returns "" when the document is a valid
+  ## `axiom.report.v1` state carrying the VDA-decided runOutcome block and the
+  ## execution identity envelope; otherwise a machine-readable reason.
+  if stateJson.isNil or stateJson.kind != JObject:
+    return "proof state document is not a JSON object"
+  let schemaVersion = stateJson{"schemaVersion"}
+  if schemaVersion.isNil or schemaVersion.kind != JString:
+    return "proof state carries no schemaVersion"
+  if schemaVersion.getStr("") != axiomReportSchemaVersion:
+    return "proof state schemaVersion '" & schemaVersion.getStr("") &
+      "' != contract '" & axiomReportSchemaVersion & "'"
+  let runOutcome = stateJson{"runOutcome"}
+  if runOutcome.isNil or runOutcome.kind != JObject:
+    return "proof state carries no runOutcome block"
+  let verdict = runOutcome{"verdict"}
+  if verdict.isNil or verdict.kind != JString or
+      verdict.getStr("") notin ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"]:
+    return "proof state runOutcome.verdict is missing or not in the canonical vocabulary"
+  let gateVerdict = runOutcome{"gateVerdict"}
+  if gateVerdict.isNil or gateVerdict.kind != JString:
+    return "proof state runOutcome.gateVerdict is missing"
+  let identity = stateJson{executionIdentityKey}
+  if identity.isNil or identity.kind != JObject:
+    return "proof state carries no execution identity envelope"
+  let digest = stateJson{"canonicalRunDigest"}
+  if digest.isNil or digest.kind != JString or not isHexLen(digest.getStr(""), 64):
+    return "proof state canonicalRunDigest is missing or not 64-hex"
+  ""
+
+func ciResultSubjectView(stateJson: JsonNode): JsonNode {.raises: [].} =
+  ## Canonical subject identity block of the CI result: the measured
+  ## runSubject (when present), the per-mode subjectBinding record (when the
+  ## run came from --proposals), and the proposals metadata (when present).
+  let binding = stateJson{"subjectBinding"}
+  let proposals = stateJson{"proposals"}
+  var declaredRepo = ""
+  var declaredCommit = ""
+  if not binding.isNil and binding.kind == JObject:
+    declaredRepo = binding{"declared"}{"repository"}.getStr("")
+    declaredCommit = binding{"declared"}{"commit"}.getStr("")
+  elif not proposals.isNil and proposals.kind == JObject:
+    declaredRepo = proposals{"declaredSubject"}{"repository"}.getStr("")
+    declaredCommit = proposals{"declaredSubject"}{"commit"}.getStr("")
+  let runSubject = stateJson{"runSubject"}
+  var repository = ""
+  var commit = ""
+  var tree = ""
+  if not binding.isNil and binding.kind == JObject:
+    repository = binding{"measured"}{"repository"}.getStr("")
+    commit = binding{"measured"}{"commit"}.getStr("")
+    tree = binding{"measured"}{"tree"}.getStr("")
+  if commit.len == 0 and not runSubject.isNil and runSubject.kind == JObject:
+    commit = runSubject{"commit"}.getStr("")
+    tree = runSubject{"tree"}.getStr("")
+    if repository.len == 0 and not binding.isNil and binding.kind == JObject:
+      repository = binding{"declared"}{"repository"}.getStr("")
+  var repoNode = jsonStringOrNull(repository)
+  if not binding.isNil and binding.kind == JObject:
+    repoNode = jsonOrNull(binding{"measured"}{"repository"})
+  %*{
+    "repository": repoNode,
+    "commit": jsonStringOrNull(commit),
+    "tree": jsonStringOrNull(tree),
+    "declared": {
+      "repository": jsonStringOrNull(declaredRepo),
+      "commit": jsonStringOrNull(declaredCommit)
+    },
+    "bindingMode": (if not binding.isNil and binding.kind == JObject:
+                      jsonOrNull(binding{"mode"}) else: newJNull()),
+    "subjectBinding": jsonOrNull(binding),
+    "proposals": jsonOrNull(proposals)
+  }
+
+proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result[JsonNode, string] {.
+    raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Build the canonical CI result document from a persisted proof state.
+  ## Lookup/validation failures return err (the CLI maps them to INVALID_INPUT
+  ## exit 3; they are NOT verification results). A valid state always yields a
+  ## document; the verification axis is carried by `runOutcome`/`gateVerdict`
+  ## and the document's `exitCode` projection.
+  let subjectRoot = if facts.subjectRoot.len > 0: absolutePath(facts.subjectRoot) else: ""
+  var stateRes: Result[JsonNode, string]
+  try:
+    stateRes = loadReportProofState(stateFilePath, subjectRoot)
+  except CatchableError as e:
+    return err("proof state load failed: " & e.msg)
+  if stateRes.isErr:
+    return err(stateRes.error)
+  let stateJson = stateRes.get
+  let shapeProblem = ciResultStateProblem(stateJson)
+  if shapeProblem.len > 0:
+    return err("ci-result rejected proof state (fail-closed): " & shapeProblem)
+  # Run-subject read-path admission (VDA §17.2): current identity is measured
+  # at the subject checkout when one was supplied; without a subject root the
+  # read-path cannot re-bind and the state's PASS is demoted fail-closed
+  # inside the authority (never re-derived here).
+  var subjectBound = false
+  var subjectStatus: JsonNode = newJNull()
+  if subjectRoot.len > 0:
+    let statusRes = try: attachRunSubjectStatus(stateJson, subjectRoot)
+                    except CatchableError:
+                      var s = newJObject()
+                      s["matchesCurrent"] = %false
+                      s["reasons"] = %*["current run subject measurement failed"]
+                      s["current"] = newJNull()
+                      stateJson["subjectStatus"] = s
+                      s
+    # statusRes IS stateJson (attachRunSubjectStatus returns the mutated state
+    # and writes stateJson["subjectStatus"]); read the bound flag from it.
+    discard statusRes
+    subjectBound = stateJson{"subjectStatus"}{"matchesCurrent"}.getBool(false)
+  else:
+    var s = newJObject()
+    s["matchesCurrent"] = %false
+    s["reasons"] = %*["no subject root supplied for current-identity re-measurement"]
+    s["current"] = newJNull()
+    stateJson["subjectStatus"] = s
+  let rebound = applyRestoredStateSubjectBinding(stateJson, subjectBound)
+  subjectStatus = stateJson{"subjectStatus"}
+  let runOutcome = rebound{"runOutcome"}
+  let exitAxis = projectRunOutcome(stateJson)
+  # Same 3-value projection as computeReportExitCode (adapter only; no second
+  # exit rule). Expressed as if/else so this projection adds no case dispatch.
+  let exitCode = if exitAxis == OutcomeContinue: 0 else: 1
+  let executionStatus = %*{
+    "planComplete": runOutcome{"planComplete"},
+    "executionComplete": runOutcome{"executionComplete"},
+    "verificationComplete": runOutcome{"verificationComplete"}
+  }
+  let binarySha = facts.binarySha256.strip()
+  var doc = %*{
+    "schemaVersion": ciResultSchemaVersion,
+    "producer": {
+      "name": "ax",
+      "axiomVersion": facts.axiomVersion,
+      "binarySha256": jsonStringOrNull(binarySha)
+    },
+    "state": {
+      "schemaVersion": stateJson{"schemaVersion"},
+      "canonicalRunDigest": stateJson{"canonicalRunDigest"}
+    },
+    "subject": ciResultSubjectView(stateJson),
+    "runOutcome": %*{
+      "verdict": runOutcome{"verdict"},
+      "basis": runOutcome{"basis"},
+      "gateVerdict": runOutcome{"gateVerdict"},
+      "planComplete": runOutcome{"planComplete"},
+      "executionComplete": runOutcome{"executionComplete"},
+      "verificationComplete": runOutcome{"verificationComplete"},
+      "reuseConditions": runOutcome{"reuseConditions"}
+    },
+    "executionIdentity": stateJson{executionIdentityKey},
+    "subjectStatus": subjectStatus,
+    "exit": {
+      "axis": exitAxis,
+      "exitCode": exitCode
+    }
+  }
+  if runOutcome.hasKey("readTimeRevalidation"):
+    doc["runOutcome"]["readTimeRevalidation"] = runOutcome{"readTimeRevalidation"}
+  if not stateJson{"display"}.isNil:
+    doc["display"] = stateJson{"display"}
+  if not stateJson{"claimOutputs"}.isNil:
+    doc["claimOutputs"] = stateJson{"claimOutputs"}
+  if not stateJson{"proposals"}.isNil and stateJson{"proposals"}.kind == JObject:
+    doc["proposals"] = stateJson{"proposals"}
+  ok(doc)
 
 # ---------------------------------------------------------------------------
 # Upstream reporting logic (moved from cli/upstream_report_cli.nim)

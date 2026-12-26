@@ -1999,3 +1999,29 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A40 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A39 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-25. Basis: the owner's session-level authorization on 2026-12-22 and 2026-12-23 to continue completing the remaining open Axiom issues and VS-1 slices by actual fix, verification, and merge, including the approval of required permission points, plus the measured PR #1564 merge_group `ROT_ALLOWLIST` verdict (run `51625980589`, four paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A41 (2026-12-26)
+
+**Scope**: finite amendment of A2 (i) for the external-subject CI contract Phase A (PR #1590: P1 execution-bound subject binding, P2 canonical CI result, P5 public JSON schema). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure members `src/cli/action_plan_cli.nim`, `src/cli/axiom_engine.nim`, `src/cli/cli_surface_generated.nim`, `src/cli/cli_types.nim`, `src/cli/proposition_intake.nim`, `src/cli/report_cli.nim`, `src/core/utils/constants.nim`, `src/verification/accounting/execution_context.nim`, and `src/verification/report_engine.nim`, regenerates the A6 type registry and the CLI surface, and re-anchors the closure pin. Already allowed: those closure members, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), and `tests/cli/test_merge_cli.nim` (A2 companion). The nine paths below are the exact remaining companions measured by the PR #1590 merge_group `ROT_ALLOWLIST` verdict (run `51829996040`, candidate `fee707d855`, base `cd46ae1eda`).
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following nine paths:
+
+   - `docs/spec/ci_result_contract.md`: the P2/P5 normative contract document for `axiom.ci-result.v1`
+   - `docs/spec/schemas/axiom.ci-result.v1.schema.json`: the P5 public JSON Schema for the CI result document
+   - `tests/cli/test_ci_contract.nim`: contract tests for the P1 and P2 behaviour
+   - `tests/cli/test_ci_result_contract.nim`: contract tests for the P5 schema and its fixtures
+   - `tests/specs/ci_result_pass.json`: a P2/P5 fixture that shows a passing CI result
+   - `tests/specs/ci_result_fail.json`: a P2/P5 fixture that shows a failing CI result
+   - `tests/specs/ci_result_blocked.json`: a P2/P5 fixture that shows a blocked CI result
+   - `tests/specs/ci_result_inconclusive.json`: a P2/P5 fixture that shows an inconclusive CI result
+   - `tools/cli_surface_generator.nim`: the CLI surface generator updated for the new report and prove flags
+
+2. **Scope bound**: this authorizes nine exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A41 suite in `tests/cli/test_merge_cli.nim` exercises the measured Phase A delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A41 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A40 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-26. Basis: the owner's explicit point-in-time approval of the A41 amendment (and the follow-up Phase B registration) in this session, plus the measured PR #1590 merge_group `ROT_ALLOWLIST` verdict (run `51829996040`, nine paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
