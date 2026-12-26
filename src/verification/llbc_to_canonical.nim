@@ -4403,11 +4403,14 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## measured UnwindResume handler. The destination local is bound to
   ## rexIsFinite(argument tree). v1.52 (issue #984) admits the measured
   ## f64::is_nan Call in the same shape (`if x.is_nan() { 0.0 } else { x }`)
-  ## and binds the destination to rexIsNan(argument tree). Every other Call
-  ## shape stays fail-closed.
+  ## and binds the destination to rexIsNan(argument tree). v1.53 (issue
+  ## #984) admits the measured f64::is_infinite Call in the same shape
+  ## (`if x.is_infinite() { 0.0 } else { x }`) and binds the destination to
+  ## rexIsInfinite(argument tree). Every other Call shape stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
-    "closed v1 grammar (core::f64::<impl f64>::is_finite or is_nan on one " &
-    "f64-typed place argument with a fresh bool destination only): "
+    "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan or " &
+    "is_infinite on one f64-typed place argument with a fresh bool " &
+    "destination only): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4463,7 +4466,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     err = unsupported("statement kind 'Call' outside the closed v1 grammar " &
       "(never silently dropped)")
     return
-  if intrinsic != "is_finite" and intrinsic != "is_nan":
+  if intrinsic != "is_finite" and intrinsic != "is_nan" and
+      intrinsic != "is_infinite":
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
   let safety = jStr(jField(callPayload, "safety"), "")
@@ -4522,6 +4526,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     return
   if intrinsic == "is_nan":
     return (dest, RustExpr(kind: rexIsNan, isNanArg: argExpr))
+  if intrinsic == "is_infinite":
+    return (dest, RustExpr(kind: rexIsInfinite, isInfiniteArg: argExpr))
   (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
 
 # ---------------------------------------------------------------------------
