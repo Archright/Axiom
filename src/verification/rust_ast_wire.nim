@@ -322,6 +322,13 @@ const
   ## collapse). Payload = one recursive expression. Additive on wire version
   ## 3: every existing tag encoding stays byte-identical and older readers
   ## reject the unknown tag with rweUnsupportedKind.
+  rwExprIsFinite* = 0x3F'u8
+  ## v1.49 (issue #984): the opaque f64::is_finite intrinsic call inside a
+  ## collapsed expression tree (the measured `if x.is_finite() { x } else
+  ## { 0.0 }`). Payload = one recursive expression (the f64 operand tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -532,6 +539,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexNot:
     writeTagAligned(buf, rwExprNot)
     serializeExprWire(buf, e.notArg)
+  of rexIsFinite:
+    writeTagAligned(buf, rwExprIsFinite)
+    serializeExprWire(buf, e.isFiniteArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -868,6 +878,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     if not deserializeExprWire(r, notArg, err, outKind):
       return false
     outE = RustExpr(kind: rexNot, notArg: notArg)
+    true
+  of uint64(rwExprIsFinite):
+    var isFiniteArg: RustExpr
+    if not deserializeExprWire(r, isFiniteArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsFinite, isFiniteArg: isFiniteArg)
     true
   else:
     err = rweUnsupportedKind

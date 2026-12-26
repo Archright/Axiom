@@ -3548,6 +3548,9 @@ type
     localNames: Table[int, string]
     interns: LlbcInternTables
     typeDecls: JsonNode
+    funDecls: JsonNode
+    traitDecls: JsonNode
+    traitImpls: JsonNode
     returnPlace: string
 
 func cloneCollapseEnv(env: seq[CollapseEnvEntry]): seq[CollapseEnvEntry] =
@@ -3782,6 +3785,10 @@ func decodeSwitchPattern(pat: JsonNode; interns: LlbcInternTables):
 func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
                        env: seq[CollapseEnvEntry]; cont: RustExpr;
                        err: var Err): RustExpr
+
+func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
+                      env: seq[CollapseEnvEntry]; err: var Err):
+    tuple[dest: string, expr: RustExpr]
 
 func collapseSwitchScrutinee(ctx: CollapseCtx; data: JsonNode;
                             env: seq[CollapseEnvEntry]):
@@ -4215,6 +4222,10 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
           continue
       return evalCollapseSwitchStmt(ctx, stmts, i, swNode, e, cont, retSeen,
                                     err)
+    elif key == "Call":
+      let cr = evalCollapseCall(ctx, jField(kindNode, "Call"), e, err)
+      if err.err != rceNone: return nil
+      e.add((name: cr.dest, expr: cr.expr))
     elif key == "Assert":
       err = unsupported("Assert outside the checked-add pattern " &
         "(boolean Switch collapse)")
@@ -4258,6 +4269,132 @@ func collapseBody(ctx: CollapseCtx; stmts: JsonNode; params: seq[RustParam];
                       rvalue: RustRvalue(kind: rrvExpr, expr: expr)))
   c.body.add(RustStmt(kind: rskReturn))
   okErr()
+
+func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
+                      env: seq[CollapseEnvEntry]; err: var Err):
+    tuple[dest: string, expr: RustExpr] =
+  ## v1.49 (issue #984): the measured opaque f64::is_finite intrinsic Call
+  ## inside a collapsed body (`if x.is_finite() { x } else { 0.0 }`): callee
+  ## core::f64::<impl f64>::is_finite, one f64-typed Move/Copy place
+  ## argument, a fresh non-return bool destination, safety Inherit and the
+  ## measured UnwindResume handler. The destination local is bound to
+  ## rexIsFinite(argument tree). Every other Call shape stays fail-closed.
+  let notAdmitted = "Call inside the boolean Switch collapse outside the " &
+    "closed v1 grammar (core::f64::<impl f64>::is_finite on one f64-typed " &
+    "place argument with a fresh bool destination only): "
+  if node.isNil or node.kind != JObject:
+    err = malformed("malformed Call payload")
+    return
+  let onUnwind = jField(node, "on_unwind")
+  if not onUnwind.isNil:
+    let unwindSts = jField(onUnwind, "statements")
+    if onUnwind.kind != JObject or unwindSts.isNil or unwindSts.kind != JArray:
+      err = malformed("malformed on_unwind block")
+      return
+    for i in 0 ..< unwindSts.elems.len:
+      let stKindNode = jField(unwindSts.elems[i], "kind")
+      if stKindNode.isNil or stKindNode.kind != JString or
+          stKindNode.str != "UnwindResume":
+        err = unsupported(notAdmitted & "unwind handler statement " &
+          shapeName(stKindNode))
+        return
+  let callPayload = jField(node, "call")
+  if callPayload.isNil or callPayload.kind != JObject:
+    err = malformed("Call without call payload")
+    return
+  let funcNode = jField(callPayload, "func")
+  let regular = jField(funcNode, "Regular")
+  if funcNode.isNil or funcNode.kind != JObject or regular.isNil or
+      regular.kind != JObject:
+    err = unsupported(notAdmitted & "target form " & shapeName(funcNode))
+    return
+  let gen = jField(regular, "generics")
+  if gen.isNil or gen.kind != JObject:
+    err = malformed("Call target without generics object")
+    return
+  for k in ["regions", "types", "const_generics", "trait_refs"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray:
+      err = malformed("Call target generics '" & k & "' is not an array")
+      return
+    if arr.elems.len > 0:
+      err = unsupported(notAdmitted & "non-empty generic argument '" & k & "'")
+      return
+  let calleeKind = jField(regular, "kind")
+  if soleKey(calleeKind) != "Fun":
+    err = unsupported(notAdmitted & "callee " & shapeName(calleeKind))
+    return
+  let idx = jIdx(jField(calleeKind, "Fun"))
+  if idx < 0 or ctx.funDecls.isNil or ctx.funDecls.kind != JArray or
+      idx >= ctx.funDecls.elems.len:
+    err = malformed("Call callee Fun index " & $idx & " outside fun_decls")
+    return
+  let w = StmtWalker(localNames: ctx.localNames, interns: ctx.interns,
+                      funDecls: ctx.funDecls, typeDecls: ctx.typeDecls,
+                      traitDecls: ctx.traitDecls, traitImpls: ctx.traitImpls)
+  let intrinsic = f64CallIntrinsic(w, ctx.funDecls.elems[idx])
+  if intrinsic.len == 0:
+    err = unsupported("statement kind 'Call' outside the closed v1 grammar " &
+      "(never silently dropped)")
+    return
+  if intrinsic != "is_finite":
+    err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
+    return
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 1:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "one-f64-argument shape")
+    return
+  let argNode = args.elems[0]
+  let argKey = soleKey(argNode)
+  if argKey != "Copy" and argKey != "Move":
+    err = unsupported(notAdmitted & "argument kind " & shapeName(argNode) &
+      " (typed f64 place only)")
+    return
+  let argTyRef = jField(jField(argNode, argKey), "ty")
+  if argTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(argTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (ae, argOp) = decodeOperand(argNode, ctx.localNames, ctx.interns)
+  if ae.err != rceNone:
+    err = ae
+    return
+  let (le, argExpr) = collapseOperandToExpr(ctx, argOp, env)
+  if le.err != rceNone:
+    err = le
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest == ctx.returnPlace:
+    err = unsupported(notAdmitted & "destination is the return place")
+    return
+  var found = false
+  discard collapseEnvFind(env, dest, found)
+  if found:
+    err = malformed("re-assignment of place '" & dest & "'")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyBool:
+    err = unsupported(notAdmitted & "destination type is not bool")
+    return
+  (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
 
 # ---------------------------------------------------------------------------
 # declaration-level entry points
@@ -4390,7 +4527,9 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
     body: @[])
   if bodyHasSwitch(bodyStmts):
     let cctx = CollapseCtx(localNames: localNames, interns: ctx.interns,
-                           typeDecls: ctx.typeDecls,
+                           typeDecls: ctx.typeDecls, funDecls: ctx.funDecls,
+                           traitDecls: ctx.traitDecls,
+                           traitImpls: ctx.traitImpls,
                            returnPlace: returnPlaceName)
     let collapseErr = collapseBody(cctx, bodyStmts, params, c)
     if collapseErr.err != rceNone:

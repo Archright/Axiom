@@ -28,7 +28,7 @@
 | Operation | v1 policy |
 |---|---|
 | opaque Ref/ADT handles (**v1.7** - issue #977) | ADMITTED through the signature gate as width-64 opaque handles: `Ref` with `Mut` mutability becomes `rtyRef` tagged `&mut <T>` (the referent type is required; `T` is a closed scalar/ADT tag); an `Adt` type payload becomes `rtyAdt` tagged with its structural nominal name (Ident path with recursive type arguments; builtin Tuple; lifetime/const generics and depth > 6 rejected). `Usize` scalars are admitted as width-64 unsigned on the pinned x86_64 target. Both opaque kinds map to the single Int token sort with a type-derived width-64 range precondition, admit only copy/move/return and identity equality (`==` and its complement `!=`) in specs, and reject constants, arithmetic, ordering, and cross-tag comparison; they carry NO dereference, field/payload, variant, mutation, or aliasing semantics. The v1.5 `Ref Shared -> u64` tag erasure stays unchanged. Measured: `serde_json::error::parse_line_col` passes signature admission and fails closed at the body `Ref` rvalue (its `Call`/`Loop`/String body remains #983/#985/#986); synthetic `Option<(usize, usize)>` and `&mut String` identities reach rendering. Detail below |
-| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return, equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below) and (v1.15 below) IEEE-754 ordering in specs, (v1.17 below) IEEE-754 ordering in the body, (v1.21 below) exactly representable finite decimal float literals, (v1.22 below) exact f64 spec literals, (v1.23 below) the `copysign` intrinsic, (v1.24 below) the named f64 associated constants, (v1.25 below) the `signum` intrinsic, (v1.26 below) the float negation `-x`, (v1.27 below) the `max` / `min` intrinsics, (v1.28 below) the `next_up` / `next_down` intrinsics, (v1.29 below) the `core::f64::consts` module constants, (v1.30 below) the `clamp` intrinsic, the v1.31 `abs`/`copysign`/`max`/`min`/`clamp`/`next_up`/`next_down` spec term calls (v1.31 below), (v1.32 below) the body f64 inequality `BinaryOp(Ne)`, (v1.33 below) exact f64 constant arguments of the `copysign` / `max` / `min` / `clamp` intrinsic calls, (v1.34 below) the straight-line boolean negation `UnaryOp Not` on a bool operand, (v1.35 below) the `neg(x)` spec term call, (v1.36 below) the exact f64 constant argument of the `signum` intrinsic, (v1.37 below) the exact f64 constant argument of the seven bool-returning predicate intrinsics, (v1.38 below) the exact constant argument of `to_bits` / `from_bits`, (v1.39 below) the exact f64 constant argument of `next_up` / `next_down`, (v1.40 below) the exact u32/u64 constant integer-to-f64 cast, (v1.41 below) the exact f64 constant float-to-u32/u64 cast, (v1.42 below) the straight-line `Borrowck` `FakeRead` placeholder statement, (v1.43 below) the exact f64 constant argument of the `abs` intrinsic, (v1.44 below) the `Neg` trait-method intrinsic `neg` (both a place and an exact f64 constant operand), (v1.45 below) the `to_bits(x)` / `from_bits(x)` spec conversion term calls, (v1.46 below) the f64 `Lt` ordering inside a collapsed expression tree, (v1.47 below) the f64 `Le`/`Gt`/`Ge`/`Ne` ordering and inequality inside a collapsed expression tree, (v1.48 below) the collapsed-tree boolean negation `UnaryOp Not`, and rejects every other float constant, arithmetic, NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, v1.11 `is_infinite(...)`, v1.13 `is_sign_negative(...)`, v1.16 `is_sign_positive(...)`, v1.18 `is_normal(...)`/`is_subnormal(...)`, the v1.17 body ordering forms, the v1.19 `abs(...)` intrinsic, the v1.20 `to_bits`/`from_bits` bit-pattern reinterpretations, the v1.23 `copysign` copy-sign intrinsic, the v1.24 named f64 associated constants, the v1.25 `signum` intrinsic, the v1.26 float negation `-x`, the v1.27 `max` / `min` intrinsics, the v1.28 `next_up` / `next_down` intrinsics, the v1.29 `core::f64::consts` module constants, and the v1.30 `clamp` intrinsic, the v1.31 spec term calls, the v1.32 body f64 inequality, the v1.33 exact f64 constant arguments of the `copysign` / `max` / `min` / `clamp` intrinsic calls, the v1.34 straight-line boolean negation `UnaryOp Not` on a bool operand, the v1.35 `neg(x)` spec term call, the v1.36 exact f64 constant argument of the `signum` intrinsic, the v1.37 exact f64 constant argument of the seven bool-returning predicate intrinsics, the v1.38 exact constant argument of `to_bits` / `from_bits`, the v1.39 exact f64 constant argument of `next_up` / `next_down`, the v1.40 exact u32/u64 constant integer-to-f64 cast, the v1.41 exact f64 constant float-to-u32/u64 cast, the v1.42 straight-line `Borrowck` `FakeRead` placeholder statement, the v1.43 exact f64 constant argument of the `abs` intrinsic, the v1.44 `Neg` trait-method intrinsic, the v1.45 `to_bits(x)` / `from_bits(x)` spec conversion term calls and the v1.46 collapsed-tree f64 `Lt` and the v1.47 collapsed-tree f64 `Le`/`Gt`/`Ge`/`Ne` and the v1.48 collapsed-tree boolean negation `UnaryOp Not` (see the v1.9/v1.10/v1.11/v1.13/v1.15/v1.16/v1.17/v1.18/v1.19/v1.20/v1.21/v1.22/v1.23/v1.24/v1.25/v1.26/v1.27/v1.28/v1.29/v1.30/v1.31/v1.32/v1.33/v1.34/v1.35/v1.36/v1.37/v1.38/v1.39/v1.40/v1.41/v1.42/v1.43/v1.44/v1.45/v1.46/v1.47/v1.48 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
+| f64 bit-pattern token (**v1.8** - issue #984) | ADMITTED at the signature gate as the width-64 opaque bit-pattern token `rtyFloat` (LLBC `{"Scalar":{"Float":"F64"}}`; `F32`/`F16`/`F128` fail closed). It maps to the single Int token sort with the width-64 range precondition, admits copy/move/return, equality in specs (bitwise identity in v1.8; v1.12 supersedes f64 equality with the IEEE-754 semantics below) and (v1.15 below) IEEE-754 ordering in specs, (v1.17 below) IEEE-754 ordering in the body, (v1.21 below) exactly representable finite decimal float literals, (v1.22 below) exact f64 spec literals, (v1.23 below) the `copysign` intrinsic, (v1.24 below) the named f64 associated constants, (v1.25 below) the `signum` intrinsic, (v1.26 below) the float negation `-x`, (v1.27 below) the `max` / `min` intrinsics, (v1.28 below) the `next_up` / `next_down` intrinsics, (v1.29 below) the `core::f64::consts` module constants, (v1.30 below) the `clamp` intrinsic, the v1.31 `abs`/`copysign`/`max`/`min`/`clamp`/`next_up`/`next_down` spec term calls (v1.31 below), (v1.32 below) the body f64 inequality `BinaryOp(Ne)`, (v1.33 below) exact f64 constant arguments of the `copysign` / `max` / `min` / `clamp` intrinsic calls, (v1.34 below) the straight-line boolean negation `UnaryOp Not` on a bool operand, (v1.35 below) the `neg(x)` spec term call, (v1.36 below) the exact f64 constant argument of the `signum` intrinsic, (v1.37 below) the exact f64 constant argument of the seven bool-returning predicate intrinsics, (v1.38 below) the exact constant argument of `to_bits` / `from_bits`, (v1.39 below) the exact f64 constant argument of `next_up` / `next_down`, (v1.40 below) the exact u32/u64 constant integer-to-f64 cast, (v1.41 below) the exact f64 constant float-to-u32/u64 cast, (v1.42 below) the straight-line `Borrowck` `FakeRead` placeholder statement, (v1.43 below) the exact f64 constant argument of the `abs` intrinsic, (v1.44 below) the `Neg` trait-method intrinsic `neg` (both a place and an exact f64 constant operand), (v1.45 below) the `to_bits(x)` / `from_bits(x)` spec conversion term calls, (v1.46 below) the f64 `Lt` ordering inside a collapsed expression tree, (v1.47 below) the f64 `Le`/`Gt`/`Ge`/`Ne` ordering and inequality inside a collapsed expression tree, (v1.48 below) the collapsed-tree boolean negation `UnaryOp Not`, (v1.49 below) the collapsed-tree f64 `is_finite` intrinsic, and rejects every other float constant, arithmetic, NaN/Inf predicates other than the v1.9 `is_finite(...)`, v1.10 `is_nan(...)`, v1.11 `is_infinite(...)`, v1.13 `is_sign_negative(...)`, v1.16 `is_sign_positive(...)`, v1.18 `is_normal(...)`/`is_subnormal(...)`, the v1.17 body ordering forms, the v1.19 `abs(...)` intrinsic, the v1.20 `to_bits`/`from_bits` bit-pattern reinterpretations, the v1.23 `copysign` copy-sign intrinsic, the v1.24 named f64 associated constants, the v1.25 `signum` intrinsic, the v1.26 float negation `-x`, the v1.27 `max` / `min` intrinsics, the v1.28 `next_up` / `next_down` intrinsics, the v1.29 `core::f64::consts` module constants, and the v1.30 `clamp` intrinsic, the v1.31 spec term calls, the v1.32 body f64 inequality, the v1.33 exact f64 constant arguments of the `copysign` / `max` / `min` / `clamp` intrinsic calls, the v1.34 straight-line boolean negation `UnaryOp Not` on a bool operand, the v1.35 `neg(x)` spec term call, the v1.36 exact f64 constant argument of the `signum` intrinsic, the v1.37 exact f64 constant argument of the seven bool-returning predicate intrinsics, the v1.38 exact constant argument of `to_bits` / `from_bits`, the v1.39 exact f64 constant argument of `next_up` / `next_down`, the v1.40 exact u32/u64 constant integer-to-f64 cast, the v1.41 exact f64 constant float-to-u32/u64 cast, the v1.42 straight-line `Borrowck` `FakeRead` placeholder statement, the v1.43 exact f64 constant argument of the `abs` intrinsic, the v1.44 `Neg` trait-method intrinsic, the v1.45 `to_bits(x)` / `from_bits(x)` spec conversion term calls and the v1.46 collapsed-tree f64 `Lt` and the v1.47 collapsed-tree f64 `Le`/`Gt`/`Ge`/`Ne` and the v1.48 collapsed-tree boolean negation `UnaryOp Not` and the v1.49 collapsed-tree f64 `is_finite` intrinsic (see the v1.9/v1.10/v1.11/v1.13/v1.15/v1.16/v1.17/v1.18/v1.19/v1.20/v1.21/v1.22/v1.23/v1.24/v1.25/v1.26/v1.27/v1.28/v1.29/v1.30/v1.31/v1.32/v1.33/v1.34/v1.35/v1.36/v1.37/v1.38/v1.39/v1.40/v1.41/v1.42/v1.43/v1.44/v1.45/v1.46/v1.47/v1.48/v1.49 paragraphs below), and rounding semantics. Honest limit: the certificate is a token-model claim over the 64-bit pattern (bitwise equality in v1.8, so two NaN patterns compared by bits and never IEEE comparison semantics; v1.12 supersedes f64 equality with the IEEE-754 predicate below); no floating-point arithmetic or rounding is modeled. Detail below |
 | f64 `is_nan` predicate (**v1.10** - issue #984) | ADMITTED as the measured `f64::is_nan` intrinsic `Call` shape, lowered to canonical `rrvIsNan` and additive wire tag `0x29`; both INV-4 legs lower it to the same exact unsigned bit-pattern NaN test (exponent bits 52..62 all ones and a non-zero fraction); the closed spec grammar admits `is_nan(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, body ordering, conversions, and float literals stay fail-closed (spec ordering is admitted in v1.15 below). Detail below |
 | f64 `is_infinite` predicate (**v1.11** - issue #984) | ADMITTED as the measured `f64::is_infinite` intrinsic `Call` shape, lowered to canonical `rrvIsInfinite` and additive wire tag `0x2A`; both INV-4 legs lower it to the same exact unsigned bit-pattern infinity test (the two patterns `0x7FF0000000000000` and `0xFFF0000000000000`: exponent bits 52..62 all ones and a zero fraction); the closed spec grammar admits `is_infinite(<f64 term>)` on an `rtyFloat` operand only. Honest limits: bit-pattern predicate claim only; arithmetic, body ordering, conversions, and float literals stay fail-closed (spec ordering is admitted in v1.15 below). Detail below |
 | f64 equality (**v1.12** - issue #984) | ADMITTED with IEEE-754 binary64 semantics: `BinaryOp(Eq)` on two `f64` operands (straight-line and Switch-collapse expression) and the closed spec grammar `==`/`!=` between two `f64` terms lower to the exact equality predicate `rustF64EqPredicate` / `f64EqPredicate` (neither operand NaN and bit-identical patterns or both zeros, so `NaN == NaN` is false including a NaN compared with itself and `+0.0 == -0.0` is true; `!=` is its complement). Only unsigned less-than and boolean connectives are used (closed omega template family). Honest limits: equality of bit-pattern tokens, never IEEE-754 ordering/arithmetic/rounding; float constants, conversions, body `!=`/`UnaryOp Not`, and `is_sign_negative` (admitted later as a v1.13 predicate) stay fail-closed in the equality slice; the body `!=` form and the straight-line boolean negation `UnaryOp Not` were admitted later in v1.32 and v1.34 below; opaque handle equality remains bitwise identity. Detail below |
@@ -274,9 +274,10 @@ an integer/bool/constant operand fails closed), composing with `==`, `!=`,
 `!`, `&&`, `||` and parentheses. Honest limits: the predicate is admitted in
 a straight-line body; the call's result cannot be consumed by any admitted
 control-flow form, and a `Switch` whose collapsed arms carry a FLOAT LITERAL is
-still rejected by the v1.8 float-constant rule even when its scrutinee is the
-admitted call (measured: `is_finite_then_id`, `if x.is_finite() { x } else
-{ 0.0 }`, fails closed on `0.0`). `is_nan` and `is_infinite` were NOT
+still rejected by the v1.8 float-constant rule at this slice even when its
+scrutinee is the admitted call (measured: `is_finite_then_id`, `if
+x.is_finite() { x } else { 0.0 }`, fails closed on `0.0`; admitted later by
+v1.49 below). `is_nan` and `is_infinite` were NOT
 admitted in v1.9 (v1.10/v1.11/v1.13 admit them below and v1.15 admits spec
 ordering below); every other float operator (including body ordering),
 arithmetic, rounding, and float literal remain fail-closed; the
@@ -329,8 +330,9 @@ composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
 `is_finite(...)`). Honest limits: the predicate is admitted in a straight-line
 body; the call's result cannot be consumed by any admitted control-flow form,
 and a `Switch` whose collapsed arms carry a FLOAT LITERAL stays rejected by the
-v1.8 float-constant rule (measured: `is_finite_then_id` fails closed on
-`0.0`). v1.11 admits `is_infinite` and v1.13 admits `is_sign_negative` below;
+v1.8 float-constant rule at this slice (measured: `is_finite_then_id` fails
+closed on `0.0`; admitted later by v1.49 below). v1.11 admits `is_infinite`
+and v1.13 admits `is_sign_negative` below;
 every other float operator (including body ordering), arithmetic, rounding,
 and float literal remain fail-closed (spec ordering is admitted by v1.15
 below);
@@ -385,8 +387,9 @@ closed), composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
 `is_finite(...)`/`is_nan(...)`). Honest limits: the predicate is admitted in a
 straight-line body; the call's result cannot be consumed by any admitted
 control-flow form, and a `Switch` whose collapsed arms carry a FLOAT LITERAL
-stays rejected by the v1.8 float-constant rule (measured: `is_finite_then_id`
-fails closed on `0.0`). v1.13 admits `is_sign_negative` and v1.15 admits spec
+stays rejected by the v1.8 float-constant rule at this slice (measured:
+`is_finite_then_id` fails closed on `0.0`; admitted later by v1.49 below).
+v1.13 admits `is_sign_negative` and v1.15 admits spec
 ordering below; every other float operator (including body ordering),
 arithmetic, rounding, and float literal remain fail-closed; the certificate
 is a bit-pattern predicate claim, never an IEEE-754 arithmetic or rounding
@@ -482,8 +485,9 @@ composing with `==`, `!=`, `!`, `&&`, `||` and parentheses (and with
 `is_finite(...)`/`is_nan(...)`/`is_infinite(...)`). Honest limits: the
 predicate is admitted in a straight-line body; the call's result cannot be
 consumed by any admitted control-flow form, and a `Switch` whose collapsed
-arms carry a FLOAT LITERAL stays rejected by the v1.8 float-constant rule
-(measured: `is_finite_then_id` fails closed on `0.0`). Every other float
+arms carry a FLOAT LITERAL stays rejected by the v1.8 float-constant rule at
+this slice (measured: `is_finite_then_id` fails closed on `0.0`; admitted
+later by v1.49 below). Every other float
 operator (including body ordering), arithmetic, rounding, and float literal
 remain fail-closed (spec ordering is admitted by v1.15 below); the
 certificate is a bit-pattern sign-bit claim, never an
@@ -514,7 +518,8 @@ counterexample lies in the NaN pattern range) and refuses `!is_nan(result)`
 (the identity preserves a NaN input). Honest limits: this is a token-identity
 claim only; float constants, arithmetic, body orderings, conversions, and
 `is_finite_then_id` (the float-literal Switch negative control) remain
-fail-closed (spec ordering is admitted by v1.15 below). Tests:
+fail-closed at this slice (admitted later by v1.49 below; spec ordering is
+admitted by v1.15 below). Tests:
 `tests/unit/test_rust_f64_is_finite.nim`.
 
 **v1.15 IEEE-754 f64 ordering in specs (issue #984).** The closed spec
@@ -587,8 +592,9 @@ closed), composing with `==`, `!=`, ordering, `!`, `&&`, `||` and parentheses
 (and with the other f64 predicates). Honest limits: the predicate is admitted
 in a straight-line body; the call's result cannot be consumed by any admitted
 control-flow form, and a `Switch` whose collapsed arms carry a FLOAT LITERAL
-stays rejected by the v1.8 float-constant rule (measured: `is_finite_then_id`
-fails closed on `0.0`). Every other float operator, arithmetic, rounding, and
+stays rejected by the v1.8 float-constant rule at this slice (measured:
+`is_finite_then_id` fails closed on `0.0`; admitted later by v1.49 below).
+Every other float operator, arithmetic, rounding, and
 float literal remain fail-closed (spec ordering is admitted by v1.15 and body
 ordering by v1.17 below); the certificate is a bit-pattern sign-bit claim,
 never an IEEE-754 arithmetic or rounding claim. Measured evidence: the
@@ -1863,6 +1869,43 @@ postcondition is pinned by tests, with kernel refusal of the un-negated claim
 limits: the collapsed-tree boolean negation on a bool place after the
 short-circuit Switch collapse only, never arithmetic, rounding or a non-bool
 operand. Tests: `tests/unit/test_rust_f64_is_finite.nim`.
+
+**v1.49 the f64 `is_finite` intrinsic inside a collapsed expression tree
+(issue #984, fortieth capability slice).** The producer collapse evaluator
+(`src/verification/llbc_to_canonical.nim`) now admits the measured
+`if x.is_finite() { x } else { 0.0 }` body (charon 0.1.281, the earlier v1.14
+negative control `is_finite_then_id`): a `Call` statement in a collapsed body
+whose callee is the opaque `core::f64::<impl f64>::is_finite`, with one
+f64-typed Move/Copy place argument, a fresh non-return bool destination,
+safety `Inherit` and the measured `UnwindResume` handler, is decoded by the
+new `evalCollapseCall` and the destination local is bound to the additive
+canonical expression node `rexIsFinite(operand tree)`. Every other `Call`
+shape inside the collapse (another intrinsic, a non-f64 argument, a non-bool
+or return-place destination, another safety, another arity) stays
+fail-closed. The canonical tree validation, the wire codec and the template
+family gain the matching additive node: `rexIsFinite` serialises as the new
+expression-tree tag `0x3F` (`rwExprIsFinite`, one recursive expression) on
+wire version 3, every existing tag encoding stays byte-identical and older
+readers reject the unknown tag with `rweUnsupportedKind`. Both INV-4 legs
+lower `rexIsFinite` to the same Prop-valued bool predicate (`exprToIr` in
+`src/verification/rust_extraction_agreement.nim` and `exprToIR` in
+`proofs/IR/RustReferenceExtractor.lean`): the operand must be f64-typed and
+the result is the v1.9 `rustF64IsFinitePredicate` / `f64IsFinitePredicate`,
+so the collapsed `ite` lowers to the same `if is_finite(x) then x else 0.0`
+token expression the closed-template renderer accepts. Measured evidence: the
+committed fixture `tests/fixtures/rust/axiom_f64_probe/` (charon 0.1.281,
+eighty-four functions) promotes the v1.14 negative control `is_finite_then_id`
+to an admitted subject; the sidecar
+`tests/fixtures/rust/axiom_f64_probe/axiom.specs.json` declares the honest
+postcondition
+`(is_finite(x) && result == x) || (!is_finite(x) && result == 0.0)`
+(seventy-nine specs), and the producer -> canonical `rexIsFinite` -> wire
+`0x3F` -> INV-4 `eaAgree` -> closed-template renderer -> real Lean kernel
+acceptance of the honest postcondition is pinned by tests, with kernel
+refusal of `result == x`, `result == 0.0`, `is_nan(result)` and the crossed
+branch claim. Honest limits: the collapsed-tree f64 `is_finite` call on one
+f64 place only, never arithmetic, rounding or a non-f64 operand. Tests:
+`tests/unit/test_rust_f64_is_finite.nim`.
 
 **Spec relational operators (issue #977).** The closed spec-post grammar now
 also admits unary boolean negation `!`, equality complement `!=`, and the

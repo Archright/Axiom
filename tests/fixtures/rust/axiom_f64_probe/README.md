@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.48)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.49)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -78,10 +78,10 @@ the exact IEEE-754 equality predicate over both f64 operands); the `id_f`
 entry is the v1.14
 `f64`-returning identity subject with the IEEE-754-reflexive postcondition
 `is_nan(result) || result == x` (NaN inputs satisfy the disjunct because IEEE
-equality is not reflexive on NaN). The remaining measured function
-`is_finite_then_id` is the fail-closed negative control (the exact `0.0`
-literal now decodes, so the rejection moved to the `Call` inside the
-collapse path). The v1.21 exact-literal subjects are `half_f` (0.5),
+equality is not reflexive on NaN). The measured function
+`is_finite_then_id` was the fail-closed negative control at this slice (the
+exact `0.0` literal decodes, so the rejection moved to the `Call` inside the
+collapse path; admitted later in v1.49). The v1.21 exact-literal subjects are `half_f` (0.5),
 `neg_one_half_f` (-1.5), `neg_zero_f` (-0.0), `lt_half_f` (x < 0.5),
 `eq_half_f` (x == 0.5), and `pick_half_f` (if x == 0.5 { 0.5 } else { 1.5 });
 `tenth_f` (0.1) and `big_f` (1e308) are the fail-closed negative controls
@@ -325,3 +325,17 @@ using the closed term-call grammar.
  `result == !(a && b)` (seventy-eight specs); the real Lean kernel accepts it
  and refuses `result == (a && b)` and `result == true`. Non-bool operands and
  every other `UnaryOp` shape inside a collapsed tree stay fail-closed.
+ In v1.49 the collapsed expression-tree f64 `is_finite` intrinsic is
+ admitted: the earlier negative control `is_finite_then_id(x: f64) -> f64`
+ (body `if x.is_finite() { x } else { 0.0 }`) is promoted to an admitted
+ subject. The producer collapse evaluator now evaluates the opaque
+ `core::f64::<impl f64>::is_finite` `Call` on one f64 place with a fresh
+ non-return bool destination and binds that local to the additive canonical
+ expression node `rexIsFinite`, serialised as the new tree tag `0x3F`. Both
+ INV-4 derivations lower `rexIsFinite` to the same f64 bit-pattern finiteness
+ predicate. The sidecar states the honest postcondition
+ `(is_finite(x) && result == x) || (!is_finite(x) && result == 0.0)`
+ (seventy-nine specs); the real Lean kernel accepts it and refuses
+ `result == x`, `result == 0.0`, `is_nan(result)` and the crossed branch
+ claim. Non-f64 operands and every other `Call` shape inside a collapsed
+ tree stay fail-closed.

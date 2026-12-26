@@ -3825,15 +3825,17 @@ if fixturePresent:
       check b.error == rceUnsupportedGrammar
       check b.reason.contains("not exactly representable as binary64")
 
-    test "is_finite_then_id: the exact literal 0.0 now decodes, then fails closed":
-      # v1.21 admits the exact 0.0 literal, so the float-literal Switch no
-      # longer fails at the constant: it fails closed at the statement kind
-      # 'Call' inside the boolean Switch collapse (the Call is admitted on
-      # the straight-line path only) - still fail-closed, different reason.
+    test "is_finite_then_id: the exact literal 0.0 and the collapsed is_finite Call decode":
+      # v1.21 admitted the exact 0.0 literal; v1.49 admits the collapsed
+      # f64::is_finite Call inside the boolean Switch collapse (canonical
+      # rrvExpr with rexIsFinite), so the measured body is now decoded.
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::is_finite_then_id")
-      check not r.ok
-      check r.error == rceUnsupportedGrammar
+      check r.ok
+      check r.error == rceNone
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
 
 # ---------------------------------------------------------------------------
 # Suite 5b: the committed measured fixture (producer end-to-end)
@@ -4538,16 +4540,18 @@ if fixturePresent:
         "statement kind 'Call' outside the closed v1 grammar " &
         "(never silently dropped)"
 
-    test "is_finite_then_id: the admitted Call does not rescue a Switch body":
-      # The measured `if x.is_finite() { x } else { 0.0 }` body: v1.21 admits
-      # the exact 0.0 literal, so the rejection moved to the statement kind
-      # 'Call' inside the collapse path (Call admission is straight-line
-      # only) - still fail-closed, now with the historical Call reason.
+    test "is_finite_then_id: the collapsed is_finite Call is admitted (v1.49)":
+      # The measured `if x.is_finite() { x } else { 0.0 }` body: v1.49 admits
+      # the opaque is_finite Call inside the collapse path (evalCollapseCall
+      # binds the fresh bool destination to rexIsFinite -> rrvExpr ite).
       let r = llbcFunctionToCanonical(f.root,
         "axiom_f64_probe::is_finite_then_id")
-      check not r.ok
-      check r.error == rceUnsupportedGrammar
-      check r.reason.contains("statement kind 'Call'")
+      check r.ok
+      check r.error == rceNone
+      if r.ok:
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
 
     test "is_finite_f INV-4 differential: Nim leg == Lean leg (eaAgree)":
       if not (lakePresent and leanProjectBuilt):
@@ -11574,3 +11578,383 @@ if fixturePresent and lakePresent and leanProjectBuilt:
     test "not_and_param_f negative control: single-parameter negation refused":
       check not notAndAccepts("result == !a")
       check not notAndAccepts("result == !b")
+
+# ---------------------------------------------------------------------------
+# Suite 7j: v1.49 - measured collapsed f64::is_finite Call (rexIsFinite)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.49 - collapsed f64::is_finite intrinsic Call (rexIsFinite)":
+
+    test "is_finite_then_id lowers to rrvExpr with rexIsFinite under rexIte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.cond.isFiniteArg.kind == rexOperand and
+                e.thenExpr.kind == rexOperand and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropConstant and
+                e.elseExpr.operand.ty.kind == rtyFloat:
+              sawTree = true
+              check e.cond.isFiniteArg.operand.kind == ropCopy
+              check e.cond.isFiniteArg.operand.place == "x"
+              check e.thenExpr.operand.place == "x"
+              check e.elseExpr.operand.valueU64 == 0'u64
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        if d.body.kind == irIf:
+          let bv = irTypeBitVec64()
+          check canonicalizePredicate(d.body.ifCond) ==
+            canonicalizePredicate(rustF64IsFinitePredicate(irVar("x", bv)))
+          check canonicalizePredicate(d.body.ifThen) ==
+            canonicalizePredicate(irVar("x", bv))
+          check canonicalizePredicate(d.body.ifElse) ==
+            canonicalizePredicate(irLit(0))
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprIsFinite is additive tag 0x3F and an unknown tag fails closed":
+      check rwExprIsFinite == 0x3F'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "finite_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexIsFinite,
+                isFiniteArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexIsFinite
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in 0 ..< buf.len:
+        if buf[i] == 0x3F'u8 and (i mod 8) == 0:
+          buf[i] = 0x7F'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexIsFinite derivation: Prop predicate and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "finite_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsFinite,
+                     isFiniteArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      check canonicalizePredicate(dGood.body.ifCond) ==
+        canonicalizePredicate(rustF64IsFinitePredicate(irVar("x",
+          irTypeBitVec64())))
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "finite_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsFinite,
+                     isFiniteArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 is_finite on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "finite_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsFinite, isFiniteArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: is_finite_then_id agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::is_finite_then_id")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the is_finite_then_id post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::is_finite_then_id")
+        check specs["axiom_f64_probe::is_finite_then_id"]["post"].getStr() ==
+          "(is_finite(x) && result == x) || (!is_finite(x) && result == 0.0)"
+
+    test "a mutated non-f64 collapsed is_finite argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"][0]["Move"]["ty"] = boolTy.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-bool collapsed is_finite destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["ty"] = f64Ty.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination type is not bool")
+
+    test "a mutated non-is_finite collapsed callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var isNanIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "is_nan":
+          isNanIdx = i
+      check isNanIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isNanIdx
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'is_nan'")
+
+    test "a mutated non-Inherit collapsed is_finite safety stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["safety"] = %* "Explicit"
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("safety 'Explicit'")
+
+    test "a mutated returned-place collapsed is_finite destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["kind"]["Local"] = %* 0
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination is the return place")
+
+    test "a mutated collapsed is_finite argument count stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "is_finite_then_id":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"] = %* []
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::is_finite_then_id")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument count outside the measured")
+
+# ---------------------------------------------------------------------------
+# Suite 7k: v1.49 - closed-template rendering with the is_finite_then_id post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.49 - closed-template Lean obligation rendering (collapsed is_finite)":
+
+    test "the is_finite_then_id sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::is_finite_then_id")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::is_finite_then_id"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)],
+            r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def is_finite_then_id : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7l: v1.49 - real Lean kernel check of the collapsed is_finite obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.49 - real Lean kernel check of the collapsed is_finite obligation":
+
+    proc isFiniteThenIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root,
+        "axiom_f64_probe::is_finite_then_id")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "is_finite_then_id honest obligation accepted":
+      check isFiniteThenIdAccepts(
+        "(is_finite(x) && result == x) || (!is_finite(x) && result == 0.0)")
+
+    test "is_finite_then_id negative control: unconditional branch claims refused":
+      check not isFiniteThenIdAccepts("result == x")
+      check not isFiniteThenIdAccepts("result == 0.0")
+
+    test "is_finite_then_id negative control: NaN result claim refused":
+      check not isFiniteThenIdAccepts("is_nan(result)")
+
+    test "is_finite_then_id negative control: crossed branch claim refused":
+      check not isFiniteThenIdAccepts(
+        "(is_finite(x) && result == 0.0) || (!is_finite(x) && result == x)")
