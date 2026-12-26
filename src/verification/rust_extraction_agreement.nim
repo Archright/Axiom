@@ -881,6 +881,7 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
      " inside a collapsed expression tree outside the closed grammar")
 
 func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1030,6 +1031,22 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
     (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
   of rexF64Neg:
     return collapsedF64NegArm(env, e)
+  of rexF64Abs:
+    return collapsedF64AbsArm(env, e)
+
+func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.59 (issue #984): collapsed-tree f64::abs Call returning into the
+  ## return place (`if x.is_finite() { x.abs() } else { x }`). The operand
+  ## must be f64-typed; the result is the v1.19 bit-pattern absolute value
+  ## `rustF64AbsExpr`, mirroring the Lean leg's `RExpr.f64Abs_` arm and the
+  ## straight-line rrvF64Abs lowering.
+  let inner = exprToIr(env, e.absArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 abs on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64AbsExpr(inner.expr), rustF64Type(), false, "")
 
 func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.58 (issue #984): collapsed-tree f64 negation (UnaryOp Neg(Wrap) on one

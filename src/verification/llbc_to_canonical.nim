@@ -4376,7 +4376,14 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
     elif key == "Call":
       let cr = evalCollapseCall(ctx, jField(kindNode, "Call"), e, err)
       if err.err != rceNone: return nil
-      e.add((name: cr.dest, expr: cr.expr))
+      if cr.dest == ctx.returnPlace:
+        if retSeen:
+          err = malformed("re-assignment of return place '" & cr.dest & "'")
+          return nil
+        ret = cr.expr
+        retSeen = true
+      else:
+        e.add((name: cr.dest, expr: cr.expr))
     elif key == "Assert":
       err = unsupported("Assert outside the checked-add pattern " &
         "(boolean Switch collapse)")
@@ -4446,12 +4453,16 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## rexIsNormal(argument tree). v1.57 (issue #984) admits the measured
   ## f64::is_subnormal Call in the same shape
   ## (`if x.is_subnormal() { 0.0 } else { x }`) and binds the destination to
-  ## rexIsSubnormal(argument tree). Every other Call shape stays fail-closed.
+  ## rexIsSubnormal(argument tree). v1.59 (issue #984) admits the measured
+  ## f64::abs Call returning into the return place inside a collapsed branch
+  ## block (`if x.is_finite() { x.abs() } else { x }`) and binds the
+  ## destination to rexF64Abs(argument tree). Every other Call shape stays
+  ## fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
     "is_subnormal on one f64-typed place argument with a fresh bool " &
-    "destination only): "
+    "destination only, or abs returning into the return place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4510,7 +4521,7 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if intrinsic != "is_finite" and intrinsic != "is_nan" and
       intrinsic != "is_infinite" and intrinsic != "is_sign_negative" and
       intrinsic != "is_sign_positive" and intrinsic != "is_normal" and
-      intrinsic != "is_subnormal":
+      intrinsic != "is_subnormal" and intrinsic != "abs":
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
   let safety = jStr(jField(callPayload, "safety"), "")
@@ -4548,14 +4559,19 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if de.err != rceNone:
     err = de
     return
-  if dest == ctx.returnPlace:
+  if dest == ctx.returnPlace and intrinsic != "abs":
     err = unsupported(notAdmitted & "destination is the return place")
     return
-  var found = false
-  discard collapseEnvFind(env, dest, found)
-  if found:
-    err = malformed("re-assignment of place '" & dest & "'")
+  if intrinsic == "abs" and dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'abs' outside the " &
+      "return-place shape")
     return
+  if dest != ctx.returnPlace:
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4564,6 +4580,11 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if dte.err != rceNone:
     err = malformed("Call destination type: " & dte.reason)
     return
+  if intrinsic == "abs":
+    if destTy.kind != rtyFloat:
+      err = unsupported(notAdmitted & "abs destination type is not f64")
+      return
+    return (dest, RustExpr(kind: rexF64Abs, absArg: argExpr))
   if destTy.kind != rtyBool:
     err = unsupported(notAdmitted & "destination type is not bool")
     return
