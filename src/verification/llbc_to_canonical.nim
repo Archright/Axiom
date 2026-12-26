@@ -3527,7 +3527,7 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
 #   - exactly ONE bool pattern per Switch (true or false); the fallback is
 #     the other side. Integer/enum patterns → unsupported.
 #   - ite(cond, true, e) → or(cond, e); ite(cond, e, false) → and(cond, e);
-#     ite(cond, true, false) → cond. ite(cond, false, true) stays unsupported
+#     ite(cond, true, false) -> cond. ite(cond, false, true) stays unsupported
 #     in iteNormalize; the measured negation shape instead reaches rexNot
 #     through a branch local binding and a collapsed UnaryOp Not (v1.48).
 #   - v1.48 (issue #984): a boolean Switch whose branch blocks each bind ONE
@@ -3662,7 +3662,7 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     if l2.err != rceNone: return (l2, nil)
     (okErr(), mkBinaryExpr(rf, lx, rx))
   of "UnaryOp":
-    ## v1.48 (issue #984): the measured collapsed boolean negation — the
+    ## v1.48 (issue #984): the measured collapsed boolean negation -- the
     ## UnaryOp Not on a bool-typed place after the short-circuit Switch bound
     ## a local (charon 0.1.281: `Assign(dest, UnaryOp: ["Not", {"Move" or
     ## "Copy": <bool-typed place>}])`). The operand resolves through the
