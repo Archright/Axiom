@@ -4409,12 +4409,15 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## rexIsInfinite(argument tree). v1.54 (issue #984) admits the measured
   ## f64::is_sign_negative Call in the same shape
   ## (`if x.is_sign_negative() { 0.0 } else { x }`) and binds the
-  ## destination to rexIsSignNegative(argument tree). Every other Call shape
-  ## stays fail-closed.
+  ## destination to rexIsSignNegative(argument tree). v1.55 (issue #984)
+  ## admits the measured f64::is_sign_positive Call in the same shape
+  ## (`if x.is_sign_positive() { 0.0 } else { x }`) and binds the destination
+  ## to rexIsSignPositive(argument tree). Every other Call shape stays
+  ## fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
-    "is_infinite or is_sign_negative on one f64-typed place argument with " &
-    "a fresh bool destination only): "
+    "is_infinite, is_sign_negative or is_sign_positive on one f64-typed " &
+    "place argument with a fresh bool destination only): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4471,7 +4474,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
       "(never silently dropped)")
     return
   if intrinsic != "is_finite" and intrinsic != "is_nan" and
-      intrinsic != "is_infinite" and intrinsic != "is_sign_negative":
+      intrinsic != "is_infinite" and intrinsic != "is_sign_negative" and
+      intrinsic != "is_sign_positive":
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
   let safety = jStr(jField(callPayload, "safety"), "")
@@ -4535,6 +4539,9 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if intrinsic == "is_sign_negative":
     return (dest, RustExpr(kind: rexIsSignNegative,
                            isSignNegativeArg: argExpr))
+  if intrinsic == "is_sign_positive":
+    return (dest, RustExpr(kind: rexIsSignPositive,
+                           isSignPositiveArg: argExpr))
   (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
 
 # ---------------------------------------------------------------------------

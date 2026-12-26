@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7d8c0ba4b1859ee38c7c3bae0756a975d34cca10"
+      "sha": "c01d007bd127d05aadea13a907d0844a5bbd7ee0"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5de7b77b77d6b1ff8df62cec12babc06ac4f2ca7"
+      "sha": "0f9382d5541a82831877182fc58e3ab741c58583"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -4149,12 +4149,12 @@
     "src/verification/rust_ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "48746118eb950a3c50b09b1eb5dc648666f3b5a7"
+      "sha": "60ae8e1bf4cefc562d82066d96c205fc6468a089"
     },
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7e0fab2eda96665dfc9ca656ee67133c158ff2af"
+      "sha": "cd54657626f6e2cba2040788d634bfe45f0996fb"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",

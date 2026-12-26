@@ -350,6 +350,13 @@ const
   ## expression (the f64 operand tree). Additive on wire version 3: every
   ## existing tag encoding stays byte-identical and older readers reject the
   ## unknown tag with rweUnsupportedKind.
+  rwExprIsSignPositive* = 0x44'u8
+  ## v1.55 (issue #984): the opaque f64::is_sign_positive intrinsic call
+  ## inside a collapsed expression tree (the measured
+  ## `if x.is_sign_positive() { 0.0 } else { x }`). Payload = one recursive
+  ## expression (the f64 operand tree). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -572,6 +579,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexIsSignNegative:
     writeTagAligned(buf, rwExprIsSignNegative)
     serializeExprWire(buf, e.isSignNegativeArg)
+  of rexIsSignPositive:
+    writeTagAligned(buf, rwExprIsSignPositive)
+    serializeExprWire(buf, e.isSignPositiveArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -933,6 +943,13 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
       return false
     outE = RustExpr(kind: rexIsSignNegative,
                     isSignNegativeArg: isSignNegativeArg)
+    true
+  of uint64(rwExprIsSignPositive):
+    var isSignPositiveArg: RustExpr
+    if not deserializeExprWire(r, isSignPositiveArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsSignPositive,
+                    isSignPositiveArg: isSignPositiveArg)
     true
   else:
     err = rweUnsupportedKind
