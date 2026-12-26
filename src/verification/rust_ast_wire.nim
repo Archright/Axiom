@@ -316,6 +316,12 @@ const
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
   rwExprIte* = 0x27'u8
+  rwExprNot* = 0x3E'u8
+  ## v1.48 (issue #984): boolean negation inside a collapsed expression tree
+  ## (the measured UnaryOp Not on a bool place after the boolean Switch
+  ## collapse). Payload = one recursive expression. Additive on wire version
+  ## 3: every existing tag encoding stays byte-identical and older readers
+  ## reject the unknown tag with rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -523,6 +529,9 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
     let t = serializeExprWire(buf, e.thenExpr)
     if not t.ok: return t
     serializeExprWire(buf, e.elseExpr)
+  of rexNot:
+    writeTagAligned(buf, rwExprNot)
+    serializeExprWire(buf, e.notArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -853,6 +862,12 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
       return false
     outE = RustExpr(kind: rexIte, cond: cond, thenExpr: thenExpr,
                     elseExpr: elseExpr)
+    true
+  of uint64(rwExprNot):
+    var notArg: RustExpr
+    if not deserializeExprWire(r, notArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexNot, notArg: notArg)
     true
   else:
     err = rweUnsupportedKind

@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.47)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.48)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -167,7 +167,8 @@ using the closed term-call grammar.
  (admitted later in v1.42, see below), and the negative control
  `not_and_param_f` negates a short-circuit
  `&&` expression, which lowers through a `Switch` collapse that has no `Not`
- rvalue. The sidecar states the honest postconditions `result == !is_finite(x)`,
+ rvalue at that slice (admitted later in v1.48, see below). The sidecar states
+ the honest postconditions `result == !is_finite(x)`,
  `result == !(x == y)`, `result == !(x < y)` and `result == !b` over these
  subjects using the closed spec grammar.
  In v1.35 the closed spec grammar admits the one-argument f64 term-call form
@@ -311,3 +312,16 @@ using the closed term-call grammar.
  real Lean kernel accepts it and the guarded branch forms and refuses
  `result == 0.5`, `result == 1.5` and the crossed branch claims. Non-f64
  operands inside a collapsed tree stay fail-closed.
+ In v1.48 the collapsed-tree boolean negation is admitted: the earlier
+ negative control `not_and_param_f(a: bool, b: bool) -> bool` (body
+ `!(a && b)`) is promoted to an admitted subject. The producer collapse
+ evaluator now evaluates a boolean `Switch` whose branch blocks each bind one
+ fresh non-return bool local and fall through as a conditional local binding,
+ and the later `UnaryOp Not` on that bool place lowers to the additive
+ canonical expression node `rexNot`, serialised as the new tree tag `0x3E`.
+ Both INV-4 derivations lower `rexNot` to the same bool negation (a Prop
+ operand negates in Prop form, a bool VALUE operand uses the v1.34 value
+ complement `1 - operand`). The sidecar states the honest postcondition
+ `result == !(a && b)` (seventy-eight specs); the real Lean kernel accepts it
+ and refuses `result == (a && b)` and `result == true`. Non-bool operands and
+ every other `UnaryOp` shape inside a collapsed tree stay fail-closed.

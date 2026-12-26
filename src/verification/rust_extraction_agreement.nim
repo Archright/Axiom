@@ -923,6 +923,23 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
              else: el.expr
     (true, IRExpr(kind: irIf, ifCond: cond, ifThen: tv, ifElse: ev,
                   typ: tv.typ), t.ty, false, "")
+  of rexNot:
+    ## v1.48 (issue #984): collapsed-tree boolean negation. A Prop-valued
+    ## operand negates in Prop form (`irNot`, so the bool return embedding
+    ## yields the same `ite(prop, 1, 0)` value the spec post lowers to); a
+    ## bool VALUE operand uses the v1.34 value complement `1 - value`
+    ## (subtraction only, closed omega template family). Both results are
+    ## bool typed, mirroring the Lean leg's `RExpr.not_` arm.
+    let inner = exprToIr(env, e.notArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyBool:
+      return (false, nil, rustBoolType(), false,
+              "collapsed boolean not on non-bool operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    if inner.isProp:
+      return (true, irNot(inner.expr), rustBoolType(), true, "")
+    (true, irBinOpRust(boSub, irLitRust(1), inner.expr), rustBoolType(), false,
+     "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

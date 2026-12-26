@@ -378,6 +378,9 @@ type
     rexOperand       ## leaf: Copy/Move/Constant
     rexBinaryOp      ## form-tagged binary expression
     rexIte           ## if-then-else (the collapsed Switch)
+    rexNot           ## v1.48 (issue #984): boolean negation inside a
+                     ## collapsed expression tree (measured UnaryOp Not on
+                     ## a bool place after the boolean Switch collapse).
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -392,6 +395,8 @@ type
       lhs*, rhs*: RustExpr
     of rexIte:
       cond*, thenExpr*, elseExpr*: RustExpr
+    of rexNot:
+      notArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -703,6 +708,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     let t = validateRustExpr(e.thenExpr)
     if t != rceNone: return t
     validateRustExpr(e.elseExpr)
+  of rexNot:
+    validateRustExpr(e.notArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

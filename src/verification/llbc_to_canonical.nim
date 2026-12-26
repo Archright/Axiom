@@ -3527,8 +3527,13 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
 #   - exactly ONE bool pattern per Switch (true or false); the fallback is
 #     the other side. Integer/enum patterns → unsupported.
 #   - ite(cond, true, e) → or(cond, e); ite(cond, e, false) → and(cond, e);
-#     ite(cond, true, false) → cond. ite(cond, false, true) would need `not`
-#     → unsupported (the closed subset has no negation node).
+#     ite(cond, true, false) → cond. ite(cond, false, true) stays unsupported
+#     in iteNormalize; the measured negation shape instead reaches rexNot
+#     through a branch local binding and a collapsed UnaryOp Not (v1.48).
+#   - v1.48 (issue #984): a boolean Switch whose branch blocks each bind ONE
+#     fresh non-return local and fall through is a conditional local binding
+#     (the measured short-circuit `&&` lowering); the merged ite value is
+#     bound to the local and the suffix is evaluated with that binding.
 #   - a Return with no return-place assignment in scope is a POISON value
 #     (nil): it is only an error if a reachable branch actually falls
 #     through to it. Both branches returning values makes the poison tail
@@ -3542,6 +3547,7 @@ type
   CollapseCtx = object
     localNames: Table[int, string]
     interns: LlbcInternTables
+    typeDecls: JsonNode
     returnPlace: string
 
 func cloneCollapseEnv(env: seq[CollapseEnvEntry]): seq[CollapseEnvEntry] =
@@ -3655,6 +3661,38 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     let (l2, rx) = collapseOperandToExpr(ctx, op2, env)
     if l2.err != rceNone: return (l2, nil)
     (okErr(), mkBinaryExpr(rf, lx, rx))
+  of "UnaryOp":
+    ## v1.48 (issue #984): the measured collapsed boolean negation — the
+    ## UnaryOp Not on a bool-typed place after the short-circuit Switch bound
+    ## a local (charon 0.1.281: `Assign(dest, UnaryOp: ["Not", {"Move" or
+    ## "Copy": <bool-typed place>}])`). The operand resolves through the
+    ## collapse environment to its expression tree and is wrapped in rexNot;
+    ## every other UnaryOp shape stays fail-closed.
+    let payload = jField(rvNode, "UnaryOp")
+    if payload.isNil or payload.kind != JArray or payload.elems.len != 2:
+      return (malformed("malformed UnaryOp payload"), nil)
+    let opNode = payload.elems[0]
+    if opNode.kind != JString or opNode.str != "Not":
+      return (unsupported("UnaryOp operator " & shapeName(opNode) &
+        " outside the boolean Switch collapse (Not only)"), nil)
+    let argNode = payload.elems[1]
+    let argKey = soleKey(argNode)
+    if argKey != "Copy" and argKey != "Move":
+      return (unsupported("UnaryOp Not operand kind " & shapeName(argNode) &
+        " outside the boolean Switch collapse (typed place only)"), nil)
+    let argTyRef = jField(jField(argNode, argKey), "ty")
+    if argTyRef.isNil or argTyRef.kind != JObject:
+      return (malformed("UnaryOp Not operand without a type annotation"), nil)
+    let (ate, argTy) = decodeTypeRef(argTyRef, ctx.interns, ctx.typeDecls)
+    if ate.err != rceNone:
+      return (malformed("UnaryOp Not operand type: " & ate.reason), nil)
+    if argTy.kind != rtyBool:
+      return (unsupported("UnaryOp Not operand type is not bool"), nil)
+    let (oe, op) = decodeOperand(argNode, ctx.localNames, ctx.interns)
+    if oe.err != rceNone: return (oe, nil)
+    let (le, lx) = collapseOperandToExpr(ctx, op, env)
+    if le.err != rceNone: return (le, nil)
+    (okErr(), RustExpr(kind: rexNot, notArg: lx))
   of "Discriminant":
     let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
                                         ctx.localNames)
@@ -3663,7 +3701,8 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
       operand: RustOperand(kind: ropCopy, place: tagPlace)))
   else:
     (unsupported("rvalue kind '" & key &
-      "' outside the boolean Switch collapse (Use/BinaryOp/Discriminant)"), nil)
+      "' outside the boolean Switch collapse " &
+      "(Use/BinaryOp/Discriminant/UnaryOp)"), nil)
 
 func switchPatternKindExpr(pat: JsonNode; interns: LlbcInternTables):
     tuple[e: Err, kindExpr: JsonNode] =
@@ -3977,6 +4016,16 @@ func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
   let (re, expr) = decodeCollapseRvalue(ctx, payload.elems[1], e)
   if re.err != rceNone:
     return re
+  if expr != nil and expr.kind == rexNot:
+    let destTyRef = jField(payload.elems[0], "ty")
+    if destTyRef.isNil or destTyRef.kind != JObject:
+      return malformed("UnaryOp Not destination without a type annotation")
+    let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+    if dte.err != rceNone:
+      return malformed("UnaryOp Not destination type: " & dte.reason)
+    if destTy.kind != rtyBool:
+      return unsupported("UnaryOp Not inside the boolean Switch collapse " &
+        "requires a bool destination")
   if dest == ctx.returnPlace:
     if retSeen:
       return malformed("re-assignment of return place '" & dest & "'")
@@ -3989,6 +4038,106 @@ func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
       return malformed("re-assignment of place '" & dest & "'")
     e.add((name: dest, expr: expr))
   okErr()
+
+type
+  CollapseBindBlock = object
+    ok: bool
+    dest: string
+    expr: RustExpr
+
+func evalCollapseBindBlock(ctx: CollapseCtx; stmts: JsonNode;
+                           env: seq[CollapseEnvEntry]; err: var Err):
+    CollapseBindBlock =
+  ## v1.48 (issue #984): one Switch branch block of the measured short-circuit
+  ## `&&` lowering: storage tags plus exactly ONE assignment to a fresh
+  ## non-return local place (measured `Local3 = Copy b` / `Local3 = false`).
+  ## Any other block shape returns ok=false (the terminal-Switch rules apply).
+  if stmts.isNil or stmts.kind != JArray: return
+  var e = cloneCollapseEnv(env)
+  var dest = ""
+  var val: RustExpr = nil
+  for st in stmts.elems:
+    let kindNode = jField(st, "kind")
+    if kindNode.isNil or kindNode.kind != JObject or
+        kindNode.fields.len != 1:
+      return
+    let key = soleKey(kindNode)
+    if evalCollapseTagStmt(ctx, kindNode, key, err):
+      if err.err != rceNone: return
+      continue
+    if key != "Assign": return
+    if dest.len != 0: return
+    let payload = jField(kindNode, "Assign")
+    if payload.kind != JArray or payload.elems.len != 2:
+      err = malformed("malformed Assign payload")
+      return
+    let (de, d) = plainPlace(payload.elems[0], ctx.localNames)
+    if de.err != rceNone:
+      err = de
+      return
+    if d == ctx.returnPlace: return
+    var found = false
+    discard collapseEnvFind(e, d, found)
+    if found:
+      err = malformed("re-assignment of place '" & d & "'")
+      return
+    let (re, ex) = decodeCollapseRvalue(ctx, payload.elems[1], e)
+    if re.err != rceNone:
+      err = re
+      return
+    e.add((name: d, expr: ex))
+    dest = d
+    val = ex
+  if dest.len == 0: return
+  CollapseBindBlock(ok: true, dest: dest, expr: val)
+
+func evalCollapseSwitchBind(ctx: CollapseCtx; sw: JsonNode;
+                            env: seq[CollapseEnvEntry]; err: var Err):
+    tuple[applied: bool, dest: string, expr: RustExpr] =
+  ## v1.48 (issue #984): a boolean Switch whose branch blocks bind the SAME
+  ## fresh non-return local and fall through to the statements after the
+  ## Switch (the measured short-circuit `&&` lowering). The merged value is
+  ## the same normalised ite expression the terminal Switch collapse builds
+  ## (ite(pred, e, false) -> and(pred, e)); the local is bound to it and the
+  ## suffix is evaluated in the extended environment.
+  let data = jField(sw, "data")
+  let branchBlocks = jField(sw, "branches")
+  if sw.isNil or sw.kind != JObject or data.isNil or
+      data.kind != JObject or branchBlocks.isNil or
+      branchBlocks.kind != JArray or branchBlocks.elems.len == 0:
+    return
+  let pairSeq = jField(data, "branches")
+  if pairSeq.isNil or pairSeq.kind != JArray or pairSeq.elems.len != 1:
+    return
+  let pair = pairSeq.elems[0]
+  if pair.kind != JArray or pair.elems.len != 2: return
+  let (pe, patOp) = decodeSwitchPattern(pair.elems[0], ctx.interns)
+  if pe.err != rceNone or patOp.ty.kind != rtyBool: return
+  let targetIdx = jIdx(pair.elems[1])
+  let fallbackIdx = jIdx(jField(data, "fallback"))
+  if targetIdx < 0 or fallbackIdx < 0 or
+      targetIdx >= branchBlocks.elems.len or
+      fallbackIdx >= branchBlocks.elems.len:
+    return
+  let targetStmts = jField(branchBlocks.elems[targetIdx], "statements")
+  let fallbackStmts = jField(branchBlocks.elems[fallbackIdx], "statements")
+  let tb = evalCollapseBindBlock(ctx, targetStmts, env, err)
+  if err.err != rceNone: return
+  let fb = evalCollapseBindBlock(ctx, fallbackStmts, env, err)
+  if err.err != rceNone: return
+  if not tb.ok or not fb.ok or tb.dest != fb.dest: return
+  let (se, scrExpr) = collapseSwitchScrutinee(ctx, data, env)
+  if se.err != rceNone:
+    err = se
+    return
+  let thenE = if patOp.value != 0: tb.expr else: fb.expr
+  let elseE = if patOp.value != 0: fb.expr else: tb.expr
+  let r = iteNormalize(scrExpr, thenE, elseE)
+  if r == nil:
+    err = unsupported("Switch collapse would need `not` " &
+      "(outside the closed subset)")
+    return
+  (true, tb.dest, r)
 
 func evalCollapseSwitchStmt(ctx: CollapseCtx; stmts: JsonNode; i: int;
                             swNode: JsonNode; env: seq[CollapseEnvEntry];
@@ -4056,8 +4205,16 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
         err = re
         return nil
     elif key == "Switch":
-      return evalCollapseSwitchStmt(ctx, stmts, i, jField(kindNode, "Switch"),
-                                    e, cont, retSeen, err)
+      let swNode = jField(kindNode, "Switch")
+      if not retSeen:
+        let lsw = evalCollapseSwitchBind(ctx, swNode, e, err)
+        if err.err != rceNone: return nil
+        if lsw.applied:
+          e.add((name: lsw.dest, expr: lsw.expr))
+          inc i
+          continue
+      return evalCollapseSwitchStmt(ctx, stmts, i, swNode, e, cont, retSeen,
+                                    err)
     elif key == "Assert":
       err = unsupported("Assert outside the checked-add pattern " &
         "(boolean Switch collapse)")
@@ -4233,6 +4390,7 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
     body: @[])
   if bodyHasSwitch(bodyStmts):
     let cctx = CollapseCtx(localNames: localNames, interns: ctx.interns,
+                           typeDecls: ctx.typeDecls,
                            returnPlace: returnPlaceName)
     let collapseErr = collapseBody(cctx, bodyStmts, params, c)
     if collapseErr.err != rceNone:

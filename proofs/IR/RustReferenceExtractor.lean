@@ -140,6 +140,7 @@ inductive RExpr where
   | operand (op : ROperand)
   | binaryOp (form : RBinOpForm) (lhs : RExpr) (rhs : RExpr)
   | ite (cond : RExpr) (thenE : RExpr) (elseE : RExpr)
+  | not_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -377,6 +378,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
             match readRExpr data off2 with
             | some (e, off3) => some (RExpr.ite c t e, off3)
             | none => none
+    -- 0x3E Not (v1.48, issue #984): one recursive expression (the
+    -- collapsed-tree boolean negation)
+    | 0x3E =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.not_ e, off1)
+        | none => none
     | _ => none
 
 private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × Nat) :=
@@ -1085,6 +1092,18 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
                           IRExpr.ifThenElse ee (IRExpr.lit 1) (IRExpr.lit 0)
                         else ee
               some (IRExpr.ifThenElse cond tv ev, tt, false)
+  | .not_ inner =>
+      -- v1.48 (issue #984): collapsed-tree boolean negation. A Prop-valued
+      -- operand negates in Prop form (`not_`); a bool VALUE operand uses the
+      -- v1.34 value complement `1 - value`; both results are bool typed.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, ip) =>
+        if it != RType.boolT then none
+        else if ip then
+          some (IRExpr.unaryOp UnaryOp.not_ ie, RType.boolT, true)
+        else
+          some (IRExpr.binOp BinOp.sub (IRExpr.lit 1) ie, RType.boolT, false)
 
 /-- Rvalue → IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
