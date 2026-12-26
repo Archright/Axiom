@@ -147,6 +147,7 @@ inductive RExpr where
   | isSignNegative_ (e : RExpr)
   | isSignPositive_ (e : RExpr)
   | isNormal_ (e : RExpr)
+  | isSubnormal_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -425,6 +426,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x45 =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.isNormal_ e, off1)
+        | none => none
+    -- 0x46 IsSubnormal (v1.57, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_subnormal predicate call)
+    | 0x46 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isSubnormal_ e, off1)
         | none => none
     | _ => none
 
@@ -1208,6 +1215,17 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       | some (ie, it, _) =>
         if it == RType.f64T then
           some (f64IsNormalPredicate ie, RType.boolT, true)
+        else none
+  | .isSubnormal_ inner =>
+      -- v1.57 (issue #984): collapsed-tree f64::is_subnormal predicate. The
+      -- operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsSubnormalPredicate`), mirroring the Nim leg's rexIsSubnormal
+      -- arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsSubnormalPredicate ie, RType.boolT, true)
         else none
 
 /-- Rvalue → IR + result type.

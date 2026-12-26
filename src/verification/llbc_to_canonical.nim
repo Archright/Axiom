@@ -4415,11 +4415,15 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## to rexIsSignPositive(argument tree). v1.56 (issue #984) admits the
   ## measured f64::is_normal Call in the same shape
   ## (`if x.is_normal() { 0.0 } else { x }`) and binds the destination to
-  ## rexIsNormal(argument tree). Every other Call shape stays fail-closed.
+  ## rexIsNormal(argument tree). v1.57 (issue #984) admits the measured
+  ## f64::is_subnormal Call in the same shape
+  ## (`if x.is_subnormal() { 0.0 } else { x }`) and binds the destination to
+  ## rexIsSubnormal(argument tree). Every other Call shape stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
-    "is_infinite, is_sign_negative, is_sign_positive or is_normal on one " &
-    "f64-typed place argument with a fresh bool destination only): "
+    "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
+    "is_subnormal on one f64-typed place argument with a fresh bool " &
+    "destination only): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4477,7 +4481,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     return
   if intrinsic != "is_finite" and intrinsic != "is_nan" and
       intrinsic != "is_infinite" and intrinsic != "is_sign_negative" and
-      intrinsic != "is_sign_positive" and intrinsic != "is_normal":
+      intrinsic != "is_sign_positive" and intrinsic != "is_normal" and
+      intrinsic != "is_subnormal":
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
   let safety = jStr(jField(callPayload, "safety"), "")
@@ -4546,6 +4551,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
                            isSignPositiveArg: argExpr))
   if intrinsic == "is_normal":
     return (dest, RustExpr(kind: rexIsNormal, isNormalArg: argExpr))
+  if intrinsic == "is_subnormal":
+    return (dest, RustExpr(kind: rexIsSubnormal, isSubnormalArg: argExpr))
   (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
 
 # ---------------------------------------------------------------------------

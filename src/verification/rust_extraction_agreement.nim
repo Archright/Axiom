@@ -1014,6 +1014,18 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_normal on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsNormalPredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsSubnormal:
+    ## v1.57 (issue #984): collapsed-tree f64::is_subnormal predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsSubnormalPredicate`), mirroring the Lean leg's
+    ## `RExpr.isSubnormal_` arm and the straight-line rrvIsSubnormal lowering.
+    let inner = exprToIr(env, e.isSubnormalArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_subnormal on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

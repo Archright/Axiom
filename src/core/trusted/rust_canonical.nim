@@ -411,6 +411,11 @@ type
                      ## (measured `if x.is_normal() { 0.0 } else { x }`).
                      ## `isNormalArg` is the f64 operand expression;
                      ## result bool (a Prop).
+    rexIsSubnormal   ## v1.57 (issue #984): the opaque f64::is_subnormal
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_subnormal() { 0.0 } else { x }`).
+                     ## `isSubnormalArg` is the f64 operand expression;
+                     ## result bool (a Prop).
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -439,6 +444,8 @@ type
       isSignPositiveArg*: RustExpr
     of rexIsNormal:
       isNormalArg*: RustExpr
+    of rexIsSubnormal:
+      isSubnormalArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -764,6 +771,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.isSignPositiveArg)
   of rexIsNormal:
     validateRustExpr(e.isNormalArg)
+  of rexIsSubnormal:
+    validateRustExpr(e.isSubnormalArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

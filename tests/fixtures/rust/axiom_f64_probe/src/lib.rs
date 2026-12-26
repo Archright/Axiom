@@ -394,3 +394,8 @@ pub fn posbit_else_neg_f(x: f64) -> f64 {
 pub fn normal_else_neg_f(x: f64) -> f64 {
     if x.is_normal() { 0.0 } else { x }
 }
+
+
+pub fn subnorm_else_neg_f(x: f64) -> f64 {
+    if x.is_subnormal() { 0.0 } else { x }
+}
