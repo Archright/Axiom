@@ -138657,10 +138657,46 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "LlbcToCanonicalResult",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "extractFunDecl",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "LlbcToCanonicalResult",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigBitLen",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigCmp",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/llbc_to_canonical.nim",
-      "name": "exactBinary64Bits",
+      "name": "f64BigDivRound",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -138674,16 +138710,94 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "LlbcToCanonicalResult",
+      "leanType": "F64BigUInt",
       "module": "src/verification/llbc_to_canonical.nim",
-      "name": "extractFunDecl",
+      "name": "f64BigFromDigits",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "LlbcToCanonicalResult",
+      "returnType": "F64BigUInt",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigMulPow5",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigMulSmall",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "F64BigUInt",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigShl",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "F64BigUInt",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigSubInPlace",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "f64BigTrim",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -139779,6 +139893,22 @@
       "leanType": "Unit",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "resolveTypePayload",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "roundedBinary64Bits",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",

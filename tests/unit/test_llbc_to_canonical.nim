@@ -2673,8 +2673,9 @@ suite "issue #984 - f64 bit-pattern token signatures":
     check not bareR.ok
     check bareR.error == rceMalformed
 
-    # A >= 19-significant-digit decimal whose value is not on the binary64
-    # grid (0.1) stays fail-closed: rounding is outside the closed grammar.
+    # A 17-significant-digit decimal that lies off the binary64 grid (the
+    # shortest form of 0.1 rounded to 17 digits) is decoded with IEEE-754
+    # round-to-nearest-even since v1.50 (the bit pattern rustc produces).
     let inexactConst = %*{"Const": {"Value": [152, [
       {"Float": {"value": "0.10000000000000001", "ty": "F64"}},
       f64TypeRef]]}}
@@ -2688,9 +2689,25 @@ suite "issue #984 - f64 bit-pattern token signatures":
       opaqueFunDecl("f64_inexact", f64Ref, f64Ref, "x", inexactBody)
     ]
     let inexactR = llbcFunctionToCanonical(inexactDoc, "synth::f64_inexact")
-    check not inexactR.ok
-    check inexactR.error == rceUnsupportedGrammar
-    check inexactR.reason.contains("not exactly representable as binary64")
+    check inexactR.ok
+    check inexactR.error == rceNone
+
+    # An overflowing literal (1e309) rounds to infinity and stays fail-closed.
+    let overflowConst = %*{"Const": {"Value": [154, [
+      {"Float": {"value": "1e309", "ty": "F64"}}, f64TypeRef]]}}
+    let overflowBody = %*[
+      {"kind": {"Assign": [{"kind": {"Local": 0}},
+        {"Use": [overflowConst, "Yes"]}]}},
+      {"kind": "Return"}
+    ]
+    var overflowDoc = parseJson(AddFixture)
+    overflowDoc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("f64_overflow", f64Ref, f64Ref, "x", overflowBody)
+    ]
+    let overflowR = llbcFunctionToCanonical(overflowDoc, "synth::f64_overflow")
+    check not overflowR.ok
+    check overflowR.error == rceUnsupportedGrammar
+    check overflowR.reason.contains("rounds outside the finite binary64 range")
 
     # The measured exact shape ("1.5" = 0x3FF8000000000000) is admitted.
     let exactConst = %*{"Const": {"Value": [153, [

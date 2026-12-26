@@ -3815,15 +3815,21 @@ if fixturePresent:
         check d.ok
         check d.body.kind == irIf
 
-    test "tenth_f / big_f: non-exact decimal literals stay fail-closed":
+    test "tenth_f / big_f: correctly rounded decimal literals are admitted (v1.50)":
       let t = llbcFunctionToCanonical(f.root, "axiom_f64_probe::tenth_f")
-      check not t.ok
-      check t.error == rceUnsupportedGrammar
-      check t.reason.contains("not exactly representable as binary64")
+      check t.ok
+      if t.ok:
+        let d = rustCanonicalToIr(t.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check cast[uint64](d.body.litVal) == 0x3FB999999999999A'u64
       let b = llbcFunctionToCanonical(f.root, "axiom_f64_probe::big_f")
-      check not b.ok
-      check b.error == rceUnsupportedGrammar
-      check b.reason.contains("not exactly representable as binary64")
+      check b.ok
+      if b.ok:
+        let d = rustCanonicalToIr(b.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check cast[uint64](d.body.litVal) == 0x7FE1CCF385EBC8A0'u64
 
     test "is_finite_then_id: the exact literal 0.0 and the collapsed is_finite Call decode":
       # v1.21 admitted the exact 0.0 literal; v1.49 admits the collapsed
@@ -5351,17 +5357,43 @@ suite "issue #984 v1.22 - closed spec grammar exact f64 literals":
     check r.isProp
     check r.sort.kind == rtyBool
 
-  test "the shared conversion rustF64LiteralBits is exact and fail-closed":
+  test "the shared conversion rustF64LiteralBits rounds to nearest even":
     let b = rustF64LiteralBits("0.5")
     check b.ok and b.bits == 0x3FE0000000000000'u64
     let b2 = rustF64LiteralBits("1.0")
     check b2.ok and b2.bits == 0x3FF0000000000000'u64
     let b3 = rustF64LiteralBits("0.1")
-    check not b3.ok
-    check b3.reason.contains("not exactly representable as binary64")
+    check b3.ok and b3.bits == 0x3FB999999999999A'u64
     let b4 = rustF64LiteralBits("1e308")
-    check not b4.ok
-    check b4.reason.contains("not exactly representable as binary64")
+    check b4.ok and b4.bits == 0x7FE1CCF385EBC8A0'u64
+    let b5 = rustF64LiteralBits("0.10000000000000001")
+    check b5.ok and b5.bits == 0x3FB999999999999A'u64
+    check rustF64LiteralBits("0.2").bits == 0x3FC999999999999A'u64
+    check rustF64LiteralBits("0.3").bits == 0x3FD3333333333333'u64
+    # ties to even: 2^53+1 -> 2^53, 2^53+3 -> 2^53+4
+    check rustF64LiteralBits("9007199254740993").bits == 0x4340000000000000'u64
+    check rustF64LiteralBits("9007199254740995").bits == 0x4340000000000002'u64
+    # subnormal boundaries and signed zero
+    check rustF64LiteralBits("4.9406564584124654E-324").bits == 1'u64
+    check rustF64LiteralBits("2.2250738585072011e-308").bits ==
+      0x000FFFFFFFFFFFFF'u64
+    check rustF64LiteralBits("2.2250738585072014e-308").bits ==
+      0x0010000000000000'u64
+    check rustF64LiteralBits("2.4703282292062328e-324").bits == 1'u64
+    check rustF64LiteralBits("-0.0").bits == 0x8000000000000000'u64
+    # overflow and underflow-to-zero fail closed with named reasons
+    let ov = rustF64LiteralBits("1e309")
+    check not ov.ok
+    check ov.reason.contains("rounds outside the finite binary64 range")
+    let ov2 = rustF64LiteralBits("1.7976931348623159e308")
+    check not ov2.ok
+    check ov2.reason.contains("rounds outside the finite binary64 range")
+    let un = rustF64LiteralBits("1e-400")
+    check not un.ok
+    check un.reason.contains("rounds to zero in binary64")
+    let un2 = rustF64LiteralBits("2.4703282292062327e-324")
+    check not un2.ok
+    check un2.reason.contains("rounds to zero in binary64")
 
   test "literal composes with ordering, equality and the f64 predicates":
     let lt = parseClosedSpecPost("x < 0.5", envF, rustBoolType())
@@ -5377,12 +5409,20 @@ suite "issue #984 v1.22 - closed spec grammar exact f64 literals":
     check parseClosedSpecPost("is_finite(0.5)", envF, rustBoolType()).ok
     check parseClosedSpecPost("result == 0.5 || result == 1.5", envF, f).ok
 
-  test "non-exact, malformed and negative-integer literals fail closed":
+  test "rounded spec literals round to nearest even and bad texts fail closed":
     let ne = parseClosedSpecPost("result == 0.1", envF, f)
-    check not ne.ok
-    check ne.reason.contains("not exactly representable as binary64")
-    check not parseClosedSpecPost("result == 1e308", envF, f).ok
-    check not parseClosedSpecPost("result == 1e-400", envF, f).ok
+    check ne.ok
+    check canonicalizePredicate(ne.expr) ==
+      canonicalizePredicate(rustF64EqPredicate(irVar("result", bv),
+        irLit(cast[int64](0x3FB999999999999A'u64))))
+    let big = parseClosedSpecPost("result == 1e308", envF, f)
+    check big.ok
+    let under = parseClosedSpecPost("result == 1e-400", envF, f)
+    check not under.ok
+    check under.reason.contains("rounds to zero in binary64")
+    let ov = parseClosedSpecPost("result == 1e309", envF, f)
+    check not ov.ok
+    check ov.reason.contains("rounds outside the finite binary64 range")
     check not parseClosedSpecPost("result == -1", envF, f).ok
     check not parseClosedSpecPost("result == .5", envF, f).ok
     check not parseClosedSpecPost("result == 0.5e", envF, f).ok
@@ -11958,3 +11998,202 @@ if fixturePresent and lakePresent and leanProjectBuilt:
     test "is_finite_then_id negative control: crossed branch claim refused":
       check not isFiniteThenIdAccepts(
         "(is_finite(x) && result == 0.0) || (!is_finite(x) && result == x)")
+
+# ---------------------------------------------------------------------------
+# Suite 7m: v1.50 - correctly rounded decimal f64 literals (round to nearest)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.50 - correctly rounded decimal f64 literals":
+
+    test "tenth_f / big_f decode to the correctly rounded binary64 tokens":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let t = llbcFunctionToCanonical(f.root, "axiom_f64_probe::tenth_f")
+      check t.ok
+      if t.ok:
+        check validateRustCanonical(t.canonical) == rceNone
+        let d = rustCanonicalToIr(t.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check cast[uint64](d.body.litVal) == 0x3FB999999999999A'u64
+        let w = serializeCanonicalWire(t.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+      let b = llbcFunctionToCanonical(f.root, "axiom_f64_probe::big_f")
+      check b.ok
+      if b.ok:
+        check validateRustCanonical(b.canonical) == rceNone
+        let d = rustCanonicalToIr(b.canonical)
+        check d.ok
+        check d.body.kind == irLit
+        check cast[uint64](d.body.litVal) == 0x7FE1CCF385EBC8A0'u64
+
+    test "the committed sidecar declares the tenth_f and big_f rounded posts":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::tenth_f")
+        check specs["axiom_f64_probe::tenth_f"]["post"].getStr() ==
+          "result == 0.1"
+        check specs.hasKey("axiom_f64_probe::big_f")
+        check specs["axiom_f64_probe::big_f"]["post"].getStr() ==
+          "result == 1e308"
+
+    test "a mutated overflowing literal stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "big_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"].elems[1]
+              if rv.hasKey("Use"):
+                let c = rv["Use"].elems[0]
+                if c.hasKey("Const"):
+                  c["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+                    %* "1.0E+309"
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::big_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("rounds outside the finite binary64 range")
+
+    test "a mutated underflowing literal stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "tenth_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"].elems[1]
+              if rv.hasKey("Use"):
+                let c = rv["Use"].elems[0]
+                if c.hasKey("Const"):
+                  c["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+                    %* "1.0E-400"
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::tenth_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("rounds to zero in binary64")
+
+    test "a mutated over-long significand stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var longLit = "0."
+      for _ in 0 ..< 769: longLit.add('1')
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "tenth_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"].elems[1]
+              if rv.hasKey("Use"):
+                let c = rv["Use"].elems[0]
+                if c.hasKey("Const"):
+                  c["Const"]["Value"].elems[1].elems[0]["Float"]["value"] =
+                    %* longLit
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::tenth_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("exceeds 768 significant digits")
+
+    test "INV-4 differential: tenth_f and big_f agree byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["tenth_f", "big_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+# ---------------------------------------------------------------------------
+# Suite 7n: v1.50 - closed-template rendering of the rounded literal posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.50 - closed-template Lean obligation rendering (rounded literals)":
+
+    test "the tenth_f and big_f sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["tenth_f", "big_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)],
+              r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7o: v1.50 - real Lean kernel check of the rounded literal obligations
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.50 - real Lean kernel check of the rounded literal obligations":
+
+    proc roundedLitAccepts(fn: string; post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "tenth_f honest obligation 'result == 0.1' accepted":
+      check roundedLitAccepts("tenth_f", "result == 0.1")
+
+    test "big_f honest obligation 'result == 1e308' accepted":
+      check roundedLitAccepts("big_f", "result == 1e308")
+
+    test "tenth_f negative control: wrong values refused":
+      check not roundedLitAccepts("tenth_f", "result == 0.2")
+      check not roundedLitAccepts("tenth_f", "result == 0.0")
+
+    test "big_f negative control: wrong values refused":
+      check not roundedLitAccepts("big_f", "result == 1e307")
+      check not roundedLitAccepts("big_f", "result == 0.0")

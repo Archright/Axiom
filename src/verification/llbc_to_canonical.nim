@@ -880,26 +880,39 @@ func constKindAndTyRef(payload: JsonNode; interns: LlbcInternTables):
   (malformed("constant operand shape " & shapeName(payload)), nil, nil)
 
 type
+  F64BigUInt = seq[uint32]
+    ## v1.50 (issue #984): little-endian base-2^32 limbs of a big unsigned
+    ## integer (no top zero limb), used only for the exact decimal to
+    ## binary64 literal conversion at producer/spec decode time.
+
   F64DecimalParts = object
     ## A decimal floating literal in exact integer form:
     ## value = (neg ? -1 : 1) * significand * 10^exp10. Parsed from the
     ## measured charon decimal strings ("0.5", "-1.5", "4.9406564584124654E-324",
-    ## "1.0E+308", "-0", "0.10000000000000001", ...).
+    ## "1.0E+308", "-0", "0.10000000000000001", ...). v1.50 keeps the
+    ## significant decimal digits verbatim (uint8 0..9, big-endian).
     neg: bool
-    significand: uint64
+    digits: seq[uint8]
     exp10: int64
 
-const F64ExactRejectReason =
-  "float literal not exactly representable as binary64 " &
-  "(rounding is outside the closed v1.21 grammar)"
+const
+  F64MaxLiteralDigits = 768
+    ## v1.50 (issue #984): closed bound on the significant decimal digits of
+    ## one literal (more than enough for any binary64 rounding decision).
+  F64OverflowRejectReason =
+    "float literal rounds outside the finite binary64 range " &
+    "(overflow is outside the closed v1.50 grammar)"
+  F64UnderflowRejectReason =
+    "float literal rounds to zero in binary64 " &
+    "(underflow is outside the closed v1.50 grammar)"
 
 func parseDecimalF64Parts(s: string):
     tuple[e: Err, parts: F64DecimalParts] =
-  ## Parse a decimal floating literal into sign + integer significand + base-10
-  ## exponent. Grammar (closed): [+-]? digits [ "." digits ]? [ (e|E) [+-]? digits ]?.
-  ## Leading zeros are stripped; trailing zeros fold into exp10 (value-preserving).
-  ## After that normalization the significand must fit in 19 significant digits
-  ## (a longer one is rejected: it cannot be exactly representable as binary64).
+  ## Parse a decimal floating literal into sign + integer significand digits +
+  ## base-10 exponent. Grammar (closed): [+-]? digits [ "." digits ]?
+  ## [ (e|E) [+-]? digits ]?. Leading zeros are stripped; trailing zeros fold
+  ## into exp10 (value-preserving). After that normalization the significand
+  ## must fit in F64MaxLiteralDigits significant digits.
   var i = 0
   var p = F64DecimalParts()
   if i < s.len and (s[i] == '+' or s[i] == '-'):
@@ -942,97 +955,206 @@ func parseDecimalF64Parts(s: string):
   while digits.len > 0 and digits[^1] == '0':
     digits.setLen(digits.len - 1)
     inc p.exp10
-  if digits.len > 19:
-    return (unsupported(F64ExactRejectReason &
-      ": significand exceeds 19 significant digits"), p)
-  var acc = 0'u64
+  if digits.len > F64MaxLiteralDigits:
+    return (unsupported("float literal significand exceeds 768 significant " &
+      "digits (outside the closed v1.50 grammar)"), p)
   for ch in digits:
-    acc = acc * 10 + uint64(ch.ord - '0'.ord)
-  p.significand = acc
+    p.digits.add(uint8(ch.ord - '0'.ord))
   (okErr(), p)
 
-func exactBinary64Bits(p: F64DecimalParts):
-    tuple[e: Err, bits: uint64] =
-  ## EXACT IEEE-754 binary64 encoding of a decimal literal (no rounding is
-  ## ever performed). Let the value be N * 2^E with N odd: strip the powers of
-  ## two from the significand, then absorb the 10^exp10 factor - for a
-  ## non-negative exponent multiply N by 5^exp10; for a negative exponent the
-  ## 5^(-exp10) denominator must divide N (a binary64 value has no factor 5 in
-  ## its denominator). The result is accepted only when it lands exactly on
-  ## the binary64 grid: a normal with N fitting 53 bits and a biased exponent
-  ## in [1, 2046], or a subnormal whose scaled integer fits the 52-bit
-  ## fraction. Everything else returns the named unsupported reason.
-  const
-    signBit = 0x8000000000000000'u64
-    fracUnit = 1'u64 shl 52
-  if p.significand == 0'u64:
-    return (okErr(), if p.neg: signBit else: 0'u64)
-  var n = p.significand
-  var e2 = p.exp10
-  while (n and 1'u64) == 0'u64:
-    n = n shr 1
-    inc e2
-  if p.exp10 >= 0:
-    if p.exp10 > 27:
-      return (unsupported(F64ExactRejectReason), 0'u64)
-    for _ in 0 ..< int(p.exp10):
-      if n > high(uint64) div 5'u64:
-        return (unsupported(F64ExactRejectReason), 0'u64)
-      n = n * 5'u64
-  else:
-    let k = -p.exp10
-    if k > 27:
-      return (unsupported(F64ExactRejectReason), 0'u64)
-    for _ in 0 ..< int(k):
-      if n mod 5'u64 != 0'u64:
-        return (unsupported(F64ExactRejectReason), 0'u64)
-      n = n div 5'u64
+func f64BigTrim(a: var F64BigUInt) =
+  while a.len > 0 and a[^1] == 0'u32:
+    a.setLen(a.len - 1)
+
+func f64BigFromDigits(digits: seq[uint8]): F64BigUInt =
+  ## Big-endian decimal digits -> big unsigned integer (multiply by 10, add).
+  result = @[]
+  for d in digits:
+    var carry = uint64(d)
+    var i = 0
+    while i < result.len:
+      let cur = uint64(result[i]) * 10'u64 + carry
+      result[i] = uint32(cur and 0xFFFFFFFF'u64)
+      carry = cur shr 32
+      inc i
+    while carry != 0'u64:
+      result.add(uint32(carry and 0xFFFFFFFF'u64))
+      carry = carry shr 32
+
+func f64BigMulSmall(a: var F64BigUInt; m: uint32) =
+  var carry = 0'u64
+  for i in 0 ..< a.len:
+    let cur = uint64(a[i]) * uint64(m) + carry
+    a[i] = uint32(cur and 0xFFFFFFFF'u64)
+    carry = cur shr 32
+  while carry != 0'u64:
+    a.add(uint32(carry and 0xFFFFFFFF'u64))
+    carry = carry shr 32
+
+func f64BigMulPow5(a: var F64BigUInt; k: int) =
+  ## Multiply in place by 5^k (k >= 0) in 5^13 chunks.
+  var rem = k
+  while rem >= 13:
+    f64BigMulSmall(a, 1220703125'u32)
+    rem -= 13
+  if rem > 0:
+    var m = 1'u32
+    for _ in 0 ..< rem: m *= 5'u32
+    f64BigMulSmall(a, m)
+
+func f64BigBitLen(a: F64BigUInt): int =
+  if a.len == 0: return 0
+  var t = a[^1]
   var b = 0
-  var t = n
-  while t != 0'u64:
+  while t != 0'u32:
     inc b
     t = t shr 1
-  let topBit = int64(b - 1) + e2
-  if topBit > 1023:
-    return (unsupported(F64ExactRejectReason), 0'u64)
-  if topBit >= -1022:
-    if b > 53:
-      return (unsupported(F64ExactRejectReason), 0'u64)
-    let mant = n shl (53 - b)
-    let biased = uint64(topBit + 1023)
-    let bits = (if p.neg: signBit else: 0'u64) or (biased shl 52) or
-      (mant and 0x000FFFFFFFFFFFFF'u64)
-    return (okErr(), bits)
-  let sh = e2 + 1074
-  if sh < 0:
-    return (unsupported(F64ExactRejectReason), 0'u64)
-  if sh > 0:
-    if sh >= 64 or n > (high(uint64) shr sh):
-      return (unsupported(F64ExactRejectReason), 0'u64)
-    n = n shl sh
-  if n >= fracUnit:
-    return (unsupported(F64ExactRejectReason), 0'u64)
-  (okErr(), (if p.neg: signBit else: 0'u64) or n)
+  (a.len - 1) * 32 + b
+
+func f64BigCmp(a, b: F64BigUInt): int =
+  if a.len != b.len:
+    return (if a.len < b.len: -1 else: 1)
+  for i in countdown(a.len - 1, 0):
+    if a[i] != b[i]:
+      return (if a[i] < b[i]: -1 else: 1)
+  0
+
+func f64BigShl(a: F64BigUInt; bits: int): F64BigUInt =
+  if a.len == 0 or bits == 0: return a
+  let limbShift = bits shr 5
+  let bitShift = bits and 31
+  result = newSeq[uint32](a.len + limbShift + 1)
+  var carry = 0'u32
+  for i in 0 ..< a.len:
+    let v = (uint64(a[i]) shl bitShift) or uint64(carry)
+    result[i + limbShift] = uint32(v and 0xFFFFFFFF'u64)
+    carry = uint32(v shr 32)
+  result[a.len + limbShift] = carry
+  f64BigTrim(result)
+
+func f64BigSubInPlace(a: var F64BigUInt; b: F64BigUInt) =
+  ## a -= b; requires a >= b.
+  var borrow = 0'u64
+  for i in 0 ..< a.len:
+    let bi = (if i < b.len: uint64(b[i]) else: 0'u64) + borrow
+    let ai = uint64(a[i])
+    if ai >= bi:
+      a[i] = uint32(ai - bi)
+      borrow = 0'u64
+    else:
+      a[i] = uint32((ai + 0x100000000'u64) - bi)
+      borrow = 1'u64
+  f64BigTrim(a)
+
+func f64BigDivRound(num, den: F64BigUInt):
+    tuple[ok: bool, q: uint64] =
+  ## round(num / den) to the nearest integer, ties to even; ok=false when
+  ## the quotient needs more than 54 bits (caller scaling). num, den > 0.
+  if den.len == 0: return (false, 0'u64)
+  let nbits = f64BigBitLen(num)
+  let dbits = f64BigBitLen(den)
+  if nbits > dbits + 54: return (false, 0'u64)
+  var q = 0'u64
+  var rem = num
+  if nbits >= dbits:
+    let k = nbits - dbits
+    for i in countdown(k, 0):
+      let shifted = f64BigShl(den, i)
+      if f64BigCmp(rem, shifted) >= 0:
+        f64BigSubInPlace(rem, shifted)
+        if i >= 54: return (false, 0'u64)
+        q = q or (1'u64 shl i)
+  let twice = f64BigShl(rem, 1)
+  let cmp = f64BigCmp(twice, den)
+  if cmp > 0 or (cmp == 0 and (q and 1'u64) == 1'u64):
+    inc q
+  (true, q)
+
+func roundedBinary64Bits(p: F64DecimalParts):
+    tuple[e: Err, bits: uint64] =
+  ## v1.50 (issue #984): CORRECTLY ROUNDED IEEE-754 binary64 encoding of a
+  ## decimal literal (round to nearest, ties to even), computed with integer
+  ## arithmetic only: the exact rational value sig * 10^exp10 is written as
+  ## (num / den) * 2^shift with num = sig * 5^exp10 and den = 1 (exp10 >= 0)
+  ## or num = sig and den = 5^(-exp10) (exp10 < 0); a big-integer compare
+  ## locates the binary exponent, the 53-bit significand (or the 2^-1074
+  ## subnormal quantum) is divided out exactly, and the remainder decides the
+  ## rounding. A literal that rounds to infinity (overflow) or to zero
+  ## (underflow of a nonzero value) fails closed with a named reason.
+  const signBit = 0x8000000000000000'u64
+  if p.digits.len == 0:
+    return (okErr(), if p.neg: signBit else: 0'u64)
+  let d = int64(p.digits.len)
+  let leadExp = p.exp10 + d - 1
+  if leadExp > 308:
+    return (unsupported(F64OverflowRejectReason), 0'u64)
+  if leadExp < -324:
+    return (unsupported(F64UnderflowRejectReason), 0'u64)
+  var num = f64BigFromDigits(p.digits)
+  var den: F64BigUInt = @[1'u32]
+  let shift = int(p.exp10)
+  if shift >= 0:
+    f64BigMulPow5(num, shift)
+  else:
+    f64BigMulPow5(den, -shift)
+  let k = f64BigBitLen(num) - f64BigBitLen(den)
+  let ge = if k >= 0: f64BigCmp(num, f64BigShl(den, k)) >= 0
+           else: f64BigCmp(f64BigShl(num, -k), den) >= 0
+  let top = shift + k
+  let e = if ge: top else: top - 1
+  if e > 1023:
+    return (unsupported(F64OverflowRejectReason), 0'u64)
+  let qexp = if e >= -1022: e - 52 else: -1074
+  let s = shift - qexp
+  let (ok, q) = if s >= 0:
+      f64BigDivRound(f64BigShl(num, s), den)
+    else:
+      f64BigDivRound(num, f64BigShl(den, -s))
+  if not ok:
+    return (unsupported(F64OverflowRejectReason), 0'u64)
+  var biased = 0'i64
+  var frac = 0'u64
+  if e < -1022:
+    if q >= (1'u64 shl 52):
+      biased = 1
+    elif q == 0'u64:
+      return (unsupported(F64UnderflowRejectReason), 0'u64)
+    else:
+      frac = q
+  else:
+    var ee = e
+    var m = q
+    if m >= (1'u64 shl 53):
+      m = m shr 1
+      inc ee
+    if ee > 1023:
+      return (unsupported(F64OverflowRejectReason), 0'u64)
+    biased = ee + 1023
+    frac = m - (1'u64 shl 52)
+  let bits = (if p.neg: signBit else: 0'u64) or
+    (uint64(biased) shl 52) or frac
+  (okErr(), bits)
 
 func convertF64LiteralText(s: string): tuple[e: Err, bits: uint64] =
-  ## v1.22 (issue #984): the ONE exact decimal-to-binary64 conversion shared
+  ## v1.22/v1.50 (issue #984): the ONE decimal-to-binary64 conversion shared
   ## by the producer float constant decoder and the closed spec grammar. The
   ## decimal text is parsed into an exact integer significand and a power of
   ## ten, then converted to the width-64 IEEE-754 bit pattern with integer
-  ## arithmetic only (parseDecimalF64Parts + exactBinary64Bits); no rounding
-  ## is ever performed.
+  ## arithmetic only (parseDecimalF64Parts + roundedBinary64Bits): IEEE-754
+  ## round to nearest, ties to even.
   let parsed = parseDecimalF64Parts(s)
   if parsed.e.err != rceNone:
     return (parsed.e, 0'u64)
-  exactBinary64Bits(parsed.parts)
+  roundedBinary64Bits(parsed.parts)
 
 func rustF64LiteralBits*(text: string):
     tuple[ok: bool, bits: uint64, reason: string] {.raises: [].} =
-  ## v1.22 (issue #984): exact binary64 bit pattern of a SPEC decimal float
-  ## literal. ok=true iff the text is a finite decimal number whose exact
-  ## value is representable in binary64 (no rounding); otherwise ok=false and
-  ## the named reason says why. Same conversion as the producer float constant
-  ## decoder (one shared function, so the two surfaces cannot drift).
+  ## v1.22/v1.50 (issue #984): binary64 bit pattern of a SPEC decimal float
+  ## literal. ok=true iff the text is a finite decimal number whose correctly
+  ## rounded (round to nearest, ties to even) value is a finite binary64
+  ## value; otherwise ok=false and the named reason says why. Same conversion
+  ## as the producer float constant decoder (one shared function, so the two
+  ## surfaces cannot drift).
   let converted = convertF64LiteralText(text)
   if converted.e.err != rceNone:
     return (false, 0'u64, converted.e.reason)
@@ -1040,11 +1162,12 @@ func rustF64LiteralBits*(text: string):
 
 func decodeFloatConst(floatNode: JsonNode; ty: RustType; bad: RustOperand):
     tuple[e: Err, op: RustOperand] =
-  ## v1.21 (issue #984): the measured LLBC float constant kind
+  ## v1.21/v1.50 (issue #984): the measured LLBC float constant kind
   ## {"Float": {"value": "<decimal>", "ty": "F64"}}. The decimal literal is
-  ## converted EXACTLY to its width-64 IEEE-754 binary64 bit pattern (no
-  ## rounding: a literal that would need rounding is rejected fail-closed).
-  ## The bit pattern then rides the two-part literal form (`value`/`valueU64`).
+  ## converted to its width-64 IEEE-754 binary64 bit pattern with the shared
+  ## correctly-rounded conversion (round to nearest, ties to even; overflow
+  ## and underflow-to-zero fail closed). The bit pattern then rides the
+  ## two-part literal form (`value`/`valueU64`).
   if floatNode.isNil or floatNode.kind != JObject:
     return (malformed("float constant shape " & shapeName(floatNode)), bad)
   let valueNode = jField(floatNode, "value")
