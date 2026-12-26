@@ -3629,12 +3629,21 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     if payload.kind != JArray or payload.elems.len != 3:
       return (malformed("malformed BinaryOp payload"), nil)
     let form = jStr(payload.elems[0], "")
-    if form != "Eq" and form != "Lt" and form != "And" and form != "Or":
+    ## v1.47 (issue #984): the collapse expression tree admits the f64
+    ## ordering and inequality forms Le/Gt/Ge/Ne in addition to the v1.3
+    ## Eq/Lt/And/Or forms. The derivation stays fail-closed on any other
+    ## form and on non-f64 operands (combineBinaryOp / exprToIR).
+    if form != "Eq" and form != "Lt" and form != "And" and form != "Or" and
+        form != "Le" and form != "Gt" and form != "Ge" and form != "Ne":
       return (unsupported("BinaryOp form '" & form &
-        "' outside the boolean Switch collapse (Eq/Lt/And/Or)"), nil)
+        "' outside the boolean Switch collapse (Eq/Lt/And/Or/Le/Gt/Ge/Ne)"), nil)
     let rf = case form
              of "Eq": rboEq
              of "Lt": rboLt
+             of "Le": rboLe
+             of "Gt": rboGt
+             of "Ge": rboGe
+             of "Ne": rboNe
              of "And": rboAnd
              else: rboOr
     let (e1, op1) = decodeOperand(payload.elems[1], ctx.localNames, ctx.interns)

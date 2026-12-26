@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "907262f40e14b887d8fe4b36894586122d3718a0"
+      "sha": "d2f56db063551d9bbb014f501d959d76c80f0649"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -4154,7 +4154,7 @@
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5c6993308fa1b5009bdcc266b1e33dbf28c6747c"
+      "sha": "d32eba4205e92f633f08f7088b1e5136552b0ba5"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",

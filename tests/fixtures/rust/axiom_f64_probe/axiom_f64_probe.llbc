@@ -215,7 +215,7 @@
      "Local": "src/lib.rs"
     },
     "crate_name": "axiom_f64_probe",
-    "contents": "use std::ops::Neg;\npub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}\n\npub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}\n\npub fn is_infinite_f(x: f64) -> bool {\n    x.is_infinite()\n}\n\npub fn is_sign_negative_f(x: f64) -> bool {\n    x.is_sign_negative()\n}\n\npub fn is_sign_positive_f(x: f64) -> bool {\n    x.is_sign_positive()\n}\n\npub fn eq_f(x: f64, y: f64) -> bool {\n    x == y\n}\n\npub fn id_f(x: f64) -> f64 {\n    x\n}\n\npub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}\n\npub fn lt_f(x: f64, y: f64) -> bool {\n    x < y\n}\n\npub fn le_f(x: f64, y: f64) -> bool {\n    x <= y\n}\n\npub fn gt_f(x: f64, y: f64) -> bool {\n    x > y\n}\n\npub fn ge_f(x: f64, y: f64) -> bool {\n    x >= y\n}\n\npub fn is_normal_f(x: f64) -> bool {\n    x.is_normal()\n}\n\npub fn is_subnormal_f(x: f64) -> bool {\n    x.is_subnormal()\n}\n\npub fn abs_f(x: f64) -> f64 {\n    x.abs()\n}\n\npub fn to_bits_f(x: f64) -> u64 {\n    x.to_bits()\n}\n\npub fn from_bits_f(x: u64) -> f64 {\n    f64::from_bits(x)\n}\n\npub fn half_f(x: f64) -> f64 {\n    0.5\n}\n\npub fn neg_one_half_f(x: f64) -> f64 {\n    -1.5\n}\n\npub fn neg_zero_f(x: f64) -> f64 {\n    -0.0\n}\n\npub fn lt_half_f(x: f64) -> bool {\n    x < 0.5\n}\n\npub fn eq_half_f(x: f64) -> bool {\n    x == 0.5\n}\n\npub fn pick_half_f(x: f64) -> f64 {\n    if x == 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn tenth_f(x: f64) -> f64 {\n    0.1\n}\n\npub fn big_f(x: f64) -> f64 {\n    1e308\n}\n\npub fn copysign_f(x: f64, y: f64) -> f64 {\n    x.copysign(y)\n}\n\npub fn inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::INFINITY\n}\n\npub fn neg_inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NEG_INFINITY\n}\n\npub fn nan_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NAN\n}\n\npub fn max_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MAX\n}\n\npub fn min_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN\n}\n\npub fn min_pos_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN_POSITIVE\n}\n\npub fn eps_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::EPSILON\n}\n\npub fn eq_inf_const_f(x: f64) -> bool {\n    x == f64::INFINITY\n}\n\npub fn copysign_inf_const_f(x: f64) -> f64 {\n    x.copysign(f64::INFINITY)\n}\n\npub fn signum_f(x: f64) -> f64 {\n    x.signum()\n}\n\npub fn neg_float_f(x: f64) -> f64 {\n    -x\n}\n\npub fn max_f(x: f64, y: f64) -> f64 {\n    x.max(y)\n}\n\npub fn min_f(x: f64, y: f64) -> f64 {\n    x.min(y)\n}\n\npub fn next_up_f(x: f64) -> f64 {\n    x.next_up()\n}\n\npub fn next_down_f(x: f64) -> f64 {\n    x.next_down()\n}\n\n\npub fn pi_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::PI\n}\n\npub fn tau_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::TAU\n}\n\npub fn e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::E\n}\n\npub fn sqrt2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::SQRT_2\n}\n\npub fn frac_pi_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::FRAC_PI_2\n}\n\npub fn ln2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LN_2\n}\n\npub fn log2_e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG2_E\n}\n\npub fn log10_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG10_2\n}\n\npub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {\n    x.clamp(lo, hi)\n}\n\npub fn ne_f(x: f64, y: f64) -> bool {\n    x != y\n}\n\npub fn clamp_range_f(x: f64) -> f64 {\n    x.clamp(0.0, 1.0)\n}\n\npub fn max_half_f(x: f64) -> f64 {\n    x.max(0.5)\n}\n\npub fn min_half_f(x: f64) -> f64 {\n    x.min(0.5)\n}\n\npub fn copysign_neg_f(x: f64) -> f64 {\n    x.copysign(-1.0)\n}\n\npub fn max_half_lhs_f(x: f64) -> f64 {\n    0.5_f64.max(x)\n}\n\npub fn abs_const_recv_f(x: f64) -> f64 {\n    let _ = x;\n    -1.5_f64.abs()\n}\n\npub fn not_bool_f(x: f64) -> bool {\n    !x.is_finite()\n}\n\npub fn not_eq_f(x: f64, y: f64) -> bool {\n    !(x == y)\n}\n\npub fn not_lt_f(x: f64, y: f64) -> bool {\n    !(x < y)\n}\n\npub fn not_param_f(b: bool) -> bool {\n    !b\n}\n\npub fn not_local_f(x: f64) -> bool {\n    let b = x.is_finite();\n    !b\n}\n\npub fn not_and_param_f(a: bool, b: bool) -> bool {\n    !(a && b)\n}\n\npub fn signum_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.5_f64.signum()\n}\n\npub fn is_finite_const_f(x: f64) -> bool {\n    let _ = x;\n    1.5_f64.is_finite()\n}\n\npub fn is_sign_negative_const_f(x: f64) -> bool {\n    let _ = x;\n    (-1.5_f64).is_sign_negative()\n}\n\npub fn is_normal_const_f(x: f64) -> bool {\n    let _ = x;\n    0.5_f64.is_normal()\n}\n\npub fn from_bits_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::from_bits(0x3FF0000000000000)\n}\n\npub fn to_bits_const_f(x: f64) -> u64 {\n    let _ = x;\n    1.0_f64.to_bits()\n}\n\npub fn next_up_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.0_f64.next_up()\n}\n\npub fn next_down_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.0_f64.next_down()\n}\n\npub fn u64_to_f64_const_f(x: u64) -> f64 {\n    let _ = x;\n    7_u64 as f64\n}\n\npub fn u32_to_f64_const_f(x: u64) -> f64 {\n    let _ = x;\n    4294967295_u32 as f64\n}\n\npub fn f64_to_u32_const_f(x: f64) -> u32 {\n    let _ = x;\n    7.0_f64 as u32\n}\n\npub fn f64_to_u64_const_f(x: f64) -> u64 {\n    let _ = x;\n    4294967295.0_f64 as u64\n}\n\npub fn f64_to_u32_param_f(x: f64) -> u32 {\n    x as u32\n}\n\npub fn abs_neg_const_f(x: f64) -> f64 {\n    let _ = x;\n    (-1.5_f64).abs()\n}\n\n\npub fn neg_call_f(x: f64) -> f64 {\n    x.neg()\n}\n\npub fn neg_call_const_f(x: f64) -> f64 {\n    let _ = x;\n    0.5_f64.neg()\n}\n\n\npub fn pick_lt_half_f(x: f64) -> f64 {\n    if x < 0.5 { 0.5 } else { 1.5 }\n}\n"
+    "contents": "use std::ops::Neg;\npub fn is_finite_f(x: f64) -> bool {\n    x.is_finite()\n}\n\npub fn is_nan_f(x: f64) -> bool {\n    x.is_nan()\n}\n\npub fn is_infinite_f(x: f64) -> bool {\n    x.is_infinite()\n}\n\npub fn is_sign_negative_f(x: f64) -> bool {\n    x.is_sign_negative()\n}\n\npub fn is_sign_positive_f(x: f64) -> bool {\n    x.is_sign_positive()\n}\n\npub fn eq_f(x: f64, y: f64) -> bool {\n    x == y\n}\n\npub fn id_f(x: f64) -> f64 {\n    x\n}\n\npub fn is_finite_then_id(x: f64) -> f64 {\n    if x.is_finite() { x } else { 0.0 }\n}\n\npub fn lt_f(x: f64, y: f64) -> bool {\n    x < y\n}\n\npub fn le_f(x: f64, y: f64) -> bool {\n    x <= y\n}\n\npub fn gt_f(x: f64, y: f64) -> bool {\n    x > y\n}\n\npub fn ge_f(x: f64, y: f64) -> bool {\n    x >= y\n}\n\npub fn is_normal_f(x: f64) -> bool {\n    x.is_normal()\n}\n\npub fn is_subnormal_f(x: f64) -> bool {\n    x.is_subnormal()\n}\n\npub fn abs_f(x: f64) -> f64 {\n    x.abs()\n}\n\npub fn to_bits_f(x: f64) -> u64 {\n    x.to_bits()\n}\n\npub fn from_bits_f(x: u64) -> f64 {\n    f64::from_bits(x)\n}\n\npub fn half_f(x: f64) -> f64 {\n    0.5\n}\n\npub fn neg_one_half_f(x: f64) -> f64 {\n    -1.5\n}\n\npub fn neg_zero_f(x: f64) -> f64 {\n    -0.0\n}\n\npub fn lt_half_f(x: f64) -> bool {\n    x < 0.5\n}\n\npub fn eq_half_f(x: f64) -> bool {\n    x == 0.5\n}\n\npub fn pick_half_f(x: f64) -> f64 {\n    if x == 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn tenth_f(x: f64) -> f64 {\n    0.1\n}\n\npub fn big_f(x: f64) -> f64 {\n    1e308\n}\n\npub fn copysign_f(x: f64, y: f64) -> f64 {\n    x.copysign(y)\n}\n\npub fn inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::INFINITY\n}\n\npub fn neg_inf_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NEG_INFINITY\n}\n\npub fn nan_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::NAN\n}\n\npub fn max_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MAX\n}\n\npub fn min_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN\n}\n\npub fn min_pos_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::MIN_POSITIVE\n}\n\npub fn eps_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::EPSILON\n}\n\npub fn eq_inf_const_f(x: f64) -> bool {\n    x == f64::INFINITY\n}\n\npub fn copysign_inf_const_f(x: f64) -> f64 {\n    x.copysign(f64::INFINITY)\n}\n\npub fn signum_f(x: f64) -> f64 {\n    x.signum()\n}\n\npub fn neg_float_f(x: f64) -> f64 {\n    -x\n}\n\npub fn max_f(x: f64, y: f64) -> f64 {\n    x.max(y)\n}\n\npub fn min_f(x: f64, y: f64) -> f64 {\n    x.min(y)\n}\n\npub fn next_up_f(x: f64) -> f64 {\n    x.next_up()\n}\n\npub fn next_down_f(x: f64) -> f64 {\n    x.next_down()\n}\n\n\npub fn pi_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::PI\n}\n\npub fn tau_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::TAU\n}\n\npub fn e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::E\n}\n\npub fn sqrt2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::SQRT_2\n}\n\npub fn frac_pi_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::FRAC_PI_2\n}\n\npub fn ln2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LN_2\n}\n\npub fn log2_e_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG2_E\n}\n\npub fn log10_2_const_f(x: f64) -> f64 {\n    let _ = x;\n    core::f64::consts::LOG10_2\n}\n\npub fn clamp_f(x: f64, lo: f64, hi: f64) -> f64 {\n    x.clamp(lo, hi)\n}\n\npub fn ne_f(x: f64, y: f64) -> bool {\n    x != y\n}\n\npub fn clamp_range_f(x: f64) -> f64 {\n    x.clamp(0.0, 1.0)\n}\n\npub fn max_half_f(x: f64) -> f64 {\n    x.max(0.5)\n}\n\npub fn min_half_f(x: f64) -> f64 {\n    x.min(0.5)\n}\n\npub fn copysign_neg_f(x: f64) -> f64 {\n    x.copysign(-1.0)\n}\n\npub fn max_half_lhs_f(x: f64) -> f64 {\n    0.5_f64.max(x)\n}\n\npub fn abs_const_recv_f(x: f64) -> f64 {\n    let _ = x;\n    -1.5_f64.abs()\n}\n\npub fn not_bool_f(x: f64) -> bool {\n    !x.is_finite()\n}\n\npub fn not_eq_f(x: f64, y: f64) -> bool {\n    !(x == y)\n}\n\npub fn not_lt_f(x: f64, y: f64) -> bool {\n    !(x < y)\n}\n\npub fn not_param_f(b: bool) -> bool {\n    !b\n}\n\npub fn not_local_f(x: f64) -> bool {\n    let b = x.is_finite();\n    !b\n}\n\npub fn not_and_param_f(a: bool, b: bool) -> bool {\n    !(a && b)\n}\n\npub fn signum_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.5_f64.signum()\n}\n\npub fn is_finite_const_f(x: f64) -> bool {\n    let _ = x;\n    1.5_f64.is_finite()\n}\n\npub fn is_sign_negative_const_f(x: f64) -> bool {\n    let _ = x;\n    (-1.5_f64).is_sign_negative()\n}\n\npub fn is_normal_const_f(x: f64) -> bool {\n    let _ = x;\n    0.5_f64.is_normal()\n}\n\npub fn from_bits_const_f(x: f64) -> f64 {\n    let _ = x;\n    f64::from_bits(0x3FF0000000000000)\n}\n\npub fn to_bits_const_f(x: f64) -> u64 {\n    let _ = x;\n    1.0_f64.to_bits()\n}\n\npub fn next_up_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.0_f64.next_up()\n}\n\npub fn next_down_const_f(x: f64) -> f64 {\n    let _ = x;\n    1.0_f64.next_down()\n}\n\npub fn u64_to_f64_const_f(x: u64) -> f64 {\n    let _ = x;\n    7_u64 as f64\n}\n\npub fn u32_to_f64_const_f(x: u64) -> f64 {\n    let _ = x;\n    4294967295_u32 as f64\n}\n\npub fn f64_to_u32_const_f(x: f64) -> u32 {\n    let _ = x;\n    7.0_f64 as u32\n}\n\npub fn f64_to_u64_const_f(x: f64) -> u64 {\n    let _ = x;\n    4294967295.0_f64 as u64\n}\n\npub fn f64_to_u32_param_f(x: f64) -> u32 {\n    x as u32\n}\n\npub fn abs_neg_const_f(x: f64) -> f64 {\n    let _ = x;\n    (-1.5_f64).abs()\n}\n\n\npub fn neg_call_f(x: f64) -> f64 {\n    x.neg()\n}\n\npub fn neg_call_const_f(x: f64) -> f64 {\n    let _ = x;\n    0.5_f64.neg()\n}\n\n\npub fn pick_lt_half_f(x: f64) -> f64 {\n    if x < 0.5 { 0.5 } else { 1.5 }\n}\n\n\npub fn pick_le_half_f(x: f64) -> f64 {\n    if x <= 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn pick_gt_half_f(x: f64) -> f64 {\n    if x > 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn pick_ge_half_f(x: f64) -> f64 {\n    if x >= 0.5 { 0.5 } else { 1.5 }\n}\n\npub fn pick_ne_half_f(x: f64) -> f64 {\n    if x != 0.5 { 0.5 } else { 1.5 }\n}\n"
    },
    {
     "id": 1,
@@ -1801,6 +1801,82 @@
     "value": [
      {
       "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "pick_le_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 81
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "pick_gt_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 82
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "pick_ge_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 83
+    },
+    "value": [
+     {
+      "Ident": [
+       "f64_probe",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "pick_ne_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 84
+    },
+    "value": [
+     {
+      "Ident": [
        "core",
        0
       ]
@@ -1847,7 +1923,7 @@
    },
    {
     "key": {
-     "Fun": 81
+     "Fun": 85
     },
     "value": [
      {
@@ -1891,7 +1967,7 @@
    },
    {
     "key": {
-     "Fun": 82
+     "Fun": 86
     },
     "value": [
      {
@@ -1935,7 +2011,7 @@
    },
    {
     "key": {
-     "Fun": 83
+     "Fun": 87
     },
     "value": [
      {
@@ -1979,7 +2055,7 @@
    },
    {
     "key": {
-     "Fun": 84
+     "Fun": 88
     },
     "value": [
      {
@@ -2023,7 +2099,7 @@
    },
    {
     "key": {
-     "Fun": 85
+     "Fun": 89
     },
     "value": [
      {
@@ -2067,7 +2143,7 @@
    },
    {
     "key": {
-     "Fun": 86
+     "Fun": 90
     },
     "value": [
      {
@@ -2111,7 +2187,7 @@
    },
    {
     "key": {
-     "Fun": 87
+     "Fun": 91
     },
     "value": [
      {
@@ -2155,7 +2231,7 @@
    },
    {
     "key": {
-     "Fun": 88
+     "Fun": 92
     },
     "value": [
      {
@@ -2199,7 +2275,7 @@
    },
    {
     "key": {
-     "Fun": 89
+     "Fun": 93
     },
     "value": [
      {
@@ -2243,7 +2319,7 @@
    },
    {
     "key": {
-     "Fun": 90
+     "Fun": 94
     },
     "value": [
      {
@@ -2595,7 +2671,7 @@
    },
    {
     "key": {
-     "Fun": 91
+     "Fun": 95
     },
     "value": [
      {
@@ -2639,7 +2715,7 @@
    },
    {
     "key": {
-     "Fun": 92
+     "Fun": 96
     },
     "value": [
      {
@@ -2683,7 +2759,7 @@
    },
    {
     "key": {
-     "Fun": 93
+     "Fun": 97
     },
     "value": [
      {
@@ -2727,7 +2803,7 @@
    },
    {
     "key": {
-     "Fun": 94
+     "Fun": 98
     },
     "value": [
      {
@@ -2771,7 +2847,7 @@
    },
    {
     "key": {
-     "Fun": 95
+     "Fun": 99
     },
     "value": [
      {
@@ -3063,7 +3139,7 @@
    },
    {
     "key": {
-     "Fun": 96
+     "Fun": 100
     },
     "value": [
      {
@@ -3137,7 +3213,7 @@
    },
    {
     "key": {
-     "Fun": 97
+     "Fun": 101
     },
     "value": [
      {
@@ -3166,182 +3242,6 @@
      {
       "Ident": [
        "neg",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 98
-    },
-    "value": [
-     {
-      "Ident": [
-       "core",
-       0
-      ]
-     },
-     {
-      "Ident": [
-       "f64",
-       0
-      ]
-     },
-     {
-      "Impl": {
-       "Ty": {
-        "params": {
-         "regions": [],
-         "types": [],
-         "const_generics": [],
-         "trait_clauses": [],
-         "regions_outlive": [],
-         "types_outlive": [],
-         "trait_type_constraints": []
-        },
-        "skip_binder": {
-         "Deduplicated": 0
-        },
-        "kind": "InherentImplBlock"
-       }
-      }
-     },
-     {
-      "Ident": [
-       "INFINITY",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 99
-    },
-    "value": [
-     {
-      "Ident": [
-       "core",
-       0
-      ]
-     },
-     {
-      "Ident": [
-       "f64",
-       0
-      ]
-     },
-     {
-      "Impl": {
-       "Ty": {
-        "params": {
-         "regions": [],
-         "types": [],
-         "const_generics": [],
-         "trait_clauses": [],
-         "regions_outlive": [],
-         "types_outlive": [],
-         "trait_type_constraints": []
-        },
-        "skip_binder": {
-         "Deduplicated": 0
-        },
-        "kind": "InherentImplBlock"
-       }
-      }
-     },
-     {
-      "Ident": [
-       "NEG_INFINITY",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 100
-    },
-    "value": [
-     {
-      "Ident": [
-       "core",
-       0
-      ]
-     },
-     {
-      "Ident": [
-       "f64",
-       0
-      ]
-     },
-     {
-      "Impl": {
-       "Ty": {
-        "params": {
-         "regions": [],
-         "types": [],
-         "const_generics": [],
-         "trait_clauses": [],
-         "regions_outlive": [],
-         "types_outlive": [],
-         "trait_type_constraints": []
-        },
-        "skip_binder": {
-         "Deduplicated": 0
-        },
-        "kind": "InherentImplBlock"
-       }
-      }
-     },
-     {
-      "Ident": [
-       "NAN",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 101
-    },
-    "value": [
-     {
-      "Ident": [
-       "core",
-       0
-      ]
-     },
-     {
-      "Ident": [
-       "f64",
-       0
-      ]
-     },
-     {
-      "Impl": {
-       "Ty": {
-        "params": {
-         "regions": [],
-         "types": [],
-         "const_generics": [],
-         "trait_clauses": [],
-         "regions_outlive": [],
-         "types_outlive": [],
-         "trait_type_constraints": []
-        },
-        "skip_binder": {
-         "Deduplicated": 0
-        },
-        "kind": "InherentImplBlock"
-       }
-      }
-     },
-     {
-      "Ident": [
-       "MAX",
        0
       ]
      }
@@ -3385,7 +3285,7 @@
      },
      {
       "Ident": [
-       "MIN",
+       "INFINITY",
        0
       ]
      }
@@ -3429,7 +3329,7 @@
      },
      {
       "Ident": [
-       "MIN_POSITIVE",
+       "NEG_INFINITY",
        0
       ]
      }
@@ -3473,7 +3373,7 @@
      },
      {
       "Ident": [
-       "EPSILON",
+       "NAN",
        0
       ]
      }
@@ -3497,14 +3397,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "PI",
+       "MAX",
        0
       ]
      }
@@ -3528,14 +3441,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "TAU",
+       "MIN",
        0
       ]
      }
@@ -3559,14 +3485,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "E",
+       "MIN_POSITIVE",
        0
       ]
      }
@@ -3590,14 +3529,27 @@
       ]
      },
      {
-      "Ident": [
-       "consts",
-       0
-      ]
+      "Impl": {
+       "Ty": {
+        "params": {
+         "regions": [],
+         "types": [],
+         "const_generics": [],
+         "trait_clauses": [],
+         "regions_outlive": [],
+         "types_outlive": [],
+         "trait_type_constraints": []
+        },
+        "skip_binder": {
+         "Deduplicated": 0
+        },
+        "kind": "InherentImplBlock"
+       }
+      }
      },
      {
       "Ident": [
-       "SQRT_2",
+       "EPSILON",
        0
       ]
      }
@@ -3628,7 +3580,7 @@
      },
      {
       "Ident": [
-       "FRAC_PI_2",
+       "PI",
        0
       ]
      }
@@ -3659,7 +3611,7 @@
      },
      {
       "Ident": [
-       "LN_2",
+       "TAU",
        0
       ]
      }
@@ -3690,7 +3642,7 @@
      },
      {
       "Ident": [
-       "LOG2_E",
+       "E",
        0
       ]
      }
@@ -3699,6 +3651,130 @@
    {
     "key": {
      "Fun": 112
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "SQRT_2",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 113
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "FRAC_PI_2",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 114
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "LN_2",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 115
+    },
+    "value": [
+     {
+      "Ident": [
+       "core",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "f64",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "consts",
+       0
+      ]
+     },
+     {
+      "Ident": [
+       "LOG2_E",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 116
     },
     "value": [
      {
@@ -3981,7 +4057,7 @@
    },
    {
     "key": {
-     "Fun": 97
+     "Fun": 101
     },
     "value": [
      {
@@ -4025,7 +4101,7 @@
    },
    {
     "key": {
-     "Fun": 105
+     "Fun": 109
     },
     "value": [
      {
@@ -4051,7 +4127,7 @@
    },
    {
     "key": {
-     "Fun": 102
+     "Fun": 106
     },
     "value": [
      {
@@ -4090,6 +4166,19 @@
    },
    {
     "key": {
+     "Fun": 80
+    },
+    "value": [
+     {
+      "Ident": [
+       "pick_le_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
      "Global": 8
     },
     "value": [
@@ -4103,7 +4192,7 @@
    },
    {
     "key": {
-     "Fun": 106
+     "Fun": 110
     },
     "value": [
      {
@@ -4181,7 +4270,7 @@
    },
    {
     "key": {
-     "Fun": 100
+     "Fun": 104
     },
     "value": [
      {
@@ -4220,7 +4309,7 @@
    },
    {
     "key": {
-     "Fun": 91
+     "Fun": 95
     },
     "value": [
      {
@@ -4246,7 +4335,7 @@
    },
    {
     "key": {
-     "Fun": 86
+     "Fun": 90
     },
     "value": [
      {
@@ -4259,7 +4348,7 @@
    },
    {
     "key": {
-     "Fun": 94
+     "Fun": 98
     },
     "value": [
      {
@@ -4376,7 +4465,7 @@
    },
    {
     "key": {
-     "Fun": 84
+     "Fun": 88
     },
     "value": [
      {
@@ -4402,6 +4491,19 @@
    },
    {
     "key": {
+     "Fun": 82
+    },
+    "value": [
+     {
+      "Ident": [
+       "pick_ge_half_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
      "Global": 3
     },
     "value": [
@@ -4415,7 +4517,7 @@
    },
    {
     "key": {
-     "Fun": 101
+     "Fun": 105
     },
     "value": [
      {
@@ -4571,7 +4673,7 @@
    },
    {
     "key": {
-     "Fun": 87
+     "Fun": 91
     },
     "value": [
      {
@@ -4584,12 +4686,25 @@
    },
    {
     "key": {
-     "Fun": 89
+     "Fun": 93
     },
     "value": [
      {
       "Ident": [
        "from_bits",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 83
+    },
+    "value": [
+     {
+      "Ident": [
+       "pick_ne_half_f",
        0
       ]
      }
@@ -4610,6 +4725,19 @@
    },
    {
     "key": {
+     "Fun": 99
+    },
+    "value": [
+     {
+      "Ident": [
+       "next_down",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
      "Global": 11
     },
     "value": [
@@ -4623,12 +4751,25 @@
    },
    {
     "key": {
-     "Fun": 109
+     "Fun": 113
     },
     "value": [
      {
       "Ident": [
        "FRAC_PI_2",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 85
+    },
+    "value": [
+     {
+      "Ident": [
+       "is_nan",
        0
       ]
      }
@@ -4649,38 +4790,12 @@
    },
    {
     "key": {
-     "Fun": 98
+     "Fun": 102
     },
     "value": [
      {
       "Ident": [
        "INFINITY",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 81
-    },
-    "value": [
-     {
-      "Ident": [
-       "is_nan",
-       0
-      ]
-     }
-    ]
-   },
-   {
-    "key": {
-     "Fun": 95
-    },
-    "value": [
-     {
-      "Ident": [
-       "next_down",
        0
       ]
      }
@@ -4740,7 +4855,7 @@
    },
    {
     "key": {
-     "Fun": 104
+     "Fun": 108
     },
     "value": [
      {
@@ -4818,7 +4933,7 @@
    },
    {
     "key": {
-     "Fun": 111
+     "Fun": 115
     },
     "value": [
      {
@@ -4948,7 +5063,7 @@
    },
    {
     "key": {
-     "Fun": 107
+     "Fun": 111
     },
     "value": [
      {
@@ -5013,7 +5128,7 @@
    },
    {
     "key": {
-     "Fun": 108
+     "Fun": 112
     },
     "value": [
      {
@@ -5052,7 +5167,7 @@
    },
    {
     "key": {
-     "Fun": 99
+     "Fun": 103
     },
     "value": [
      {
@@ -5156,7 +5271,7 @@
    },
    {
     "key": {
-     "Fun": 85
+     "Fun": 89
     },
     "value": [
      {
@@ -5169,7 +5284,7 @@
    },
    {
     "key": {
-     "Fun": 96
+     "Fun": 100
     },
     "value": [
      {
@@ -5208,7 +5323,7 @@
    },
    {
     "key": {
-     "Fun": 92
+     "Fun": 96
     },
     "value": [
      {
@@ -5221,7 +5336,7 @@
    },
    {
     "key": {
-     "Fun": 82
+     "Fun": 86
     },
     "value": [
      {
@@ -5260,7 +5375,7 @@
    },
    {
     "key": {
-     "Fun": 80
+     "Fun": 84
     },
     "value": [
      {
@@ -5286,7 +5401,7 @@
    },
    {
     "key": {
-     "Fun": 110
+     "Fun": 114
     },
     "value": [
      {
@@ -5325,7 +5440,7 @@
    },
    {
     "key": {
-     "Fun": 112
+     "Fun": 116
     },
     "value": [
      {
@@ -5338,7 +5453,7 @@
    },
    {
     "key": {
-     "Fun": 90
+     "Fun": 94
     },
     "value": [
      {
@@ -5429,7 +5544,7 @@
    },
    {
     "key": {
-     "Fun": 83
+     "Fun": 87
     },
     "value": [
      {
@@ -5598,7 +5713,7 @@
    },
    {
     "key": {
-     "Fun": 103
+     "Fun": 107
     },
     "value": [
      {
@@ -5611,7 +5726,7 @@
    },
    {
     "key": {
-     "Fun": 93
+     "Fun": 97
     },
     "value": [
      {
@@ -5663,7 +5778,7 @@
    },
    {
     "key": {
-     "Fun": 88
+     "Fun": 92
     },
     "value": [
      {
@@ -5695,6 +5810,19 @@
      {
       "Ident": [
        "next_down_const_f",
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "key": {
+     "Fun": 81
+    },
+    "value": [
+     {
+      "Ident": [
+       "pick_gt_half_f",
        0
       ]
      }
@@ -5994,7 +6122,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 80
+               "Fun": 84
               },
               "generics": {
                "regions": [],
@@ -6384,7 +6512,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 81
+               "Fun": 85
               },
               "generics": {
                "regions": [],
@@ -6774,7 +6902,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 82
+               "Fun": 86
               },
               "generics": {
                "regions": [],
@@ -7164,7 +7292,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 83
+               "Fun": 87
               },
               "generics": {
                "regions": [],
@@ -7554,7 +7682,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 84
+               "Fun": 88
               },
               "generics": {
                "regions": [],
@@ -8695,7 +8823,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 80
+               "Fun": 84
               },
               "generics": {
                "regions": [],
@@ -11188,7 +11316,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 85
+               "Fun": 89
               },
               "generics": {
                "regions": [],
@@ -11578,7 +11706,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 86
+               "Fun": 90
               },
               "generics": {
                "regions": [],
@@ -11968,7 +12096,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 87
+               "Fun": 91
               },
               "generics": {
                "regions": [],
@@ -12367,7 +12495,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 88
+               "Fun": 92
               },
               "generics": {
                "regions": [],
@@ -12757,7 +12885,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 89
+               "Fun": 93
               },
               "generics": {
                "regions": [],
@@ -15951,7 +16079,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 90
+               "Fun": 94
               },
               "generics": {
                "regions": [],
@@ -18644,7 +18772,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 90
+               "Fun": 94
               },
               "generics": {
                "regions": [],
@@ -19052,7 +19180,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 91
+               "Fun": 95
               },
               "generics": {
                "regions": [],
@@ -19890,7 +20018,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 92
+               "Fun": 96
               },
               "generics": {
                "regions": [],
@@ -20401,7 +20529,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 93
+               "Fun": 97
               },
               "generics": {
                "regions": [],
@@ -20811,7 +20939,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 94
+               "Fun": 98
               },
               "generics": {
                "regions": [],
@@ -21201,7 +21329,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 95
+               "Fun": 99
               },
               "generics": {
                "regions": [],
@@ -23969,7 +24097,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 96
+               "Fun": 100
               },
               "generics": {
                "regions": [],
@@ -24865,7 +24993,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 96
+               "Fun": 100
               },
               "generics": {
                "regions": [],
@@ -25278,7 +25406,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 92
+               "Fun": 96
               },
               "generics": {
                "regions": [],
@@ -25673,7 +25801,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 93
+               "Fun": 97
               },
               "generics": {
                "regions": [],
@@ -26068,7 +26196,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 90
+               "Fun": 94
               },
               "generics": {
                "regions": [],
@@ -26476,7 +26604,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 92
+               "Fun": 96
               },
               "generics": {
                "regions": [],
@@ -26821,7 +26949,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 87
+               "Fun": 91
               },
               "generics": {
                "regions": [],
@@ -27279,7 +27407,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 80
+               "Fun": 84
               },
               "generics": {
                "regions": [],
@@ -29264,7 +29392,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 80
+               "Fun": 84
               },
               "generics": {
                "regions": [],
@@ -30301,7 +30429,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 91
+               "Fun": 95
               },
               "generics": {
                "regions": [],
@@ -30589,7 +30717,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 80
+               "Fun": 84
               },
               "generics": {
                "regions": [],
@@ -30877,7 +31005,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 83
+               "Fun": 87
               },
               "generics": {
                "regions": [],
@@ -31165,7 +31293,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 85
+               "Fun": 89
               },
               "generics": {
                "regions": [],
@@ -31453,7 +31581,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 89
+               "Fun": 93
               },
               "generics": {
                "regions": [],
@@ -31756,7 +31884,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 88
+               "Fun": 92
               },
               "generics": {
                "regions": [],
@@ -32044,7 +32172,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 94
+               "Fun": 98
               },
               "generics": {
                "regions": [],
@@ -32332,7 +32460,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 95
+               "Fun": 99
               },
               "generics": {
                "regions": [],
@@ -34147,7 +34275,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 87
+               "Fun": 91
               },
               "generics": {
                "regions": [],
@@ -34506,7 +34634,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 97
+               "Fun": 101
               },
               "generics": {
                "regions": [],
@@ -34825,7 +34953,7 @@
             "func": {
              "Regular": {
               "kind": {
-               "Fun": 97
+               "Fun": 101
               },
               "generics": {
                "regions": [],
@@ -35506,6 +35634,2398 @@
      "name": [
       {
        "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "pick_le_half_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 357,
+         "col": 0
+        },
+        "end": {
+         "line": 359,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn pick_le_half_f(x: f64) -> f64 {\n    if x <= 0.5 { 0.5 } else { 1.5 }\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        610,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 357,
+           "col": 0
+          },
+          "end": {
+           "line": 359,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           611,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 357,
+              "col": 33
+             },
+             "end": {
+              "line": 357,
+              "col": 36
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           612,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 357,
+              "col": 22
+             },
+             "end": {
+              "line": 357,
+              "col": 23
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           613,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 358,
+              "col": 7
+             },
+             "end": {
+              "line": 358,
+              "col": 15
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": null,
+         "span": {
+          "Value": [
+           614,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 358,
+              "col": 7
+             },
+             "end": {
+              "line": 358,
+              "col": 8
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         615,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 358,
+            "col": 7
+           },
+           "end": {
+            "line": 359,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 250,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 613
+         },
+         "id": 502,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 613
+         },
+         "id": 503,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 614
+         },
+         "id": 504,
+         "kind": {
+          "StorageLive": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 614
+         },
+         "id": 505,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 3
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 613
+         },
+         "id": 506,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 1
+            }
+           },
+           {
+            "BinaryOp": [
+             "Le",
+             {
+              "Move": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             }
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 615
+         },
+         "id": 512,
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 1
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Deduplicated": 0
+              },
+              1
+             ]
+            ],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "span": {
+              "Deduplicated": 613
+             },
+             "id": 246,
+             "statements": []
+            },
+            {
+             "span": {
+              "Value": [
+               616,
+               {
+                "data": {
+                 "file_id": 0,
+                 "beg": {
+                  "line": 358,
+                  "col": 14
+                 },
+                 "end": {
+                  "line": 359,
+                  "col": 1
+                 }
+                },
+                "generated_from_span": null
+               }
+              ]
+             },
+             "id": 248,
+             "statements": [
+              {
+               "span": {
+                "Value": [
+                 617,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 358,
+                    "col": 14
+                   },
+                   "end": {
+                    "line": 358,
+                    "col": 15
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 508,
+               "kind": {
+                "StorageDead": 3
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 618,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 358,
+                    "col": 31
+                   },
+                   "end": {
+                    "line": 358,
+                    "col": 34
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 509,
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  },
+                  "ty": {
+                   "Deduplicated": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Deduplicated": 5
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 619,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 358,
+                    "col": 35
+                   },
+                   "end": {
+                    "line": 358,
+                    "col": 36
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 510,
+               "kind": {
+                "StorageDead": 2
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 620,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 359,
+                    "col": 1
+                   },
+                   "end": {
+                    "line": 359,
+                    "col": 1
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 511,
+               "kind": "Return",
+               "comments_before": []
+              }
+             ]
+            }
+           ]
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 617
+         },
+         "id": 513,
+         "kind": {
+          "StorageDead": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           621,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 358,
+              "col": 18
+             },
+             "end": {
+              "line": 358,
+              "col": 21
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 514,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 619
+         },
+         "id": 515,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 620
+         },
+         "id": 516,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 81,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "pick_gt_half_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 361,
+         "col": 0
+        },
+        "end": {
+         "line": 363,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn pick_gt_half_f(x: f64) -> f64 {\n    if x > 0.5 { 0.5 } else { 1.5 }\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        622,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 361,
+           "col": 0
+          },
+          "end": {
+           "line": 363,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           623,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 361,
+              "col": 33
+             },
+             "end": {
+              "line": 361,
+              "col": 36
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           624,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 361,
+              "col": 22
+             },
+             "end": {
+              "line": 361,
+              "col": 23
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           625,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 362,
+              "col": 7
+             },
+             "end": {
+              "line": 362,
+              "col": 14
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": null,
+         "span": {
+          "Value": [
+           626,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 362,
+              "col": 7
+             },
+             "end": {
+              "line": 362,
+              "col": 8
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         627,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 362,
+            "col": 7
+           },
+           "end": {
+            "line": 363,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 257,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 625
+         },
+         "id": 517,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 625
+         },
+         "id": 518,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 626
+         },
+         "id": 519,
+         "kind": {
+          "StorageLive": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 626
+         },
+         "id": 520,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 3
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 625
+         },
+         "id": 521,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 1
+            }
+           },
+           {
+            "BinaryOp": [
+             "Gt",
+             {
+              "Move": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             }
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 627
+         },
+         "id": 527,
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 1
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Deduplicated": 0
+              },
+              1
+             ]
+            ],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "span": {
+              "Deduplicated": 625
+             },
+             "id": 253,
+             "statements": []
+            },
+            {
+             "span": {
+              "Value": [
+               628,
+               {
+                "data": {
+                 "file_id": 0,
+                 "beg": {
+                  "line": 362,
+                  "col": 13
+                 },
+                 "end": {
+                  "line": 363,
+                  "col": 1
+                 }
+                },
+                "generated_from_span": null
+               }
+              ]
+             },
+             "id": 255,
+             "statements": [
+              {
+               "span": {
+                "Value": [
+                 629,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 362,
+                    "col": 13
+                   },
+                   "end": {
+                    "line": 362,
+                    "col": 14
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 523,
+               "kind": {
+                "StorageDead": 3
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 630,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 362,
+                    "col": 30
+                   },
+                   "end": {
+                    "line": 362,
+                    "col": 33
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 524,
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  },
+                  "ty": {
+                   "Deduplicated": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Deduplicated": 5
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 631,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 362,
+                    "col": 34
+                   },
+                   "end": {
+                    "line": 362,
+                    "col": 35
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 525,
+               "kind": {
+                "StorageDead": 2
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 632,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 363,
+                    "col": 1
+                   },
+                   "end": {
+                    "line": 363,
+                    "col": 1
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 526,
+               "kind": "Return",
+               "comments_before": []
+              }
+             ]
+            }
+           ]
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 629
+         },
+         "id": 528,
+         "kind": {
+          "StorageDead": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           633,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 362,
+              "col": 17
+             },
+             "end": {
+              "line": 362,
+              "col": 20
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 529,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 631
+         },
+         "id": 530,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 632
+         },
+         "id": 531,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 82,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "pick_ge_half_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 365,
+         "col": 0
+        },
+        "end": {
+         "line": 367,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn pick_ge_half_f(x: f64) -> f64 {\n    if x >= 0.5 { 0.5 } else { 1.5 }\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        634,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 365,
+           "col": 0
+          },
+          "end": {
+           "line": 367,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           635,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 365,
+              "col": 33
+             },
+             "end": {
+              "line": 365,
+              "col": 36
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           636,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 365,
+              "col": 22
+             },
+             "end": {
+              "line": 365,
+              "col": 23
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           637,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 366,
+              "col": 7
+             },
+             "end": {
+              "line": 366,
+              "col": 15
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": null,
+         "span": {
+          "Value": [
+           638,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 366,
+              "col": 7
+             },
+             "end": {
+              "line": 366,
+              "col": 8
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         639,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 366,
+            "col": 7
+           },
+           "end": {
+            "line": 367,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 264,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 637
+         },
+         "id": 532,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 637
+         },
+         "id": 533,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 638
+         },
+         "id": 534,
+         "kind": {
+          "StorageLive": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 638
+         },
+         "id": 535,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 3
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 637
+         },
+         "id": 536,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 1
+            }
+           },
+           {
+            "BinaryOp": [
+             "Ge",
+             {
+              "Move": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             }
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 639
+         },
+         "id": 542,
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 1
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Deduplicated": 0
+              },
+              1
+             ]
+            ],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "span": {
+              "Deduplicated": 637
+             },
+             "id": 260,
+             "statements": []
+            },
+            {
+             "span": {
+              "Value": [
+               640,
+               {
+                "data": {
+                 "file_id": 0,
+                 "beg": {
+                  "line": 366,
+                  "col": 14
+                 },
+                 "end": {
+                  "line": 367,
+                  "col": 1
+                 }
+                },
+                "generated_from_span": null
+               }
+              ]
+             },
+             "id": 262,
+             "statements": [
+              {
+               "span": {
+                "Value": [
+                 641,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 366,
+                    "col": 14
+                   },
+                   "end": {
+                    "line": 366,
+                    "col": 15
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 538,
+               "kind": {
+                "StorageDead": 3
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 642,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 366,
+                    "col": 31
+                   },
+                   "end": {
+                    "line": 366,
+                    "col": 34
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 539,
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  },
+                  "ty": {
+                   "Deduplicated": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Deduplicated": 5
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 643,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 366,
+                    "col": 35
+                   },
+                   "end": {
+                    "line": 366,
+                    "col": 36
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 540,
+               "kind": {
+                "StorageDead": 2
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 644,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 367,
+                    "col": 1
+                   },
+                   "end": {
+                    "line": 367,
+                    "col": 1
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 541,
+               "kind": "Return",
+               "comments_before": []
+              }
+             ]
+            }
+           ]
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 641
+         },
+         "id": 543,
+         "kind": {
+          "StorageDead": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           645,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 366,
+              "col": 18
+             },
+             "end": {
+              "line": 366,
+              "col": 21
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 544,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 643
+         },
+         "id": 545,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 644
+         },
+         "id": 546,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 83,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "axiom_f64_probe",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "pick_ne_half_f",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 369,
+         "col": 0
+        },
+        "end": {
+         "line": 371,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "source_text": "pub fn pick_ne_half_f(x: f64) -> f64 {\n    if x != 0.5 { 0.5 } else { 1.5 }\n}",
+     "attr_info": {
+      "attributes": [],
+      "inline": null,
+      "rename": null,
+      "public": true
+     },
+     "is_local": true,
+     "started_from": true,
+     "is_extern": false,
+     "opacity": "Transparent",
+     "lang_item": null,
+     "diagnostic_item": null,
+     "has_errors": false
+    },
+    "generics": {
+     "regions": [],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": [],
+     "regions_outlive": [],
+     "types_outlive": [],
+     "trait_type_constraints": []
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Deduplicated": 0
+      }
+     ],
+     "output": {
+      "Deduplicated": 0
+     }
+    },
+    "src": "Normal",
+    "body": {
+     "Structured": {
+      "span": {
+       "Value": [
+        646,
+        {
+         "data": {
+          "file_id": 0,
+          "beg": {
+           "line": 369,
+           "col": 0
+          },
+          "end": {
+           "line": 371,
+           "col": 1
+          }
+         },
+         "generated_from_span": null
+        }
+       ]
+      },
+      "bound_body_regions": 0,
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "span": {
+          "Value": [
+           647,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 369,
+              "col": 33
+             },
+             "end": {
+              "line": 369,
+              "col": 36
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 1,
+         "name": "x",
+         "span": {
+          "Value": [
+           648,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 369,
+              "col": 22
+             },
+             "end": {
+              "line": 369,
+              "col": 23
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 2,
+         "name": null,
+         "span": {
+          "Value": [
+           649,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 370,
+              "col": 7
+             },
+             "end": {
+              "line": 370,
+              "col": 15
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 1
+         },
+         "drop_flag_for": null
+        },
+        {
+         "index": 3,
+         "name": null,
+         "span": {
+          "Value": [
+           650,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 370,
+              "col": 7
+             },
+             "end": {
+              "line": 370,
+              "col": 8
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "ty": {
+          "Deduplicated": 0
+         },
+         "drop_flag_for": null
+        }
+       ]
+      },
+      "body": {
+       "span": {
+        "Value": [
+         651,
+         {
+          "data": {
+           "file_id": 0,
+           "beg": {
+            "line": 370,
+            "col": 7
+           },
+           "end": {
+            "line": 371,
+            "col": 1
+           }
+          },
+          "generated_from_span": null
+         }
+        ]
+       },
+       "id": 271,
+       "statements": [
+        {
+         "span": {
+          "Deduplicated": 649
+         },
+         "id": 547,
+         "kind": {
+          "StorageLive": 0
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 649
+         },
+         "id": 548,
+         "kind": {
+          "StorageLive": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 650
+         },
+         "id": 549,
+         "kind": {
+          "StorageLive": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 650
+         },
+         "id": 550,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 3
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Copy": {
+               "kind": {
+                "Local": 1
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 649
+         },
+         "id": 551,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Deduplicated": 1
+            }
+           },
+           {
+            "BinaryOp": [
+             "Ne",
+             {
+              "Move": {
+               "kind": {
+                "Local": 3
+               },
+               "ty": {
+                "Deduplicated": 0
+               }
+              }
+             },
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             }
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 651
+         },
+         "id": 557,
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Deduplicated": 1
+               }
+              }
+             }
+            },
+            "branches": [
+             [
+              {
+               "Deduplicated": 0
+              },
+              1
+             ]
+            ],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "span": {
+              "Deduplicated": 649
+             },
+             "id": 267,
+             "statements": []
+            },
+            {
+             "span": {
+              "Value": [
+               652,
+               {
+                "data": {
+                 "file_id": 0,
+                 "beg": {
+                  "line": 370,
+                  "col": 14
+                 },
+                 "end": {
+                  "line": 371,
+                  "col": 1
+                 }
+                },
+                "generated_from_span": null
+               }
+              ]
+             },
+             "id": 269,
+             "statements": [
+              {
+               "span": {
+                "Value": [
+                 653,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 370,
+                    "col": 14
+                   },
+                   "end": {
+                    "line": 370,
+                    "col": 15
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 553,
+               "kind": {
+                "StorageDead": 3
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 654,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 370,
+                    "col": 31
+                   },
+                   "end": {
+                    "line": 370,
+                    "col": 34
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 554,
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  },
+                  "ty": {
+                   "Deduplicated": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Deduplicated": 5
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 655,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 370,
+                    "col": 35
+                   },
+                   "end": {
+                    "line": 370,
+                    "col": 36
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 555,
+               "kind": {
+                "StorageDead": 2
+               },
+               "comments_before": []
+              },
+              {
+               "span": {
+                "Value": [
+                 656,
+                 {
+                  "data": {
+                   "file_id": 0,
+                   "beg": {
+                    "line": 371,
+                    "col": 1
+                   },
+                   "end": {
+                    "line": 371,
+                    "col": 1
+                   }
+                  },
+                  "generated_from_span": null
+                 }
+                ]
+               },
+               "id": 556,
+               "kind": "Return",
+               "comments_before": []
+              }
+             ]
+            }
+           ]
+          }
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 653
+         },
+         "id": 558,
+         "kind": {
+          "StorageDead": 3
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Value": [
+           657,
+           {
+            "data": {
+             "file_id": 0,
+             "beg": {
+              "line": 370,
+              "col": 18
+             },
+             "end": {
+              "line": 370,
+              "col": 21
+             }
+            },
+            "generated_from_span": null
+           }
+          ]
+         },
+         "id": 559,
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 0
+            },
+            "ty": {
+             "Deduplicated": 0
+            }
+           },
+           {
+            "Use": [
+             {
+              "Const": {
+               "Deduplicated": 2
+              }
+             },
+             "Yes"
+            ]
+           }
+          ]
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 655
+         },
+         "id": 560,
+         "kind": {
+          "StorageDead": 2
+         },
+         "comments_before": []
+        },
+        {
+         "span": {
+          "Deduplicated": 656
+         },
+         "id": 561,
+         "kind": "Return",
+         "comments_before": []
+        }
+       ]
+      },
+      "comments": []
+     }
+    }
+   },
+   {
+    "def_id": 84,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
         "core",
         0
        ]
@@ -35642,7 +38162,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 81,
+    "def_id": 85,
     "item_meta": {
      "name": [
       {
@@ -35768,7 +38288,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 82,
+    "def_id": 86,
     "item_meta": {
      "name": [
       {
@@ -35912,7 +38432,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 83,
+    "def_id": 87,
     "item_meta": {
      "name": [
       {
@@ -36062,7 +38582,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 84,
+    "def_id": 88,
     "item_meta": {
      "name": [
       {
@@ -36212,7 +38732,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 85,
+    "def_id": 89,
     "item_meta": {
      "name": [
       {
@@ -36368,7 +38888,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 86,
+    "def_id": 90,
     "item_meta": {
      "name": [
       {
@@ -36521,7 +39041,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 87,
+    "def_id": 91,
     "item_meta": {
      "name": [
       {
@@ -36665,7 +39185,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 88,
+    "def_id": 92,
     "item_meta": {
      "name": [
       {
@@ -36812,7 +39332,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 89,
+    "def_id": 93,
     "item_meta": {
      "name": [
       {
@@ -37019,7 +39539,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 90,
+    "def_id": 94,
     "item_meta": {
      "name": [
       {
@@ -37199,7 +39719,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 91,
+    "def_id": 95,
     "item_meta": {
      "name": [
       {
@@ -37346,7 +39866,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 92,
+    "def_id": 96,
     "item_meta": {
      "name": [
       {
@@ -37505,7 +40025,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 93,
+    "def_id": 97,
     "item_meta": {
      "name": [
       {
@@ -37664,7 +40184,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 94,
+    "def_id": 98,
     "item_meta": {
      "name": [
       {
@@ -37844,7 +40364,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 95,
+    "def_id": 99,
     "item_meta": {
      "name": [
       {
@@ -38024,7 +40544,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 96,
+    "def_id": 100,
     "item_meta": {
      "name": [
       {
@@ -38210,7 +40730,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 97,
+    "def_id": 101,
     "item_meta": {
      "name": [
       {
@@ -38348,7 +40868,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 98,
+    "def_id": 102,
     "item_meta": {
      "name": [
       {
@@ -38456,7 +40976,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 99,
+    "def_id": 103,
     "item_meta": {
      "name": [
       {
@@ -38564,7 +41084,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 100,
+    "def_id": 104,
     "item_meta": {
      "name": [
       {
@@ -38705,7 +41225,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 101,
+    "def_id": 105,
     "item_meta": {
      "name": [
       {
@@ -38831,7 +41351,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 102,
+    "def_id": 106,
     "item_meta": {
      "name": [
       {
@@ -38951,7 +41471,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 103,
+    "def_id": 107,
     "item_meta": {
      "name": [
       {
@@ -39071,7 +41591,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 104,
+    "def_id": 108,
     "item_meta": {
      "name": [
       {
@@ -39200,7 +41720,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 105,
+    "def_id": 109,
     "item_meta": {
      "name": [
       {
@@ -39295,7 +41815,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 106,
+    "def_id": 110,
     "item_meta": {
      "name": [
       {
@@ -39396,7 +41916,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 107,
+    "def_id": 111,
     "item_meta": {
      "name": [
       {
@@ -39491,7 +42011,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 108,
+    "def_id": 112,
     "item_meta": {
      "name": [
       {
@@ -39586,7 +42106,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 109,
+    "def_id": 113,
     "item_meta": {
      "name": [
       {
@@ -39681,7 +42201,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 110,
+    "def_id": 114,
     "item_meta": {
      "name": [
       {
@@ -39776,7 +42296,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 111,
+    "def_id": 115,
     "item_meta": {
      "name": [
       {
@@ -39871,7 +42391,7 @@
     "body": "Opaque"
    },
    {
-    "def_id": 112,
+    "def_id": 116,
     "item_meta": {
      "name": [
       {
@@ -40157,7 +42677,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 98
+           "Fun": 102
           },
           "generics": {
            "regions": [],
@@ -40292,7 +42812,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 99
+           "Fun": 103
           },
           "generics": {
            "regions": [],
@@ -40460,7 +42980,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 100
+           "Fun": 104
           },
           "generics": {
            "regions": [],
@@ -40613,7 +43133,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 101
+           "Fun": 105
           },
           "generics": {
            "regions": [],
@@ -40760,7 +43280,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 102
+           "Fun": 106
           },
           "generics": {
            "regions": [],
@@ -40907,7 +43427,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 103
+           "Fun": 107
           },
           "generics": {
            "regions": [],
@@ -41063,7 +43583,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 104
+           "Fun": 108
           },
           "generics": {
            "regions": [],
@@ -41185,7 +43705,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 105
+           "Fun": 109
           },
           "generics": {
            "regions": [],
@@ -41313,7 +43833,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 106
+           "Fun": 110
           },
           "generics": {
            "regions": [],
@@ -41435,7 +43955,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 107
+           "Fun": 111
           },
           "generics": {
            "regions": [],
@@ -41557,7 +44077,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 108
+           "Fun": 112
           },
           "generics": {
            "regions": [],
@@ -41679,7 +44199,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 109
+           "Fun": 113
           },
           "generics": {
            "regions": [],
@@ -41801,7 +44321,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 110
+           "Fun": 114
           },
           "generics": {
            "regions": [],
@@ -41923,7 +44443,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 111
+           "Fun": 115
           },
           "generics": {
            "regions": [],
@@ -42045,7 +44565,7 @@
         "Call": [
          {
           "kind": {
-           "Fun": 112
+           "Fun": 116
           },
           "generics": {
            "regions": [],
@@ -42259,7 +44779,7 @@
       "clause_id": 0,
       "span": {
        "Value": [
-        610,
+        658,
         {
          "data": {
           "file_id": 3,
@@ -42308,7 +44828,7 @@
       "clause_id": 1,
       "span": {
        "Value": [
-        611,
+        659,
         {
          "data": {
           "file_id": 3,
@@ -42886,7 +45406,7 @@
       "clause_id": 0,
       "span": {
        "Value": [
-        612,
+        660,
         {
          "data": {
           "file_id": 5,
@@ -43131,7 +45651,7 @@
        "trait_type_constraints": []
       },
       "skip_binder": {
-       "id": 97,
+       "id": 101,
        "generics": {
         "regions": [],
         "types": [],
@@ -43153,7 +45673,7 @@
   "ordered_decls": [
    {
     "Fun": {
-     "NonRec": 105
+     "NonRec": 109
     }
    },
    {
@@ -43163,7 +45683,7 @@
    },
    {
     "Fun": {
-     "NonRec": 106
+     "NonRec": 110
     }
    },
    {
@@ -43173,7 +45693,7 @@
    },
    {
     "Fun": {
-     "NonRec": 109
+     "NonRec": 113
     }
    },
    {
@@ -43183,7 +45703,7 @@
    },
    {
     "Fun": {
-     "NonRec": 108
+     "NonRec": 112
     }
    },
    {
@@ -43193,7 +45713,7 @@
    },
    {
     "Fun": {
-     "NonRec": 107
+     "NonRec": 111
     }
    },
    {
@@ -43203,7 +45723,7 @@
    },
    {
     "Fun": {
-     "NonRec": 111
+     "NonRec": 115
     }
    },
    {
@@ -43213,7 +45733,7 @@
    },
    {
     "Fun": {
-     "NonRec": 112
+     "NonRec": 116
     }
    },
    {
@@ -43223,7 +45743,7 @@
    },
    {
     "Fun": {
-     "NonRec": 110
+     "NonRec": 114
     }
    },
    {
@@ -43233,7 +45753,7 @@
    },
    {
     "Fun": {
-     "NonRec": 104
+     "NonRec": 108
     }
    },
    {
@@ -43243,7 +45763,7 @@
    },
    {
     "Fun": {
-     "NonRec": 102
+     "NonRec": 106
     }
    },
    {
@@ -43253,7 +45773,7 @@
    },
    {
     "Fun": {
-     "NonRec": 103
+     "NonRec": 107
     }
    },
    {
@@ -43263,7 +45783,7 @@
    },
    {
     "Fun": {
-     "NonRec": 101
+     "NonRec": 105
     }
    },
    {
@@ -43273,7 +45793,7 @@
    },
    {
     "Fun": {
-     "NonRec": 100
+     "NonRec": 104
     }
    },
    {
@@ -43283,7 +45803,7 @@
    },
    {
     "Fun": {
-     "NonRec": 98
+     "NonRec": 102
     }
    },
    {
@@ -43293,7 +45813,7 @@
    },
    {
     "Fun": {
-     "NonRec": 99
+     "NonRec": 103
     }
    },
    {
@@ -43303,17 +45823,7 @@
    },
    {
     "Fun": {
-     "NonRec": 81
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 82
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 80
+     "NonRec": 85
     }
    },
    {
@@ -43323,27 +45833,47 @@
    },
    {
     "Fun": {
-     "NonRec": 85
-    }
-   },
-   {
-    "Fun": {
      "NonRec": 84
     }
    },
    {
     "Fun": {
-     "NonRec": 83
+     "NonRec": 90
     }
    },
    {
     "Fun": {
-     "NonRec": 94
+     "NonRec": 89
     }
    },
    {
     "Fun": {
-     "NonRec": 95
+     "NonRec": 88
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 87
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 98
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 99
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 96
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 97
     }
    },
    {
@@ -43358,22 +45888,7 @@
    },
    {
     "Fun": {
-     "NonRec": 88
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 89
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 96
-    }
-   },
-   {
-    "Fun": {
-     "NonRec": 87
+     "NonRec": 100
     }
    },
    {
@@ -43383,12 +45898,17 @@
    },
    {
     "Fun": {
-     "NonRec": 90
+     "NonRec": 95
     }
    },
    {
     "Fun": {
-     "NonRec": 97
+     "NonRec": 94
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 101
     }
    },
    {
@@ -43789,6 +46309,26 @@
    {
     "Fun": {
      "NonRec": 79
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 80
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 81
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 82
+    }
+   },
+   {
+    "Fun": {
+     "NonRec": 83
     }
    }
   ]
