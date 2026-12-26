@@ -331,3 +331,8 @@ pub fn f64_to_u64_const_f(x: f64) -> u64 {
 pub fn f64_to_u32_param_f(x: f64) -> u32 {
     x as u32
 }
+
+pub fn abs_neg_const_f(x: f64) -> f64 {
+    let _ = x;
+    (-1.5_f64).abs()
+}

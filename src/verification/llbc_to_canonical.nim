@@ -3125,9 +3125,9 @@ func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
   if argKey != "Const" and argKey != "Constant":
     return (false, okErr())
   let notAdmitted = callNotAdmittedReason()
-  if intrinsic in ["signum", "next_up", "next_down", "is_finite", "is_nan",
-      "is_infinite", "is_sign_negative", "is_sign_positive", "is_normal",
-      "is_subnormal", "to_bits"]:
+  if intrinsic in ["abs", "signum", "next_up", "next_down", "is_finite",
+      "is_nan", "is_infinite", "is_sign_negative", "is_sign_positive",
+      "is_normal", "is_subnormal", "to_bits"]:
     if argOp.ty.kind != rtyFloat:
       return (true, unsupported(notAdmitted & "argument type is not f64"))
     return (true, okErr())

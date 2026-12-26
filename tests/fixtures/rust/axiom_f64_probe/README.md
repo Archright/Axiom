@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.42)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.43)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -7,21 +7,21 @@ IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
 value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
 `from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-seventy-six-function probe crate - nothing here is invented; `src/lib.rs` carries
+seventy-seven-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (76 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`) |
+| `src/lib.rs` | the subject source (77 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`, `abs_neg_const_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, and the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`, and the v1.43 constant-argument function `abs_neg_const_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `6bddaef6879fb26dcd08867d9af0fb426e21f1d199ab2b8c592642e2265853ba`
+  `5515296e48e8a8e810b3317432b436028c38a8ff42485a3eff6869f2dfc4f2c0`
 - `axiom_f64_probe.llbc` sha256:
-  `bcf1c9c9542d0ac43e2cdc75bb7e38806c12f66e9afdbd861bfcb025cbf29e05`
+  `cec9e2a46f0c223f31538ffcd9d1ca84c92c625f9ebbec3872ba04f795d0e203`
 
 ## Exact regeneration command
 
@@ -153,9 +153,9 @@ bounds zero and one. The second and third subjects `max_half_f` and
 `min_half_f` take the larger and the smaller of the argument and the constant
 half, respectively. The fourth subject `copysign_neg_f` copies the sign from
 the constant negative one, and the fifth `max_half_lhs_f` places the constant
-half as the receiver. The negative control `abs_const_recv_f` passes a
+half as the receiver. The control `abs_const_recv_f` passes a
 constant to the one-argument absolute value intrinsic, so it stays
-fail-closed. The sidecar states the honest postconditions over these subjects
+fail-closed at this slice (admitted later in v1.43, see below). The sidecar states the honest postconditions over these subjects
 using the closed term-call grammar.
  In v1.34 the measured straight-line boolean negation is added as four new
  positive subjects and two fail-closed negative controls. The subject
@@ -182,8 +182,9 @@ using the closed term-call grammar.
  postcondition `result == 1.0`; the derivation lowers the constant argument
  to `rrvF64Signum` with a `ropConstant` f64 operand and the real Lean kernel
  accepts the honest postcondition while refusing wrong claims. The
- `abs_const_recv_f` control remains fail-closed, and the constant argument of
- `abs`, `neg`, `next_up` and `next_down` stays outside the admitted grammar.
+ `abs_const_recv_f` control remains fail-closed at this slice (admitted later in
+ v1.43), and the constant argument of `abs`, `neg`, `next_up` and `next_down`
+ stays outside the admitted grammar.
  In v1.37 the measured one-argument bool-returning predicate intrinsics with
  an exact f64 constant argument are added as three new subjects
  `is_finite_const_f(x: f64) -> bool` (body `1.5_f64.is_finite()`),
@@ -195,8 +196,9 @@ using the closed term-call grammar.
  derivation lowers each constant argument to its predicate rvalue with a
  `ropConstant` f64 operand and the real Lean kernel accepts the honest
  postcondition while refusing wrong claims. The `abs_const_recv_f` control
- remains fail-closed, and the constant argument of `abs`, `neg`, `next_up`
- and `next_down` stays outside the admitted grammar.
+ remains fail-closed at this slice (admitted later in v1.43), and the constant
+ argument of `abs`, `neg`, `next_up` and `next_down` stays outside the admitted
+ grammar.
  In v1.38 the measured one-argument `to_bits` / `from_bits` intrinsics with
  an exact constant argument are added as two new subjects
  `from_bits_const_f(x: f64) -> f64` (body `f64::from_bits(0x3FF0000000000000)`,
@@ -246,3 +248,15 @@ using the closed term-call grammar.
  postcondition while refusing `result == is_finite(x)`. A projection place, a
  `Borrowck` variant other than `FakeRead`, a missing type annotation and an
  unsupported place type stay fail-closed.
+ In v1.43 the measured exact f64 constant argument of the one-argument `abs`
+ intrinsic is admitted (`oneArgConstSortOk` admits the constant for `abs` and
+ the canonical `rrvF64Abs` operand rule accepts an exact f64 constant). The
+ earlier control `abs_const_recv_f` (body `-1.5_f64.abs()`, the constant `1.5`
+ argument to `abs` followed by the float negation) is promoted to an admitted
+ subject and the new subject `abs_neg_const_f(x: f64) -> f64` (body
+ `(-1.5_f64).abs()`, the constant `-1.5` argument) is added. The sidecar states
+ the honest postcondition `result == 1.5` for `abs_neg_const_f`; the
+ derivation lowers the constant argument to `rrvF64Abs` with a `ropConstant`
+ f64 operand and the real Lean kernel accepts the honest postcondition while
+ refusing `result == -1.5` and `result == 0.5`. The `neg` intrinsic and a
+ non-f64 constant argument stay fail-closed.
