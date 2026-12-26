@@ -362,6 +362,8 @@ type
     interns: LlbcInternTables
     funDecls: JsonNode
     typeDecls: JsonNode
+    traitDecls: JsonNode
+    traitImpls: JsonNode
     c: RustCanonical
     pending: PendingAdd
     assigned: seq[string]
@@ -2687,6 +2689,91 @@ func isCoreF64AbsCallee(w: StmtWalker; fd: JsonNode): bool =
                                   w.typeDecls)
   oe.err == rceNone and outTy.kind == rtyFloat
 
+func isCoreF64NegTraitCallee(w: StmtWalker; fd: JsonNode): bool =
+  ## v1.44 (issue #984): the measured `f64::neg` trait-method callee (charon
+  ## 0.1.281, `0.5_f64.neg()`): the opaque
+  ## `core::ops::arith::<impl Neg for f64>::neg` whose item_meta.name is the
+  ## FIVE-element path [Ident core, Ident ops, Ident arith, Impl{Trait: ti},
+  ## Ident neg]. The trait impl entry must be pinned (def_id == index, not
+  ## negative, src Normal, monomorphic impl generics), its impl_trait must
+  ## pin trait_decls to the nominal path core::ops::arith::Neg with a
+  ## Self-only trait reference whose Self type decodes to f64, and the
+  ## signature must be safe Rust, non-variadic, inputs=[F64], output=F64.
+  ## Every other shape fails closed.
+  if fd.isNil or fd.kind != JObject: return false
+  let meta = jField(fd, "item_meta")
+  if meta.isNil or meta.kind != JObject: return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len != 5: return false
+  if calleeNameIdent(name.elems[0]) != "core": return false
+  if calleeNameIdent(name.elems[1]) != "ops": return false
+  if calleeNameIdent(name.elems[2]) != "arith": return false
+  if calleeNameIdent(name.elems[4]) != "neg": return false
+  let implElem = name.elems[3]
+  let implObj = jField(implElem, "Impl")
+  if implObj.isNil or implObj.kind != JObject or soleKey(implObj) != "Trait":
+    return false
+  let ti = jIdx(jField(implObj, "Trait"))
+  let impls = w.traitImpls
+  if ti < 0 or impls.isNil or impls.kind != JArray or ti >= impls.elems.len:
+    return false
+  let te = impls.elems[ti]
+  if te.isNil or te.kind != JObject: return false
+  let defId = jIdx(jField(te, "def_id"))
+  if defId >= 0 and defId != ti: return false
+  if isBool(jField(te, "is_negative"), true): return false
+  if jStr(jField(te, "src"), "") != "Normal": return false
+  let it = jField(te, "impl_trait")
+  if it.isNil or it.kind != JObject: return false
+  let traitId = jIdx(jField(it, "id"))
+  let decls = w.traitDecls
+  if traitId < 0 or decls.isNil or decls.kind != JArray or
+      traitId >= decls.elems.len:
+    return false
+  let td = decls.elems[traitId]
+  if td.isNil or td.kind != JObject: return false
+  let tdDefId = jIdx(jField(td, "def_id"))
+  if tdDefId >= 0 and tdDefId != traitId: return false
+  let (tre, traitPath) =
+    decodeNominalPath(jField(jField(td, "item_meta"), "name"), "trait decl")
+  if tre.err != rceNone or traitPath != "core::ops::arith::Neg": return false
+  let itGenerics = jField(it, "generics")
+  if itGenerics.isNil or itGenerics.kind != JObject: return false
+  let traitTypes = jField(itGenerics, "types")
+  if traitTypes.isNil or traitTypes.kind != JArray or
+      traitTypes.elems.len != 1:
+    return false
+  for extraKey, extra in itGenerics.fields:
+    if extra.kind != JArray: return false
+    if extraKey != "types" and extra.elems.len > 0: return false
+  let selfRef = traitTypes.elems[0]
+  var selfPayload: JsonNode = nil
+  if selfRef.kind == JObject and selfRef.fields.len == 1 and
+      selfRef.fields.hasKey("Deduplicated"):
+    let vid = jIdx(jField(selfRef, "Deduplicated"))
+    if vid >= 0:
+      selfPayload = w.interns.types.getOrDefault(vid)
+  if selfPayload.isNil or selfPayload.kind != JObject: return false
+  let sp = jField(selfPayload, "Scalar")
+  if sp.isNil or sp.kind != JObject: return false
+  let sf = jField(sp, "Float")
+  if sf.isNil or sf.kind != JString or sf.str != "F64": return false
+  let body = jField(fd, "body")
+  if body.isNil or body.kind != JString or body.str != "Opaque": return false
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject: return false
+  if isBool(jField(sig, "is_unsafe"), true): return false
+  if jStr(jField(sig, "abi"), "") != "Rust": return false
+  if isBool(jField(sig, "is_variadic"), true): return false
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 1:
+    return false
+  if not decodeTypeIsF64(inputs.elems[0], w.interns, w.typeDecls):
+    return false
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                  w.typeDecls)
+  oe.err == rceNone and outTy.kind == rtyFloat
+
 func isCoreF64ToBitsCallee(w: StmtWalker; fd: JsonNode): bool =
   ## v1.20 (issue #984): the measured f64::to_bits intrinsic callee: opaque
   ## core::f64::<impl f64>::to_bits, safe Rust ABI, non-variadic,
@@ -2983,6 +3070,7 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64IsNormalCallee(w, fd): return "is_normal"
   if isCoreF64IsSubnormalCallee(w, fd): return "is_subnormal"
   if isCoreF64AbsCallee(w, fd): return "abs"
+  if isCoreF64NegTraitCallee(w, fd): return "neg"
   if isCoreF64ToBitsCallee(w, fd): return "to_bits"
   if isCoreF64FromBitsCallee(w, fd): return "from_bits"
   if isCoreF64CopysignCallee(w, fd): return "copysign"
@@ -3012,7 +3100,8 @@ func callNotAdmittedReason(): string =
     "core::f64::<impl f64>::signum, core::f64::<impl f64>::max, " &
     "core::f64::<impl f64>::min, core::f64::<impl f64>::next_up, " &
     "core::f64::<impl f64>::next_down and core::f64::<impl f64>::clamp " &
-    "on one to three f64 operands; never " &
+    "on one to three f64 operands, and the Neg trait method " &
+    "core::ops::arith::<impl Neg for f64>::neg on one f64 operand; never " &
     "silently dropped): "
 
 func decodeTwoF64Call(w: var StmtWalker; callPayload: JsonNode;
@@ -3125,9 +3214,9 @@ func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
   if argKey != "Const" and argKey != "Constant":
     return (false, okErr())
   let notAdmitted = callNotAdmittedReason()
-  if intrinsic in ["abs", "signum", "next_up", "next_down", "is_finite",
-      "is_nan", "is_infinite", "is_sign_negative", "is_sign_positive",
-      "is_normal", "is_subnormal", "to_bits"]:
+  if intrinsic in ["abs", "neg", "signum", "next_up", "next_down",
+      "is_finite", "is_nan", "is_infinite", "is_sign_negative",
+      "is_sign_positive", "is_normal", "is_subnormal", "to_bits"]:
     if argOp.ty.kind != rtyFloat:
       return (true, unsupported(notAdmitted & "argument type is not f64"))
     return (true, okErr())
@@ -3263,6 +3352,10 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     if destTy.kind != rtyFloat:
       return unsupported(notAdmitted & "destination type is not f64")
     return emitAssign(w, dest, RustRvalue(kind: rrvF64Abs, absOperand: argOp))
+  if intrinsic == "neg":
+    if destTy.kind != rtyFloat:
+      return unsupported(notAdmitted & "destination type is not f64")
+    return emitAssign(w, dest, RustRvalue(kind: rrvF64Neg, negOperand: argOp))
   if intrinsic == "signum":
     if destTy.kind != rtyFloat:
       return unsupported(notAdmitted & "destination type is not f64")
@@ -3402,8 +3495,9 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
   if sts.isNil or sts.kind != JArray:
     return malformed("body without statements array")
   var w = StmtWalker(localNames: localNames, interns: ctx.interns,
-                     funDecls: ctx.funDecls, typeDecls: ctx.typeDecls, c: c,
-                     pending: PendingAdd(), assigned: @[])
+                     funDecls: ctx.funDecls, typeDecls: ctx.typeDecls,
+                     traitDecls: ctx.traitDecls, traitImpls: ctx.traitImpls,
+                     c: c, pending: PendingAdd(), assigned: @[])
   for i in 0 ..< sts.elems.len:
     let e = decodeOne(w, sts.elems[i])
     if e.err != rceNone:

@@ -366,6 +366,20 @@
         "y <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::neg_call_const_f": {
+      "post": "result == -0.5",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::neg_call_f": {
+      "post": "is_nan(x) || result == neg(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::neg_float_f": {
       "post": "is_nan(x) || result == neg(x)",
       "conditions": [
