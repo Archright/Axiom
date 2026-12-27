@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.63)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.64)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -7,21 +7,21 @@ IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
 value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
 `from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-ninety-six-function probe crate - nothing here is invented; `src/lib.rs` carries
+ninety-seven-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (96 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`, `abs_neg_const_f`, `neg_call_f`, `neg_call_const_f`, `pick_lt_half_f`, `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f`, `pick_ne_half_f`, `nan_else_id`, `inf_else_neg_f`, `signbit_else_neg_f`, `posbit_else_neg_f`, `normal_else_neg_f`, `subnorm_else_neg_f`, `neg_else_id_f`, `abs_else_id_f`, `next_up_else_id_f`, `next_down_else_id_f`, `signum_else_id_f`, `neg_call_else_id_f`) |
+| `src/lib.rs` | the subject source (97 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`, `abs_neg_const_f`, `neg_call_f`, `neg_call_const_f`, `pick_lt_half_f`, `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f`, `pick_ne_half_f`, `nan_else_id`, `inf_else_neg_f`, `signbit_else_neg_f`, `posbit_else_neg_f`, `normal_else_neg_f`, `subnorm_else_neg_f`, `neg_else_id_f`, `abs_else_id_f`, `next_up_else_id_f`, `next_down_else_id_f`, `signum_else_id_f`, `neg_call_else_id_f`, `copysign_else_const_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`, the v1.43 constant-argument function `abs_neg_const_f`, and the v1.44 `Neg` trait-method functions `neg_call_f` and `neg_call_const_f`, and the v1.46 collapsed-`Lt` function `pick_lt_half_f`, the v1.47 collapsed ordering and inequality functions `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f` and `pick_ne_half_f`, the v1.52 collapsed-nan function `nan_else_id`, and the v1.53 collapsed-infinity function `inf_else_neg_f`, and the v1.54 collapsed-sign function `signbit_else_neg_f`, the v1.55 collapsed-positive-sign function `posbit_else_neg_f`, and the v1.56 collapsed-normal function `normal_else_neg_f`, the v1.57 collapsed-subnormal function `subnorm_else_neg_f`, the v1.58 collapsed-negation function `neg_else_id_f`, the v1.59 collapsed-abs function `abs_else_id_f`, the v1.60 collapsed next_up function `next_up_else_id_f`, the v1.61 collapsed next_down function `next_down_else_id_f`, the v1.62 collapsed signum function `signum_else_id_f`, and the v1.63 collapsed neg-call function `neg_call_else_id_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`, the v1.43 constant-argument function `abs_neg_const_f`, and the v1.44 `Neg` trait-method functions `neg_call_f` and `neg_call_const_f`, and the v1.46 collapsed-`Lt` function `pick_lt_half_f`, the v1.47 collapsed ordering and inequality functions `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f` and `pick_ne_half_f`, the v1.52 collapsed-nan function `nan_else_id`, and the v1.53 collapsed-infinity function `inf_else_neg_f`, and the v1.54 collapsed-sign function `signbit_else_neg_f`, the v1.55 collapsed-positive-sign function `posbit_else_neg_f`, and the v1.56 collapsed-normal function `normal_else_neg_f`, the v1.57 collapsed-subnormal function `subnorm_else_neg_f`, the v1.58 collapsed-negation function `neg_else_id_f`, the v1.59 collapsed-abs function `abs_else_id_f`, the v1.60 collapsed next_up function `next_up_else_id_f`, the v1.61 collapsed next_down function `next_down_else_id_f`, the v1.62 collapsed signum function `signum_else_id_f`, the v1.63 collapsed neg-call function `neg_call_else_id_f`, and the v1.64 collapsed copysign function `copysign_else_const_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  `94276beac76fe488d4d9ad4f04b430644ecaa5d5a3cd3b1017456072a10c10b5`
+  `366ad214a540766ae15b13bb9d4cb16c60c5ef42341b13404831790abe7cdb0f`
 - `axiom_f64_probe.llbc` sha256:
-  `dff48e1a6109d0ae98021bc1c18f0cb17d13f9b121142e388d2fd04605677279`
+  `af2c312d1bbfe89b6a42ce66a9263e7f3091ffecca8f0d77c9777511135ff73e`
 
 ## Exact regeneration command
 
@@ -582,12 +582,32 @@ that slice). Real Lean kernel
  canonical expression node `rexF64NegCall`, serialised as the new tree tag
  `0x4C`. Both INV-4 derivations lower `rexF64NegCall` to the v1.26 bit-pattern
  sign flip (`rustF64NegExpr` / `f64NegExpr`). The sidecar states `!is_finite(x)
- || result == neg(x)` (ninety-five specs; ninety-five of the ninety-six
+ || result == neg(x)` (ninety-five specs at that slice; ninety-five of the then ninety-six
  measured functions, only the fail-closed control `f64_to_u32_param_f` still
- has no spec). Honest limit: the else branch returns the input token unchanged,
+ had no spec). Honest limit: the else branch returns the input token unchanged,
  so a non-finite input passes through and the sidecar states the
  `!is_finite(x) || result == neg(x)` obligation (the branch is only entered
  for a finite operand, where the `Neg` trait method flips the sign bit; the
  unguarded `result == neg(x)` form is refused by the real Lean kernel on a
  non-finite pass-through). Non-return destinations, other intrinsics and every
  other `Call` shape inside a collapsed tree stay fail-closed.
+
+ In v1.64 the opaque f64 `copysign` intrinsic `Call` whose destination is the
+ return place inside a collapsed branch block is admitted: the new measured
+ subject `copysign_else_const_f(x: f64) -> f64` (body `if x.is_finite() {
+ x.copysign(1.0) } else { x }`, a place magnitude and an exact f64 constant
+ sign) is added to the fixture and the collapse evaluator binds the
+ return-place destination to the additive canonical expression node
+ `rexF64CopySign`, serialised as the new tree tag `0x4D`. Both INV-4
+ derivations lower `rexF64CopySign` to the v1.23 bit-pattern copysign
+ (`rustF64CopySignExpr` / `f64CopySignExpr`). The sidecar states `!is_finite(x)
+ || result == copysign(x, 1.0)` (ninety-six specs; ninety-six of the
+ ninety-seven measured functions, only the fail-closed control
+ `f64_to_u32_param_f` still has no spec). Honest limit: the else branch returns
+ the input token unchanged, so a non-finite input passes through and the
+ sidecar states the `!is_finite(x) || result == copysign(x, 1.0)` obligation
+ (the branch is only entered for a finite operand, where copysign keeps the
+ magnitude and takes the sign of the constant; the unguarded
+ `result == copysign(x, 1.0)` form is refused by the real Lean kernel on a
+ non-finite pass-through). Non-return destinations, other argument shapes and
+ every other `Call` shape inside a collapsed tree stay fail-closed.

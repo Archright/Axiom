@@ -413,6 +413,14 @@ const
   ## recursive expression (the f64 operand tree). Additive on wire version 3:
   ## every existing tag encoding stays byte-identical and older readers reject
   ## the unknown tag with rweUnsupportedKind.
+  rwExprF64CopySign* = 0x4D'u8
+  ## v1.64 (issue #984): the opaque f64::copysign intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.copysign(1.0) } else { x }`). Payload = two
+  ## recursive expressions (the f64 magnitude tree then the f64 sign tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -662,6 +670,11 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexF64NegCall:
     writeTagAligned(buf, rwExprF64NegCall)
     serializeExprWire(buf, e.negCallArg)
+  of rexF64CopySign:
+    writeTagAligned(buf, rwExprF64CopySign)
+    let mag = serializeExprWire(buf, e.copySignMagArg)
+    if not mag.ok: return mag
+    serializeExprWire(buf, e.copySignSignArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -1078,6 +1091,15 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     if not deserializeExprWire(r, negCallArg, err, outKind):
       return false
     outE = RustExpr(kind: rexF64NegCall, negCallArg: negCallArg)
+    true
+  of uint64(rwExprF64CopySign):
+    var magArg, signArg: RustExpr
+    if not deserializeExprWire(r, magArg, err, outKind):
+      return false
+    if not deserializeExprWire(r, signArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64CopySign, copySignMagArg: magArg,
+                    copySignSignArg: signArg)
     true
   else:
     err = rweUnsupportedKind

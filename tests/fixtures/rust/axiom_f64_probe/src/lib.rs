@@ -429,3 +429,8 @@ pub fn signum_else_id_f(x: f64) -> f64 {
 pub fn neg_call_else_id_f(x: f64) -> f64 {
     if x.is_finite() { x.neg() } else { x }
 }
+
+
+pub fn copysign_else_const_f(x: f64) -> f64 {
+    if x.is_finite() { x.copysign(1.0) } else { x }
+}
