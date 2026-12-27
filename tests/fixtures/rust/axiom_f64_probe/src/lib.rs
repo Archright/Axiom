@@ -454,3 +454,8 @@ pub fn clamp_else_const_f(x: f64) -> f64 {
 pub fn max_else_place_f(x: f64) -> f64 {
     if x.is_finite() { x.max(x) } else { x }
 }
+
+
+pub fn min_else_place_f(x: f64) -> f64 {
+    if x.is_finite() { x.min(x) } else { x }
+}
