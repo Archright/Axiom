@@ -148,6 +148,9 @@ type
     repoFootprintPre*: string   ## (c)+(d) combined repo-footprint sha256, pre-run
     repoFootprintPost*: string  ## (c)+(d) combined repo-footprint sha256, post-run
     replayCommand*: string      ## exact harness compile/run command executed
+    commandTemplate*: string    ## replayCommand with producer-local roots replaced by placeholders (<nim>, <subject-root>, <capsule-root>/replay, <dep-root>/<pin>)
+    harnessSource*: string      ## harness source bytes written for this replay
+    depSearchPaths*: seq[string] ## effective --path roots appended to the harness compile
     stubStatus*: string         ## "none" when no stubs/mocks were injected
     assumptionStatus*: string   ## "none" when the adapter adds no assumptions
     diagnostics*: string        ## first failure reason ("" when verdict == rvAgree)
@@ -1696,11 +1699,13 @@ proc synthesizeAndRunHarness(cfg: ReplayConfig; record: var ReplayRecord; repoRo
   except CatchableError:
     return ("", "cannot create harness dir: " & harnessDir)
   record.harnessDir = harnessDir
+  record.depSearchPaths = cfg.depSearchPaths
   let moduleName = splitFile(cfg.subjectModulePath).name
   let harnessPath = harnessDir / "replay_harness.nim"
   let harnessBody = if cfg.harnessSource.len > 0: cfg.harnessSource
                     else: renderReplayHarness(moduleName, cfg.funcName,
                                               cfg.inputLiterals, cfg.callExpr)
+  record.harnessSource = harnessBody
   try:
     writeFile(harnessPath, harnessBody)
   except CatchableError as e:
@@ -1715,9 +1720,30 @@ proc synthesizeAndRunHarness(cfg: ReplayConfig; record: var ReplayRecord; repoRo
   # first, and the subject-derived roots append after it, deduplicated.
   let depPaths = composeReplayDepPaths(cfg.depSearchPaths,
     subjectRepoDepSearchPaths(repoRoot, toolchain.nimExe))
+  record.depSearchPaths = depPaths
   let cmd = buildHarnessCmd(toolchain.nimExe, moduleDir, repoRoot, harnessDir,
                             harnessPath, depPaths)
   record.replayCommand = cmd
+  var cmdTemplate = cmd
+  # The capsule carries the harness at inputs/replay_harness.nim and derives a
+  # replay scratch directory under <capsule-root>/replay (ADR-0125 D4).
+  cmdTemplate = cmdTemplate.replace(harnessPath,
+    "<capsule-root>/inputs/replay_harness.nim")
+  cmdTemplate = cmdTemplate.replace(harnessDir, "<capsule-root>/replay")
+  if moduleDir.startsWith(repoRoot) and repoRoot.len > 0:
+    cmdTemplate = cmdTemplate.replace(moduleDir, "<subject-root>" &
+      moduleDir[repoRoot.len .. ^1])
+  if repoRoot.len > 0:
+    cmdTemplate = cmdTemplate.replace(repoRoot, "<subject-root>")
+  # Replace the Nim executable BEFORE the dependency roots: the toolchain root
+  # (e.g. /opt/nim-2.2.10) is also a dep-search path, so replacing deps first
+  # would rewrite the interpreter path to <dep-root>/nim-2.2.10/bin/nim and lose
+  # the <nim> placeholder the capsule verifier requires.
+  cmdTemplate = cmdTemplate.replace(toolchain.nimExe, "<nim>")
+  for dep in depPaths:
+    if dep.len > 0:
+      cmdTemplate = cmdTemplate.replace(dep, "<dep-root>/" & dep.lastPathPart())
+  record.commandTemplate = cmdTemplate
   try:
     let (outp, code) = execCmdEx(cmd, options = {poStdErrToStdOut, poUsePath})
     record.exitCode = code
@@ -1966,7 +1992,8 @@ proc replayConfirmedDisproof*(subjectRepoRoot: string; sourcePath: string;
                               funcDef: IRFuncDef; modelRaw: string;
                               parseBound: SubjectParseBoundComponents =
                                 SubjectParseBoundComponents()):
-    tuple[agreed: bool; payload: seq[string]; diagnostics: string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+    tuple[agreed: bool; payload: seq[string]; diagnostics: string;
+          record: ReplayRecord] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Single pipeline entry (S4-S5): replay one P4-confirmed disproof against
   ## the real subject module. `modelRaw` is the raw solver output that carried
   ## the `(get-model)` assignment (VerificationResult.model). Agreement
@@ -2057,6 +2084,7 @@ proc replayConfirmedDisproof*(subjectRepoRoot: string; sourcePath: string;
     harnessSource: harnessSource,
     depSearchPaths: depSearchPaths)
   let replay = runCounterexampleReplay(cfg)
+  result.record = replay
   if replay.verdict != rvAgree:
     result.diagnostics = $replay.verdict & ":" & replay.diagnostics
     return

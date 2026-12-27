@@ -172,7 +172,6 @@ type
     apRunAttempt = "--run-attempt"
     apBackend = "--backend"
     apFeatures = "--features"
-    apCapsuleOut = "--capsule-out"
     apSubjectBinding = "--subject-binding"
 
   AxProveFlags* = object
@@ -190,8 +189,7 @@ type
     proposals*: string = ""           ## --proposals <path> — BYO-Agent propositions intake JSON (fail-closed: schema/reason exit 3)
     subject*: string = ""             ## --subject <owner/repo>@<commit> - pinned subject claim cross-checked against the formal artifact and workflow subject authority
     spec*: string = ""                ## --spec <path> - formal claim artifact (proposals v2 document); requires --subject and is an alternative to --proposals
-    witness*: bool = false            ## --witness - require the witness-bearing result: claim replayWitness record, or the evidence capsule for lane-form propositions
-    capsuleOut*: string = ""          ## --capsule-out <dir> - opt-in portable evidence capsule emission (fresh replay pair + claim-v1 cert)
+    witness*: bool = false            ## --witness - require the witness-bearing result: claim replayWitness record, or the persisted replay witness material for lane-form propositions
     fresh*: bool = false               ## --fresh — no prior verification result may satisfy a unit: vault verified-set hydration, vault spec priming, certificate hydration and the summary cache are all bypassed; every frontier candidate is executed in this invocation
     runId*: string = ""
     runAttempt*: string = ""

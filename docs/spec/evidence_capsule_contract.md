@@ -2,6 +2,14 @@
 
 > **Status**: Normative contract (v1, 2026-11-20; Phase 0, #188). This document realizes the
 > conditional tier declared in [productization_contract.md](productization_contract.md) §1c.
+> **Amendment (A1 closure, ADR-0125, v0.8.0, 2026-12-28)**: the initial v1 implementation
+> supports exactly one claim kind, `replay_observation`, on the replay-confirmed disproof path.
+> It adds two explicit CLI surfaces (`ax cert capsule-export --state-file <state> --out <dir>`
+> and `ax cert capsule-verify --capsule <dir> [--json]`), one additive D7 verify-result schema
+> (`docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json`), and the productization
+> amendments D2/D3/D4/D5 recorded in §3.4. `ax prove` no longer accepts `--capsule-out`: capsule
+> emission is a separate follow-up command whose outcome never changes the prove exit or
+> `runOutcome` (D1).
 > **Creates no new verdict, gate, or authority**: `proofValidity` / `reproducibility` /
 > `provenanceAuthenticity` are not a new verdict enum. They are assessment axes over the
 > existing `PASS | FAIL | UNKNOWN` vocabulary; the verdict producers, gates, and admission
@@ -41,9 +49,14 @@ replacement for that promise.
 
 ### 1.2 What this contract does not do
 
-- It does not add or change a CLI surface, verdict producer, gate, or execution authority.
-- It does not add a CI gate or admission check: the capsule verifier is a consumer-side
-  procedure, and its output does not replace existing gates or authorities.
+- It does not add or change a verdict producer, gate, or execution authority. It declares two
+  consumer-side CLI surfaces: `ax cert capsule-export --state-file <state> --out <dir>` (a
+  separate follow-up command after a replay-agreement prove run) and `ax cert capsule-verify
+  --capsule <dir> [--json]` (fresh-process capsule verification). The capsule verifier is a
+  consumer-side procedure, and its output does not replace existing gates or authorities. The
+  capsule-export command never changes the prove exit code, the persisted `runOutcome`, or any
+  report verdict projection.
+- It does not add a CI gate or admission check.
 - It does not widen the certified subset, the direct-proof boundary, or any subject scope.
 - It does not replace the certificate contract: certificate bodies retain their existing
   canonical bytes and identity under [provenance_contract_v3.md](provenance_contract_v3.md) §6.
@@ -315,6 +328,81 @@ The manifest is the single inventory and identity document:
 
 ---
 
+### 3.4 v1 implemented claim surface and replay material (D1–D5 amendment, ADR-0125)
+
+The initial v1 implementation is deliberately narrow. A v1 capsule carries exactly one
+`replay_observation` claim produced from the replay-confirmed disproof path:
+
+- **D1 — separate emission command.** `ax prove` persists the replay material under the state
+  root as a best-effort sidecar (`<state>/capsule-replay/<unitKeySha256>.json` plus
+  `<state>/capsule-replay/subject-fingerprint`). The sidecar never enters the report schema or
+  any verdict, and its write failure never changes the prove exit or `runOutcome`.
+  `ax cert capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json]`
+  consumes the persisted proof state (`logs/ax_proof_state.json`), the single claim-v1
+  `certRed` certificate for the disproved claim, the adopted spec overlay, the stored proposal
+  document (`<state>/proposals/document.json`), the replayed witness material, and the actual
+  policy/scope file bytes. It re-executes the recorded replay harness once to confirm the
+  recorded witness reproduces, and emits the capsule directory. Exit 0 emitted, 1 refusal,
+  2 usage; `--json` prints `{"schema":"axiom.cert-capsule-export.v1","verdict":"PASS|FAIL",
+  "detail":"<problem>","out":"<dir>"}`.
+- **D2 — unsupported claim kinds/axes fail closed.** v1 verification supports only
+  `replay_observation`. `direct_proof`, `adopted_model`, and multi-claim capsules are refused
+  explicitly: `unsupported claim kind '<kind>'; v1 capsule verification supports only
+  replay_observation (direct_proof/adopted_model/multi-claim capsules are unsupported)` and
+  `v1 capsule verification supports exactly one claim declaration; multi-claim capsules are
+  unsupported`. Export likewise requires exactly one replay-confirmed disproof unit.
+- **D3 — claim-kind toolchain requirement.** The `replay_observation` toolchain requirement is
+  the actual replay environment that executed the observation: the measured Nim compiler
+  binary digest and version (`toolchainIdentity[]` with `name: "nim"`, `binarySha256`,
+  `version`, `publicSource`), plus the recorded `nimVersion`, `nimHash`, `stdlibHash`, and
+  `hostPlatform`. Lean / lake / leanchecker are required only when a claim makes a Lean
+  theorem assertion; `replay_observation` makes none, so their absence is honest, and
+  `proofValidity` stays `UNKNOWN` (`not-lean-kernel`).
+- **D4 — capsule-relative reconstructible replay inputs.** The capsule carries the replay
+  harness source as a capsule member (`inputs/replay_harness.nim`, role `replay-harness`), the
+  effective dependency pins (`inputs/replay-dependencies.json`, role `replay-dependencies`,
+  each `<dep-root>/<basename>` with kind `nimble-package-root`), and a capsule-relative replay
+  command template in `replayInputs.commands` that references the harness at
+  `<capsule-root>/inputs/replay_harness.nim`, compiles scratch output under
+  `<capsule-root>/replay`, and is invoked through `<nim>`. Producer-local `/tmp`, `/home`,
+  `/Users`, `/mnt` absolute paths and backslashes are refused by export and verification. A
+  consumer reconstructs the replay by substituting `<nim>` (a digest-pinned Nim), `<subject-root>`,
+  `<dep-root>`, and `<capsule-root>`; the expected output digest is `replayInputs.expectedOutputDigest`.
+  `replayInputs.environment` records `hostPlatform`, `replayEnvDigest`, `nimVersion`,
+  `nimHash`, and `stdlibHash`.
+- **D5 — `policyScope` is the actual policy/scope byte digest.** `policyScope.policySha256`
+  is the SHA-256 of the capsule member `inputs/policy.json` (role `policy`, the repository
+  `config/policy/merge_admission.json` bytes) and `policyScope.scopeSha256` is the SHA-256 of
+  `inputs/verification_scope.lock` (role `scope`, the effective `data/verification_scope.lock`
+  resolved by the state-root/repo-root/CWD order). The former proposal/spec digest reuse is
+  removed; the verifier binds `policyScope` to those capsule file bytes.
+- **D6 — single producer, transitional exception.** `ax cert export` (admission evidence export
+  contract §2.8) is the canonical certificate-set producer and emits the
+  `axiom.admission.vault-manifest.v3` vault export (`(modulePath, functionName)` lookup,
+  `certificateSetDigest`). It remains the producer of the admission certificate-set member. A
+  v1 evidence capsule carries the same claim-v1 certificate body unmodified in `certs/` and
+  binds it with `certificateSet[]` (`identityDigest`, `bodySha256`) plus
+  `certificateSetDigest` (contract §8.3); it does **not** produce a second vault manifest.
+  The **transitional exception** is that the initial v1 `capsule-export` selects its single
+  certificate by `(claimId, specificationId)` from `<state>/build/certificates` rather than by
+  the `(modulePath, functionName)` vault-manifest lookup, because the replay-confirmed disproof
+  certificate is keyed by the constructed carrier symbol (`ticketWaitSigningTruncated`) while
+  the proposal target and vault entry name the governed symbol (`toBytes`). **Removal
+  trigger**: the exception ends when `ax cert export` supports the claim-v1 disproof
+  certificate row (carrier/claim keyed lookup) and the capsule consumes that exported vault
+  member directly; no permanent dual producer is permitted. Until then, the capsule's
+  `certificateSet` must bind the certificate identity exactly as `ax cert export` does:
+  recomputed v3 identity equals the body's stored `identityDigest` and `bodySha256` equals the
+  capsule file bytes.
+
+v1 capsule members are therefore: one assessment, one claim-v1 certificate, adopted-model,
+adoption-record, proposition and subject-binding claim records, policy, proposal, replay
+dependencies, replay harness, verification scope lock, two observation envelopes, two witness
+payload files, and the spec overlay. Every member except `assessments/` is referenced by the
+claim's `evidenceRefs`.
+
+---
+
 ## 4. Per-claim output
 
 ### 4.1 `claims[]` is mandatory
@@ -420,6 +508,30 @@ and must not collapse mixed claim statuses into one function-level `PASS`. A fun
 a `direct_proof` that passes while an `adopted_model` claim is `UNKNOWN`, or vice versa; that
 mixed result is the honest output. The existing verdict authority may consume these statuses
 only through its existing contracts; this document does not create a new aggregate verdict.
+
+### 4.4 Capsule-verify CLI result (D7)
+
+`ax cert capsule-verify --capsule <dir> [--json]` exits 0 PASS, 1 FAIL, 2 usage. `--json`
+prints the closed schema `axiom.cert-capsule-verify.v1`
+(`docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json`) with these required fields:
+
+| Field | Meaning |
+|---|---|
+| `schema` | `"axiom.cert-capsule-verify.v1"` |
+| `verdict` | `PASS` iff structural verification and consumer recomputation both succeed; else `FAIL` |
+| `detail` | empty on `PASS`; first fail-closed refusal on `FAIL` |
+| `capsuleIntegrity` | `PASS`/`FAIL` for structural capsule directory verification (manifest digest, exact inventory, per-file size/sha256, certificate body identity binding) |
+| `claimAssessments` | per-claim verifier assessments projected by the extended verifier (empty when not extended or failed before projection) |
+| `claimStatus` | projected status of the single claim (`PASS`/`FAIL`/`UNKNOWN`); `UNKNOWN` when no assessment completed |
+| `assessmentCompleteness` | `COMPLETE` only when every claim assessment was produced and the recomputation passed; else `INCOMPLETE` |
+| `provenanceAnchorStatus` | provenance anchor axis status from the claim assessment; `UNKNOWN` (`anchor-missing`) on the offline path, never promoted to `PASS` by a verifier without an external anchor |
+
+`assessments` (the full `axiom.assessment.v1` records) and `claims` (alias of
+`claimAssessments`) are additive optional fields retained for existing extended-capsule
+consumers. `verdict` is the capsule-verify outcome, not a subject verdict: an offline
+`replay_observation` capsule verifies with `verdict=PASS`, `claimAssessments[0].status=UNKNOWN`,
+`claimStatus=UNKNOWN`, `assessmentCompleteness=COMPLETE`, and `provenanceAnchorStatus=UNKNOWN`
+(ADR-0125 D8).
 
 ---
 

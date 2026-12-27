@@ -1,0 +1,110 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.dev/schemas/axiom.cert-capsule-verify.v1.schema.json",
+  "title": "Axiom Evidence Capsule Verify Result (axiom.cert-capsule-verify.v1)",
+  "description": "Machine-readable result emitted by `ax cert capsule-verify --capsule <dir> --json`. Normative contract: docs/spec/evidence_capsule_contract.md and docs/spec/cert_lifecycle_contracts.md section 12.22. Consumers MUST check schema before reading verdict fields; verdict is the verification of the capsule directory integrity and consumer recomputation, and is never a new machine verdict for a subject claim.",
+  "type": "object",
+  "required": [
+    "schema",
+    "verdict",
+    "detail",
+    "capsuleIntegrity",
+    "claimAssessments",
+    "claimStatus",
+    "assessmentCompleteness",
+    "provenanceAnchorStatus"
+  ],
+  "properties": {
+    "schema": {
+      "const": "axiom.cert-capsule-verify.v1",
+      "description": "Closed schema identity; any other value is rejected fail-closed."
+    },
+    "verdict": {
+      "enum": ["PASS", "FAIL"],
+      "description": "Capsule-verify CLI outcome: PASS only when structural capsule verification and consumer recomputation both succeed. It is not a subject-level verdict."
+    },
+    "detail": {
+      "type": "string",
+      "description": "Empty on PASS; the first fail-closed refusal reason on FAIL."
+    },
+    "capsuleIntegrity": {
+      "enum": ["PASS", "FAIL"],
+      "description": "Structural capsule directory verification (manifest digest, exact inventory, per-file size/sha256, certificate body identity binding)."
+    },
+    "claimAssessments": {
+      "type": "array",
+      "description": "Per-claim verifier assessments projected by the extended verifier. Empty when the capsule is not an extended replay capsule or verification failed before projection.",
+      "items": {
+        "type": "object",
+        "required": ["kind", "proposition", "axes", "status"],
+        "properties": {
+          "kind": {
+            "enum": ["direct_proof", "adopted_model", "replay_observation"],
+            "description": "Claim kind carried from the manifest declaration. v1 emits only replay_observation."
+          },
+          "proposition": {
+            "type": "object",
+            "required": ["digest"],
+            "properties": {
+              "digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+            }
+          },
+          "modelBinding": {
+            "oneOf": [
+              {"type": "object"},
+              {"type": "null"}
+            ]
+          },
+          "axes": {
+            "$ref": "#/$defs/axes"
+          },
+          "status": {
+            "enum": ["PASS", "FAIL", "UNKNOWN"],
+            "description": "Claim-level convenience projection. For replay_observation it stays UNKNOWN while provenanceAuthenticity is UNKNOWN (anchor-missing)."
+          }
+        }
+      }
+    },
+    "claimStatus": {
+      "enum": ["PASS", "FAIL", "UNKNOWN"],
+      "description": "Projected status of the single verified claim; UNKNOWN when no claim assessment completed (either not an extended capsule, or verification failed). Never promoted when provenanceAuthenticity is UNKNOWN."
+    },
+    "assessmentCompleteness": {
+      "enum": ["COMPLETE", "INCOMPLETE"],
+      "description": "COMPLETE only when every claim assessment was produced and the consumer recomputation PASSed."
+    },
+    "provenanceAnchorStatus": {
+      "enum": ["PASS", "FAIL", "UNKNOWN"],
+      "description": "Provenance anchor axis status from the claim assessment. UNKNOWN (anchor-missing) on the offline path; an offline verifier never turns missing anchor data into PASS."
+    },
+    "assessments": {
+      "type": "array",
+      "description": "Optional full axiom.assessment.v1 records recomputed by the consumer for extended capsules."
+    },
+    "claims": {
+      "type": "array",
+      "description": "Optional alias of claimAssessments retained for existing extended-capsule consumers."
+    }
+  },
+  "$defs": {
+    "axis": {
+      "type": "object",
+      "required": ["status", "evidence"],
+      "properties": {
+        "status": {"enum": ["PASS", "FAIL", "UNKNOWN"]},
+        "evidence": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "axes": {
+      "type": "object",
+      "properties": {
+        "proofValidity": {"$ref": "#/$defs/axis"},
+        "reproducibility": {"$ref": "#/$defs/axis"},
+        "provenanceAuthenticity": {"$ref": "#/$defs/axis"}
+      }
+    }
+  }
+}

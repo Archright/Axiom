@@ -596,6 +596,9 @@ fabricated observation and never `PROVED`.
   must carry a complete `replayWitness` record (`claimId` matches,
   `modelComplete=true`, non-empty `modelDigest`); the run logs one
   `PROPOSITION_WITNESS` line per claim output. For lane-form propositions the
-  replay witness is the evidence capsule, so `--witness` requires
-  `--capsule-out <dir>`. `--witness` adds no proof authority and never turns a
-  replay-unsupported `no-adapter` record into an observation.
+  prove run itself persists the replay witness material under the state root;
+  there is no prove-time capsule flag (A1/ADR-0125 D1 removed
+  `--capsule-out`). The operator exports the capsule afterwards with the
+  separate `ax cert capsule-export --state-file <state> --out <dir>` command.
+  `--witness` adds no proof authority and never turns a replay-unsupported
+  `no-adapter` record into an observation.

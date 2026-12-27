@@ -149,7 +149,7 @@ or any claim is evaluated (`captureExecutionBoundSubjectIdentity`):
 
 ```
 ax prove --proposals <file> --project <checkout> --subject-binding execution-bound \
-  [--subject <owner/repo>@<commit>] [--witness] [--capsule-out <dir>] --fresh
+  [--subject <owner/repo>@<commit>] [--witness] --fresh
 ```
 
 Environment: `AXIOM_STATE_DIR` (required), `AXIOM_ROOT` (Axiom installation

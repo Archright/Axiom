@@ -1208,7 +1208,31 @@ const
     "config/runtime/axiom.runtime-contract.json",
     "docs/spec/runtime_contract.md",
     "tests/cli/test_runtime_contract.nim",
-    "tests/integration/test_ci_contract_e2e.nim"]
+    "tests/integration/test_ci_contract_e2e.nim",
+    # Amendment A43 (2026-12-28, P4 A1 evidence-capsule closure):
+    # the rotation subject edits the trusted-closure members
+    # src/cli/action_plan_cli.nim, axiom_engine.nim, cert_cli.nim,
+    # cli_surface_generated.nim, cli_types.nim, proposition_intake.nim,
+    # src/verification/batch_uap/ir_pipeline_runner.nim and
+    # src/verification/counterexample_replay.nim, regenerates the A6 type
+    # registry, and re-anchors the closure pin. Already admitted: those closure
+    # members, config/trusted_checker_closure.json, docs/adr/** (RotationAdrGlob),
+    # the A6 generated type registry, Makefile (A5), axiom.nimble, lakefile.toml,
+    # docs/spec/productization_contract.md, docs/spec/cert_lifecycle_contracts.md,
+    # docs/spec/byo_agent_proposition_contract.md, docs/spec/ci_result_contract.md,
+    # docs/guides/vs1_operator_command_sequence.md, tests/cli/test_ax_help.nim,
+    # tests/cli/test_cert_cli.nim, tests/cli/test_proposition_intake.nim and
+    # tests/cli/test_merge_cli.nim (A-allowlist/A2 companions). The five paths
+    # below are the exact remaining companions measured by the PR #1664
+    # merge_group ROT_ALLOWLIST verdict: the evidence-capsule contract, the D7
+    # capsule-verify schema, the D7 contract test, and the two D7 fixtures.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A43.
+    "docs/spec/evidence_capsule_contract.md",
+    "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
+    "tests/cli/test_cert_capsule_verify_contract.nim",
+    "tests/specs/cert_capsule_verify_fail.json",
+    "tests/specs/cert_capsule_verify_pass.json"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
