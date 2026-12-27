@@ -4,7 +4,7 @@
     "ci/checker.mk": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f32f8f75ad14042be6cdf6d12b80d7a4a513bba5"
+      "sha": "2909db85caebc12c8f5773f498f0b5cff6ba27c9"
     },
     "config.nims": {
       "mode": "100644",

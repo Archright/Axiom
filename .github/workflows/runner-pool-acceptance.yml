@@ -1078,11 +1078,17 @@ jobs:
       # (80 duplicate compiles per PR → 10 here, once per arch). Source and
       # flags are the historical per-shard commands verbatim (ci/checker.mk
       # owns the single definition), so the compiled verdict is unchanged.
+      # Slice 6A (2026-12-27): gateway-binaries is a set of make-native phony
+      # targets (always compiled, each with its own nimcache) run under
+      # `make -j$(nproc)` so the 8 plain-flag compiles overlap; the jobserver
+      # parallelism is recorded by GATEWAY_BUILD_JOBS in the step log.
       - name: 'Compile candidate (arm, once) + manifest'
         run: |
           set -euo pipefail
           make ci-compile -j4
-          make gateway-binaries
+          jobs="$(nproc)"
+          echo "GATEWAY_BUILD_JOBS: nproc=$jobs OMP_NUM_THREADS=${OMP_NUM_THREADS:-} OMP_THREAD_LIMIT=${OMP_THREAD_LIMIT:-}"
+          make gateway-binaries -j"$jobs"
           make gateway-hook-binary
           : > manifest.txt
           { echo "build_sha = ${{ inputs.target_sha || github.sha }}"
