@@ -1722,6 +1722,57 @@ proc fetchBranchRules*(repo, branch: string): tuple[ok: bool; text: string] {.ax
     return (false, "empty response from gh api")
   (true, output)
 
+func mergePaginatedCheckPayload(payload: JsonNode; listKey: string): JsonNode {.raises: [].} =
+  ## Pure: fold a paginated check-runs / check-suites read into ONE payload of
+  ## the single-page shape the pure judgment consumes. Accepts the single-page
+  ## object shape (`{"total_count": N, "<listKey>": [...]}`) and the
+  ## `gh api --paginate --slurp` array-of-page-objects shape. Entries of every
+  ## page are concatenated in page order and total_count is the largest page
+  ## total_count (every page reports the same repository total). Any other
+  ## shape -> nil so the caller fails closed (unparsable payload).
+  if payload.isNil:
+    return nil
+  if payload.kind == JObject:
+    let arr = child(payload, listKey)
+    if arr.isNil or arr.kind != JArray:
+      return nil
+    return payload
+  if payload.kind != JArray:
+    return nil
+  var items = newJArray()
+  var total = -1
+  var pages = 0
+  for page in payload.items:
+    if page.isNil or page.kind != JObject:
+      return nil
+    let arr = child(page, listKey)
+    if arr.isNil or arr.kind != JArray:
+      return nil
+    inc pages
+    let t = child(page, "total_count")
+    if not t.isNil and t.kind == JInt and t.getInt() > total:
+      total = t.getInt()
+    for it in arr.items:
+      items.add(it)
+  if pages == 0:
+    return nil
+  result = newJObject()
+  result["total_count"] = %(if total >= 0: total else: items.len)
+  result[listKey] = items
+
+func mergePaginatedCheckRuns*(payload: JsonNode): JsonNode {.raises: [].} =
+  ## Pure: merged check-runs payload (issue #1589). A landing can carry more
+  ## than one page of check-runs (measured 2026-12-25: the observed SHA
+  ## 5d657990b5 had total_count=415 across five pages), so a single
+  ## per_page=100 page is NOT the complete check-run set.
+  mergePaginatedCheckPayload(payload, "check_runs")
+
+func mergePaginatedCheckSuites*(payload: JsonNode): JsonNode {.raises: [].} =
+  ## Pure: merged check-suites payload (issue #1589). The same SHA carried 151
+  ## check-suites across two pages; a truncated suite read is UNKNOWN landing
+  ## mode, so the landing-mode observation needs every page too.
+  mergePaginatedCheckPayload(payload, "check_suites")
+
 proc fetchCheckRuns*(repo, sha: string): tuple[ok: bool; text: string] {.axiomEffect: IoEffect.} =
   ## IO: live check-runs read for the additive producer observation. Any
   ## failure -> ok=false (fail closed) — the observation is never skipped
@@ -1731,27 +1782,54 @@ proc fetchCheckRuns*(repo, sha: string): tuple[ok: bool; text: string] {.axiomEf
   ## read would be misreported as a MISSING context — a false drift signal.
   ## The judgment also compares total_count against the fetched count, so a
   ## truncation can never be read as "the context was never produced".
+  ## PAGINATED (issue #1589, measured 2026-12-25, run 51779775323): a landing
+  ## can carry MORE than one page (the observed SHA 5d657990b5 had
+  ## total_count=415 across five pages), so the single per_page=100 read
+  ## truncated and the completeness guard reported a FALSE drift. `--paginate`
+  ## follows every Link-header page (Q19 rule), `--slurp` returns the pages as
+  ## one JSON array, and the pure merge folds them into the single payload
+  ## object shape the judgment consumes.
   let (output, code) = execCmdEx(
-    "gh api repos/" & repo & "/commits/" & sha & "/check-runs?per_page=100")
+    "gh api --paginate --slurp \"repos/" & repo & "/commits/" & sha &
+    "/check-runs?per_page=100\"")
   if code != 0:
     return (false, output.strip())
   if output.strip().len == 0:
     return (false, "empty response from gh api")
-  (true, output)
+  var parsed: JsonNode = nil
+  try:
+    parsed = parseJson(output)
+  except JsonParsingError:
+    return (false, "unparsable check-runs JSON from gh api")
+  let merged = mergePaginatedCheckRuns(parsed)
+  if merged.isNil:
+    return (false, "unparsable check-runs payload shape from gh api")
+  (true, $merged)
 
 proc fetchCheckSuites*(repo, sha: string): tuple[ok: bool; text: string] {.axiomEffect: IoEffect.} =
   ## IO: live check-suites read for the additive landing-mode observation.
-  ## per_page=100 mirrors fetchCheckRuns (the default 30 truncates). Any
-  ## failure -> ok=false at the observation layer; the caller reports UNKNOWN
-  ## and does NOT fail the run — a null/absent head_branch is the normal
-  ## post-landing state, so an unreachable suite surface is unobserved, not drift.
+  ## per_page=100 mirrors fetchCheckRuns (the default 30 truncates); PAGINATED
+  ## like fetchCheckRuns (issue #1589: 151 check-suites across two pages at the
+  ## observed SHA). Any failure -> ok=false at the observation layer; the caller
+  ## reports UNKNOWN and does NOT fail the run — a null/absent head_branch
+  ## is the normal post-landing state, so an unreachable suite surface is
+  ## unobserved, not drift.
   let (output, code) = execCmdEx(
-    "gh api repos/" & repo & "/commits/" & sha & "/check-suites?per_page=100")
+    "gh api --paginate --slurp \"repos/" & repo & "/commits/" & sha &
+    "/check-suites?per_page=100\"")
   if code != 0:
     return (false, output.strip())
   if output.strip().len == 0:
     return (false, "empty response from gh api")
-  (true, output)
+  var parsed: JsonNode = nil
+  try:
+    parsed = parseJson(output)
+  except JsonParsingError:
+    return (false, "unparsable check-suites JSON from gh api")
+  let merged = mergePaginatedCheckSuites(parsed)
+  if merged.isNil:
+    return (false, "unparsable check-suites payload shape from gh api")
+  (true, $merged)
 
 proc fetchRuleSuites*(repo, branch, timePeriod: string):
     tuple[ok: bool; text: string] {.axiomEffect: IoEffect.} =

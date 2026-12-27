@@ -1369,3 +1369,100 @@ suite "isBypassLanding — matching the observed SHA against bypass landings":
     check not isBypassLanding(@[BypassLanding(afterSha: "abc123")], "def456")
     check not isBypassLanding(@[BypassLanding(afterSha: "abc123")], "")
     check not isBypassLanding(@[], "abc123")
+
+suite "paginated check-runs / check-suites read -- issue #1589":
+  # Measured 2026-12-25 (run 51779775323): the observed SHA 5d657990b5 carried
+  # total_count=415 check-runs across 5 pages and 151 check-suites across 2.
+  # The monitor's single per_page=100 read truncated; the completeness guard
+  # reported a FALSE DRIFT on a landing that carries all expected contexts.
+  proc pageList(xs: varargs[JsonNode]): JsonNode =
+    result = newJArray()
+    for x in xs:
+      result.add(x)
+
+  let appRun = admissionRun(withCheckRunApp(CHECK_RUNS, "admission-check", 5795152))
+  let contextsApp = expectedStatusContexts(POLICY_APP)
+  let sourcesApp = expectedCheckSources(POLICY_APP, contextsApp)
+
+  test "a single-page object payload passes through unchanged":
+    check mergePaginatedCheckRuns(CHECK_RUNS) == CHECK_RUNS
+
+  test "slurp pages merge into one complete payload and the producer observation PASSes":
+    var p1 = copy(CHECK_RUNS)
+    var kept = newJArray()
+    for cr in p1["check_runs"].items:
+      if cr["name"].getStr() != "admission-check":
+        kept.add(cr)
+    # the admission-check run of the App lands on the second page; a same-name
+    # Actions run stays on the first page (existential identity over all pages)
+    p1["check_runs"] = kept
+    p1["total_count"] = %4
+    var p2 = %* {"total_count": 4, "check_runs": []}
+    var pg2 = newJArray()
+    pg2.add(appRun)
+    pg2.add(admissionRun(CHECK_RUNS))
+    p2["check_runs"] = pg2
+    let merged = mergePaginatedCheckRuns(pageList(p1, p2))
+    check not merged.isNil
+    check merged["total_count"].getInt() == 4
+    check merged["check_runs"].len == 4
+    let v = judgeProducerObservation(merged, contextsApp, sourcesApp)
+    check v.ok
+    check v.summary == "producer observation: 3/3 contexts observed"
+    # the reverse page order judges identically (identity is not page order)
+    let rev = mergePaginatedCheckRuns(pageList(p2, p1))
+    check not rev.isNil
+    check judgeProducerObservation(rev, contextsApp, sourcesApp).ok
+
+  test "a merged payload that still has total_count > fetched FAILs closed as incomplete":
+    let page = %* {"total_count": 415,
+                   "check_runs": [{"name": "admission-check",
+                                   "app": {"id": 5795152, "slug": "axiom-admission-verifier"}}]}
+    let merged = mergePaginatedCheckRuns(pageList(page, page))
+    check not merged.isNil
+    check merged["total_count"].getInt() == 415
+    check merged["check_runs"].len == 2
+    let v = judgeProducerObservation(merged, contextsApp, sourcesApp)
+    check not v.ok
+    let drift = v.lines.filterIt(it.startsWith("DRIFT producer observation"))
+    check drift.len == 1
+    check "incomplete" in drift[0]
+
+  test "the measured 415-run shape (5 pages: 100+100+100+100+15) merges completely":
+    var pages = newJArray()
+    for k in 0 ..< 5:
+      let n = if k == 4: 15 else: 100
+      var arr = newJArray()
+      for j in 0 ..< n:
+        var cr = %* {"name": "filler-" & $k & "-" & $j, "app": {"id": 15368}}
+        if k == 4 and j == 0:
+          cr["name"] = %"debt-registry-gate"
+        arr.add(cr)
+      pages.add(%* {"total_count": 415, "check_runs": arr})
+    let merged = mergePaginatedCheckRuns(pages)
+    check not merged.isNil
+    check merged["total_count"].getInt() == 415
+    check merged["check_runs"].len == 415
+    let v = judgeProducerObservation(merged, expectedStatusContexts(POLICY))
+    let drift = v.lines.filterIt(it.startsWith("DRIFT producer observation"))
+    check drift.filterIt("incomplete" in it).len == 0
+
+  test "malformed paginated shapes yield nil (caller fails closed)":
+    check mergePaginatedCheckRuns(nil).isNil
+    check mergePaginatedCheckRuns(%* {"nope": 1}).isNil
+    check mergePaginatedCheckRuns(pageList()).isNil
+    check mergePaginatedCheckRuns(pageList(%* 1, %* 2)).isNil
+    check mergePaginatedCheckRuns(pageList(%* {"total_count": 1})).isNil
+    check mergePaginatedCheckSuites(%* {"total_count": 1}).isNil
+
+  test "slurp pages of check-suites merge and the landing mode sees a page-2 queue suite":
+    let s1 = %* {"total_count": 2, "check_suites": [{"head_branch": newJNull()}]}
+    let s2 = %* {"total_count": 2,
+                 "check_suites": [{"head_branch": "gh-readonly-queue/main/pr-1-x"}]}
+    # the truncated single page is UNKNOWN; the merged read is queue
+    check classifyLandingMode(s1) == lmUnknown
+    let merged = mergePaginatedCheckSuites(pageList(s1, s2))
+    check not merged.isNil
+    check merged["total_count"].getInt() == 2
+    check merged["check_suites"].len == 2
+    check classifyLandingMode(merged) == lmQueue

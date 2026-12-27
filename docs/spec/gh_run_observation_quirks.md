@@ -787,3 +787,14 @@ main older than the settle window (limit 100)"로 fail-closed한다 — 상한�
 보증이 아니므로(Q16의 1,000건 상한) 한계를 메시지에 명시하는 것이 정직이다. 비(非)큐 착지
 (회전 경로 수동 병합)에서 leg3 missing-context 판정을 만나면 드리프트가 아니라 비큐 착지
 경계로 판독한다. `check-runs` 응답의 `total_count` 대조 규칙은 Q19를 따른다.
+
+## Q22 -- a landing's check-runs / check-suites list can exceed one page (per_page=100): a single-page read is a TRUNCATED read, not the complete set (issue #1589, measured 2026-12-25)
+
+**Symptom**: `admission-ssot-drift` run `51779775323` went RED on the observed SHA `5d657990b5...` with `DRIFT producer observation: incomplete check-runs read (total_count=138 > fetched=100)`. The truncation guard was right -- the read was incomplete -- but the landing was healthy: the complete paginated read returns `total_count=415` check-runs across 5 pages (100+100+100+100+15) and every expected required context is present with its expected producing App id. The same SHA also carries 151 check-suites across 2 pages, so the landing-mode observation (check-suites) was truncated to UNKNOWN as well.
+
+**Measured** (2026-12-25/27, `gh api --paginate --slurp`):
+- `commits/5d657990b5.../check-runs?per_page=100`: 5 pages, `total_count` 415 on every page, 415 unique ids in total.
+- `commits/5d657990b5.../check-suites?per_page=100`: 2 pages, `total_count` 151.
+- A `--slurp` read returns one JSON array of the page objects (each page keeps its own `total_count` and `check_runs` array); `--slurp` does not flatten the list for you.
+
+**Fix and rule**: every check-runs / check-suites read of an observed SHA (or PR head) is paginated: `gh api --paginate --slurp "repos/<repo>/commits/<sha>/check-runs?per_page=100"`, and the page objects are merged (concatenate the list entries in page order, take the largest page `total_count`) before the pure judgment. This is the Q19 pagination rule (`per_page=100` + follow every Link page + `total_count` completeness check) applied to a landing that carries more than 100 check-runs; `tools/merge_ruleset_drift_monitor.nim` `mergePaginatedCheckRuns` and `mergePaginatedCheckSuites` own the merge. A merged payload whose `total_count` still exceeds the fetched entry count keeps failing closed as INCOMPLETE.
