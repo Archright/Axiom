@@ -5092,3 +5092,94 @@ suite "adjudicateRotation -- Amendment A42 rotation companions (external-subject
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap handles)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob b02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob b03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob b04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob b05\tsrc/verification/obligation/canonical_verification.nim",
+    "100644 blob b06\tsrc/cli/merge_cli.nim",
+    "100644 blob b07\tsrc/verification/rust_obligation_render.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob a02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob a03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob a04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob a05\tsrc/verification/obligation/canonical_verification.nim",
+    "100644 blob a06\tsrc/cli/merge_cli.nim",
+    "100644 blob a07\tsrc/verification/rust_obligation_render.nim")
+  let a43Companions = @[
+    "tests/fixtures/rust/axiom_heap_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_heap_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_heap_probe/README.md",
+    "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_heap_probe/axiom_heap_probe.llbc",
+    "tests/fixtures/rust/axiom_heap_probe/src/lib.rs",
+    "tests/unit/test_rust_string_vec_map.nim"]
+  let a43Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/rust_certified_subset.md",
+    "proofs/IR/RustReferenceExtractor.lean",
+    "src/cli/merge_cli.nim",
+    "src/cli/rust_lane_cli.nim",
+    "src/core/trusted/rust_canonical.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/llbc_to_canonical.nim",
+    "src/verification/obligation/canonical_verification.nim",
+    "src/verification/rust_ast_wire.nim",
+    "src/verification/rust_extraction_agreement.nim",
+    "src/verification/rust_obligation_render.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_rust_obligation_render.nim"] & a43Companions
+
+  test "the measured A43 heap-handle delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a43Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A43 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/fixtures/rust/axiom_heap_probe/Cargo.toml.bak",
+      "tests/fixtures/rust/axiom_heap_probe_v2/Cargo.toml",
+      "tests/fixtures/rust/axiom_heap_probe/src/lib_v2.rs",
+      "tests/unit/test_rust_string_vec_map_v2.nim",
+      "tests/unit/test_rust_string_vec_map.nim.bak"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a43Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A43 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a43Companions & @["tests/unit/test_rust_string_vec_map_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A43 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a43Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

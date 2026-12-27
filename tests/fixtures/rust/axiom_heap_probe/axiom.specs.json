@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "axiom_heap_probe::str_len": {
+      "post": "result == len(s)",
+      "conditions": []
+    },
+    "axiom_heap_probe::str_is_empty": {
+      "post": "result == is_empty(s)",
+      "conditions": []
+    },
+    "axiom_heap_probe::str_len_eq": {
+      "post": "result == (len(s) == len(t))",
+      "conditions": []
+    },
+    "axiom_heap_probe::string_len": {
+      "post": "result == len(s)",
+      "conditions": []
+    },
+    "axiom_heap_probe::string_is_empty": {
+      "post": "result == is_empty(s)",
+      "conditions": []
+    },
+    "axiom_heap_probe::vec_len": {
+      "post": "result == len(v)",
+      "conditions": []
+    },
+    "axiom_heap_probe::vec_is_empty": {
+      "post": "result == is_empty(v)",
+      "conditions": []
+    },
+    "axiom_heap_probe::map_len": {
+      "post": "result == len(m)",
+      "conditions": []
+    },
+    "axiom_heap_probe::map_is_empty": {
+      "post": "result == is_empty(m)",
+      "conditions": []
+    },
+    "axiom_heap_probe::idx_len": {
+      "post": "result == len(m)",
+      "conditions": []
+    },
+    "axiom_heap_probe::idx_is_empty": {
+      "post": "result == is_empty(m)",
+      "conditions": []
+    },
+    "axiom_heap_probe::btree_len": {
+      "post": "result == len(m)",
+      "conditions": []
+    }
+  }
+}

@@ -324,6 +324,30 @@ type RustObligationRender* = object
   templateHash*: string        ## skeleton hash — member of the family allowlist
   obligationDigest*: string    ## H(rustCanonicalDigest | proposition | leanSource)
 
+func usesHeapSymbol(e: IRExpr): bool {.raises: [].} =
+  ## v1.81 (issue #986): true iff the expression mentions the uninterpreted
+  ## heap-handle symbols heapLen / heapIsEmpty.
+  if e.isNil:
+    return false
+  case e.kind
+  of irCall:
+    if e.callName == "heapLen" or e.callName == "heapIsEmpty":
+      return true
+    for a in e.callArgs:
+      if usesHeapSymbol(a): return true
+    false
+  of irBinOp: usesHeapSymbol(e.binLhs) or usesHeapSymbol(e.binRhs)
+  of irUnaryOp: usesHeapSymbol(e.unaryArg)
+  of irIf: usesHeapSymbol(e.ifCond) or usesHeapSymbol(e.ifThen) or
+      usesHeapSymbol(e.ifElse)
+  else: false
+
+proc heapBoundPost(postText, funcName: string): string {.raises: [].} =
+  ## v1.81 (issue #986): bind the uninterpreted heap symbols into every
+  ## application of the lowered def inside the proposition:
+  ## "(<f> p1 ..)" -> "(<f> heapLen heapIsEmpty p1 ..)".
+  postText.replace("(" & funcName & " ", "(" & funcName & " heapLen heapIsEmpty ")
+
 func renderRustObligationLean*(canonical: RustCanonical;
                                rustCanonicalDigest: string;
                                specPost: IRExpr): RustObligationRender {.
@@ -394,8 +418,21 @@ func renderRustObligationLean*(canonical: RustCanonical;
       reason: "spec postcondition outside the bounded rendering subset (free " &
               "variables must be parameters or 'result')")
 
-  # 5. Emit the template — the Nim lane's def + I6 theorem structure.
+  # 4b. v1.81 (issue #986): when the body or the spec mentions the
+  #     uninterpreted heap symbols, bind BOTH as Int → Int function
+  #     parameters of the def and of the theorem (conservative: every
+  #     theorem holds for EVERY interpretation). No preamble line is added,
+  #     so the closed 4-skeleton family is unchanged.
+  let heapUsed = usesHeapSymbol(body) or usesHeapSymbol(specPost)
   var defSig = "def " & canonical.funcName & " : "
+  var binder = "fun"
+  var binderPart = "∀ "
+  var introLine = "  intro"
+  if heapUsed:
+    defSig.add("(Int → Int) → (Int → Int) → ")
+    binder.add(" heapLen heapIsEmpty")
+    binderPart.add("(heapLen : Int → Int) (heapIsEmpty : Int → Int) ")
+    introLine.add(" heapLen heapIsEmpty")
   for p in canonical.params:
     let lt = irTypeToLeanTy(rustIrType(p.ty))
     if lt.len == 0:
@@ -403,13 +440,14 @@ func renderRustObligationLean*(canonical: RustCanonical;
         reason: "param type outside the width-uniform Int domain")
     defSig.add(lt & " → ")
   defSig.add("Int")
-  var binder = "fun"
   for p in canonical.params:
     binder.add(" " & p.name)
   var src = defSig & " :=\n  " & binder & " => " & loweredBody & "\n"
 
   let needsUnfold = containsIdentToken(postText, canonical.funcName)
-  var binderPart = "∀ ("
+  let boundPost = if heapUsed: heapBoundPost(postText, canonical.funcName)
+                  else: postText
+  binderPart.add("(")
   for i, p in canonical.params:
     if i > 0:
       binderPart.add(") (")
@@ -417,10 +455,9 @@ func renderRustObligationLean*(canonical: RustCanonical;
   binderPart.add("), ")
   for lowered in loweredPres:
     binderPart.add(lowered & " → ")
-  let proposition = binderPart & postText
+  let proposition = binderPart & boundPost
   src.add("\ntheorem " & canonical.funcName & "_post :\n")
   src.add("  " & proposition & " := by\n")
-  var introLine = "  intro"
   for p in canonical.params:
     introLine.add(" " & p.name)
   for i in 0 ..< loweredPres.len:
@@ -541,6 +578,9 @@ proc renderRustGuardObligationLean*(canonical: RustCanonical;
       return RustObligationRender(ok: false,
         reason: "'result' is reserved as the postcondition free variable")
     paramNames.incl(p.name)
+  if usesHeapSymbol(body) or usesHeapSymbol(goal):
+    return RustObligationRender(ok: false,
+      reason: "heap handle symbols are outside the guard-obligation family v1")
   let loweredBody = lowerIRExprToLean(body, paramNames)
   if loweredBody.len == 0:
     return RustObligationRender(ok: false,

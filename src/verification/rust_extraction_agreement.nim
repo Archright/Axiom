@@ -1322,6 +1322,45 @@ func boolNotRvalueArm(env: RustTypeEnv; rv: RustRvalue):
             $o.ty.kind & " outside the closed grammar")
   (true, irBinOpRust(boSub, irLitRust(1), o.expr), rustBoolType(), "")
 
+func heapLenCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
+  ## v1.81 (issue #986): the Nim-leg semantic contract fragment HEAP_LEN:
+  ## the uninterpreted `heapLen : Int -> Int` call over the opaque heap
+  ## handle token (one argument, result u64). The Lean leg implements the
+  ## same fragment independently (RustReferenceExtractor.rvalueExpr).
+  IRExpr(kind: irCall, callName: "heapLen", callArgs: @[arg],
+         typ: irTypeBitVec64())
+
+func heapIsEmptyCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
+  ## v1.81 (issue #986): the Nim-leg semantic contract fragment HEAP_IS_EMPTY:
+  ## the uninterpreted `heapIsEmpty : Int -> Int` call over the opaque heap
+  ## handle token, viewed as the PROP `heapIsEmpty(arg) = 1` (true iff the
+  ## handle is empty). The Lean leg builds the identical comparison.
+  IRExpr(kind: irBinOp, binOp: boEq,
+         binLhs: IRExpr(kind: irCall, callName: "heapIsEmpty",
+                        callArgs: @[arg], typ: irTypeBitVec64()),
+         binRhs: irLitRust(1), typ: irTypeBool())
+
+func heapHandleRvalueArm(env: RustTypeEnv; rv: RustRvalue):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.81 (issue #986): the rrvHeapLen / rrvHeapIsEmpty arm of rvalueExpr.
+  ## The operand must be an rtyRef place whose typeTag is an admitted SHARED
+  ## heap handle (`rustHeapHandleSupported`: &str, &String, &Vec<..>,
+  ## &BTreeMap<..>, &IndexMap<..>); `&mut` handles and every other sort fail
+  ## closed. heapLen yields u64; heapIsEmpty yields a bool PROP (no aliasing,
+  ## borrow, content or mutation meaning is modeled).
+  let isLen = rv.kind == rrvHeapLen
+  let label = if isLen: "heap len" else: "heap is_empty"
+  let op = if isLen: rv.heapLenOperand else: rv.heapIsEmptyOperand
+  let o = operandExpr(env, op)
+  if not o.ok: return o
+  if o.ty.kind != rtyRef or not rustHeapHandleSupported(o.ty.typeTag):
+    return (false, nil, rustU64Type(),
+            label & " on non-admitted handle type " & $o.ty.kind &
+            " outside the closed grammar")
+  if isLen:
+    return (true, heapLenCallExpr(o.expr), rustU64Type(), "")
+  (true, heapIsEmptyCallExpr(o.expr), rustBoolType(), "")
+
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
@@ -1511,6 +1550,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     f64ClampRvalueArm(env, rv)
   of rrvBoolNot:
     boolNotRvalueArm(env, rv)
+  of rrvHeapLen, rrvHeapIsEmpty:
+    heapHandleRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

@@ -246,6 +246,13 @@ type
   LlbcInternTables = object
     ## Document-order streaming interning (see QUIRK NOTE 2).
     types: Table[int, JsonNode]
+    layoutScalars: Table[int, JsonNode]
+      ## v1.81 (issue #986): layout-only scalar intern hints (Q12): the
+      ## measured `usize` result type of `len(&self)` has NO type-space
+      ## definition - it is serialized ONLY as a layout {"Scalar": ...} pair.
+      ## Registered as a FALLBACK HINT (never a type definition): the type
+      ## table always wins, and an unresolved id with no layout scalar hint
+      ## still fails closed ("unresolved interned type id").
     consts: Table[int, tuple[kind: JsonNode, ty: JsonNode]]
     globals: Table[int, JsonNode]
       ## v1.24: translated.global_decls indexed by def_id (named constant
@@ -356,6 +363,12 @@ type
     tupleLocal: int
     op1, op2: RustOperand
 
+  RefReceiverTemp = object
+    ## v1.81 (issue #986): one pending receiver reborrow temp (the measured
+    ## `&*s` / `&*v` / `&*m` compiler-inserted `Ref{place: Deref}` temp).
+    parentPlace: string
+    handleTag: string
+
   StmtWalker = object
     ## Walking state for one function body (explicit, no closures over var).
     localNames: Table[int, string]
@@ -364,9 +377,12 @@ type
     typeDecls: JsonNode
     traitDecls: JsonNode
     traitImpls: JsonNode
+    ownerTypes: Table[int, JsonNode]
     c: RustCanonical
     pending: PendingAdd
     assigned: seq[string]
+    refTemps: Table[int, RefReceiverTemp]
+    consumedTemps: seq[int]
 
   LlbcDeclDocument* = object
     ## An LLBC document prepared for REPEATED target resolution (#229).
@@ -490,6 +506,34 @@ func looksLikeTyPayload(payload: JsonNode): bool =
                  "RawPtr", "TraitType", "DynTrait", "Arrow", "Error"]
   false
 
+func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =
+  ## v1.81 (issue #986): register layout-only {"Value": [id, {"Scalar":
+  ## ...}]} pairs as FALLBACK HINTS (Q12: the layout id space is separate and
+  ## never re-enters the type table; a hint is consulted ONLY when the type
+  ## table has no definition for the id). Measured: the `usize` result type of
+  ## the inherent `len(&self)` method is serialized only inside a layout.
+  ## Any other layout payload (Adt/Ref/Constant...) is NOT registered.
+  ## The FIRST definition wins (stable across document order).
+  if n.isNil: return
+  case n.kind
+  of JObject:
+    if n.fields.len == 1 and n.fields.hasKey("Value"):
+      let v = jField(n, "Value")
+      if v.kind == JArray and v.elems.len == 2 and v.elems[0].kind == JInt:
+        let id = v.elems[0].num.int
+        let payload = v.elems[1]
+        if payload.kind == JObject and payload.fields.len == 1 and
+            payload.fields.hasKey("Scalar") and
+            t.layoutScalars.getOrDefault(id).isNil:
+          t.layoutScalars[id] = payload
+    for k, _ in n.fields:
+      collectLayoutScalars(jField(n, k), t)
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      collectLayoutScalars(n.elems[i], t)
+  else:
+    discard
+
 func collectInterns(n: JsonNode; t: var LlbcInternTables) =
   ## Register every {"Value": [id, payload]} definition in document order:
   ##   payload JArray               → constant intern  ([kindExpr, tyRef])
@@ -603,6 +647,16 @@ func nominalPathFromName(name: JsonNode; what: string):
     return (malformed(what & " name must be an Ident path of length >= 2"), "")
   (okErr(), rustNominalPath(segs))
 
+func isStrBuiltinName(name: JsonNode): bool =
+  ## v1.81 (issue #986): the measured builtin `str` type name
+  ## ([{"Builtin": ["Str", 0]}], type_decls[1] of the heap probe).
+  if name.isNil or name.kind != JArray or name.elems.len != 1: return false
+  let elem = name.elems[0]
+  if elem.kind != JObject or soleKey(elem) != "Builtin": return false
+  let bv = jField(elem, "Builtin")
+  if bv.kind != JArray or bv.elems.len != 2: return false
+  bv.elems[0].kind == JString and bv.elems[0].str == "Str"
+
 func tupleArityOfName(name: JsonNode): int =
   if name.isNil or name.kind != JArray or name.elems.len != 1: return -1
   let elem = name.elems[0]
@@ -640,6 +694,8 @@ func adtTypeBase(payload: JsonNode; typeDecls: JsonNode):
   let arity = tupleArityOfName(name)
   if arity >= 0:
     return (okErr(), "", true, arity)
+  if isStrBuiltinName(name):
+    return (okErr(), rustStrBuiltinTypeTag(), false, 0)
   let (oe, path) = nominalPathFromName(name, "Adt type tag")
   if oe.err != rceNone:
     return (oe, "", false, 0)
@@ -666,7 +722,9 @@ func resolveTypePayload(tref: JsonNode; interns: LlbcInternTables):
     if id < 0:
       return (malformed("malformed Deduplicated type id " &
         shapeName(jField(tref, "Deduplicated"))), nil)
-    let payloadNode = interns.types.getOrDefault(id)
+    var payloadNode = interns.types.getOrDefault(id)
+    if payloadNode.isNil:
+      payloadNode = interns.layoutScalars.getOrDefault(id)
     if payloadNode.isNil:
       return (malformed("unresolved interned type id " & $id &
         " (no prior {\"Value\": [id, ty]} definition)"), nil)
@@ -709,6 +767,10 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
   if isTuple:
     if builtin.isNil or builtin.kind != JString or builtin.str != "Tuple":
       return (malformed("tuple Adt payload without builtin=Tuple"), "")
+  elif base == rustStrBuiltinTypeTag():
+    ## v1.81 (issue #986): builtin `str` carries builtin="Str" (measured).
+    if builtin.isNil or builtin.kind != JString or builtin.str != "Str":
+      return (malformed("str builtin Adt payload without builtin=Str"), "")
   elif not builtin.isNil and builtin.kind != JNull:
     return (unsupported("Adt builtin " & shapeName(builtin) &
       " outside the closed signature type tag grammar"), "")
@@ -2635,6 +2697,221 @@ func decodeDiscriminantAssign(w: var StmtWalker; rvNode: JsonNode;
   emitAssign(w, dest, RustRvalue(kind: rrvUse,
     operand: RustOperand(kind: ropCopy, place: tagPlace)))
 
+func decodeRefReceiverAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
+                             dest: string): Err =
+  ## v1.81 (issue #986): the measured compiler-inserted method receiver
+  ## reborrow `Assign(temp = Ref{place: Projection(Local parent, Deref),
+  ## kind: Shared, ptr_metadata: Copy{Projection(Local parent, PtrMetadata)}
+  ## | Const{...}})` (charon 0.1.281, heap probe: `&*s`, `&*v`, `&*m`).
+  ## It is NOT emitted as a canonical statement: the temp is recorded in
+  ## `refTemps` and must be consumed by exactly ONE admitted heap
+  ## len/is_empty Call, which lowers to rrvHeapLen/rrvHeapIsEmpty over the
+  ## PARENT handle place. `&mut`, non-Deref projections (content reads),
+  ## non-shared mutability and non-heap parent types fail closed.
+  if w.pending.active:
+    return malformed("Ref between the checked-add tuple assign and its " &
+      "overflow assert/extraction")
+  let notRef = "Ref rvalue outside the closed v1.81 heap receiver shape " &
+    "(shared reborrow of one admitted heap handle only): "
+  let payload = jField(rvNode, "Ref")
+  if payload.isNil or payload.kind != JObject:
+    return malformed("malformed Ref rvalue payload")
+  let kindNode = jField(payload, "kind")
+  if kindNode.kind != JString or kindNode.str != "Shared":
+    return unsupported(notRef & "reference kind " & shapeName(kindNode) &
+      " (only Shared admitted; &mut / mutation fail closed)")
+  let place = jField(payload, "place")
+  if place.isNil or place.kind != JObject:
+    return malformed("Ref rvalue without a place")
+  let pk = jField(place, "kind")
+  if pk.isNil or pk.kind != JObject or soleKey(pk) != "Projection":
+    return unsupported(notRef & "place kind " & shapeName(pk) &
+      " (Deref of a plain local only)")
+  let proj = jField(pk, "Projection")
+  if proj.kind != JArray or proj.elems.len != 2:
+    return malformed("malformed Ref place projection")
+  if proj.elems[1].kind != JString or proj.elems[1].str != "Deref":
+    return unsupported(notRef & "projection " & shapeName(proj.elems[1]) &
+      " (Deref only; content reads fail closed)")
+  let base = proj.elems[0]
+  let baseKind = jField(base, "kind")
+  if baseKind.isNil or baseKind.kind != JObject or
+      soleKey(baseKind) != "Local":
+    return unsupported(notRef & "base place " & shapeName(baseKind) &
+      " (plain local only)")
+  let parentIdx = jIdx(jField(baseKind, "Local"))
+  let parentName = w.localNames.getOrDefault(parentIdx, "")
+  if parentIdx < 0 or parentName.len == 0:
+    return malformed("Ref receiver on unknown local index " & $parentIdx)
+  let parentTyRef = jField(base, "ty")
+  if parentTyRef.isNil or parentTyRef.kind != JObject:
+    return unsupported(notRef & "receiver place without a type annotation")
+  let (pe, parentTy) = decodeTypeRef(parentTyRef, w.interns, w.typeDecls)
+  if pe.err != rceNone: return pe
+  if parentTy.kind != rtyRef or not rustHeapHandleSupported(parentTy.typeTag):
+    return unsupported(notRef & "receiver type tag '" & parentTy.typeTag &
+      "' is not an admitted heap handle shared reference")
+  let meta = jField(payload, "ptr_metadata")
+  if meta.isNil or meta.kind != JObject or meta.fields.len != 1:
+    return malformed("Ref receiver without ptr_metadata")
+  let mk = soleKey(meta)
+  if mk != "Copy" and mk != "Const":
+    return unsupported(notRef & "ptr_metadata kind '" & mk & "'")
+  if mk == "Copy":
+    let ck = jField(jField(meta, "Copy"), "kind")
+    if ck.isNil or ck.kind != JObject or soleKey(ck) != "Projection":
+      return unsupported(notRef & "Copy ptr_metadata is not a projection")
+    let cp = jField(ck, "Projection")
+    if cp.kind != JArray or cp.elems.len != 2 or
+        cp.elems[1].kind != JString or cp.elems[1].str != "PtrMetadata" or
+        jIdx(jField(jField(cp.elems[0], "kind"), "Local")) != parentIdx:
+      return unsupported(notRef & "ptr_metadata projection is not the " &
+        "same parent PtrMetadata")
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil or destTyRef.kind != JObject:
+    return malformed("Ref receiver assignment without a destination type")
+  let (de, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if de.err != rceNone: return de
+  if destTy.kind != rtyRef or destTy.typeTag != parentTy.typeTag:
+    return unsupported(notRef & "receiver temp type " & destTy.typeTag &
+      " differs from the parent handle " & parentTy.typeTag)
+  let tempIdx = jIdx(jField(jField(destNode, "kind"), "Local"))
+  if tempIdx <= 0:
+    return malformed("Ref receiver assignment to a non-temp local")
+  if dest in w.assigned:
+    return malformed("re-assignment of place '" & dest & "'")
+  w.assigned.add(dest)
+  w.refTemps[tempIdx] = RefReceiverTemp(parentPlace: parentName,
+                                        handleTag: parentTy.typeTag)
+  okErr()
+
+func heapOwnerBase(tag: string): string =
+  ## v1.81 (issue #986): the nominal base of a heap handle referent spelling:
+  ## `alloc::vec::Vec<u8, alloc::alloc::Global>` -> `alloc::vec::Vec`; a
+  ## non-generic referent (`str`, `alloc::string::String`) is unchanged.
+  let referent = rustHeapHandleReferent(tag)
+  let lt = referent.find('<')
+  if lt >= 0: referent[0 ..< lt] else: referent
+
+func heapCalleeOwner(fd: JsonNode; interns: LlbcInternTables;
+                     typeDecls: JsonNode): tuple[ok: bool, methodName, owner: string] =
+  ## v1.81 (issue #986): the measured inherent heap method callee shape
+  ## (charon 0.1.281): an item_meta.name path ending in
+  ## [{Impl: {Ty: {kind: "InherentImplBlock", skip_binder: <owner>}}},
+  ##  {Ident: ["len" | "is_empty", 0]}] with an all-Ident module prefix.
+  ## The OWNER nominal path is resolved structurally from skip_binder
+  ## (never from the prefix spelling): an Adt payload whose type_decls name
+  ## is either the builtin Str name (`str`) or an Ident nominal path.
+  ## Anything else -> ok=false (the caller keeps the historical fail-closed
+  ## reason).
+  let name = jField(jField(fd, "item_meta"), "name")
+  if name.isNil or name.kind != JArray or name.elems.len < 3: return
+  let lastElem = name.elems[name.elems.len - 1]
+  if soleKey(lastElem) != "Ident": return
+  let methodName = calleeNameIdent(lastElem)
+  if methodName != "len" and methodName != "is_empty": return
+  let implElem = name.elems[name.elems.len - 2]
+  if soleKey(implElem) != "Impl": return
+  let ty = jField(jField(implElem, "Impl"), "Ty")
+  if ty.isNil or ty.kind != JObject or
+      jStr(jField(ty, "kind"), "") != "InherentImplBlock": return
+  let sb = jField(ty, "skip_binder")
+  var payload: JsonNode = nil
+  if not sb.isNil and sb.kind == JObject and sb.fields.len == 1:
+    if sb.fields.hasKey("Deduplicated"):
+      let vid = jIdx(jField(sb, "Deduplicated"))
+      if vid < 0: return
+      payload = interns.types.getOrDefault(vid)
+    elif sb.fields.hasKey("Value"):
+      let v = jField(sb, "Value")
+      if not v.isNil and v.kind == JArray and v.elems.len == 2:
+        payload = v.elems[1]
+  if payload.isNil or payload.kind != JObject: return
+  let adt = jField(payload, "Adt")
+  if adt.isNil or adt.kind != JObject: return
+  let adtId = jIdx(jField(adt, "id"))
+  if adtId < 0 or typeDecls.isNil or typeDecls.kind != JArray or
+      adtId >= typeDecls.elems.len: return
+  let td = typeDecls.elems[adtId]
+  if td.isNil or td.kind != JObject: return
+  let defId = jIdx(jField(td, "def_id"))
+  if defId >= 0 and defId != adtId: return
+  let tname = jField(jField(td, "item_meta"), "name")
+  var owner = ""
+  if isStrBuiltinName(tname):
+    owner = rustStrBuiltinTypeTag()
+  else:
+    let (oe, pth) = decodeNominalPath(tname, "heap impl owner")
+    if oe.err != rceNone: return
+    owner = pth
+  for i in 0 ..< name.elems.len - 2:
+    if soleKey(name.elems[i]) != "Ident": return
+  (true, methodName, owner)
+
+func decodeHeapCall(w: var StmtWalker; callPayload: JsonNode; fd: JsonNode;
+                    genIsObject: bool): tuple[handled: bool, err: Err] =
+  ## v1.81 (issue #986): the measured inherent `len(&self)` / `is_empty(&self)`
+  ## Call on an admitted heap handle (charon 0.1.281, heap probe):
+  ##   Call{ Regular{Fun i, generics: ...}, args: [Move Local temp],
+  ##         dest: Local0, safety: Inherit }
+  ## where temp is the pending receiver reborrow of a parent handle place
+  ## whose referent base equals the callee's resolved owner path, and dest
+  ## is usize (len) or bool (is_empty). Lowers to rrvHeapLen / rrvHeapIsEmpty
+  ## over the PARENT handle place. Every deviation fails closed.
+  let (isHeap, methodName, owner) = heapCalleeOwner(fd, w.interns, w.typeDecls)
+  if not isHeap: return (false, okErr())
+  let notHeap = "heap Call outside the closed v1.81 shape: "
+  if not genIsObject: return (true, malformed("Call target without generics object"))
+  if jStr(jField(callPayload, "safety"), "") != "Inherit":
+    return (true, unsupported(notHeap & "safety is not Inherit"))
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 1:
+    return (true, unsupported(notHeap & "argument count is not 1"))
+  let argNode = args.elems[0]
+  if soleKey(argNode) != "Move":
+    return (true, unsupported(notHeap & "argument kind " & shapeName(argNode) &
+      " (the measured receiver temp Move only)"))
+  let argPayload = jField(argNode, "Move")
+  let argKind = jField(argPayload, "kind")
+  if argKind.isNil or argKind.kind != JObject or soleKey(argKind) != "Local":
+    return (true, unsupported(notHeap & "argument place is not a plain local"))
+  let tempIdx = jIdx(jField(argKind, "Local"))
+  if not w.refTemps.hasKey(tempIdx):
+    return (true, unsupported(notHeap & "argument is not the pending " &
+      "shared receiver reborrow temp of a heap handle"))
+  let temp = w.refTemps.getOrDefault(tempIdx)
+  if heapOwnerBase(temp.handleTag) != owner:
+    return (true, unsupported(notHeap & "callee owner '" & owner &
+      "' does not match receiver handle '" & temp.handleTag & "'"))
+  let destNode = jField(callPayload, "dest")
+  let (dpe, dest) = plainPlace(destNode, w.localNames)
+  if dpe.err != rceNone: return (true, dpe)
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil or destTyRef.kind != JObject:
+    return (true, malformed("heap Call destination without a type annotation"))
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone: return (true, malformed("heap Call destination type: " &
+    dte.reason))
+  let outRef = jField(jField(fd, "signature"), "output")
+  let (ote, outTy) = decodeTypeRef(outRef, w.interns, w.typeDecls)
+  if ote.err != rceNone:
+    return (true, malformed("heap callee output type: " & ote.reason))
+  let operand = RustOperand(kind: ropMove, place: temp.parentPlace)
+  if methodName == "len":
+    if destTy.kind != rtyInt or destTy.widthBits != 64 or
+        outTy.kind != rtyInt or outTy.widthBits != 64:
+      return (true, unsupported(notHeap & "len result is not usize (u64)"))
+    w.refTemps.del(tempIdx)
+    w.consumedTemps.add(tempIdx)
+    return (true, emitAssign(w, dest, RustRvalue(kind: rrvHeapLen,
+      heapLenOperand: operand)))
+  if destTy.kind != rtyBool or outTy.kind != rtyBool:
+    return (true, unsupported(notHeap & "is_empty result is not bool"))
+  w.refTemps.del(tempIdx)
+  w.consumedTemps.add(tempIdx)
+  (true, emitAssign(w, dest, RustRvalue(kind: rrvHeapIsEmpty,
+    heapIsEmptyOperand: operand)))
+
 func decodeAssign(w: var StmtWalker; destNode, rvNode: JsonNode): Err =
   let (de, dest) = plainPlace(destNode, w.localNames)
   if de.err != rceNone: return de
@@ -2650,6 +2927,8 @@ func decodeAssign(w: var StmtWalker; destNode, rvNode: JsonNode): Err =
     decodeDiscriminantAssign(w, rvNode, dest)
   of "UnaryOp":
     decodeUnaryOpAssign(w, destNode, rvNode, dest)
+  of "Ref":
+    decodeRefReceiverAssign(w, destNode, rvNode, dest)
   else:
     unsupported("rvalue kind '" & rvKey &
       "' outside the closed v1 grammar (Use/BinaryOp/Discriminant only)")
@@ -3423,12 +3702,11 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let gen = jField(regular, "generics")
   if gen.isNil or gen.kind != JObject:
     return malformed("Call target without generics object")
+  var genArraysOk = true
   for k in ["regions", "types", "const_generics", "trait_refs"]:
     let arr = jField(gen, k)
     if arr.isNil or arr.kind != JArray:
       return malformed("Call target generics '" & k & "' is not an array")
-    if arr.elems.len > 0:
-      return unsupported(notAdmitted & "non-empty generic argument '" & k & "'")
   let calleeKind = jField(regular, "kind")
   if soleKey(calleeKind) != "Fun":
     return unsupported(notAdmitted & "callee " & shapeName(calleeKind))
@@ -3439,10 +3717,18 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let calleeDecl = w.funDecls.elems[idx]
   let intrinsic = f64CallIntrinsic(w, calleeDecl)
   if intrinsic.len == 0:
+    ## v1.81 (issue #986): the measured inherent heap len/is_empty Call (its
+    ## generics are NON-EMPTY: regions [Body n], impl type/trait arguments).
+    let (heapHandled, heapErr) = decodeHeapCall(w, callPayload, calleeDecl,
+                                                genArraysOk)
+    if heapHandled: return heapErr
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
       "(never silently dropped)")
+  for k in ["regions", "types", "const_generics", "trait_refs"]:
+    if jField(gen, k).elems.len > 0:
+      return unsupported(notAdmitted & "non-empty generic argument '" & k & "'")
   if intrinsic == "copysign" or intrinsic == "max" or intrinsic == "min":
     return decodeTwoF64Call(w, callPayload, notAdmitted, intrinsic)
   if intrinsic == "clamp":
@@ -3640,7 +3926,10 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
   var w = StmtWalker(localNames: localNames, interns: ctx.interns,
                      funDecls: ctx.funDecls, typeDecls: ctx.typeDecls,
                      traitDecls: ctx.traitDecls, traitImpls: ctx.traitImpls,
-                     c: c, pending: PendingAdd(), assigned: @[])
+                     ownerTypes: ctx.ownerTypes,
+                     c: c, pending: PendingAdd(), assigned: @[],
+                     refTemps: initTable[int, RefReceiverTemp](),
+                     consumedTemps: @[])
   for i in 0 ..< sts.elems.len:
     let e = decodeOne(w, sts.elems[i])
     if e.err != rceNone:
@@ -3649,6 +3938,9 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
   if w.pending.active:
     return malformed("checked-add pattern at end of body without its " &
       "overflow assert / value extraction")
+  if w.refTemps.len > 0:
+    return unsupported("receiver reborrow temp was not consumed by an " &
+      "admitted heap len/is_empty call (never silently dropped)")
   c = w.c
   okErr()
 
@@ -5428,6 +5720,7 @@ func buildDeclCtx(translated: JsonNode;
   ## structured-name owner resolution (Q11).
   var ctx: LlbcDeclCtx
   collectInterns(translated, ctx.interns)
+  collectLayoutScalars(translated, ctx.interns)
   collectGlobalDecls(translated, ctx.interns)
   var ownerInterns: LlbcInternTables
   collectInterns(jField(translated, "item_names"), ownerInterns)

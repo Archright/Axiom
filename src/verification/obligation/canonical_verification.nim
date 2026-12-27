@@ -261,8 +261,22 @@ func lowerIRExprToLean*(
       result = "¬ " & arg
     else:
       result = ""
+  of irCall:
+    # v1.81 (issue #986): the ONLY calls the bounded subset admits are the
+    # two uninterpreted heap-handle symbols heapLen / heapIsEmpty, each
+    # with exactly ONE argument (the lowered handle place). The Lean
+    # template binds them as function parameters; every other call name or
+    # arity fails closed.
+    if (e.callName == "heapLen" or e.callName == "heapIsEmpty") and
+        e.callArgs.len == 1:
+      let arg = lowerIRExprToLean(e.callArgs[0], paramNames)
+      if arg.len == 0:
+        return ""
+      result = "(" & e.callName & " " & arg & ")"
+    else:
+      result = ""
   else:
-    # irFloatLit / irLet / irCase / irCall / irRecCall / irLoop /
+    # irFloatLit / irLet / irCase / irRecCall / irLoop /
     # irStringLit / irCast — outside the bounded subset.
     result = ""
 
@@ -350,6 +364,17 @@ func lowerPostconditionToLean*[P](
         if arg.len == 0:
           return ""
         result = "¬ " & arg
+      else:
+        result = ""
+    of irCall:
+      # v1.81 (issue #986): the two uninterpreted heap-handle symbols only
+      # (one argument each); every other call fails closed.
+      if (node.callName == "heapLen" or node.callName == "heapIsEmpty") and
+          node.callArgs.len == 1:
+        let arg = lower(node.callArgs[0])
+        if arg.len == 0:
+          return ""
+        result = "(" & node.callName & " " & arg & ")"
       else:
         result = ""
     else:
