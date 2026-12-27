@@ -26,6 +26,10 @@
 ##   callee-pin              admission-gate-v2.yml callee pin is a commit,  required
 ##                           its callee blob == the callee blob at HEAD, and
 ##                           it is an ancestor of HEAD
+##   check-nim-theater       bin/check_nim_theater (compiled into a temp   required
+##                           dir when not built) over src/ tests/ tools/
+##                           with tools/ci/nim_theater_allowlist.json; a
+##                           missing binary, allowlist, or compiler is FAIL
 ##   docs-text               docs_text_preflight.py rules (synthetic cache   required
 ##                           key, long hex near key words, nlid low-prose)
 ##   nlid                    publication_script_eval --dimension nlid       required when
@@ -68,6 +72,9 @@ const
   AdmissionGatePath = ".github/workflows/admission-gate-v2.yml"
   CalleeFileRel = ".github/workflows/runner-pool-acceptance.yml"
   CalleeNeedle = "runner-pool-acceptance.yml@"
+  TheaterAllowlistPath = "tools/ci/nim_theater_allowlist.json"
+  TheaterSourcePath = "tools/ci/check_nim_theater.nim"
+  TheaterScanPaths = ["src/", "tests/", "tools/"]
   PolicyPath = "compliance/policy/script-scan-policy.yml"
   GlossaryPath = "data/translation_lineage/glossary-en-v1.yml"
   ProseSuffixes = [".md", ".mdx", ".txt", ".rst", ".adoc"]
@@ -278,6 +285,26 @@ func closureDrift*(doc: seq[ClosureEntry];
     let actual = effectiveBlob.getOrDefault(e.path, "")
     if actual.len > 0 and actual != e.sha:
       result.add e.path
+
+func theaterFindingLines*(output: string): seq[string] =
+  ## check_nim_theater prints `<path>:<line>: [<rule>] <message>` per finding
+  ## and a trailing `FAIL: N theater pattern(s) detected`. Keep only the
+  ## finding lines so the preflight detail names the file and rule.
+  result = @[]
+  for raw in output.splitLines():
+    let t = raw.strip()
+    if t.len == 0 or t.startsWith("PASS:") or t.startsWith("FAIL:"):
+      continue
+    if ": [" in t and "] " in t:
+      result.add t
+
+func theaterVerdict*(exitCode: int, findings: seq[string]): Status =
+  ## Mirrors the CI Makefile target: exit 0 is PASS, exit 1 is FAIL. A PASS
+  ## exit with finding lines (unexpected output) is still a failure because
+  ## the scanner contract says zero findings on exit 0.
+  if exitCode == 0 and findings.len == 0: stPass
+  elif exitCode == 1 or findings.len > 0: stFail
+  else: stUnknown
 
 func overallVerdict*(checks: openArray[CheckResult]): string =
   ## PASS requires every required check PASS/NOT_APPLICABLE and no UNKNOWN.
@@ -508,6 +535,76 @@ proc checkCalleePin(inputs: Inputs): CheckResult =
     return
   result.status = stPass
   result.detail = pin
+
+proc theaterBinary(inputs: Inputs, how: var string, tmpDir: var string): string =
+  ## Locate bin/check_nim_theater, else compile tools/ci/check_nim_theater.nim
+  ## into a private temp directory (never writes into the worktree). Returns
+  ## an empty string with the reason in `how` when the tool cannot be
+  ## produced; the caller reports that as a required-check FAIL.
+  for cand in [inputs.repoRoot / "bin/check_nim_theater", inputs.repoRoot / "bin/check_nim_theater.exe"]:
+    if fileExists(cand):
+      how = "bin/check_nim_theater"
+      return cand
+  let src = inputs.repoRoot / TheaterSourcePath
+  if not fileExists(src):
+    how = TheaterSourcePath & " missing and bin/check_nim_theater not built"
+    return ""
+  let nimBin = which("nim")
+  if nimBin.len == 0:
+    how = "bin/check_nim_theater not built and nim compiler not on PATH"
+    return ""
+  tmpDir = getTempDir() / ("pre_pr_preflight_theater_" & $getCurrentProcessId())
+  try:
+    createDir(tmpDir)
+  except CatchableError: # axiom:best-effort(a temp dir that cannot be created makes the compile step fail closed with no binary)
+    discard
+  let outBin = tmpDir / (when defined(windows): "check_nim_theater.exe" else: "check_nim_theater")
+  let cmd = "cd " & quoteShell(inputs.repoRoot) & " && " & quoteShell(nimBin) &
+    " c --hints:off --skipParentCfg --skipProjCfg --skipUserCfg --noNimblePath" &
+    " --path:src --path:tools --nimcache:" & quoteShell(tmpDir / "nimcache") &
+    " -o:" & quoteShell(outBin) & " " & TheaterSourcePath & " 2>&1"
+  let r = runCmd(cmd)
+  if r.exitCode != 0 or not fileExists(outBin):
+    how = "compile of " & TheaterSourcePath & " failed: " & shortDetail(r.output, 200)
+    return ""
+  how = "compiled from " & TheaterSourcePath
+  return outBin
+
+proc checkNimTheater(inputs: Inputs): CheckResult =
+  result = CheckResult(name: "check-nim-theater", required: true)
+  if not fileExists(inputs.repoRoot / TheaterAllowlistPath):
+    result.status = stFail
+    result.detail = "required allowlist missing: " & TheaterAllowlistPath
+    return
+  var how = ""
+  var tmpDir = ""
+  let bin = theaterBinary(inputs, how, tmpDir)
+  if bin.len == 0:
+    result.status = stFail
+    result.detail = "required tool missing: " & how
+    return
+  let cmd = "cd " & quoteShell(inputs.repoRoot) & " && " & quoteShell(bin) &
+    " --allowlist " & quoteShell(TheaterAllowlistPath) & " " &
+    TheaterScanPaths.join(" ")
+  let r = runCmd(cmd)
+  if tmpDir.len > 0:
+    try:
+      removeDir(tmpDir)
+    except CatchableError: # axiom:best-effort(the temp compile dir is disposable; a failed cleanup never changes the verdict)
+      discard
+  let findings = theaterFindingLines(r.output)
+  result.status = theaterVerdict(r.exitCode, findings)
+  case result.status
+  of stPass:
+    result.detail = "clean (" & how & ")"
+  of stFail:
+    if findings.len > 0:
+      result.detail = $findings.len & " finding(s): " &
+        findings[0 ..< min(4, findings.len)].join(" | ")
+    else:
+      result.detail = "exit " & $r.exitCode & ": " & shortDetail(r.output, 200)
+  else:
+    result.detail = "exit " & $r.exitCode & ": " & shortDetail(r.output, 160)
 
 proc checkDocsText(inputs: Inputs, entries: seq[DiffEntry], base: string): CheckResult =
   result = CheckResult(name: "docs-text", required: true)
@@ -769,6 +866,7 @@ proc main() =
   checks.add checkForbiddenExtensions(inputs, entries)
   checks.add checkClosureAnchor(inputs)
   checks.add checkCalleePin(inputs)
+  checks.add checkNimTheater(inputs)
   checks.add checkDocsText(inputs, entries, base)
   checks.add checkNlid(inputs, entries, inputs.baseRef)
   checks.add checkReanchorOptional(inputs)
