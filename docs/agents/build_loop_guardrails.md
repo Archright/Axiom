@@ -254,3 +254,107 @@ FAST 티어는 "빠른" 접점 계약을 가진다 — `make test-fast`를 통�
 ## History
 
 - 2024-07-25: Initial codification (6h24m loop incident)
+
+## 11. Pre-PR Preflight for Verification-Only Rework (2026-12-27)
+
+A pull-request cycle is expensive, and a large share of pull-request failures
+are deterministic checks that a contributor can reproduce locally in seconds
+before opening the pull request: documentation prose rejected by the NLID
+dimension, workflow shell lint findings, a trusted checker closure document
+that was not re-anchored after a checker edit, and a pinned callee workflow
+whose pin was not rotated together with the callee change.
+
+`tools/ci/pre_pr_preflight.nim` is a local, advisory helper that re-runs those
+checks against a committed branch. It is not a gate, it is not wired into CI,
+it is not a required check, and it holds no admission authority. The GitHub
+merge queue, the required status contexts, and the B-owned judge remain the
+only authority that admits a change to main.
+
+### 11.1 Build and run
+
+The helper is plain Nim and needs no external packages. The real NLID check
+calls the same evaluator binary and the same pinned detector runtime that the
+`publication-integrity` workflow runs, so run it on Linux or under WSL where
+the detector runtime executes.
+
+```bash
+nim c -d:release --hints:off -o:bin/pre_pr_preflight tools/ci/pre_pr_preflight.nim
+./bin/pre_pr_preflight --committed --base-ref origin/main \
+    --nlid-vsi build/vsi_nlid --nlid-root /tmp/nlid
+```
+
+Derive the two runtime paths from the `publication-integrity` workflow: the
+evaluator is built from `tools/ci/publication_script_eval.nim`, and the NLID
+root holds `run-nlid`, `node_modules/franc-min/data.js`, and `entities.json`
+with the pinned SHA-256 values recorded in that workflow. The helper also
+accepts `AXIOM_NLID_VSI` and `AXIOM_NLID_ROOT` from the environment, and falls
+back to `bin/vsi_nlid` or `build/vsi_nlid` in the repository.
+
+### 11.2 Status model
+
+Every check reports one of four verdicts, and the helper never treats an
+unknown result or a missing tool as a success:
+
+- `PASS`: the check ran and found no problem, or correctly found nothing to
+  judge because the diff does not touch its scope.
+- `FAIL`: the check found a problem, or a required check could not run because
+  its tool, runtime, or input is missing. A missing required tool is always a
+  failure, never a skip.
+- `SKIPPED_OPTIONAL`: an explicitly optional delegated check could not run
+  because its tool is absent. The overall verdict then becomes the
+  `PASS_WITH_OPTIONAL_SKIP` state, which is reported as its own outcome and
+  never collapsed into a plain success.
+- `UNKNOWN`: a check ran but produced no decidable verdict. The process exits
+  with code 2 and the reason is printed.
+
+Exit codes: `0` for `PASS` or `PASS_WITH_OPTIONAL_SKIP`, `1` for `FAIL`, and
+`2` for `UNKNOWN` or an input error. The `--json` option writes the same
+report as a machine-readable file.
+
+### 11.3 Checks and what each one protects
+
+| Check | Required | What it catches |
+| --- | --- | --- |
+| `whitespace` | yes | `git diff --check` errors in the judged range. |
+| `forbidden-extension` | yes | Newly added files outside the Language Ban allowlist, such as a new shell, Python, or JavaScript script. Write Nim instead. |
+| `closure-anchor` | yes | A `config/trusted_checker_closure.json` entry whose recorded blob differs from the effective blob of that member. Run `bin/reanchor_pin --ref HEAD --write` and commit the result. |
+| `callee-pin` | yes | A pinned callee commit in `.github/workflows/admission-gate-v2.yml` whose callee file blob differs from the callee blob at the head commit, or a pin that is not an ancestor of the head commit. Rotate the pin in the same pull request, in its own commit after the callee change. |
+| `docs-text` | yes | Added documentation lines that look like a synthetic cache key or a long hexadecimal value next to a key or cache word, and low-prose status lines that NLID may misclassify. This mirrors `tools/ci/docs_text_preflight.py`, which is a regular-expression heuristic only and does not replace the NLID dimension. |
+| `nlid` | yes when prose changed | The real NLID dimension: the helper calls `publication_script_eval --dimension nlid --mode diff` with the same policy, glossary, model, and entities that CI uses. Prose changes must be committed first. This is a true language-detection judgment, not a regular-expression heuristic. |
+| `reanchor-pin` | optional | `bin/reanchor_pin --ref HEAD`, the full closure derivation. Skipped when the binary is not built. |
+| `workflow-shell` | optional | `tools/ci/validate_workflow_shell.sh` when a workflow file changed. |
+| `workflow-poison-jq` | optional | The workflow parse-poison lint self-test and the workflow jq data-contract self-test when a workflow file changed. |
+| `script-scan` | optional | `bin/preflight_script_scan`, the local script-scan preflight. Skipped when the binary is not built. |
+
+### 11.4 Pull-request checklist
+
+1. Commit the change first. The helper judges the committed range
+   `origin/main...HEAD` with `--committed`, which is what a pull request
+   shows; the NLID check refuses to run on an uncommitted working tree.
+2. When a CONTROLLED checker such as `ci/checker.mk` changes, run the closure
+   derivation and `bin/reanchor_pin --ref HEAD --write`, commit the closure
+   document, and confirm that the reanchor dry run reports no drift.
+3. When a pinned callee workflow changes, land the callee change in one commit
+   and rotate the pin in `.github/workflows/admission-gate-v2.yml` in a
+   following commit of the same pull request, pointing at the callee commit.
+   The commit message for the callee change must declare the G2b
+   implemented-scope repair path 2 per `tools/ci/epoch_transaction_gate.nim`,
+   and the pull-request body must carry the matching implemented-scope
+   statement that reviewers check by hand.
+4. Documentation and evidence files are ASCII English prose. Run
+   `python3 tools/ci/docs_text_preflight.py --base origin/main --strict` and
+   the helper's `nlid` check before pushing; a green `docs-text` run alone
+   does not prove the NLID dimension passes.
+5. For new tools, write Nim under `tools/ci/` with a matching unit test under
+   `tests/ci/`. Do not add shell, Python, or JavaScript files.
+6. Do not edit the root `Makefile` for build-loop convenience: the
+   `ci-compile` cache key includes its contents, and a Makefile edit
+   invalidates that cache for every pull request.
+7. After opening the pull request, arm auto-merge only when the App verdict
+   has no hard failure. Use `gh pr merge <N> --repo Archright/Axiom --auto
+   --match-head-commit <sha>` without a merge-strategy flag and without
+   `--admin`. A pull request whose App verdict is a trust-surface hard failure
+   must not be armed; those go through the manual path. Verify the arm state
+   through the timeline event `AutoMergeEnabledEvent` or the pull-request
+   state. A null `autoMergeRequest` field can appear briefly while the arm is
+   still pending in the queue.
