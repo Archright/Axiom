@@ -4531,9 +4531,11 @@ func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
     err = de
     return
   if dest != ctx.returnPlace:
-    err = unsupported(notAdmitted & "callee intrinsic 'copysign' outside " &
-      "the return-place shape")
-    return
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4620,9 +4622,11 @@ func collapseMaxCall(ctx: CollapseCtx; callPayload: JsonNode;
     err = de
     return
   if dest != ctx.returnPlace:
-    err = unsupported(notAdmitted & "callee intrinsic 'max' outside " &
-      "the return-place shape")
-    return
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4708,9 +4712,11 @@ func collapseMinCall(ctx: CollapseCtx; callPayload: JsonNode;
     err = de
     return
   if dest != ctx.returnPlace:
-    err = unsupported(notAdmitted & "callee intrinsic 'min' outside " &
-      "the return-place shape")
-    return
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4802,9 +4808,11 @@ func collapseClampCall(ctx: CollapseCtx; callPayload: JsonNode;
     err = de
     return
   if dest != ctx.returnPlace:
-    err = unsupported(notAdmitted & "callee intrinsic 'clamp' outside " &
-      "the return-place shape")
-    return
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4870,8 +4878,13 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## a FRESH non-return f64 place that a later collapsed Call consumes as an
   ## f64 place argument (`if x.is_finite() { x.abs().max(1.0) } else { x }`
   ## produces abs -> Local4, then max(Local4, 1.0) -> return place), so the
-  ## destination may be the return place OR a fresh f64 place. Every other
-  ## Call shape stays fail-closed.
+  ## destination may be the return place OR a fresh f64 place. v1.73 (issue
+  ## #984) admits the nesting the other way round as well: the copysign / max
+  ## / min / clamp adapters' destination may also be the return place OR a
+  ## fresh non-return f64 place, so an outer unary f64 intrinsic consumes the
+  ## inner result (`if x.is_finite() { x.max(x).abs() } else { x }` binds max
+  ## -> Local4, then abs(Local4) -> return place). Every other Call shape
+  ## stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
@@ -4881,7 +4894,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     "copysign / max / min with an f64 place and an " &
     "exact f64 constant, clamp with an f64 place and two exact f64 " &
     "constants, or copysign / max / min with two f64 places, or clamp with " &
-    "three f64 places, returning into the return place): "
+    "three f64 places, returning into the return place or binding a fresh " &
+    "non-return f64 place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return

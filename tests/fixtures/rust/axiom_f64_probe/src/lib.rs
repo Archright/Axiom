@@ -474,3 +474,8 @@ pub fn clamp_else_place_f(x: f64) -> f64 {
 pub fn abs_then_max_f(x: f64) -> f64 {
     if x.is_finite() { x.abs().max(1.0) } else { x }
 }
+
+
+pub fn max_place_then_abs_f(x: f64) -> f64 {
+    if x.is_finite() { x.max(x).abs() } else { x }
+}
