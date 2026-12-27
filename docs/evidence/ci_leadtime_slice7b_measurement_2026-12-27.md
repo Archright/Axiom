@@ -37,14 +37,14 @@ A tree contains 6A when its merge commit is one of the seven trees `da3587c6f`,
 five executed the ARM gateway build and two skipped it:
 
 | run | created (UTC) | tree | ARM | wall s | candidate job s | compile step s | shard tail s |
-|---|---|---|---:|---:|---:|---:|
-| 52097217479 | 2026-12-27T10:48:31Z | da3587c6f | executed | 477 | 200 | 168 | 95 |
-| 52101395439 | 2026-12-27T11:25:45Z | 12458caf2 | skipped | 307 | none | none | none |
-| 52104362543 | 2026-12-27T11:52:12Z | ad9b94127 | executed | 434 | 186 | 169 | 112 |
-| 52111643329 | 2026-12-27T12:55:02Z | 152a7a9a8 | executed | 404 | 194 | 174 | 96 |
-| 52113242031 | 2026-12-27T13:08:26Z | 208674ee0 | executed | 429 | 208 | 172 | 86 |
-| 52117393199 | 2026-12-27T13:43:10Z | 097da6533 | skipped | 271 | none | none | none |
-| 52124538815 | 2026-12-27T14:42:20Z | 6aed4688d | executed | 363 | 132 | 114 | 97 |
+|---|---:|---:|---:|---:|---:|---:|
+| `52097217479` | 2026-12-27T10:48:31Z | `da3587c6f` | executed | 477 | 200 | 168 | 95 |
+| `52101395439` | 2026-12-27T11:25:45Z | `12458caf2` | skipped | 307 | none | none | none |
+| `52104362543` | 2026-12-27T11:52:12Z | `ad9b94127` | executed | 434 | 186 | 169 | 112 |
+| `52111643329` | 2026-12-27T12:55:02Z | `152a7a9a8` | executed | 404 | 194 | 174 | 96 |
+| `52113242031` | 2026-12-27T13:08:26Z | `208674ee0` | executed | 429 | 208 | 172 | 86 |
+| `52117393199` | 2026-12-27T13:43:10Z | `097da6533` | skipped | 271 | none | none | none |
+| `52124538815` | 2026-12-27T14:42:20Z | `6aed4688d` | executed | 363 | 132 | 114 | 97 |
 
 The five executed cycles give a compile step p50 of 169 s (min 114 s, max
 174 s), candidate job wall p50 194 s, and shard tail p50 96 s; the tail
