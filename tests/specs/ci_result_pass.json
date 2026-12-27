@@ -37,7 +37,10 @@
     "proposals": {
       "schemaVersion": "axiom.proposals-meta.v1",
       "documentSha256": "3333333333333333333333333333333333333333333333333333333333333333",
-      "agent": {"id": "test-agent", "version": "1.0.0"},
+      "agent": {
+        "id": "test-agent",
+        "version": "1.0.0"
+      },
       "declaredSubject": {
         "repository": "acme/subject",
         "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -45,16 +48,25 @@
       "target": "fixture_gate_subject::gateAccept",
       "propositionCount": 1,
       "propositions": [
-        {"id": "prop-1", "form": "lane", "target": "fixture_gate_subject::gateAccept",
-         "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"}
+        {
+          "id": "prop-1",
+          "form": "lane",
+          "target": "fixture_gate_subject::gateAccept",
+          "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"
+        }
       ],
-      "overlaySpecRelPaths": ["constructed_gate_fixture.json"]
+      "overlaySpecRelPaths": [
+        "constructed_gate_fixture.json"
+      ]
     }
   },
   "proposals": {
     "schemaVersion": "axiom.proposals-meta.v1",
     "documentSha256": "3333333333333333333333333333333333333333333333333333333333333333",
-    "agent": {"id": "test-agent", "version": "1.0.0"},
+    "agent": {
+      "id": "test-agent",
+      "version": "1.0.0"
+    },
     "declaredSubject": {
       "repository": "acme/subject",
       "commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -62,10 +74,16 @@
     "target": "fixture_gate_subject::gateAccept",
     "propositionCount": 1,
     "propositions": [
-      {"id": "prop-1", "form": "lane", "target": "fixture_gate_subject::gateAccept",
-       "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"}
+      {
+        "id": "prop-1",
+        "form": "lane",
+        "target": "fixture_gate_subject::gateAccept",
+        "specId": "SPEC-FIXTURE-CONSTRUCTED-GATE"
+      }
     ],
-    "overlaySpecRelPaths": ["constructed_gate_fixture.json"]
+    "overlaySpecRelPaths": [
+      "constructed_gate_fixture.json"
+    ]
   },
   "runOutcome": {
     "verdict": "PASS",
@@ -93,7 +111,27 @@
       "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
   },
-  "exit": {"axis": "CONTINUE", "exitCode": 0},
-  "display": {"schemaVersion": "bug-verdict-display-v3", "units": []},
-  "claimOutputs": []
+  "exit": {
+    "axis": "CONTINUE",
+    "exitCode": 0
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": []
+  },
+  "claimOutputs": [],
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "acme/subject.nim::ok",
+        "code": "unit.verified",
+        "severity": "info",
+        "message": "Axiom unit acme/subject.nim::ok: verified under canonical PASS (run verdict PASS; claimOutcome=clProved, rowStatus=verified, machineEstablished=false)",
+        "location": null
+      }
+    ]
+  }
 }

@@ -37,12 +37,21 @@
    optional fields with producer/authority, backward-compatibility rules,
    unknown-schema-version fail-closed, and fixture-driven contract tests
    (`docs/spec/schemas/axiom.ci-result.v1.schema.json`, `tests/cli/test_ci_result_contract.nim`).
+4. **P6 — Optional Core-resolved diagnostics** (`diagnostics`, schema id
+   `axiom.ci-diagnostics.v1`, §3.8): a non-authority, optional additive field of
+   `axiom.ci-result.v1` carrying per-unit diagnostic semantics and source
+   locations resolved by Core from the measured subject checkout bytes. It never
+   changes `runOutcome`, `exit` or `subjectStatus`; rendering workflow
+   annotations remains an adapter concern.
 
 ### 1.2 Explicit non-goals
 
 - No new Verdict vocabulary, Assurance Grade, gate, exit-code meaning, evidence
-  bundle format/replay distribution, source annotation, GitHub App, Checks API
-  publisher or dashboard. `BUG_FOUND` / `BUG_SUSPECTED` / `UNKNOWN` display
+  bundle format/replay distribution, GitHub App, Checks API publisher or
+  dashboard. Optional Core-resolved diagnostics (§3.8) are data only: they add
+  no verdict, gate or exit-code meaning and never modify `runOutcome`. Source
+  annotation rendering (for example GitHub workflow commands) is an adapter
+  concern, not a Core surface. `BUG_FOUND` / `BUG_SUSPECTED` / `UNKNOWN` display
   labels and `INCAPABLE` capability rollups are NOT machine verdicts and are
   never reinterpreted here.
 - No change to existing `ax prove` / `ax report` behavior, exit codes or the
@@ -65,6 +74,7 @@ existing behavior is preserved unless this contract explicitly opts in:
 | D3 | `productization_contract.md` §7 lists report flags as `--json`, `--state-file`, `--canonical-digest`, `resilience` and records unknown report options as silently ignored. | `--ci-result` is a new, closed-vocabulary report mode (unknown options under `--ci-result` fail closed as INVALID_INPUT). Other report modes keep their existing behavior. |
 | D4 | `byo_agent_proposition_contract.md` §15 already defines a **declared** `axiom.subject-binding.v1` record. | P1's measured binding uses a distinct schema id `axiom.ci-subject-binding.v1`; no collision, and the declared §15 record is untouched. |
 | D5 | The canonical proof-state `runSubject` (`axiom.run-subject.v1`) carries commit/tree only, no repository. | P1's `subjectBinding.measured` adds the measured repository identity beside commit/tree; `runSubject` stays unchanged. |
+| D6 | `byo_agent_proposition_contract.md` accepts a declared `propositions[].source_location` ({file,line}); intake (`proposition_intake.nim`) validates shape only and never resolves it. | Declared `source_location` stays intake metadata and is never promoted to a resolved location. P6 Core-resolved locations (§3.8) come exclusively from the measured subject checkout bytes, bound to the recorded module digest. |
 
 ---
 
@@ -237,6 +247,7 @@ Top-level keys (all required unless marked optional):
 | `exit.exitCode` | integer `0\|1` | adapter over `exit.axis` | run-exit rule | exit 3 is never represented in the document |
 | `display` | object (optional) | proof-state `display` block | display projection | `bug-verdict-display-v3` + proposition rollup display strings; NOT machine verdicts |
 | `claimOutputs` | array (optional) | proof-state `claimOutputs` | claim authority | claim IR v2 outputs verbatim |
+| `diagnostics` | object (optional) | `buildCiDiagnostics` (`src/verification/report_engine.nim`) | Core measurement + decided state | `axiom.ci-diagnostics.v1` optional per-unit diagnostics with Core-resolved locations; never a verdict/exit input; see §3.8 |
 
 ### 3.5 Proposals metadata (`axiom.proposals-meta.v1`)
 
@@ -276,6 +287,12 @@ Persisted at the proof-state root as `proposals` for every accepted
 7. **Existing surfaces unchanged.** `ax prove` exit codes, `ax report`
    default/`--json`/`--canonical-digest`/`--upstream`/`resilience` behavior and
    the static schema v2 propositions contract are unchanged.
+8. **Diagnostics are non-authority.** `diagnostics` never changes `runOutcome`,
+   `exit` or `subjectStatus`; consumers MUST ignore an absent `diagnostics`
+   field, MUST NOT infer any verdict from it, and MUST NOT treat a location as
+   resolved unless §3.8 produced it. A consumer that renders annotations must
+   keep Core's `severity` mapping 1:1 and must omit (never guess) an item whose
+   `location` is `null`.
 
 ### 3.7 Fixture contract tests
 
@@ -293,6 +310,10 @@ Persisted at the proof-state root as `proposals` for every accepted
   - `summary`-only / telemetry-only documents never validate as PASS,
   - `display` labels (`BUG_FOUND`, `BUG_SUSPECTED`, `INCAPABLE`) never replace
     `runOutcome.verdict`,
+  - `diagnostics` (when present) satisfies `axiom.ci-diagnostics.v1`: closed
+    code/severity vocabularies with their fixed pairing, deterministic sorted
+    unique items, the item cap, safe relative location paths and line ranges,
+    and never alters the verdict/exit checks,
   - exit 3 (lookup failure) is never representable in a document.
 - The schema file itself is additionally checked with a draft 2020-12 JSON
   Schema validator (`Draft202012Validator.check_schema` + `iter_errors` over
@@ -303,7 +324,94 @@ Persisted at the proof-state root as `proposals` for every accepted
   cross-check / deterministic record / zero-footprint) and the P2 projection
   (PASS, FAIL, BLOCKED, INCONCLUSIVE, identity mismatch demotion, subject
   mismatch demotion, unknown state schema, missing/malformed state, closed
-  `--ci-result` flag vocabulary, no `.axiom_root` requirement).
+  `--ci-result` flag vocabulary, no `.axiom_root` requirement), plus P6
+  diagnostics resolution (resolved location, severity/code mapping, blob
+  mismatch, unsafe paths, ambiguous symbols, moved checkout/no subject root,
+  cap/truncation and verdict invariance).
+
+### 3.8 P6 — Optional resolved diagnostics (`axiom.ci-diagnostics.v1`)
+
+`diagnostics` is an OPTIONAL additive top-level field of `axiom.ci-result.v1`
+(§3.6(2)). It is emitted only when the canonical proof state carries at least
+one governed unit (a key of `findingEvidence` or a non-empty
+`display.units[].targetSymbol`); a state with no governed unit omits the field
+and yields the unchanged v0.7.2 document shape.
+
+```json
+"diagnostics": {
+  "schemaVersion": "axiom.ci-diagnostics.v1",
+  "totalCount": 1,
+  "truncated": false,
+  "items": [
+    {
+      "unit": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+      "code": "unit.unresolved",
+      "severity": "warning",
+      "message": "Axiom unit ...: verification unresolved (run verdict FAIL; ...)",
+      "location": {
+        "file": "libp2p/protocols/kademlia/protobuf.nim",
+        "line": 177,
+        "endLine": 188,
+        "symbol": "toBytes",
+        "blobSha256": "<64-hex measured module digest>"
+      }
+    }
+  ]
+}
+```
+
+**Item semantics** (pure projection of the VDA-decided state; no verdict is
+re-derived):
+
+| Condition (first match wins) | `code` | `severity` |
+|---|---|---|
+| `findingEvidence[unit].machineEstablished == true` (Core §2.4d unit conjunction: failed row ∧ `clDisproved` ∧ complete quartet) | `unit.disproved` | `error` |
+| otherwise canonical `runOutcome.verdict == "PASS"` | `unit.verified` | `info` |
+| otherwise (non-PASS run; includes a disproof whose replay/quartet is unconfirmed, and unknown/blocked states) | `unit.unresolved` | `warning` |
+
+- `unit` is the governed unit key (`modulePath::symbol`).
+- `message` is a deterministic single-line Core-generated description:
+  `Axiom unit <unit>: disproof established (...)` / `...: verified under
+  canonical PASS (...)` / `...: verification unresolved (run verdict <V>;
+  claimOutcome=<C>, rowStatus=<R>, machineEstablished=<bool>)`. Control
+  characters (CR/LF/TAB) are replaced with a space and fields are capped at 400
+  characters. No timestamps or absolute paths appear.
+- `location` is `null` unless every resolution precondition below holds; a
+  resolved location never comes from the declared `propositions[].source_location`
+  or a spec's declared `sourceLines`.
+
+**Location resolution (Core-owned, fail-closed, from measured checkout bytes):**
+
+1. Only when `subjectStatus.matchesCurrent == true` (the current checkout
+   identity equals the recorded run subject) and `ax report --ci-result` was
+   given `--subject-root <dir>`. Without a matching measured checkout the item
+   is still emitted, with `location: null`.
+2. The unit key splits at `::` into `modulePath` and `symbol`. `modulePath` must
+   be a safe workspace-relative path (non-empty, no leading `/`, no `\`, no
+   empty/`.`/`..` segment), end in `.nim` (v1 resolves Nim modules through the
+   Core topology symbol scanner; other languages fail closed to `null`), and
+   resolve inside the subject root after symlink expansion.
+3. The file must be a readable regular file whose SHA-256 equals
+   `findingEvidence[unit].subjectBlob` (the module digest measured at
+   verification time). Missing or mismatched digest → `location: null`.
+4. `scanTopologySource` (`src/core/topology/topology_symbol_scanner.nim`) must
+   find **exactly one** symbol whose `functionName` equals `symbol`; `line` is
+   its 1-based declaration line and `endLine` its 1-based inclusive body end
+   line (`endLine >= line`). Zero or multiple matches → `location: null`.
+
+**Determinism and limits.** Items are sorted by `unit` ascending and unique per
+unit. `totalCount` is the number of unit diagnostics; `items` carries at most
+100 items; `truncated` is `true` iff `totalCount > 100`. The same state and
+checkout bytes produce byte-identical `diagnostics` (no timestamps, run IDs or
+absolute paths). The schema is
+`docs/spec/schemas/axiom.ci-result.v1.schema.json` (`$defs.ciDiagnostics`).
+
+**Non-authority.** `diagnostics` is excluded from `runOutcome`, `exit`,
+`subjectStatus`, gates and every verdict decision. Consumers render `severity`
+1:1 (adapters may map `error`/`warning`/`info` onto their platform's annotation
+levels) and must not convert `code`/`severity` into a verdict or exit code. The
+adapter's escaping, deduplication and per-platform annotation cap are consumer
+concerns, not Core semantics.
 
 ---
 
@@ -332,3 +440,9 @@ Persisted at the proof-state root as `proposals` for every accepted
      explanation; `subjectStatus.matchesCurrent == false` means the current
      checkout no longer matches the verified subject (the authority has already
      demoted a PASS to INCONCLUSIVE).
+5. Optional diagnostics: when `diagnostics` is present, validate
+   `schemaVersion == "axiom.ci-diagnostics.v1"` and consume `items[]` only as
+   non-authority annotations (Core `severity` mapped 1:1, `location: null`
+   omitted, `file`/`line`/`endLine` used verbatim after consumer-side escaping
+   and path checks). Ignore unknown optional fields; never derive a verdict or
+   exit code from diagnostics.
