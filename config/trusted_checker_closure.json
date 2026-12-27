@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f76212829e75573b7a091a7193ff201a64744dad"
+      "sha": "86a39de43fbd4f7aef1787f0d64f820dbe6a1f2c"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ffd3b5534ee4ae196acab09b75719ab4fa9a019c"
+      "sha": "802e290a893de270ce2613ffdd4a969bc1b6ee1f"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f83454f079f3953948673aa15fcb0c08d9a2ce26"
+      "sha": "8e5b7aa0006074b3b620a885270ce8ece88904a4"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -109,12 +109,12 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2d0fcf2b4c5f0d97cc5c12e6f9c33dd1f047003a"
+      "sha": "578931575cb3368576f802bc4ab832a77d295875"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "be02a3b1c1949f7749686d10b885645c6295458f"
+      "sha": "e3ec6d2ec8395940a0636c7b7d23cbf4de4d4981"
     },
     "src/cli/commands/command_registry.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cec5e1f7570ad519c2baa8470fa6bdc3fd40346f"
+      "sha": "1ba365749c817084cf6974a6cc5069413fb0b4b7"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -3494,7 +3494,7 @@
     "src/verification/batch_uap/ir_pipeline_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a0656b0663b5bdd4b17ea1724b761b1398abf283"
+      "sha": "41e9cb458c898bd2e91f4faee5e539b9aec93ab8"
     },
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "01b21356e7e9a23779b9b1dbacf302623aec6a59"
+      "sha": "c0bb2b06f357ee009a17c5f45a0054d918440bff"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",

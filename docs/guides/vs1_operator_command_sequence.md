@@ -1,7 +1,8 @@
-# VS-1.5 operator command sequence: `ax prove --capsule-out` and `ax cert capsule-verify`
+# VS-1.5 operator command sequence: `ax prove --proposals`, `ax cert capsule-export` and `ax cert capsule-verify`
 
-This guide records the operator command sequence for the `ax prove --proposals --capsule-out`
-and `ax cert capsule-verify` path (PR #1501) on top of the ticket-wait truncation lane
+This guide records the operator command sequence for the `ax prove --proposals`, `ax cert capsule-export`
+and `ax cert capsule-verify` path (PR #1501; A1/ADR-0125 moved capsule emission to the separate follow-up
+command and removed `ax prove --capsule-out` in v0.8.0) on top of the ticket-wait truncation lane
 (`SPEC-LIBP2P-TICKET-WAIT`, ADR-0109, `config/spec/nim_libp2p_ticket_wait_truncation.json`).
 Every value below was measured on canonical main `ef7afbe85f36a0ad9aadf04087cbb090db248626`
 with the official release build of `bin/ax` (version `v0.7.1`, binary sha256
@@ -40,19 +41,32 @@ certificate; section 5 item 5 records the ungoverned-symbol wrong-target control
 
 ## 3. Positive control: two fresh runs and capsule verification
 
-Clear the state root and the capsule output before each run, then run `ax prove` with `--fresh`:
+Clear the state root and the capsule output before each run. Run `ax prove` with `--fresh`
+(no capsule flag; the prove run persists the replay witness material under the state root),
+then run the separate follow-up `ax cert capsule-export`:
 
 ```bash
 rm -rf /tmp/ax-ticket-1506/state /tmp/ax-ticket-1506/capsule-run1
 AXIOM_STATE_DIR=/tmp/ax-ticket-1506/state AXIOM_REPLAY_DEP_PATHS="<16 dep roots>" \
   AXIOM_ROOT=<axiom tree> ./bin/ax prove --proposals /tmp/ax-ticket/proposals-run2.json \
-  --project /home/wintr/nim-libp2p-583f --fresh --capsule-out /tmp/ax-ticket-1506/capsule-run1
+  --project /home/wintr/nim-libp2p-583f --fresh
+AXIOM_STATE_DIR=/tmp/ax-ticket-1506/state AXIOM_REPLAY_DEP_PATHS="<16 dep roots>" \
+  AXIOM_ROOT=<axiom tree> ./bin/ax cert capsule-export \
+  --state-file /tmp/ax-ticket-1506/state/logs/ax_proof_state.json \
+  --out /tmp/ax-ticket-1506/capsule-run1
 ```
 
-Observed run 1 (2026-12-23T15:16:34Z): `ax prove` exited 1 (the in-contract verification
-result for a disproof), stderr carried `DISPROVED certificate persisted:
+`capsule-export` never changes the prove exit or `runOutcome`: the prove command's exit and
+report are identical with or without the follow-up export. The export step re-executes the
+recorded replay harness once to confirm the recorded witness reproduces and exits 0 on
+emission, 1 on refusal, 2 on usage.
+
+Historical run 1 (v0.7.1, 2026-12-23T15:16:34Z): `ax prove` exited 1 (the in-contract
+verification result for a disproof), stderr carried `DISPROVED certificate persisted:
 libp2p/protocols/kademlia/protobuf.nim::toBytes certTarget=libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated`
-and `[AXIOM] evidence capsule emitted: /tmp/ax-ticket-1506/capsule-run1`. The stamped harness
+and (before A1) `[AXIOM] evidence capsule emitted: /tmp/ax-ticket-1506/capsule-run1`. In v0.8.0
+the capsule is emitted by `ax cert capsule-export` after the prove run; the prove stderr still
+carries the `DISPROVED certificate persisted` line. The stamped harness
 was synthesized with `let axWait = 4294967296`, executed against the real checkout, and printed
 `AXIOM_REPLAY_BEGIN`, `0`, `AXIOM_REPLAY_END`; the witness records `input.w=4294967296`,
 `propertyViolated=(= result w)`, `replay.verdict=rvAgree`, `replay.exitCode=0`, and
@@ -67,15 +81,23 @@ Verify the emitted capsule in a fresh process and read the JSON result:
 ./bin/ax cert capsule-verify --capsule /tmp/ax-ticket-1506/capsule-run1 --json
 ```
 
-Observed: exit 0, `verdict=PASS`, `detail=""`, one assessment with schema `axiom.assessment.v1`
-and one claim of kind `replay_observation` with status `UNKNOWN`. The axes are
-`proofValidity=UNKNOWN` with evidence `not-lean-kernel`, `reproducibility=PASS` with evidence
-`fresh-runs-equal`, and `provenanceAuthenticity=UNKNOWN` with evidence `anchor-missing`.
-The capsule directory holds 12 inventory files plus `manifest.json`: `assessments/assessment.json`,
-`certs/<identityDigest>.json`, `claims/adopted-model.json`, `claims/adoption-record.json`,
-`claims/proposition.json`, `claims/subject-binding.json`, `inputs/proposal.json`,
-`observations/replay-1.json`, `observations/replay-1.witness`, `observations/replay-2.json`,
-`observations/replay-2.witness`, and `spec/nim_libp2p_ticket_wait_truncation.json`.
+Observed (v0.8.0 A1 shape): exit 0, `verdict=PASS`, `detail=""`, `capsuleIntegrity=PASS`,
+`assessmentCompleteness=COMPLETE`, `claimStatus=UNKNOWN`, `provenanceAnchorStatus=UNKNOWN`,
+one `claimAssessments` entry of kind `replay_observation` with status `UNKNOWN`, and one
+assessment with schema `axiom.assessment.v1`. The axes are `proofValidity=UNKNOWN` with
+evidence `not-lean-kernel`, `reproducibility=PASS` with evidence `fresh-runs-equal`, and
+`provenanceAuthenticity=UNKNOWN` with evidence `anchor-missing`. The capsule directory holds
+16 inventory files plus `manifest.json` (the historical v0.7.1 capsule held 12):
+`assessments/assessment.json`, `certs/<identityDigest>.json`, `claims/adopted-model.json`,
+`claims/adoption-record.json`, `claims/proposition.json`, `claims/subject-binding.json`,
+`inputs/policy.json`, `inputs/proposal.json`, `inputs/replay-dependencies.json`,
+`inputs/replay_harness.nim`, `inputs/verification_scope.lock`, `observations/replay-1.json`,
+`observations/replay-1.witness`, `observations/replay-2.json`, `observations/replay-2.witness`,
+and `spec/nim_libp2p_ticket_wait_truncation.json`. `policyScope` now binds the policy/scope
+file bytes (`inputs/policy.json`, `inputs/verification_scope.lock`; D5), `replayInputs.commands`
+carries the capsule-relative replay command template referencing
+`<capsule-root>/inputs/replay_harness.nim`, and `replayInputs.environment` records
+`hostPlatform`, `replayEnvDigest`, `nimVersion`, `nimHash`, and `stdlibHash` (D4).
 
 Run the identical command a second time into `capsule-run2` after clearing the same state root
 (observed 2026-12-23T15:16:53Z, exit 1, `verdict=PASS`). Both runs produce the same semantic
@@ -118,9 +140,10 @@ Each control below was executed against the capsule emitted in section 3 and fai
 5. Wrong target proposal: use a propositions document whose proposition target is the ungoverned
    symbol `libp2p/protocols/kademlia/protobuf.nim::ticketWaitUnknown` instead of the governed
    symbol `toBytes` or the constructed carrier `libp2p/protocols/kademlia/protobuf.nim::ticketWaitSigningTruncated`.
-   The run excludes the non-matching frontier node (`eligible=0`), `ax prove` exits 2, and stderr
-   records the capsule refusal `no replay-confirmed disproof claim in the run state (capsule-out
-   requires one)`; no capsule directory is created and `capsule-verify` reports the missing root.
+   The run excludes the non-matching frontier node (`eligible=0`), `ax prove` exits 2, and the
+   follow-up `ax cert capsule-export` exits 1 with the refusal `no replay-confirmed disproof
+   claim in the run state (capsule-export requires one)`; no capsule directory is created and
+   `capsule-verify` reports the missing root.
 6. Unit-level consistent-rehash tamper: the suite in `tests/cli/test_cert_cli.nim` rehashes the
    manifest after tampering the assessment and pins the consumer recomputation refusal
    `does not match consumer-recomputed`, plus the missing-stage fail-closed message.
@@ -133,10 +156,13 @@ Each control below was executed against the capsule emitted in section 3 and fai
   provenance anchors are follow-up work.
 - The replay harness compiled and ran against the real READ-ONLY checkout only because the 16
   dependency roots were supplied through `AXIOM_REPLAY_DEP_PATHS`; without that environment the
-  replay step fails closed and no capsule can be emitted.
-- The harness directory and its compiled binary remain under the state root
-  (`$AXIOM_STATE_DIR/.axiom/tmp/replay/<seed>`), outside the subject tree; the capsule records
-  the harness fixture digest and replay digests only.
+  replay step fails closed and no capsule can be emitted. The capsule records those roots as
+  capsule-relative dependency pins (`<dep-root>/<basename>`) and carries the harness source
+  (`inputs/replay_harness.nim`) so a consumer can reconstruct the replay with a digest-pinned
+  Nim (D4).
+- The working harness directory and its compiled binary remain under the state root
+  (`$AXIOM_STATE_DIR/.axiom/tmp/replay/<seed>`), outside the subject tree; the capsule carries
+  the harness source bytes and the replay digests.
 - No capability issue is closed by this guide; `#1163`, `#1172`, `#1173`, `#1174`, `#1175`,
   `#1176`, and the epics remain open.
 
@@ -187,5 +213,6 @@ it against the formal artifact (mismatch fails closed as `SUBJECT_MISMATCH`);
 `clDisproved` claim-form output (the `sb-defect` claim records
 `unsupportedReason=no-adapter`, never a fabricated observation). For a
 lane-form artifact such as `config/proposals/nim_libp2p_ticket_wait_583f2c2e.proposals.json`,
-the replay witness is the evidence capsule, so `--witness` requires
-`--capsule-out <dir>` (the section 3 command).
+the replay witness material is persisted by the run itself; there is no prove-time capsule
+flag (v0.8.0). Export the capsule afterwards with the separate section 3
+`ax cert capsule-export --state-file <state> --out <dir>` command.

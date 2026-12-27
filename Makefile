@@ -2079,6 +2079,7 @@ test-unit:
 	@nim c -r tests/verification/test_strict_json_number_semantics.nim
 	@nim c -r tests/cli/test_axiom_status.nim
 	@nim c -r tests/cli/test_cert_cli.nim
+	@nim c -r tests/cli/test_cert_capsule_verify_contract.nim
 	@nim c -r tests/cli/test_config_cli.nim
 	@nim c -r tests/cli/test_vkd_recover.nim
 	@nim c -r tests/unit/test_judgment_set_derivation.nim

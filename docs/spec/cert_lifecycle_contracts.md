@@ -1561,12 +1561,73 @@ tests now exercise it through `capsuleManifestProblem`.
 process can re-verify one emitted evidence-capsule directory (manifest digest,
 exact regular-file inventory, per-file size and sha256, and certificate body
 identity binding) without any in-process state. Exit codes follow the `ax cert`
-convention: 0 PASS, 1 FAIL, 2 usage. `--json` prints
-`{"schema":"axiom.cert-capsule-verify.v1","verdict":"PASS|FAIL","detail":"<problem>"}`.
-The subcommand adds no verdict, gate, authority, digest rotation, or new
-verifier logic: it only calls `capsuleDirectoryProblem` and reports its
-problem string. It lives in `src/cli/cert_cli.nim` and is dispatched outside
-the case-branch OCP surface, beside `verify-export`.
+convention: 0 PASS, 1 FAIL, 2 usage.
+
+**A1 amendment (ADR-0125 D7, v0.8.0)**: `--json` prints the closed schema
+`axiom.cert-capsule-verify.v1`
+(`docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json`,
+`tests/specs/cert_capsule_verify_*.json`, contract test
+`tests/cli/test_cert_capsule_verify_contract.nim`) with required fields
+`schema`, `verdict`, `detail`, `capsuleIntegrity`, `claimAssessments`,
+`claimStatus`, `assessmentCompleteness`, and `provenanceAnchorStatus`.
+`capsuleIntegrity` reports the structural directory verification.
+`claimAssessments` is the per-claim verifier projection (non-empty only after
+the extended consumer recomputation succeeds); `claimStatus` is the projected
+single-claim status (`UNKNOWN` when no assessment completed);
+`assessmentCompleteness` is `COMPLETE` only when every claim assessment was
+produced and the recomputation passed; `provenanceAnchorStatus` is the claim's
+`provenanceAuthenticity` axis status (`UNKNOWN` with `anchor-missing` on the
+offline path, never promoted to `PASS` without an external anchor, D8). The
+optional `assessments` and `claims` arrays remain for existing extended-capsule
+consumers. The subcommand adds no verdict, gate, authority, digest rotation, or
+new verdict authority: extended verification recomputes the existing
+`assessmentRecordFromAxes` / `capsuleClaimAssessmentFromAssessment` records
+from capsule evidence and refuses unsupported claim kinds explicitly
+(`direct_proof`/`adopted_model`/multi-claim capsules are unsupported, D2). It
+lives in `src/cli/cert_cli.nim` and is dispatched outside the case-branch OCP
+surface, beside `verify-export`.
+
+### 12.30 Evidence-capsule export command and replay-material persistence (A1)
+
+`ax prove` no longer accepts `--capsule-out` (ADR-0125 D1). It persists the
+replay material for a replay-agreed disproof under the state root as a
+best-effort sidecar (`<state>/capsule-replay/<unitKeySha256>.json` with the
+witness payload, replay harness source, capsule-relative command template,
+effective dependency search paths, and toolchain/host fields; plus
+`<state>/capsule-replay/subject-fingerprint`). The sidecar never enters the
+report schema or any verdict, and its write failure never changes the prove exit
+or `runOutcome`. `ReplayRecord` gains additive `commandTemplate`,
+`harnessSource`, and `depSearchPaths` fields; `replayConfirmedDisproof` returns
+the record in an additive named tuple field.
+
+`ax cert capsule-export --state-file <state> --out <dir> [--proposals <path>]
+[--json]` is a separate follow-up command in `src/cli/cert_cli.nim`
+(`emitCapsuleFromState`). It loads `<state>/logs/ax_proof_state.json` (or the
+given state file), finds the single `clDisproved` row with a non-empty
+`counterExample`, locates the matching claim-v1 `certRed` certificate by
+`(claimId, specificationId)` with a recomputed v3 identity, loads the persisted
+replay material whose payload equals the certificate witness payload, re-executes
+the recorded replay harness once to confirm the recorded output digest, loads the
+adopted spec overlay and the stored proposal document, reads the actual policy
+(`config/policy/merge_admission.json`) and effective scope-lock bytes, and emits
+one capsule via `capsuleManifestFrom`/`capsuleEmitDirectory`. Exit 0 emitted, 1
+refusal, 2 usage. The emitter refuses zero or multiple disproved claims. The
+verify-side extended path binds `policyScope` to the capsule policy/scope file
+bytes (D5), requires a capsule-relative replay command template referencing
+`<capsule-root>/inputs/replay_harness.nim`, verifies the harness bytes against
+the witness fixture digest, and requires the replay dependency pin file to be a
+well-formed JSON array (D4).
+
+### 12.31 v0.8.0 release bump (A1 closure)
+
+A1 changes the public CLI surface (`ax prove --capsule-out` removed; `ax cert
+capsule-export` added), the public capsule-verify JSON surface, evaluation
+semantics (D3/D4/D5/D7), and the contracts amended in §12.30, §12.31, and
+`evidence_capsule_contract.md` §3.4/§4.4; productization contract §1c records
+DC4/DC5/DC6 and the D2/D6/D8 amendments. The product version is bumped to
+`0.8.0` in `axiom.nimble`, `lakefile.toml`, and
+`config/runtime/axiom.runtime-contract.json`, and
+`config/trusted_checker_closure.json` is re-anchored to the resulting tree.
 
 ### 12.23 Claim-bound certificate binding on the sequential batch UAP path
 

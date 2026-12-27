@@ -37,7 +37,7 @@ import verification/ax_implication
 import verification/counterexample_validator
 import core/trusted/verification_result_types as vrt except SolverStatus
 import core/types/solver_types as coreSolverTypes
-import std/[strutils, tables, sets, math, options, algorithm, sequtils, os]
+import std/[strutils, json, tables, sets, math, options, algorithm, sequtils, os]
 import sieve/trivial_lean_router
 import engine/proof_certificate  ## AGENT-C: ProofCertificate ADT
 
@@ -1709,34 +1709,48 @@ proc ensureKernelCompleteness(ve: ValidatedIrEntry) {.raises: [].} =
     " correspondence=" & $evidence.bindingUniverseComplete &
     " opaque=" & evidence.opaqueExpansionStatus)
 
-proc stageCapsuleReplayPair(unitKey: string; firstPayload: seq[string];
+proc persistCapsuleReplayMaterial(unitKey: string; firstPayload: seq[string];
                             subjectRepoRoot, sourcePath: string;
-                            funcDef: IRFuncDef; modelRaw: string;
-                            parseBound: SubjectParseBoundComponents) {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  ## Slice 2 capsule opt-in: when AXIOM_CAPSULE_STAGE is set, execute a SECOND
-  ## fresh replay (a new `nim c -r` subprocess through replayConfirmedDisproof)
-  ## and stage both witness payloads as raw `.witness` sidecars. The sidecar
-  ## files never enter the report schema or any verdict; the capsule emitter
-  ## reads them to build two independent replay_witness observation envelopes.
-  ## Failures are recorded as sidecar error markers so the emitter fails closed.
-  let stageDir = getEnv("AXIOM_CAPSULE_STAGE", "").strip()
-  if stageDir.len == 0:
-    return
-  let prefix = sha256Hex(unitKey)
+                            record: ReplayRecord) {.gcsafe, raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Persist the replay material for the separate `ax cert capsule-export`
+  ## follow-up command (ADR-0125, D1/D4). The sidecar stays under the state
+  ## root: it is never a verdict input, never enters the report schema, and
+  ## never changes the prove exit/runOutcome. `capsule-export` re-runs the
+  ## recorded harness once for the second fresh witness and packages the
+  ## capsule-relative harness source, command template and dependency pins.
+  var envState = ""
+  try: envState = getEnv("AXIOM_STATE_DIR", "").strip()
+  except CatchableError: envState = ""
+  var cwdNow = "."
+  try: cwdNow = getCurrentDir()
+  except CatchableError: cwdNow = "."
+  let base = if envState.len > 0: envState else: cwdNow / ".axiom"
+  let dir = base / "capsule-replay"
+  let key = sha256Hex(unitKey)
   try:
-    createDir(stageDir)
-    writeFile(stageDir / (prefix & ".replay-1.witness"), firstPayload.join("\n"))
-    let second = replayConfirmedDisproof(subjectRepoRoot, sourcePath, funcDef,
-                                         modelRaw, parseBound)
-    if second.agreed:
-      writeFile(stageDir / (prefix & ".replay-2.witness"), second.payload.join("\n"))
-    else:
-      writeFile(stageDir / (prefix & ".replay-2.error"), second.diagnostics)
-  except CatchableError as e:
-    try:
-      writeFile(stageDir / (prefix & ".stage.error"), e.msg)
-    except CatchableError: # axiom:best-effort(stage error marker write)
-      discard
+    createDir(dir)
+    let doc = %*{
+      "schemaVersion": "axiom.capsule-replay-material.v1",
+      "unitKey": unitKey,
+      "subjectRepoRoot": subjectRepoRoot,
+      "sourcePath": sourcePath,
+      "payload": firstPayload,
+      "harnessSource": record.harnessSource,
+      "commandTemplate": record.commandTemplate,
+      "replayCommand": record.replayCommand,
+      "depSearchPaths": record.depSearchPaths,
+      "nimVersion": record.nimVersion,
+      "nimHash": record.nimHash,
+      "stdlibHash": record.stdlibHash,
+      "hostPlatform": record.hostPlatform,
+      "subjectGitRef": record.subjectGitRef,
+      "exitCode": record.exitCode
+    }
+    writeFile(dir / (key & ".json"), $doc)
+  except CatchableError:
+    # Best effort: the capsule export fails closed when the sidecar is absent;
+    # the prove result and exit are never affected.
+    discard
 
 proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
                              lspClient: LeanLspClient = nil,
@@ -1775,9 +1789,8 @@ proc runIrPipelineWithCas*(ve: ValidatedIrEntry,
                                          ve.parseBound)
     if replay.agreed:
       result.counterExample = replay.payload
-      stageCapsuleReplayPair(ve.entry.sourcePath & "::" & ve.entry.name,
-        replay.payload, subjectRepoRoot, ve.entry.sourcePath, ve.funcDef,
-        result.verification.model, ve.parseBound)
+      persistCapsuleReplayMaterial(ve.entry.sourcePath & "::" & ve.entry.name,
+        replay.payload, subjectRepoRoot, ve.entry.sourcePath, replay.record)
       logInfo("ir_pipeline_runner", "[ce-replay] " & ve.funcDef.name &
         " — replay agreed; PROPOSITION_DISPROVED payload assembled (" &
         $replay.payload.len & " records)")
