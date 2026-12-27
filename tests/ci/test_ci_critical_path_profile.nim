@@ -26,7 +26,16 @@
 ##   * offline input refuses a recorded blob_sha that does not equal the git
 ##     blob sha of the supplied YAML, and a FAILED/UNKNOWN attempt is reported
 ##     as such, never filled with numbers;
-##   * CLI flag errors exit 2 with usage.
+## ##   * CLI flag errors exit 2 with usage;
+##   * slice 5A cohort integrity: dominance numerator and denominator are the
+##     same exact successful measured population, lower-bound attempts never
+##     enter the exact critical-path distribution, queue and edge p95 floors
+##     count distinct runs (not edges), each edge carries its own cohort row
+##     with a binding ratio over exact successes, mode rows stratify scope_mode
+##     without merging, the auxiliary baseline DP must equal the canonical
+##     observer (a mismatch is a fail-closed UNKNOWN), and PR association
+##     refuses ambiguity, an incomplete page, and a workflow blob that differs
+##     from the time-scoped main blob.
 
 import std/[algorithm, json, os, strutils, unittest]
 
@@ -274,13 +283,15 @@ suite "per-attempt profile":
 # ---------------------------------------------------------------------------
 
 func mkAttempt(runId: string; conclusion: string; skew: int;
-               lowerBound = false; status = "MEASURED"): AttemptProfile =
+               lowerBound = false; status = "MEASURED";
+               scopeMode = ""): AttemptProfile =
   ## A synthetic measured attempt with the same declared job ids as
   ## profileOne. `skew` (seconds) widens the join node and the wall so that
   ## attempts differ from one another. Saving caps are pinned by the tests:
   ## base 10, slow 0, fast 0, join 5 + skew.
   AttemptProfile(
     runId: runId, runAttempt: 1, headSha: RunSha, conclusion: conclusion,
+    scopeMode: scopeMode,
     workflowPath: ".github/workflows/profile-fixture.yml", yamlRef: RunSha,
     blobSha: "blob", yamlAuthority: "OFFLINE_RECORDED_SNAPSHOT",
     dagStatus: status, reason: "", anomalies: @[],
@@ -313,7 +324,7 @@ suite "cohort aggregation":
     check c.exactSuccessN == 19
     check c.wall.n == 19
     check c.wall.p95Status == P95Incomplete
-    check c.criticalPath.p95Status == P95Incomplete
+    check c.criticalPathExact.p95Status == P95Incomplete
 
   test "p95 is emitted at 20 measured attempts":
     var atts: seq[AttemptProfile] = @[]
@@ -322,7 +333,7 @@ suite "cohort aggregation":
     let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
     check c.measuredN == 20
     check c.wall.p95Status == "MEASURED"
-    check c.criticalPath.p95Status == "MEASURED"
+    check c.criticalPathExact.p95Status == "MEASURED"
 
   test "dominance observation is INCOMPLETE below 20 exact successful attempts":
     var atts: seq[AttemptProfile] = @[]
@@ -425,6 +436,10 @@ suite "cohort aggregation":
     check c.exactN == 0
     check c.exactSuccessN == 0
     check c.wall.n == 20
+    check c.criticalPathExact.n == 0
+    check c.criticalPathLowerBound.n == 20
+    check c.criticalPathExact.p95Status == "EMPTY"
+    check c.criticalPathLowerBound.p95Status == "MEASURED"
     check c.dominance.status == "INCOMPLETE"
 
   test "queue first_batch and handoff are separate and never summed":
@@ -452,6 +467,297 @@ suite "cohort aggregation":
     check j["cohort"].hasKey("queue_handoff")
     check not j["cohort"].hasKey("queue_seconds")
     check not j["cohort"].hasKey("queued_seconds")
+
+# ---------------------------------------------------------------------------
+# 3b. Slice 5A cohort integrity regressions
+# ---------------------------------------------------------------------------
+
+suite "cohort integrity (slice 5A)":
+
+  test "an exactly measured FAILED attempt does not enter the dominance numerator":
+    # 20 exact-success attempts where join is critical in 17; 2 exact-FAILED
+    # attempts (DAG MEASURED, conclusion failure) where join is critical.
+    # The old code counted 19/20 >= 9/10 and could report DOMINANCE_OBSERVED.
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      var a = mkAttempt("s" & $i, "success", 0)
+      if i >= 17:
+        for k in 0 ..< a.nodes.len:
+          if a.nodes[k].jobId == "join":
+            a.nodes[k].onCriticalPath = false
+            a.nodes[k].floatSeconds = 5
+      atts.add a
+    for i in 0 ..< 2:
+      var a = mkAttempt("f" & $i, "failure", 0)
+      for k in 0 ..< a.nodes.len:
+        if a.nodes[k].jobId == "join":
+          a.nodes[k].savingCapSeconds = 30
+        if a.nodes[k].jobId == "base":
+          a.nodes[k].savingCapSeconds = 1
+      atts.add a
+    for a in atts.mitems:
+      for k in 0 ..< a.nodes.len:
+        if a.nodes[k].jobId == "base":
+          a.nodes[k].savingCapSeconds = 1
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    check c.exactSuccessN == 20
+    check c.exactN == 22
+    var joinStat: NodeStat
+    for st in c.nodeStats:
+      if st.jobId == "join": joinStat = st
+    check joinStat.criticalN == 19          # all exact attempts (descriptive)
+    check joinStat.successCriticalN == 17   # exact success only
+    check c.dominance.status == "NO_DOMINANCE"
+
+  test "an exact FAILED attempt still enters the dominance numerator when it belongs to the success population? no: only success counts":
+    # 20 exact-success with join critical 19 + base critical 20; a failure with
+    # join critical must not push join to 19/20 -> it is already 19; make it 17
+    # and add 3 failures to show the numerator stays 17.
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      var a = mkAttempt("s" & $i, "success", 0)
+      for k in 0 ..< a.nodes.len:
+        if a.nodes[k].jobId == "base":
+          a.nodes[k].savingCapSeconds = 1
+        if a.nodes[k].jobId == "join":
+          a.nodes[k].savingCapSeconds = 30
+          if i >= 17:
+            a.nodes[k].onCriticalPath = false
+      atts.add a
+    for i in 0 ..< 3:
+      var a = mkAttempt("f" & $i, "failure", 0)
+      for k in 0 ..< a.nodes.len:
+        if a.nodes[k].jobId == "base":
+          a.nodes[k].savingCapSeconds = 1
+        if a.nodes[k].jobId == "join":
+          a.nodes[k].savingCapSeconds = 30
+      atts.add a
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    var joinStat: NodeStat
+    for st in c.nodeStats:
+      if st.jobId == "join": joinStat = st
+    check joinStat.criticalN == 20          # 17 success + 3 failure
+    check joinStat.successCriticalN == 17
+    check c.dominance.status == "NO_DOMINANCE"
+
+  test "lower-bound attempts never enter the exact critical-path distribution":
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      atts.add mkAttempt("lb" & $i, "success", 100 + i, lowerBound = true)
+    for i in 0 ..< 20:
+      atts.add mkAttempt("ex" & $i, "success", i)
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    check c.criticalPathExact.n == 20
+    check c.criticalPathLowerBound.n == 20
+    check c.criticalPathExact.maxSeconds == 95 + 2 * 19
+    check c.criticalPathLowerBound.minSeconds == 95 + 2 * 100
+    check c.dominance.status == "DOMINANCE_OBSERVED"
+    check c.dominance.sampleN == 20
+    # the exact distribution is the 20 exact attempts only
+    var vals: seq[int] = @[]
+    for i in 0 ..< 20:
+      vals.add 95 + 2 * i
+    check c.criticalPathExact.p50 == cohortStat(vals).p50
+
+  test "a single run with 20+ edge samples does not make the queue p95 MEASURED":
+    var q = QueueReport(status: "MEASURED", firstBatch: @[], handoff: @[], anomalies: @[])
+    for i in 0 ..< 25:
+      q.handoff.add QueueSample(jobId: "j" & $i, batch: 1, seconds: i)
+    let a = AttemptProfile(runId: "one", runAttempt: 1, headSha: RunSha,
+      conclusion: "success", scopeMode: "scoped",
+      workflowPath: "w", yamlRef: RunSha, blobSha: "b",
+      yamlAuthority: "OFFLINE_RECORDED_SNAPSHOT", dagStatus: "MEASURED",
+      wallSeconds: 100, criticalPathSeconds: 90, criticalPath: @["x"],
+      nodes: @[], edges: @[], queue: q)
+    let c = buildCohort(vnMergeGroup, "w", @[a])
+    check c.handoff.n == 25
+    check c.handoffRuns == 1
+    check c.handoff.p50 == 12.0
+    check c.handoff.p95Status == P95Incomplete
+    # a failed attempt carrying handoff samples never enters the queue cohort
+    var f = a
+    f.runId = "two"
+    f.conclusion = "failure"
+    let cf = buildCohort(vnMergeGroup, "w", @[a, f])
+    check cf.handoff.n == 25
+    check cf.handoffRuns == 1
+    # 20 distinct runs with one sample each DO make p95 measurable
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      var q2 = QueueReport(status: "MEASURED", firstBatch: @[], handoff: @[], anomalies: @[])
+      q2.handoff.add QueueSample(jobId: "j", batch: 1, seconds: i)
+      atts.add AttemptProfile(runId: "r" & $i, runAttempt: 1, headSha: RunSha,
+        conclusion: "success", scopeMode: "scoped",
+        workflowPath: "w", yamlRef: RunSha, blobSha: "b",
+        yamlAuthority: "OFFLINE_RECORDED_SNAPSHOT", dagStatus: "MEASURED",
+        wallSeconds: 100, criticalPathSeconds: 90, criticalPath: @["x"],
+        nodes: @[], edges: @[], queue: q2)
+    let c2 = buildCohort(vnMergeGroup, "w", atts)
+    check c2.handoffRuns == 20
+    check c2.handoff.p95Status == "MEASURED"
+
+  test "first-batch rows are per batch-0 job, sample unit is the run, and failures stay out":
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 10:
+      var a = mkAttempt("s" & $i, "success", 0)
+      a.queue = QueueReport(status: "MEASURED",
+        firstBatch: @[QueueSample(jobId: "base", batch: 0, seconds: i),
+                      QueueSample(jobId: "fast", batch: 0, seconds: 100 + i)],
+        handoff: @[], anomalies: @[])
+      atts.add a
+    var f = mkAttempt("f", "failure", 0)
+    f.queue = QueueReport(status: "MEASURED",
+      firstBatch: @[QueueSample(jobId: "base", batch: 0, seconds: 999)],
+      handoff: @[], anomalies: @[])
+    atts.add f
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    check c.firstBatchStats.len == 2
+    check c.firstBatchStats[0].jobId == "base"
+    check c.firstBatchStats[1].jobId == "fast"
+    check c.firstBatchStats[0].sampleN == 10
+    check c.firstBatchStats[0].wait.p50 == 4.5
+    check c.firstBatchStats[0].wait.maxSeconds == 9
+    check c.firstBatchStats[1].wait.p50 == 104.5
+    # 20 pooled samples from 10 runs are below the 20-run floor
+    check c.firstBatch.n == 20
+    check c.firstBatchRuns == 10
+    check c.firstBatch.p95Status == P95Incomplete
+    check c.firstBatchStats[0].wait.p95Status == P95Incomplete
+
+  test "edge cohort rows keep per-edge samples separate and compute binding ratio over exact successes":
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      var a = mkAttempt("s" & $i, "success", 0)
+      # slow -> join binds in the first 10, fast -> join binds in the last 10
+      a.edges = @[
+        EdgeProfile(fromJob: "slow", toJob: "join", waitSeconds: 20,
+                    joinSlackSeconds: (if i < 10: 0 else: 15),
+                    binding: i < 10),
+        EdgeProfile(fromJob: "fast", toJob: "join", waitSeconds: 60,
+                    joinSlackSeconds: (if i < 10: 15 else: 0),
+                    binding: i >= 10)]
+      atts.add a
+    # one failure attempt must not enter edge samples
+    var f = mkAttempt("f", "failure", 0)
+    f.edges = @[EdgeProfile(fromJob: "slow", toJob: "join", waitSeconds: 99,
+                            joinSlackSeconds: 0, binding: true)]
+    atts.add f
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    check c.edgeStats.len == 2
+    for e in c.edgeStats:
+      check e.sampleN == 20
+      if e.fromJob == "slow":
+        check e.bindingCount == 10
+        check e.bindingRatio == 0.5
+        check e.wait.p50 == 20.0
+        check e.wait.maxSeconds == 20
+      else:
+        check e.bindingCount == 10
+        check e.bindingRatio == 0.5
+        check e.wait.p50 == 60.0
+      check e.wait.p95Status == "MEASURED"
+
+  test "mode rows stratify scope_mode and negative-weight anomaly without merging":
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 10:
+      atts.add mkAttempt("sc" & $i, "success", i, scopeMode = "scoped")
+    for i in 0 ..< 5:
+      atts.add mkAttempt("fb" & $i, "success", 200 + i, scopeMode = "full-fallback")
+    for i in 0 ..< 3:
+      atts.add mkAttempt("uk" & $i, "success", 0)
+    for i in 0 ..< 2:
+      var a = mkAttempt("neg" & $i, "success", 0, scopeMode = "scoped")
+      for k in 0 ..< a.nodes.len:
+        if a.nodes[k].jobId == "base":
+          a.nodes[k].weightSeconds = -1
+      atts.add a
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    var names: seq[string] = @[]
+    for m in c.modeStats:
+      names.add m.scopeMode & ":" & $m.n
+    check names == @["UNKNOWN:3", "full-fallback:5", "scoped:10", "scoped+negative_weight:2"]
+
+  test "JSON exposes the separated populations, edge rows, mode rows and both critical counts":
+    var atts: seq[AttemptProfile] = @[]
+    for i in 0 ..< 20:
+      var a = mkAttempt("s" & $i, "success", i, scopeMode = "scoped")
+      a.edges = @[EdgeProfile(fromJob: "slow", toJob: "join", waitSeconds: 20,
+                              joinSlackSeconds: 0, binding: true)]
+      a.queue = QueueReport(status: "MEASURED",
+        firstBatch: @[QueueSample(jobId: "base", batch: 0, seconds: i)],
+        handoff: @[], anomalies: @[])
+      atts.add a
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", atts)
+    let j = reportJson(vnMergeGroup, ".github/workflows/profile-fixture.yml",
+                       "Archright/Axiom", "", atts, c)
+    check j["schema_version"].getStr() == "axiom.ci_critical_path_profile.v2"
+    check j["cohort"]["critical_path_exact"]["n"].getInt() == 20
+    check j["cohort"]["critical_path_lower_bound"]["n"].getInt() == 0
+    check j["cohort"]["edges"].len == 1
+    check j["cohort"]["edges"][0]["binding_ratio"].getFloat() == 1.0
+    check j["cohort"]["modes"].len == 1
+    check j["cohort"]["modes"][0]["scope_mode"].getStr() == "scoped"
+    check j["cohort"]["queue_first_batch_by_job"].len == 1
+    check j["cohort"]["queue_first_batch_by_job"][0]["job_id"].getStr() == "base"
+    check j["cohort"]["queue_first_batch_by_job"][0]["sample_n"].getInt() == 20
+    check j["cohort"]["queue_first_batch_by_job"][0]["wait"]["p50_seconds"].getFloat() == 9.5
+    check j["cohort"]["nodes"][0].hasKey("success_critical_path_count")
+    check j["attempts"][0]["scope_mode"].getStr() == "scoped"
+
+  test "scopeModeFromLog takes the last scope_mode token and never guesses":
+    check scopeModeFromLog("nothing here") == ""
+    check scopeModeFromLog("PASS scope_mode=scoped tree_digest=x") == "scoped"
+    check scopeModeFromLog("scope_mode=scoped\nscope_mode=full-fallback\n") == "full-fallback"
+    check scopeModeFromLog("\"scope_mode\": \"scoped\",") == ""
+
+  test "baseline DP parity: the helper path is the canonical path on the fixture":
+    let (ok, g, err) = parseWorkflowJobs(ProfileGraphYaml)
+    check ok
+    let p = profileOne(baseRecords())
+    check p.dagStatus == "MEASURED"
+    check p.criticalPath == @["base", "slow", "join"]
+
+  test "baseline DP parity mismatch is a refusal reason, never a silent value":
+    check parityProblem(95, @["base", "slow", "join"], false, 95,
+                        @["base", "slow", "join"], false) == ""
+    # length mismatch
+    check "disagrees" in parityProblem(96, @["base", "slow", "join"], false, 95,
+                                       @["base", "slow", "join"], false)
+    # path mismatch (same length, different chain)
+    check "disagrees" in parityProblem(95, @["base", "fast", "join"], false, 95,
+                                       @["base", "slow", "join"], false)
+    # lower-bound flag mismatch
+    check "disagrees" in parityProblem(95, @["base", "slow", "join"], true, 95,
+                                       @["base", "slow", "join"], false)
+
+  test "PR association requires exactly one distinct main-targeting PR":
+    check prAssociationDecision(@[]).ok == false
+    check "no pull request" in prAssociationDecision(@[]).reason
+    check prAssociationDecision(@["1627"]).ok == true
+    check prAssociationDecision(@["1627", "1627"]).ok == true
+    let amb = prAssociationDecision(@["1627", "1628"])
+    check amb.ok == false
+    check "ambiguous" in amb.reason
+
+  test "an association list that is not a single complete page is refused":
+    check listPageCompleteness(0, "label") == ""
+    check listPageCompleteness(99, "label") == ""
+    let full = listPageCompleteness(100, "head-branch PR lookup")
+    check "not a single complete page" in full
+    check "head-branch PR lookup" in full
+    check "unknown" in full
+    check "100 rows" in full
+
+  test "temporal YAML decision refuses missing blobs, missing main commit and a mismatch":
+    check temporalYamlDecision(true, true, true, "aa", "aa", "m1") == ""
+    check "head unavailable" in temporalYamlDecision(true, false, true, "", "aa", "m1")
+    check "no main commit" in temporalYamlDecision(false, true, false, "aa", "", "")
+    check "unavailable" in temporalYamlDecision(true, true, false, "aa", "", "m1")
+    check "differs" in temporalYamlDecision(true, true, true, "aa", "bb", "m1")
+
+  test "the only accepted pull_request authority marker is the time-scoped main blob equality":
+    check "PR_TIME_SCOPED_MAIN_BLOB_EQUAL" != "PR_HEAD_BASE_BLOB_EQUAL"
+    check not ("PR_HEAD_BASE_BLOB_EQUAL" in readFile("tools/ci/ci_critical_path_profile.nim"))
 
 # ---------------------------------------------------------------------------
 # 4. Rendering: no optimization-target verdict is ever emitted
@@ -485,7 +791,7 @@ suite "rendering":
     let j = reportJson(vnPullRequest, ".github/workflows/profile-fixture.yml",
                        "Archright/Axiom", "", @[a], c)
     check j["venue"].getStr() == "pull_request"
-    check j["schema_version"].getStr() == "axiom.ci_critical_path_profile.v1"
+    check j["schema_version"].getStr() == "axiom.ci_critical_path_profile.v2"
     check j["target_selection_authority"].getStr() == TargetAuthority
     check j["cohort"]["dominance"]["target_selection_authority"].getStr() == TargetAuthority
 
@@ -543,7 +849,8 @@ suite "offline input and CLI":
     let j = parseJson(r.outText)
     check j["cohort"]["measured_n"].getInt() == 1
     check j["cohort"]["exact_success_n"].getInt() == 1
-    check j["cohort"]["critical_path"]["p50_seconds"].getFloat() == 95.0
+    check j["cohort"]["critical_path_exact"]["p50_seconds"].getFloat() == 95.0
+    check j["cohort"]["critical_path_lower_bound"]["n"].getInt() == 0
     check j["cohort"]["wall"]["p95_status"].getStr() == P95Incomplete
     let a = j["attempts"][0]
     check a["dag_status"].getStr() == "MEASURED"
@@ -645,7 +952,7 @@ suite "offline input and CLI":
     check fileExists(outDir / "ci_critical_path_profile_report.json")
     check fileExists(outDir / "ci_critical_path_profile_report.md")
     let j = parseFile(outDir / "ci_critical_path_profile_report.json")
-    check j["schema_version"].getStr() == "axiom.ci_critical_path_profile.v1"
+    check j["schema_version"].getStr() == "axiom.ci_critical_path_profile.v2"
     check j["cohort"]["attempts_n"].getInt() == 1
     let md = readFile(outDir / "ci_critical_path_profile_report.md")
     check "# CI critical-path and slack profile" in md

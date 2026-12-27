@@ -17,10 +17,19 @@
 ##     never summed (spec §2.3 rules 2 and 4).
 ##   * Venue (pull_request / merge_group / push(main)) is an input selector and
 ##     a separate report. Venues are never pooled into one cohort.
+##   * Cohort populations are never pooled: wall covers every MEASURED
+##     attempt; critical path exact covers MEASURED attempts whose edge weights
+##     are all observed; a lower-bound attempt is reported only in a separate
+##     lower-bound distribution; node histograms cover exact measured attempts
+##     (any conclusion); queue and edge distributions cover exact SUCCESSFUL
+##     measured attempts; the dominance observation uses exact SUCCESSFUL
+##     measured attempts for both its numerator and its denominator.
 ##   * Cohort percentiles use the canonical Hyndman-Fan type 7 estimator
 ##     (`r7Percentile`). p95 is withheld below n = 20 (`INCOMPLETE`); a p50 is
-##     emitted whenever n >= 1. The dominance observation requires >= 20
-##     exact successful measured attempts and is explicitly diagnostic only:
+##     emitted whenever n >= 1. For queue and edge distributions the floor
+##     counts DISTINCT RUNS, not edges or samples: one run with many edges is
+##     not 20 samples. The dominance observation requires >= 20 exact
+##     successful measured attempts and is explicitly diagnostic only:
 ##     target selection authority remains `docs/spec/ci_critical_path_metric.md`
 ##     §6 (last-finisher observation), never this tool.
 ##   * No "optimization target verdict" is emitted for a single attempt. The
@@ -32,11 +41,16 @@
 ##   merge_group and push(main): head_sha is the commit whose workflow ran;
 ##     the YAML is read at head_sha and the recorded blob SHA must equal the
 ##     SHA-1 of the fetched text as a git blob.
-##   pull_request: run.head_sha is the PR head H but the workflow runs from the
-##     merge of H with the PR base B. The profiler reads `GET commits/{H}/pulls`
-##     to bind the PR, requires base.ref == main, and accepts the attempt only
-##     when the workflow blob at H equals the blob at B (then the merged file
-##     is the same file). Otherwise the attempt is UNKNOWN, never substituted.
+##   pull_request: the run's head_sha is the PR head, and the workflow runs
+##     from the merge of the head with the PR base at run time. The profiler
+##     binds PR identity through the run's check suite, a complete single-page
+##     commits/{head}/pulls list, or a complete single-page head-branch lookup
+##     restricted to PRs targeting main whose head or commit list contains the
+##     run head; any ambiguity or incomplete page is UNKNOWN. The YAML proof is
+##     time-scoped: the workflow blob at the run head must equal the blob at
+##     the newest main commit touching that workflow at or before the run's
+##     created_at. The post-merge PR base sha is never used. Otherwise the
+##     attempt is UNKNOWN, never substituted.
 ##   offline `--input`: the recorded blob_sha must equal the SHA-1 of the YAML
 ##     text as a git blob; a mismatch is UNKNOWN.
 ##
@@ -52,7 +66,7 @@ import ./ci_admission_observe
 
 const
   ToolName* = "ci_critical_path_profile"
-  SchemaVersion* = "axiom.ci_critical_path_profile.v1"
+  SchemaVersion* = "axiom.ci_critical_path_profile.v2"
   InputSchemaVersion* = "axiom.ci_critical_path_profile.input.v1"
   DefaultRepo* = "Archright/Axiom"
   P95MinN* = 20
@@ -102,6 +116,7 @@ type
     runAttempt*: int
     headSha*: string
     conclusion*: string
+    scopeMode*: string           ## func-first-oracle scope_mode from the job log; "" unknown
     workflowPath*: string
     yamlRef*: string
     blobSha*: string
@@ -129,16 +144,43 @@ type
   NodeStat* = object
     jobId*: string
     n*: int
-    criticalN*: int              ## exact measured attempts where floatSeconds == 0
+    criticalN*: int              ## exact measured attempts (any conclusion) where floatSeconds == 0
+    successCriticalN*: int       ## exact SUCCESSFUL measured attempts where floatSeconds == 0
     weight*: CohortStat
     floatStat*: CohortStat
     savingCap*: CohortStat
+
+  EdgeStat* = object
+    ## One declared dependency edge. Sample unit is the RUN (one edge per attempt),
+    ## population is exact successful measured attempts.
+    fromJob*: string
+    toJob*: string
+    sampleN*: int                ## distinct exact successful runs carrying this edge
+    bindingCount*: int           ## those where the edge was the binding predecessor
+    bindingRatio*: float         ## bindingCount / exactSuccessN
+    wait*: CohortStat
+    joinSlack*: CohortStat
+
+  FirstBatchStat* = object
+    ## One batch-0 job (a job with no needs). Sample unit is the RUN; population
+    ## is exact successful measured attempts. Never pooled with another job.
+    jobId*: string
+    sampleN*: int                ## distinct exact successful runs with this sample
+    wait*: CohortStat
+
+  ModeStat* = object
+    ## Diagnostic stratification by func-first-oracle scope_mode (from the job
+    ## log; "" -> UNKNOWN). Never inferred from file paths.
+    scopeMode*: string
+    n*: int
+    wall*: CohortStat
+    criticalPathExact*: CohortStat
 
   Dominance* = object
     status*: string              ## INCOMPLETE | DOMINANCE_OBSERVED | NO_DOMINANCE
     jobId*: string
     sampleN*: int
-    criticalCount*: int
+    criticalCount*: int          ## exact successful attempts where the node was on the CP
     reason*: string
 
   CohortReport* = object
@@ -151,11 +193,17 @@ type
     exactN*: int
     exactSuccessN*: int
     wall*: CohortStat
-    criticalPath*: CohortStat
+    criticalPathExact*: CohortStat     ## non-lower-bound MEASURED attempts
+    criticalPathLowerBound*: CohortStat ## lower-bound MEASURED attempts only (never pooled with exact)
     firstBatch*: CohortStat
     handoff*: CohortStat
+    firstBatchRuns*: int
+    handoffRuns*: int
     queueMeasuredN*: int
     nodeStats*: seq[NodeStat]
+    edgeStats*: seq[EdgeStat]
+    firstBatchStats*: seq[FirstBatchStat]
+    modeStats*: seq[ModeStat]
     dominance*: Dominance
 
   CliOutcome* = object
@@ -218,6 +266,14 @@ func cohortStat*(values: seq[int]): CohortStat {.raises: [].} =
     result.p95Status = "MEASURED"
   result.minSeconds = v[0]
   result.maxSeconds = v[^1]
+
+func cohortStatRuns*(values: seq[int]; sampleRuns: int): CohortStat {.raises: [].} =
+  ## Distribution whose p95 floor counts DISTINCT RUNS, not array elements: one
+  ## run contributing many edge samples must not satisfy the n >= 20 floor.
+  result = cohortStat(values)
+  if result.p95Status == "MEASURED" and sampleRuns < P95MinN:
+    result.p95 = 0.0
+    result.p95Status = P95Incomplete
 
 func parseVenue*(s: string): tuple[ok: bool, venue: Venue] {.raises: [].} =
   case s
@@ -330,6 +386,35 @@ func maxDistance(p: Paths): int {.raises: [].} =
     if d > result:
       result = d
 
+func bestPath(p: Paths; order: seq[string]): seq[string] {.raises: [].} =
+  ## Same tie rule as the observer: highest dist, then lowest index.
+  var best = -1
+  for i in 0 ..< order.len:
+    if best < 0 or p.dist[i] > p.dist[best] or
+       (p.dist[i] == p.dist[best] and i < best):
+      best = i
+  result = @[]
+  var cur = best
+  while cur >= 0:
+    result.add order[cur]
+    cur = p.prev[cur]
+  result.reverse()
+
+func parityProblem*(dpMax: int; dpPath: seq[string]; dpLowerBound: bool;
+                   canonicalSeconds: int; canonicalPath: seq[string];
+                   canonicalLowerBound: bool): string {.raises: [].} =
+  ## "" when the auxiliary DP baseline equals the canonical observer result
+  ## exactly (length, path, lower-bound flag); otherwise the reason text. A
+  ## non-empty result is a fail-closed UNKNOWN in profileAttempt.
+  if dpMax != canonicalSeconds or dpPath != canonicalPath or
+     dpLowerBound != canonicalLowerBound:
+    return "baseline DP disagrees with the canonical observer: dp=" &
+      $dpMax & " canonical=" & $canonicalSeconds & " dp_path=" &
+      dpPath.join(">") & " canonical_path=" & canonicalPath.join(">") &
+      " dp_lower_bound=" & $dpLowerBound & " canonical_lower_bound=" &
+      $canonicalLowerBound
+  ""
+
 func unknownAttempt(runId: string; runAttempt: int; headSha, conclusion,
                     workflowPath, yamlRef, blobSha, blobBaseSha,
                     yamlAuthority, status, reason: string): AttemptProfile
@@ -378,10 +463,22 @@ func profileAttempt*(graph: WorkflowGraph; records: seq[JobRecord];
   if not base.ok:
     result.dagStatus = $dsUnknown
     result.reason = "profile DP failed: " & base.reason
+    result.criticalPathSeconds = 0
+    result.criticalPath = @[]
     return
+  # Baseline parity with the canonical observer. The auxiliary DP exists only
+  # to compute counterfactuals; its baseline answer MUST equal measureWorkflowDag
+  # exactly (length, path, lower-bound flag). A mismatch is a fail-closed
+  # UNKNOWN: no slack or saving cap is emitted from a divergent DAG reading.
   let cp = d.criticalPathSeconds
-  if base.lowerBound != d.lowerBound:
-    result.lowerBound = result.lowerBound or base.lowerBound
+  let parity = parityProblem(maxDistance(base), bestPath(base, order),
+                             base.lowerBound, cp, d.criticalPath, d.lowerBound)
+  if parity.len > 0:
+    result.dagStatus = $dsUnknown
+    result.reason = parity
+    result.criticalPathSeconds = 0
+    result.criticalPath = @[]
+    return
 
   # Suffix maximum: suf(v) = w(v) + max(0, max over v->s of (e(v,s) + suf(s))).
   var suf = newSeq[int](n)
@@ -467,31 +564,64 @@ func profileAttempt*(graph: WorkflowGraph; records: seq[JobRecord];
 
 func buildCohort*(venue: Venue; workflowPath: string;
                   attempts: seq[AttemptProfile]): CohortReport {.raises: [].} =
+  ## Cohort aggregation. Populations are kept separate and never pooled:
+  ##   * wall: every MEASURED attempt (any conclusion, lower-bound included);
+  ##   * criticalPathExact: MEASURED attempts with no unknown edge weight;
+  ##   * criticalPathLowerBound: MEASURED attempts with at least one unknown
+  ##     edge weight (a lower bound is never given the exact distribution);
+  ##   * node histograms: exact measured attempts (any conclusion);
+  ##   * queue and edge distributions: exact SUCCESSFUL measured attempts, one
+  ##     sample per run, and the p95 floor counts distinct runs;
+  ##   * dominance: exact SUCCESSFUL measured attempts only.
   result = CohortReport(venue: venue, workflowPath: workflowPath)
   result.attemptsN = attempts.len
-  var wallVals, cpVals, firstBatchVals, handoffVals: seq[int] = @[]
+  var wallVals, cpExactVals, cpLowerVals: seq[int] = @[]
+  var firstBatchVals, handoffVals: seq[int] = @[]
+  var firstBatchRuns = 0
+  var handoffRuns = 0
+  var cpSuccessExactVals: seq[int] = @[]
+  var fbJobOrder: seq[string] = @[]
+  var fbJobVals = initTable[string, seq[int]]()
   for a in attempts:
     case a.dagStatus
     of "MEASURED":
       inc result.measuredN
-      if not a.lowerBound:
+      wallVals.add a.wallSeconds
+      if a.lowerBound:
+        cpLowerVals.add a.criticalPathSeconds
+      else:
         inc result.exactN
+        cpExactVals.add a.criticalPathSeconds
         if a.conclusion == "success":
           inc result.exactSuccessN
-      wallVals.add a.wallSeconds
-      cpVals.add a.criticalPathSeconds
+          cpSuccessExactVals.add a.criticalPathSeconds
       if a.queue.status == "MEASURED":
         inc result.queueMeasuredN
-        for s in a.queue.firstBatch:
-          firstBatchVals.add s.seconds
-        for s in a.queue.handoff:
-          handoffVals.add s.seconds
+        # Queue and edge distributions share one population: exact successful
+        # measured attempts. A failed or lower-bound attempt never shapes them.
+        if a.conclusion == "success" and not a.lowerBound:
+          var fbHere = false
+          for s in a.queue.firstBatch:
+            firstBatchVals.add s.seconds
+            fbHere = true
+            if not fbJobVals.hasKey(s.jobId):
+              fbJobOrder.add s.jobId
+            fbJobVals.mgetOrPut(s.jobId, @[]).add s.seconds
+          if fbHere:
+            inc firstBatchRuns
+          if a.queue.handoff.len > 0:
+            inc handoffRuns
+          for s in a.queue.handoff:
+            handoffVals.add s.seconds
     of "FAILED": inc result.failedN
     else: inc result.unknownN
   result.wall = cohortStat(wallVals)
-  result.criticalPath = cohortStat(cpVals)
-  result.firstBatch = cohortStat(firstBatchVals)
-  result.handoff = cohortStat(handoffVals)
+  result.criticalPathExact = cohortStat(cpExactVals)
+  result.criticalPathLowerBound = cohortStat(cpLowerVals)
+  result.firstBatch = cohortStatRuns(firstBatchVals, firstBatchRuns)
+  result.handoff = cohortStatRuns(handoffVals, handoffRuns)
+  result.firstBatchRuns = firstBatchRuns
+  result.handoffRuns = handoffRuns
 
   var ids: seq[string] = @[]
   var indexOf = initTable[string, int]()
@@ -503,20 +633,17 @@ func buildCohort*(venue: Venue; workflowPath: string;
         indexOf[nd.jobId] = ids.len
         ids.add nd.jobId
   ids.sort()
-  var byId = initTable[string, NodeStat]()
-  for id in ids:
-    byId[id] = NodeStat(jobId: id)
   var weightVals = initTable[string, seq[int]]()
   var floatVals = initTable[string, seq[int]]()
   var capVals = initTable[string, seq[int]]()
   var successCapVals = initTable[string, seq[int]]()
   var critCount = initTable[string, int]()
-  for id in ids:
-    weightVals[id] = @[]
-    floatVals[id] = @[]
-    capVals[id] = @[]
-    successCapVals[id] = @[]
-    critCount[id] = 0
+  var successCritCount = initTable[string, int]()
+  var edgeOrder: seq[string] = @[]
+  var edgeIndex = initTable[string, int]()
+  var edgeWaitVals = initTable[string, seq[int]]()
+  var edgeSlackVals = initTable[string, seq[int]]()
+  var edgeBinding = initTable[string, int]()
   for a in attempts:
     if a.dagStatus != "MEASURED":
       continue
@@ -529,31 +656,99 @@ func buildCohort*(venue: Venue; workflowPath: string;
           critCount[nd.jobId] = critCount.getOrDefault(nd.jobId, 0) + 1
         if a.conclusion == "success":
           successCapVals.mgetOrPut(nd.jobId, @[]).add nd.savingCapSeconds
+          if nd.onCriticalPath:
+            successCritCount[nd.jobId] = successCritCount.getOrDefault(nd.jobId, 0) + 1
+    for e in a.edges:
+      let key = e.fromJob & "\x1f" & e.toJob
+      if not edgeIndex.hasKey(key):
+        edgeIndex[key] = edgeOrder.len
+        edgeOrder.add key
+        edgeWaitVals[key] = @[]
+        edgeSlackVals[key] = @[]
+        edgeBinding[key] = 0
+      if a.conclusion == "success" and not a.lowerBound:
+        edgeWaitVals.mgetOrPut(key, @[]).add e.waitSeconds
+        edgeSlackVals.mgetOrPut(key, @[]).add e.joinSlackSeconds
+        if e.binding:
+          edgeBinding[key] = edgeBinding.getOrDefault(key, 0) + 1
   for id in ids:
-    let ns = NodeStat(jobId: id, n: weightVals.getOrDefault(id, @[]).len,
-                      criticalN: critCount.getOrDefault(id, 0),
-                      weight: cohortStat(weightVals.getOrDefault(id, @[])),
-                      floatStat: cohortStat(floatVals.getOrDefault(id, @[])),
-                      savingCap: cohortStat(capVals.getOrDefault(id, @[])))
-    result.nodeStats.add ns
+    result.nodeStats.add NodeStat(
+      jobId: id, n: weightVals.getOrDefault(id, @[]).len,
+      criticalN: critCount.getOrDefault(id, 0),
+      successCriticalN: successCritCount.getOrDefault(id, 0),
+      weight: cohortStat(weightVals.getOrDefault(id, @[])),
+      floatStat: cohortStat(floatVals.getOrDefault(id, @[])),
+      savingCap: cohortStat(capVals.getOrDefault(id, @[])))
+  edgeOrder.sort()
+  for key in edgeOrder:
+    let parts = key.split('\x1f')
+    let sampleN = edgeWaitVals.getOrDefault(key, @[]).len
+    let bindN = edgeBinding.getOrDefault(key, 0)
+    result.edgeStats.add EdgeStat(
+      fromJob: (if parts.len > 0: parts[0] else: ""),
+      toJob: (if parts.len > 1: parts[1] else: ""),
+      sampleN: sampleN, bindingCount: bindN,
+      bindingRatio: (if result.exactSuccessN > 0: float(bindN) / float(result.exactSuccessN) else: 0.0),
+      wait: cohortStatRuns(edgeWaitVals.getOrDefault(key, @[]), sampleN),
+      joinSlack: cohortStatRuns(edgeSlackVals.getOrDefault(key, @[]), sampleN))
+  fbJobOrder.sort()
+  for jid in fbJobOrder:
+    let vals = fbJobVals.getOrDefault(jid, @[])
+    result.firstBatchStats.add FirstBatchStat(
+      jobId: jid, sampleN: vals.len,
+      wait: cohortStatRuns(vals, vals.len))
+
+  # Diagnostic mode stratification (scope_mode from the func-first-oracle log).
+  # Rows are (scope_mode, has_negative_weight) and are never merged across
+  # modes; a full-fallback run is not pooled with a scoped run.
+  var modeOrder: seq[string] = @[]
+  var modeIdx = initTable[string, int]()
+  var modeWall = initTable[string, seq[int]]()
+  var modeCp = initTable[string, seq[int]]()
+  var modeRuns = initTable[string, int]()
+  for a in attempts:
+    if a.dagStatus != "MEASURED":
+      continue
+    var neg = false
+    for nd in a.nodes:
+      if nd.weightSeconds < 0:
+        neg = true
+    let mode = (if a.scopeMode.len > 0: a.scopeMode else: "UNKNOWN") &
+               (if neg: "+negative_weight" else: "")
+    if not modeIdx.hasKey(mode):
+      modeIdx[mode] = modeOrder.len
+      modeOrder.add mode
+      modeWall[mode] = @[]
+      modeCp[mode] = @[]
+    modeWall.mgetOrPut(mode, @[]).add a.wallSeconds
+    modeRuns[mode] = modeRuns.getOrDefault(mode, 0) + 1
+    if not a.lowerBound:
+      modeCp.mgetOrPut(mode, @[]).add a.criticalPathSeconds
+  modeOrder.sort()
+  for mode in modeOrder:
+    result.modeStats.add ModeStat(scopeMode: mode,
+      n: modeWall.getOrDefault(mode, @[]).len,
+      wall: cohortStatRuns(modeWall.getOrDefault(mode, @[]), modeRuns.getOrDefault(mode, 0)),
+      criticalPathExact: cohortStatRuns(modeCp.getOrDefault(mode, @[]), modeRuns.getOrDefault(mode, 0)))
 
   # Dominance observation (diagnostic only; never a target verdict).
-  # Dominance observation (diagnostic only; never a target verdict).
-  # Fail-closed: INCOMPLETE below the sample floor; NO_DOMINANCE unless one
-  # node is on the canonical critical path in >= 9/10 exact successful
-  # attempts, has a unique highest median saving cap, and that median cap is
-  # material (>= 5 s and >= 5% of the median critical path).
+  # Fail-closed: numerator and denominator are the SAME population (exact
+  # successful measured attempts); INCOMPLETE below the sample floor;
+  # NO_DOMINANCE unless one node is on the canonical critical path in
+  # >= 9/10 exact successful attempts, has a unique highest median saving cap,
+  # and that median cap is material (>= 5 s and >= 5% of the median exact
+  # successful critical path).
   result.dominance = Dominance(status: "INCOMPLETE", sampleN: result.exactSuccessN,
                                reason: "fewer than " & $DominanceMinN &
                                  " exact successful measured attempts")
   if result.exactSuccessN < DominanceMinN:
     return
-  let cpMedian = cohortStat(cpVals).p50
+  let cpMedian = cohortStat(cpSuccessExactVals).p50
   let capFloor = max(5.0, 0.05 * cpMedian)
   var candidates: seq[string] = @[]
   var caps = initTable[string, float]()
   for st in result.nodeStats:
-    if st.criticalN * DominanceDen >= DominanceNum * result.exactSuccessN:
+    if st.successCriticalN * DominanceDen >= DominanceNum * result.exactSuccessN:
       let med = cohortStat(successCapVals.getOrDefault(st.jobId, @[])).p50
       caps[st.jobId] = med
       if med >= capFloor:
@@ -576,11 +771,11 @@ func buildCohort*(venue: Venue; workflowPath: string;
       tie = true
   if tie:
     result.dominance.status = "NO_DOMINANCE"
-    result.dominance.reason = "tie in median saving cap among nodes on the critical path in at least 9/10 of attempts"
+    result.dominance.reason = "tie in median saving cap among nodes on the critical path in at least 9/10 exact successful attempts"
     return
   result.dominance.status = "DOMINANCE_OBSERVED"
   result.dominance.jobId = bestId
-  result.dominance.criticalCount = critCount.getOrDefault(bestId, 0)
+  result.dominance.criticalCount = successCritCount.getOrDefault(bestId, 0)
   result.dominance.reason = "diagnostic observation only; " & TargetAuthority
 
 # ===========================================================================
@@ -639,6 +834,7 @@ func attemptJson(a: AttemptProfile): JsonNode {.raises: [].} =
     "run_attempt": a.runAttempt,
     "head_sha": a.headSha,
     "conclusion": a.conclusion,
+    "scope_mode": a.scopeMode,
     "workflow_path": a.workflowPath,
     "workflow_yaml_ref": a.yamlRef,
     "workflow_yaml_blob_sha": a.blobSha,
@@ -669,9 +865,32 @@ func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
       "n": st.n,
       "critical_path_count": st.criticalN,
       "critical_path_share": (if cohort.exactN > 0: float(st.criticalN) / float(cohort.exactN) else: 0.0),
+      "success_critical_path_count": st.successCriticalN,
+      "success_critical_path_share": (if cohort.exactSuccessN > 0: float(st.successCriticalN) / float(cohort.exactSuccessN) else: 0.0),
       "weight": statJson(st.weight),
       "total_float": statJson(st.floatStat),
       "saving_cap": statJson(st.savingCap)
+    }
+  var es = newJArray()
+  for e in cohort.edgeStats:
+    es.add %*{
+      "from": e.fromJob, "to": e.toJob,
+      "sample_n": e.sampleN,
+      "binding_count": e.bindingCount,
+      "binding_ratio": e.bindingRatio,
+      "wait": statJson(e.wait),
+      "join_slack": statJson(e.joinSlack)
+    }
+  var fbByJob = newJArray()
+  for f in cohort.firstBatchStats:
+    fbByJob.add %*{"job_id": f.jobId, "sample_n": f.sampleN, "wait": statJson(f.wait)}
+  var ms = newJArray()
+  for m in cohort.modeStats:
+    ms.add %*{
+      "scope_mode": m.scopeMode,
+      "n": m.n,
+      "wall": statJson(m.wall),
+      "critical_path_exact": statJson(m.criticalPathExact)
     }
   %*{
     "schema_version": SchemaVersion,
@@ -681,7 +900,7 @@ func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
     "workflow_path": workflowPath,
     "created_range": createdRange,
     "estimator": {"p50": "hyndman-fan-7", "p95": "hyndman-fan-7",
-                  "p95_min_n": P95MinN},
+                  "p95_min_n": P95MinN, "p95_floor_unit": "runs"},
     "binding": {
       "node_weight": "signed bucket max(completed_at) - min(started_at) (§2.5)",
       "edge_weight": "max(0, consumer bucket min created_at - producer bucket max completed_at) (§2.5)",
@@ -689,9 +908,12 @@ func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
       "saving_cap_seconds": "criticalPathSeconds - criticalPathSeconds(with w(n) = 0)",
       "join_slack_seconds": "(dist(n) - w(n)) - (dist(p) + e(p -> n)); 0 = binding predecessor",
       "queue": "first_batch and handoff are separate; never summed; g(j) is not called queue wait",
+      "queue_p95_floor": "first_batch/handoff and edge distributions use exact successful measured attempts; p95 is declared only when at least 20 DISTINCT RUNS contributed a sample",
       "venue": "one event per report; venues are never pooled",
-      "yaml_authority": "merge_group/push: blob at head_sha; pull_request: blob at head_sha == blob at base sha; offline: recorded blob_sha == git blob sha of provided YAML",
-      "dominance_rule": "INCOMPLETE below 20 exact successful measured attempts; else nodes on the canonical critical path in >= 9/10 exact successful attempts with a unique highest median saving cap >= max(5 s, 5% of median critical path); diagnostic only, never target selection"
+      "yaml_authority": "merge_group/push: blob at head_sha; pull_request: workflow blob at head_sha equals the main blob at the newest main commit touching the workflow at or before run.created_at (PR_TIME_SCOPED_MAIN_BLOB_EQUAL); offline: recorded blob_sha == git blob sha of provided YAML",
+      "populations": "wall = all MEASURED; critical_path_exact = MEASURED with no unknown edge weight; critical_path_lower_bound = MEASURED with at least one unknown edge weight (never pooled with exact); node histograms = exact measured attempts; queue and edge distributions = exact SUCCESSFUL measured attempts (one sample per run); dominance = exact SUCCESSFUL measured attempts only (same numerator and denominator)",
+      "dominance_rule": "INCOMPLETE below 20 exact successful measured attempts; else nodes on the canonical critical path in >= 9/10 exact successful attempts with a unique highest median saving cap >= max(5 s, 5% of the median exact-successful critical path); diagnostic only, never target selection",
+      "scope_mode": "read from the func-first-oracle job log (last 'scope_mode=<token>' line); absent -> UNKNOWN; never inferred from file paths; mode rows are never merged across modes"
     },
     "target_selection_authority": TargetAuthority,
     "cohort": {
@@ -701,12 +923,19 @@ func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
       "unknown_n": cohort.unknownN,
       "exact_n": cohort.exactN,
       "exact_success_n": cohort.exactSuccessN,
+      "lower_bound_n": cohort.measuredN - cohort.exactN,
       "queue_measured_n": cohort.queueMeasuredN,
+      "queue_first_batch_runs": cohort.firstBatchRuns,
+      "queue_handoff_runs": cohort.handoffRuns,
       "wall": statJson(cohort.wall),
-      "critical_path": statJson(cohort.criticalPath),
+      "critical_path_exact": statJson(cohort.criticalPathExact),
+      "critical_path_lower_bound": statJson(cohort.criticalPathLowerBound),
       "queue_first_batch": statJson(cohort.firstBatch),
       "queue_handoff": statJson(cohort.handoff),
+      "queue_first_batch_by_job": fbByJob,
       "nodes": ns,
+      "edges": es,
+      "modes": ms,
       "dominance": {
         "status": cohort.dominance.status,
         "job_id": cohort.dominance.jobId,
@@ -747,29 +976,54 @@ func renderMarkdown*(venue: Venue; workflowPath, repo, createdRange: string;
              $cohort.measuredN & ", failed " & $cohort.failedN & ", unknown " &
              $cohort.unknownN & ")\n"
   result.add "- exact measured: " & $cohort.exactN & "; exact successful: " &
-             $cohort.exactSuccessN & "\n"
-  result.add "- workflow wall: " & fmtStat(cohort.wall) & "\n"
-  result.add "- critical path: " & fmtStat(cohort.criticalPath) & "\n"
+             $cohort.exactSuccessN & "; lower-bound measured: " &
+             $(cohort.measuredN - cohort.exactN) & "\n"
+  result.add "- workflow wall (all measured attempts): " & fmtStat(cohort.wall) & "\n"
+  result.add "- critical path, exact: " & fmtStat(cohort.criticalPathExact) & "\n"
+  result.add "- critical path, lower bound (separate population, never pooled with exact): " &
+             fmtStat(cohort.criticalPathLowerBound) & "\n"
   result.add "- queue first batch (runner assignment): " &
-             fmtStat(cohort.firstBatch) & "\n"
+             fmtStat(cohort.firstBatch) & " (runs " & $cohort.firstBatchRuns & ")\n"
   result.add "- queue handoff (dependency release): " &
-             fmtStat(cohort.handoff) & "\n"
+             fmtStat(cohort.handoff) & " (runs " & $cohort.handoffRuns & ")\n"
   result.add "- queue aggregates are separate and never summed; `g(j)` is not " &
              "called queue wait (spec §2.3)\n"
   result.add "- dominance observation: **" & cohort.dominance.status & "**"
   if cohort.dominance.jobId.len > 0:
     result.add " `" & cohort.dominance.jobId & "` (" &
                $cohort.dominance.criticalCount & "/" &
-               $cohort.dominance.sampleN & " successful exact attempts)"
+               $cohort.dominance.sampleN & " exact successful attempts)"
   result.add " - " & cohort.dominance.reason & "\n\n"
 
   result.add "### Bucket statistics\n\n"
-  result.add "| job id | weight p50/p95 | float p50 | saving cap p50 | critical path count |\n"
-  result.add "|---|---|---|---:|---:|\n"
+  result.add "| job id | weight p50/p95 | float p50 | saving cap p50 | critical path count (all exact) | critical path count (exact success) |\n"
+  result.add "|---|---|---|---:|---:|---:|\n"
   for st in cohort.nodeStats:
     result.add "| `" & st.jobId & "` | " & fmtStat(st.weight) & " | " &
                fmtOne(st.floatStat.p50) & " | " & fmtOne(st.savingCap.p50) &
-               " | " & $st.criticalN & "/" & $cohort.exactN & " |\n"
+               " | " & $st.criticalN & "/" & $cohort.exactN & " | " &
+               $st.successCriticalN & "/" & $cohort.exactSuccessN & " |\n"
+
+  result.add "\n### Edge cohort (exact successful attempts, one sample per run)\n\n"
+  result.add "| edge | sample runs | binding count | binding ratio | wait s p50/p95 | join slack s p50/p95 |\n"
+  result.add "|---|---:|---:|---:|---|---|\n"
+  for e in cohort.edgeStats:
+    result.add "| `" & e.fromJob & "` -> `" & e.toJob & "` | " & $e.sampleN &
+               " | " & $e.bindingCount & " | " & fmtOne(e.bindingRatio) &
+               " | " & fmtStat(e.wait) & " | " & fmtStat(e.joinSlack) & " |\n"
+
+  result.add "\n### First-batch cohort by batch-0 job (exact successful attempts, one sample per run)\n\n"
+  result.add "| job id | sample runs | wait s p50/p95 |\n"
+  result.add "|---|---:|---|\n"
+  for f in cohort.firstBatchStats:
+    result.add "| `" & f.jobId & "` | " & $f.sampleN & " | " & fmtStat(f.wait) & " |\n"
+
+  result.add "\n### Mode rows (diagnostic stratification; rows are never merged)\n\n"
+  result.add "| scope mode | runs | wall p50/p95 | exact critical path p50/p95 |\n"
+  result.add "|---|---:|---|---|\n"
+  for m in cohort.modeStats:
+    result.add "| `" & m.scopeMode & "` | " & $m.n & " | " &
+               fmtStat(m.wall) & " | " & fmtStat(m.criticalPathExact) & " |\n"
 
   result.add "\n## Per-attempt profiles\n\n"
   for a in attempts:
@@ -783,6 +1037,8 @@ func renderMarkdown*(venue: Venue; workflowPath, repo, createdRange: string;
     result.add "- workflow wall: " & $a.wallSeconds & "s; critical path: " &
                $a.criticalPathSeconds & "s via `" & a.criticalPath.join(" -> ") &
                "`" & (if a.lowerBound: " (LOWER BOUND)" else: "") & "\n"
+    if a.scopeMode.len > 0:
+      result.add "- scope mode (func-first-oracle log): " & a.scopeMode & "\n"
     if a.anomalies.len > 0:
       result.add "- anomalies: " & a.anomalies.join("; ") & "\n"
     if a.queue.status.len > 0:
@@ -884,6 +1140,7 @@ type
     conclusion*: string
     createdAt*: string
     path*: string
+    checkSuiteId*: string
 
 proc fetchRunDetail(repo, runId: string):
     tuple[ok: bool, run: RunSummary, err: string] {.axiomEffect: IoEffect.} =
@@ -895,7 +1152,8 @@ proc fetchRunDetail(repo, runId: string):
     headSha: jstr(node, "head_sha"), event: jstr(node, "event"),
     workflowPath: jstr(node, "path"), headBranch: jstr(node, "head_branch"),
     status: jstr(node, "status"), conclusion: jstr(node, "conclusion"),
-    createdAt: jstr(node, "created_at"), path: jstr(node, "path")), "")
+    createdAt: jstr(node, "created_at"), path: jstr(node, "path"),
+    checkSuiteId: jsonId(node, "check_suite_id")), "")
 
 proc fetchRunList(repo: string; venue: Venue; workflowPath, createdRange: string):
     tuple[ok: bool, runs: seq[RunSummary], err: string]
@@ -940,7 +1198,7 @@ proc fetchRunList(repo: string; venue: Venue; workflowPath, createdRange: string
         headSha: jstr(r, "head_sha"), event: ev, workflowPath: p,
         headBranch: branch, status: jstr(r, "status"),
         conclusion: jstr(r, "conclusion"), createdAt: jstr(r, "created_at"),
-        path: p)
+        path: p, checkSuiteId: jsonId(r, "check_suite_id"))
     if chunk.len < 100:
       break
   runs.sort(proc (a, b: RunSummary): int =
@@ -949,21 +1207,53 @@ proc fetchRunList(repo: string; venue: Venue; workflowPath, createdRange: string
       result = cmp(b.runId, a.runId))
   (true, runs, "")
 
+proc scopeModeFromLog*(log: string): string {.raises: [].} =
+  ## Last `scope_mode=<token>` occurrence in the attempt's func-first-oracle
+  ## job log; "" when absent (UNKNOWN; never inferred from file paths).
+  result = ""
+  for line in log.splitLines():
+    let idx = line.rfind("scope_mode=")
+    if idx < 0:
+      continue
+    var tok = ""
+    for ch in line[idx + "scope_mode=".len .. ^1]:
+      if ch in {'a'..'z', 'A'..'Z', '0'..'9', '_', '-'}:
+        tok.add ch
+      else:
+        break
+    if tok.len > 0:
+      result = tok
+
+proc fetchScopeMode(repo, oracleJobId: string): string {.axiomEffect: IoEffect.} =
+  ## Reads scope_mode from the func-first-oracle job log of this attempt; the
+  ## job id comes from the same attempt-exact job listing as the DAG records.
+  ## An absent job or an unreadable log yields "" (UNKNOWN), never a guess.
+  if oracleJobId.len == 0:
+    return ""
+  let (output, code) = execCmdEx("gh api " & quoteShell("repos/" & repo &
+    "/actions/jobs/" & oracleJobId & "/logs"))
+  if code != 0:
+    return ""
+  scopeModeFromLog(output)
+
 proc fetchAttemptJobs(repo: string; run: RunSummary):
-    tuple[ok: bool, records: seq[JobRecord], err: string]
+    tuple[ok: bool, records: seq[JobRecord], oracleJobId: string, err: string]
     {.axiomEffect: IoEffect.} =
   if run.runAttempt <= 0:
-    return (false, @[], "run " & run.runId & " reports no run_attempt")
+    return (false, @[], "", "run " & run.runId & " reports no run_attempt")
   var records: seq[JobRecord] = @[]
+  var oracleJobId = ""
   for page in 1 .. MaxPages:
     let (ok, node, err) = ghGetJson("repos/" & repo & "/actions/runs/" & run.runId &
       "/attempts/" & $run.runAttempt & "/jobs?per_page=100&page=" & $page)
     if not ok:
-      return (false, @[], err)
+      return (false, @[], "", err)
     let jobs = at(node, "jobs")
     if jobs.isNil or jobs.kind != JArray:
-      return (false, @[], "jobs is not an array")
+      return (false, @[], "", "jobs is not an array")
     for j in items(jobs):
+      if jstr(j, "name") == "func-first-oracle" and oracleJobId.len == 0:
+        oracleJobId = jsonId(j, "id")
       records.add JobRecord(
         name: jstr(j, "name"), runId: jsonId(j, "run_id"),
         runAttempt: jint(j, "run_attempt"),
@@ -974,7 +1264,7 @@ proc fetchAttemptJobs(repo: string; run: RunSummary):
         createdAt: jstr(j, "created_at"))
     if jobs.len < 100:
       break
-  (true, records, "")
+  (true, records, oracleJobId, "")
 
 type
   YamlAuthorityRes = object
@@ -985,102 +1275,162 @@ type
     authority: string
     err: string
 
+func prAssociationDecision*(numbers: seq[string]):
+    tuple[ok: bool, reason: string] {.raises: [].} =
+  ## Fail-closed PR uniqueness: exactly one distinct main-targeting PR.
+  let uniq = distinctSorted(numbers)
+  if uniq.len == 0:
+    return (false, "no pull request to main is associated with the run head")
+  if uniq.len != 1:
+    return (false, "ambiguous PR association: " & uniq.join(", "))
+  (true, "")
+
+func listPageCompleteness*(rows: int; label: string): string {.raises: [].} =
+  ## "" only when a list response is a single complete page (fewer than 100
+  ## rows). A full page may be truncated, so the association is then unknown:
+  ## uniqueness is never claimed from an incomplete listing.
+  if rows < 100:
+    return ""
+  label & " is not a single complete page (" & $rows &
+    " rows); association completeness is unknown"
+
+func temporalYamlDecision*(hasMainCommit, hasHeadBlob, hasMainBlob: bool;
+                           headBlob, mainBlob, mainCommitSha: string): string
+    {.raises: [].} =
+  ## "" when the workflow blob at the PR head equals the workflow blob at the
+  ## newest main commit touching the workflow at or before run.created_at;
+  ## otherwise the fail-closed reason.
+  if not hasHeadBlob:
+    return "workflow blob at PR head unavailable"
+  if not hasMainCommit:
+    return "no main commit touching the workflow at or before run creation"
+  if not hasMainBlob:
+    return "workflow blob at main commit " & mainCommitSha & " unavailable"
+  if headBlob != mainBlob:
+    return "workflow blob at PR head " & headBlob &
+      " differs from the main blob at " & mainCommitSha & " (" & mainBlob &
+      "); the executed YAML is not proven identical"
+  ""
+
 proc resolvePullRequestYaml(repo: string; run: RunSummary;
                             workflowPath: string): YamlAuthorityRes
     {.axiomEffect: IoEffect.} =
-  ## pull_request runs execute the workflow from the PR merge ref. The run's
-  ## head_sha is the PR head H; bind the PR through commits/{H}/pulls and
-  ## accept only when the workflow blob at H equals the blob at the PR base B
-  ## and the PR targets main.
+  ## pull_request workflow authority, proven without trusting the post-merge
+  ## PR base sha.
+  ##   1. PR identity, in order: the run's check suite pull_requests list; the
+  ##      complete (single-page) commits/{head}/pulls?state=all list restricted
+  ##      to PRs targeting main whose head sha equals the run head; the complete
+  ##      (single-page) head-branch lookup pulls?head=owner:branch&state=all
+  ##      restricted to PRs targeting main whose head sha or commit list (also a
+  ##      single complete page) contains the run head. Any full page, any
+  ##      unreadable list, zero matches, or more than one distinct PR ->
+  ##      UNKNOWN (ambiguity is never resolved by a pick).
+  ##   2. Time-scoped YAML proof: the newest main commit that touched the
+  ##      workflow at or before run.created_at must exist and its workflow blob
+  ##      must equal the blob at run.head_sha. The PR base sha is not used: a
+  ##      merged PR's base moves and does not prove the merge-ref file of a
+  ##      past run.
   result = YamlAuthorityRes(ok: false)
-  let (aok, arr, aerr) = ghGetJson("repos/" & repo & "/commits/" & run.headSha &
-                                   "/pulls?state=all&per_page=100")
-  if not aok:
-    result.err = "PR association unavailable: " & aerr
-    return
-  if arr.kind != JArray:
-    result.err = "PR association payload is not an array"
-    return
-  var matches: seq[JsonNode] = @[]
-  for p in items(arr):
-    let headSha = jstr(at(p, "head"), "sha")
-    let baseRef = jstr(at(p, "base"), "ref")
-    if headSha == run.headSha and baseRef == "main":
-      matches.add p
-  var numbers: seq[string] = @[]
-  for p in matches:
-    numbers.add jsonId(p, "number")
-  numbers = distinctSorted(numbers)
-  # Observed quirk: after a PR is merged, commits/{head}/pulls no longer
-  # returns the PR for a superseded head commit (only for the final head), and
-  # a pull_request run's own pull_requests field is empty. An earlier head of
-  # a merged PR would therefore be wrongly UNKNOWN. Fall back to closed PRs
-  # targeting main whose closed_at is not earlier than the run's creation and
-  # whose commit list contains the head sha.
-  if numbers.len == 0:
-    for page in 1 .. MaxPages:
-      let (lok, lst, lerr) = ghGetJson("repos/" & repo & "/pulls?state=closed" &
-        "&base=main&sort=updated&direction=desc&per_page=100&page=" & $page)
-      if not lok:
-        result.err = "closed PR list unavailable: " & lerr
-        return
-      if lst.kind != JArray:
-        result.err = "closed PR list payload is not an array"
-        return
-      for p in items(lst):
-        let closedAt = jstr(p, "closed_at")
-        if run.createdAt.len > 0 and closedAt.len > 0 and closedAt < run.createdAt:
-          continue
-        let pnum = jsonId(p, "number")
-        if jstr(at(p, "head"), "sha") == run.headSha:
-          numbers.add pnum
-          matches.add p
-          continue
-        let (cok, commits, cerr) = ghGetJson("repos/" & repo & "/pulls/" & pnum &
-                                             "/commits?per_page=100")
-        if not cok or commits.kind != JArray:
-          continue
-        for c in items(commits):
-          if jstr(c, "sha") == run.headSha:
-            numbers.add pnum
-            matches.add p
-            break
-      if numbers.len > 0 or lst.len < 100:
-        break
-    numbers = distinctSorted(numbers)
-    if numbers.len == 0:
-      result.err = "no pull request to main is associated with head " & run.headSha
+  var prNumbers: seq[string] = @[]
+  # (1a) check suite association (empty for pull_request runs in observation)
+  if run.checkSuiteId.len > 0:
+    let (sok, suite, serr) = ghGetJson("repos/" & repo & "/check-suites/" & run.checkSuiteId)
+    if sok and not suite.isNil and suite.kind == JObject:
+      let prs = at(suite, "pull_requests")
+      if not prs.isNil and prs.kind == JArray:
+        for p in items(prs):
+          prNumbers.add jsonId(p, "number")
+  # (1b) commits/{head}/pulls?state=all (must be a single complete page)
+  if prNumbers.len == 0:
+    let (aok, arr, aerr) = ghGetJson("repos/" & repo & "/commits/" & run.headSha &
+                                     "/pulls?state=all&per_page=100")
+    if not aok:
+      result.err = "PR association unavailable: " & aerr
       return
-  if numbers.len != 1:
-    result.err = "ambiguous PR association for head " & run.headSha &
-                 ": " & numbers.join(", ")
+    if arr.kind != JArray:
+      result.err = "PR association payload is not an array"
+      return
+    let inc = listPageCompleteness(arr.len, "PR association list for head " & run.headSha)
+    if inc.len > 0:
+      result.err = inc
+      return
+    for p in items(arr):
+      let headSha = jstr(at(p, "head"), "sha")
+      let baseRef = jstr(at(p, "base"), "ref")
+      if headSha == run.headSha and baseRef == "main":
+        prNumbers.add jsonId(p, "number")
+  # (1c) head-branch lookup: GET pulls?head=<owner>:<branch>&state=all is a
+  # single-page, complete lookup by source branch; the run's head_branch is the
+  # exact branch the pull_request run was triggered from. A PR is a match only
+  # when its base is main and the run head sha is its head or one of its
+  # commits (superseded head of a merged PR).
+  if prNumbers.len == 0 and run.headBranch.len > 0 and run.headBranch != "gh-readonly-queue/main":
+    var owner = ""
+    let slash = repo.find('/')
+    if slash > 0:
+      owner = repo[0 ..< slash]
+    let (hok2, hl, herr2) = ghGetJson("repos/" & repo & "/pulls?head=" &
+      owner & ":" & run.headBranch & "&state=all&per_page=100")
+    if not hok2:
+      result.err = "head-branch PR lookup unavailable: " & herr2
+      return
+    if hl.kind != JArray:
+      result.err = "head-branch PR lookup payload is not an array"
+      return
+    let inc = listPageCompleteness(hl.len, "head-branch PR lookup for " & run.headBranch)
+    if inc.len > 0:
+      result.err = inc
+      return
+    for p in items(hl):
+      if jstr(at(p, "base"), "ref") != "main":
+        continue
+      let pnum = jsonId(p, "number")
+      if jstr(at(p, "head"), "sha") == run.headSha:
+        prNumbers.add pnum
+        continue
+      let (cok, commits, cerr) = ghGetJson("repos/" & repo & "/pulls/" & pnum &
+                                           "/commits?per_page=100")
+      if not cok or commits.isNil or commits.kind != JArray:
+        result.err = "PR " & pnum & " commit list is unreadable; association completeness is unknown"
+        return
+      let cinc = listPageCompleteness(commits.len, "PR " & pnum & " commit list")
+      if cinc.len > 0:
+        result.err = cinc
+        return
+      for c in items(commits):
+        if jstr(c, "sha") == run.headSha:
+          prNumbers.add pnum
+          break
+  let decide = prAssociationDecision(prNumbers)
+  if not decide.ok:
+    result.err = decide.reason & " (head " & run.headSha & ")"
     return
-  var pr = matches[0]
-  for p in matches:
-    if jsonId(p, "number") == numbers[0]:
-      pr = p
-  let baseSha = jstr(at(pr, "base"), "sha")
-  if baseSha.len == 0:
-    result.err = "PR base sha is absent"
-    return
+  # (2) time-scoped main YAML proof
   let (hok, hblob, herr) = fetchBlobSha(repo, run.headSha, workflowPath)
   if not hok:
     result.err = "workflow blob at PR head unavailable: " & herr
     return
-  let (bok, bblob, berr) = fetchBlobSha(repo, baseSha, workflowPath)
-  if not bok:
-    result.err = "workflow blob at PR base unavailable: " & berr
-    return
+  let (qok, qarr, qerr) = ghGetJson("repos/" & repo & "/commits?sha=main&path=" &
+    workflowPath & "&until=" & run.createdAt & "&per_page=1")
+  var qsha = ""
+  if qok and qarr.kind == JArray and qarr.len == 1:
+    qsha = jstr(qarr[0], "sha")
+  var mblob = ""
+  var mok = false
+  if qsha.len > 0:
+    let rb = fetchBlobSha(repo, qsha, workflowPath)
+    mok = rb.ok
+    mblob = rb.sha
+  let verdict = temporalYamlDecision(qsha.len > 0, true, mok and mblob.len > 0,
+                                     hblob, mblob, qsha)
   result.blobHead = hblob
-  result.blobBase = bblob
+  result.blobBase = mblob
   result.yamlRef = run.headSha
-  if hblob != bblob:
-    result.err = "workflow blob at PR head " & hblob &
-                 " differs from the blob at PR base " & bblob &
-                 "; the executed merge-ref YAML is not proven identical"
+  if verdict.len > 0:
+    result.err = verdict
     return
   result.ok = true
-  result.authority = "PR_HEAD_BASE_BLOB_EQUAL"
+  result.authority = "PR_TIME_SCOPED_MAIN_BLOB_EQUAL"
 
 proc profileLiveRun(repo: string; venue: Venue; workflowPath: string;
                     run: RunSummary):
@@ -1136,15 +1486,19 @@ proc profileLiveRun(repo: string; venue: Venue; workflowPath: string;
   var g = graph
   g.blobSha = yblob
   g.yamlRef = auth.yamlRef
-  let (jok, records, jerr) = fetchAttemptJobs(repo, run)
+  let (jok, records, oracleJobId, jerr) = fetchAttemptJobs(repo, run)
   if not jok:
     return (true, unknownAttempt(run.runId, run.runAttempt, run.headSha,
               run.conclusion, workflowPath, auth.yamlRef, yblob, auth.blobBase,
               auth.authority, "UNKNOWN",
               "attempt job records unavailable: " & jerr), "")
-  (true, profileAttempt(g, records, workflowPath, run.runId, run.runAttempt,
-                        run.headSha, run.conclusion, auth.yamlRef, yblob,
-                        auth.blobBase, auth.authority), "")
+  var prof = profileAttempt(g, records, workflowPath, run.runId, run.runAttempt,
+                            run.headSha, run.conclusion, auth.yamlRef, yblob,
+                            auth.blobBase, auth.authority)
+  # scope_mode is a diagnostic overlay read from the func-first-oracle job log
+  # of this run; absent -> "" (UNKNOWN). It never changes any measurement.
+  prof.scopeMode = fetchScopeMode(repo, oracleJobId)
+  (true, prof, "")
 
 # ===========================================================================
 # 6. Offline input bundle (verifiable recorded snapshot)
@@ -1229,9 +1583,11 @@ proc loadInputBundle(path: string):
         startedAt: jstr(j, "started_at"),
         completedAt: jstr(j, "completed_at"),
         createdAt: jstr(j, "created_at"))
-    attempts.add profileAttempt(g, records, workflowPath, runId, runAttempt,
-                                headSha, conclusion, yamlRef, blobSha, "",
-                                authority)
+    var prof = profileAttempt(g, records, workflowPath, runId, runAttempt,
+                              headSha, conclusion, yamlRef, blobSha, "",
+                              authority)
+    prof.scopeMode = jstr(a, "scope_mode")
+    attempts.add prof
   result = (true, venue, workflowPath, repo, attempts, "")
 
 # ===========================================================================
