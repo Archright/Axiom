@@ -1323,7 +1323,7 @@ func boolNotRvalueArm(env: RustTypeEnv; rv: RustRvalue):
   (true, irBinOpRust(boSub, irLitRust(1), o.expr), rustBoolType(), "")
 
 func heapLenCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
-  ## v1.82 (issue #986): the Nim-leg semantic contract fragment HEAP_LEN:
+  ## v1.83 (issue #986): the Nim-leg semantic contract fragment HEAP_LEN:
   ## the uninterpreted `heapLen : Int -> Int` call over the opaque heap
   ## handle token (one argument, result u64). The Lean leg implements the
   ## same fragment independently (RustReferenceExtractor.rvalueExpr).
@@ -1331,7 +1331,7 @@ func heapLenCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
          typ: irTypeBitVec64())
 
 func heapIsEmptyCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
-  ## v1.82 (issue #986): the Nim-leg semantic contract fragment HEAP_IS_EMPTY:
+  ## v1.83 (issue #986): the Nim-leg semantic contract fragment HEAP_IS_EMPTY:
   ## the uninterpreted `heapIsEmpty : Int -> Int` call over the opaque heap
   ## handle token, viewed as the PROP `heapIsEmpty(arg) = 1` (true iff the
   ## handle is empty). The Lean leg builds the identical comparison.
@@ -1342,7 +1342,7 @@ func heapIsEmptyCallExpr(arg: IRExpr): IRExpr {.raises: [].} =
 
 func heapHandleRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
-  ## v1.82 (issue #986): the rrvHeapLen / rrvHeapIsEmpty arm of rvalueExpr.
+  ## v1.83 (issue #986): the rrvHeapLen / rrvHeapIsEmpty arm of rvalueExpr.
   ## The operand must be an rtyRef place whose typeTag is an admitted SHARED
   ## heap handle (`rustHeapHandleSupported`: &str, &String, &Vec<..>,
   ## &BTreeMap<..>, &IndexMap<..>); `&mut` handles and every other sort fail

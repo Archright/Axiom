@@ -5202,7 +5202,7 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (P4 A1 evidence-c
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
 
-suite "adjudicateRotation -- Amendment A44 rotation companions (#986 v1.82 heap handles)":
+suite "adjudicateRotation -- Amendment A44 rotation companions (#986 v1.83 heap handles)":
   let b = lineSet(
     "100644 blob b01\tsrc/core/trusted/rust_canonical.nim",
     "100644 blob b02\tsrc/verification/llbc_to_canonical.nim",

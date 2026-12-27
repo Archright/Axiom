@@ -2072,7 +2072,7 @@ configuration; the prior text is unchanged.
 
 ## Amendment A44 (2026-12-28)
 
-**Scope**: finite amendment of A2 (i) for the Rust certified-subset heap-handle slice (#986 v1.82: `&str`/`String`, `Vec`, `BTreeMap` and `IndexMap` shared-handle `len` / `is_empty`). This decision is binding and append-only; the prior text is unchanged.
+**Scope**: finite amendment of A2 (i) for the Rust certified-subset heap-handle slice (#986 v1.83: `&str`/`String`, `Vec`, `BTreeMap` and `IndexMap` shared-handle `len` / `is_empty`). This decision is binding and append-only; the prior text is unchanged.
 
 **Basis**: the slice edits trusted-closure members `src/core/trusted/rust_canonical.nim` (canonical heap rvalues and the shared-handle SSOT), `src/verification/llbc_to_canonical.nim` (producer heap receiver and Call admission), `src/verification/rust_ast_wire.nim` (wire tags `0x51` / `0x52`), `src/verification/rust_extraction_agreement.nim` (Nim leg), and `src/verification/obligation/canonical_verification.nim` (Lean lowering), regenerates the A6 type registry, and re-anchors the closure pin. Already allowed: those closure keys, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), `docs/spec/rust_certified_subset.md` and `src/cli/rust_lane_cli.nim` (A5), `proofs/IR/RustReferenceExtractor.lean` (A5-era proofs companion), `tests/cli/test_merge_cli.nim` (A2 companion), and `tests/unit/test_rust_obligation_render.nim` (A38). The seven paths below are the exact remaining companions: the new measured charon 0.1.281 fixture that drives the slice end to end (six files) and the new native contract suite.
 

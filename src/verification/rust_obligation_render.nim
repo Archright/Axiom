@@ -325,7 +325,7 @@ type RustObligationRender* = object
   obligationDigest*: string    ## H(rustCanonicalDigest | proposition | leanSource)
 
 func usesHeapSymbol(e: IRExpr): bool {.raises: [].} =
-  ## v1.82 (issue #986): true iff the expression mentions the uninterpreted
+  ## v1.83 (issue #986): true iff the expression mentions the uninterpreted
   ## heap-handle symbols heapLen / heapIsEmpty.
   if e.isNil:
     return false
@@ -342,8 +342,8 @@ func usesHeapSymbol(e: IRExpr): bool {.raises: [].} =
       usesHeapSymbol(e.ifElse)
   else: false
 
-proc heapBoundPost(postText, funcName: string): string {.raises: [].} =
-  ## v1.82 (issue #986): bind the uninterpreted heap symbols into every
+func heapBoundPost(postText, funcName: string): string {.raises: [].} =
+  ## v1.83 (issue #986): bind the uninterpreted heap symbols into every
   ## application of the lowered def inside the proposition:
   ## "(<f> p1 ..)" -> "(<f> heapLen heapIsEmpty p1 ..)".
   postText.replace("(" & funcName & " ", "(" & funcName & " heapLen heapIsEmpty ")
@@ -418,7 +418,7 @@ func renderRustObligationLean*(canonical: RustCanonical;
       reason: "spec postcondition outside the bounded rendering subset (free " &
               "variables must be parameters or 'result')")
 
-  # 4b. v1.82 (issue #986): when the body or the spec mentions the
+  # 4b. v1.83 (issue #986): when the body or the spec mentions the
   #     uninterpreted heap symbols, bind BOTH as Int → Int function
   #     parameters of the def and of the theorem (conservative: every
   #     theorem holds for EVERY interpretation). No preamble line is added,

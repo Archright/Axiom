@@ -373,7 +373,7 @@ type
                      ## (subtraction only; over the bool domain {0, 1} it is
                      ## the boolean negation, and its Prop view is
                      ## `not (operand = 1)` via the existing coercion rule).
-    rrvHeapLen       ## v1.82 (issue #986) heap-collection length: the
+    rrvHeapLen       ## v1.83 (issue #986) heap-collection length: the
                      ## measured inherent `len(&self)` method call on an
                      ## admitted heap handle type (`&str`, `&String`,
                      ## `&Vec<u8>`, `&BTreeMap<..>`, `&IndexMap<..>`).
@@ -381,7 +381,7 @@ type
                      ## result u64 (usize). Semantics: the uninterpreted
                      ## `heapLen : Int -> Int` over the opaque handle token
                      ## (no buffer/content/aliasing/mutation model).
-    rrvHeapIsEmpty   ## v1.82 (issue #986) heap-collection emptiness: the
+    rrvHeapIsEmpty   ## v1.83 (issue #986) heap-collection emptiness: the
                      ## measured inherent `is_empty(&self)` method call on an
                      ## admitted heap handle type. `heapIsEmptyOperand` is an
                      ## rtyRef place of that set; result bool. Semantics: the
@@ -672,7 +672,7 @@ func rustTupleTypeTag*(args: seq[string]): string =
   else: "(" & args.join(", ") & ")"
 
 func rustStrBuiltinTypeTag*(): string {.inline.} =
-  ## v1.82 (issue #986): the canonical typeTag spelling of the Rust builtin
+  ## v1.83 (issue #986): the canonical typeTag spelling of the Rust builtin
   ## unsized `str` type (the referent of `&str`). A single segment (no "::")
   ## cannot collide with any rustNominalPath spelling (length >= 2), so the
   ## builtin spelling stays unambiguous in the one rtyAdt/rtyRef tag
@@ -680,7 +680,7 @@ func rustStrBuiltinTypeTag*(): string {.inline.} =
   "str"
 
 func rustHeapHandleReferent*(tag: string): string {.inline.} =
-  ## v1.82 (issue #986): the referent of an opaque SHARED-reference handle
+  ## v1.83 (issue #986): the referent of an opaque SHARED-reference handle
   ## tag (`&<referent>`); "" for a mutable reference (`&mut <referent>`) and
   ## for any non-reference spelling. The alias/borrow meaning is NOT modeled:
   ## a shared handle is an opaque width-64 token (`&mut` stays out of scope).
@@ -689,7 +689,7 @@ func rustHeapHandleReferent*(tag: string): string {.inline.} =
   ""
 
 func rustHeapHandleSupported*(tag: string): bool {.raises: [].} =
-  ## v1.82 (issue #986): the closed set of heap handle typeTags whose
+  ## v1.83 (issue #986): the closed set of heap handle typeTags whose
   ## `len` / `is_empty` operations are admitted: the shared-reference
   ## handles (`&<referent>`) of the builtin `str`, `alloc::string::String`,
   ## `alloc::vec::Vec<...>` (measured `Vec<u8, alloc::alloc::Global>`),
@@ -1060,7 +1060,7 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     if rv.notOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.notOperand)
   of rrvHeapLen:
-    ## v1.82 (issue #986): a heap handle is a place only (constants are
+    ## v1.83 (issue #986): a heap handle is a place only (constants are
     ## outside the closed grammar; the handle sort is enforced by both IR
     ## derivations against the place environment).
     if rv.heapLenOperand.kind == ropConstant: rceUnsupportedGrammar
