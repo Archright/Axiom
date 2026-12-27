@@ -178,6 +178,10 @@ The pull_request venue profiler run did not complete within the session
 because the WSL `gh` shim stalled on a paginated request; the pull-request
 cohorts in sections 4 to 6 come from the Actions jobs and timeline APIs on
 Windows instead. A push_main profile was not collected in this slice.
+Follow-up: `docs/evidence/ci_leadtime_slice7b_measurement_2026-12-27.md`
+records the completed pull_request and push_main profiler runs, the seven
+post-6A merge_group cycles, and the failure-rework classification; where a
+window differs, the slice 7b numbers supersede the rows above.
 
 ## 8. Reading of the numbers
 
