@@ -10,6 +10,7 @@ import std/[json, os, osproc, strutils, times, unittest]
 import cli/proposition_intake
 import cli/report_cli
 import cli/cli_types
+import core/crypto/hash_kernel
 import core/results
 import core/utils/constants
 import core/utils/repo_root
@@ -562,6 +563,188 @@ suite "P2 canonical CI result projection":
     let broken = buildCiResultDocument(base / "broken.json", CiResultFacts(
       axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: base))
     check broken.isErr
+
+
+# ---------------------------------------------------------------------------
+# P6 optional Core-resolved diagnostics
+# ---------------------------------------------------------------------------
+
+proc addUnitState(state: JsonNode; unit: string; blob: string;
+    machineEstablished: bool; claimOutcome: string = "clDisproved";
+    rowStatus: string = "failed") =
+  ## Attach one governed unit's findingEvidence + display unit to a synthetic
+  ## state (the same root-level carriers ax prove persists).
+  if state{"findingEvidence"}.isNil:
+    state["findingEvidence"] = newJObject()
+  state["findingEvidence"][unit] = %*{
+    "claimOutcome": claimOutcome,
+    "rowStatus": rowStatus,
+    "machineVerdict": state["runOutcome"]["verdict"],
+    "machineEstablished": machineEstablished,
+    "counterExample": [],
+    "quartetPayloadDigest": "",
+    "subjectCommit": state["runSubject"]["commit"],
+    "subjectBlob": blob
+  }
+  if state{"display"}.isNil:
+    state["display"] = %*{"schemaVersion": "bug-verdict-display-v3", "units": []}
+  state["display"]["units"].add(%*{"targetSymbol": unit})
+
+proc subjectModuleBlob(repo: string): string =
+  sha256Hex(readFile(repo / "fixture_gate_subject" / "fixture_gate_subject.nim"))
+
+suite "P6 optional Core-resolved diagnostics":
+  test "disproved unit resolves its declaration location from measured bytes":
+    let base = freshTempDir("p6loc")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "failed")
+    let unit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
+    let blob = subjectModuleBlob(repo)
+    addUnitState(built.state, unit, blob, true)
+    let statePath = writeState(base, "diag", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    # Non-authority: verdict/exit are unchanged by diagnostics.
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["exit"]["exitCode"].getInt == 1
+    check doc.hasKey("diagnostics")
+    let diag = doc["diagnostics"]
+    check diag["schemaVersion"].getStr == "axiom.ci-diagnostics.v1"
+    check diag["totalCount"].getInt == 1
+    check diag["truncated"].getBool == false
+    let item = diag["items"][0]
+    check item["unit"].getStr == unit
+    check item["code"].getStr == "unit.disproved"
+    check item["severity"].getStr == "error"
+    check item["message"].getStr.contains("disproof established")
+    check "clDisproved" in item["message"].getStr
+    let loc = item["location"]
+    check loc.kind == JObject
+    check loc["file"].getStr == "fixture_gate_subject/fixture_gate_subject.nim"
+    check loc["symbol"].getStr == "gateAccept"
+    check loc["line"].getInt == 1
+    check loc["endLine"].getInt >= loc["line"].getInt
+    check loc["blobSha256"].getStr == blob
+
+  test "non-established non-PASS unit stays unresolved/warning with location":
+    let base = freshTempDir("p6unres")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "failed")
+    let unit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
+    addUnitState(built.state, unit, subjectModuleBlob(repo), false)
+    let statePath = writeState(base, "diag", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let item = docRes.get["diagnostics"]["items"][0]
+    check item["code"].getStr == "unit.unresolved"
+    check item["severity"].getStr == "warning"
+    check item["location"].kind == JObject
+
+  test "canonical PASS unit is verified/info and never a verdict source":
+    let base = freshTempDir("p6pass")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "satisfied")
+    let unit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
+    addUnitState(built.state, unit, subjectModuleBlob(repo), false,
+      claimOutcome = "clProved", rowStatus = "verified")
+    let statePath = writeState(base, "diag", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr == "PASS"
+    check doc["exit"]["exitCode"].getInt == 0
+    let item = doc["diagnostics"]["items"][0]
+    check item["code"].getStr == "unit.verified"
+    check item["severity"].getStr == "info"
+
+  test "blob mismatch, unsafe paths, missing/ambiguous symbols and non-Nim fail closed to null":
+    let base = freshTempDir("p6failclosed")
+    let repo = subjectRepo(base)
+    let goodUnit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
+    let goodBlob = subjectModuleBlob(repo)
+    # Untracked extra module with a duplicate symbol (ambiguous) and a
+    # non-Nim module: untracked files do not dirty the measured checkout.
+    writeFile(repo / "dup.nim",
+      "proc dupSym*(x: int): int = x\nproc dupSym*(x: string): int = 0\n")
+    writeFile(repo / "notnim.py", "def gateAccept():\n  pass\n")
+    let dupBlob = sha256Hex(readFile(repo / "dup.nim"))
+    let pyBlob = sha256Hex(readFile(repo / "notnim.py"))
+    var built = makeSyntheticState(repo, "failed")
+    addUnitState(built.state, goodUnit, "00".repeat(32), false)  # blob mismatch
+    addUnitState(built.state, "dup.nim::dupSym", dupBlob, false)  # ambiguous
+    addUnitState(built.state, "notnim.py::gateAccept", pyBlob, false)  # non-Nim
+    addUnitState(built.state, "../escape.nim::gateAccept", goodBlob, false)
+    addUnitState(built.state, "/abs/escape.nim::gateAccept", goodBlob, false)
+    addUnitState(built.state, "fixture_gate_subject/fixture_gate_subject.nim::missingSym",
+      goodBlob, false)
+    let statePath = writeState(base, "diag", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let diag = docRes.get["diagnostics"]
+    check diag["items"].len == 6
+    var prevUnit = ""
+    for item in diag["items"]:
+      check item["unit"].getStr > prevUnit
+      prevUnit = item["unit"].getStr
+      check item["location"].kind == JNull
+      check item["code"].getStr == "unit.unresolved"
+      check item["severity"].getStr == "warning"
+
+  test "moved checkout and missing subject root fail closed to null location":
+    let base = freshTempDir("p6moved")
+    let repo = subjectRepo(base)
+    let unit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
+    var built = makeSyntheticState(repo, "failed")
+    addUnitState(built.state, unit, subjectModuleBlob(repo), true)
+    let statePath = writeState(base, "diag", built.state)
+    check commitAnother(repo, "moved").len == 40
+    let movedRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check movedRes.isOk
+    check movedRes.get["subjectStatus"]["matchesCurrent"].getBool == false
+    check movedRes.get["diagnostics"]["items"][0]["location"].kind == JNull
+    let noRootRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: ""))
+    check noRootRes.isOk
+    check noRootRes.get["subjectStatus"]["matchesCurrent"].getBool == false
+    check noRootRes.get["diagnostics"]["items"][0]["location"].kind == JNull
+
+  test "state without governed units omits diagnostics (v1 shape unchanged)":
+    let base = freshTempDir("p6none")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "failed")
+    let statePath = writeState(base, "diag", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    check not docRes.get.hasKey("diagnostics")
+
+  test "items are sorted, capped at 100 with totalCount/truncated, and deterministic":
+    let base = freshTempDir("p6cap")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "failed")
+    for i in countdown(100, 0):
+      let unit = "u" & ($i).align(3, '0') & ".nim::sym"
+      addUnitState(built.state, unit, "00".repeat(32), false)
+    let statePath = writeState(base, "diag", built.state)
+    let facts = CiResultFacts(axiomVersion: "0.7.3",
+      binarySha256: "aa".repeat(32), subjectRoot: repo)
+    let docRes = buildCiResultDocument(statePath, facts)
+    check docRes.isOk
+    let diag = docRes.get["diagnostics"]
+    check diag["totalCount"].getInt == 101
+    check diag["truncated"].getBool == true
+    check diag["items"].len == 100
+    check diag["items"][0]["unit"].getStr == "u000.nim::sym"
+    check diag["items"][99]["unit"].getStr == "u099.nim::sym"
+    let again = buildCiResultDocument(statePath, facts)
+    check again.isOk
+    check ($again.get["diagnostics"]) == ($diag)
 
 suite "P2 ax report --ci-result CLI surface":
   test "closed flag vocabulary: unknown option is INVALID_INPUT class (err)":

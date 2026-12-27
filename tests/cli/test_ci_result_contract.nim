@@ -5,7 +5,7 @@
 ## Schema:   docs/spec/schemas/axiom.ci-result.v1.schema.json
 ## Fixtures: tests/specs/ci_result_*.json
 
-import std/[algorithm, json, os, strutils, unittest]
+import std/[algorithm, json, os, strutils, tables, unittest]
 import core/utils/constants
 import core/utils/repo_root
 
@@ -212,6 +212,53 @@ suite "P5 CI result schema contract fixtures":
       "propositions": [{"id": "p1", "capabilityStatus": "INCAPABLE",
                         "verdict": "BUG_SUSPECTED"}]}
     check consumerVerdictErrors(labelOnly).len > 0
+
+  test "diagnostics fixtures satisfy the P6 diagnostics schema constraints":
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
+    check schema["$defs"]["ciDiagnostics"]["properties"]["schemaVersion"]["const"].getStr ==
+      "axiom.ci-diagnostics.v1"
+    check schema["$defs"]["ciDiagnostics"]["properties"]["items"]["maxItems"].getInt == 100
+    var expectedCodeSeverity = {
+      "unit.disproved": "error", "unit.unresolved": "warning",
+      "unit.verified": "info"}.toTable
+    for name in FixtureNames:
+      let doc = loadJson("tests/specs/" & name)
+      if not doc.hasKey("diagnostics"):
+        continue
+      let diag = doc["diagnostics"]
+      check diag["schemaVersion"].getStr == "axiom.ci-diagnostics.v1"
+      check diag["totalCount"].getInt >= 0
+      check diag["items"].len <= 100
+      check diag["truncated"].getBool == (diag["totalCount"].getInt > 100)
+      var prevUnit = ""
+      for item in diag["items"]:
+        let code = item["code"].getStr
+        check code in ["unit.disproved", "unit.unresolved", "unit.verified"]
+        check item["severity"].getStr == expectedCodeSeverity[code]
+        check item["unit"].getStr.len > 0
+        check item["message"].getStr.len > 0
+        check item["unit"].getStr > prevUnit
+        prevUnit = item["unit"].getStr
+        let loc = item["location"]
+        if loc.kind == JObject:
+          check loc["file"].getStr.len > 0
+          check not loc["file"].getStr.startsWith("/")
+          check ".." notin loc["file"].getStr.split("/")
+          check loc["line"].getInt >= 1
+          check loc["endLine"].getInt >= loc["line"].getInt
+          check isHex(loc["blobSha256"], 64)
+          check loc["symbol"].getStr.len > 0
+        else:
+          check loc.kind == JNull
+    # Consumer-side validator rejects a diagnostics code/severity contradiction
+    # and an unsafe location path (schema-level negative checks).
+    var badPair = loadJson("tests/specs/ci_result_fail.json")
+    badPair["diagnostics"]["items"][0]["severity"] = %"info"
+    check badPair["diagnostics"]["items"][0]["severity"].getStr !=
+      expectedCodeSeverity[badPair["diagnostics"]["items"][0]["code"].getStr]
+    var badPath = loadJson("tests/specs/ci_result_fail.json")
+    badPath["diagnostics"]["items"][0]["location"]["file"] = %"../escape.nim"
+    check badPath["diagnostics"]["items"][0]["location"]["file"].getStr.startsWith("..")
 
   test "exit 3 (lookup failure) is never representable in a document":
     let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")

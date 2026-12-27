@@ -19,6 +19,8 @@ import verification/accounting/execution_context
 import verification/accounting/run_accounting
 import verification/obligation/verification_decision_authority
 import verification/semantic_set_derivation
+import core/topology/topology_symbol_scanner
+import core/topology/topology_types
 # axiomIoBoundary
 
 proc loadReportProofState*(stateFilePath: string; repoRoot: string = ""): Result[JsonNode, string] {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -249,6 +251,230 @@ func ciResultSubjectView(stateJson: JsonNode): JsonNode {.raises: [].} =
     "proposals": jsonOrNull(proposals)
   }
 
+# ---------------------------------------------------------------------------
+# P6 — Optional Core-resolved diagnostics (axiom.ci-diagnostics.v1)
+#
+# Contract: docs/spec/ci_result_contract.md §3.8. This is a pure, fail-closed
+# projection of the VDA-decided state plus a read-only resolution of each
+# governed unit's declaration location against the MEASURED subject checkout
+# bytes (subjectBlob digest bound). Diagnostics are non-authority: they never
+# enter runOutcome, exit or subjectStatus decisions.
+# ---------------------------------------------------------------------------
+
+const
+  ciDiagnosticsSchemaVersion* = "axiom.ci-diagnostics.v1"
+  ciDiagnosticsMaxItems* = 100
+  ciDiagnosticMessageMaxLen* = 400
+
+func ciDiagnosticSanitize(s: string; maxLen: int = ciDiagnosticMessageMaxLen): string {.raises: [].} =
+  ## Single-line deterministic text: control characters become a space and the
+  ## result is capped at maxLen characters.
+  result = ""
+  for ch in s:
+    let o = ord(ch)
+    if o < 0x20 or o == 0x7f:
+      result.add(' ')
+    else:
+      result.add(ch)
+    if result.len >= maxLen:
+      break
+
+func ciDiagnosticSeverity*(code: string): string {.raises: [].} =
+  ## Fixed Core severity pairing for the closed code vocabulary.
+  if code == "unit.disproved": "error"
+  elif code == "unit.verified": "info"
+  else: "warning"
+
+func ciSafeRelativeModulePath*(path: string): bool {.raises: [].} =
+  ## Safe workspace-relative path: non-empty, no leading '/', no backslash, no
+  ## NUL, no empty/'.'/'..' segments, and a '.nim' module suffix (v1 resolves
+  ## Nim modules only; other languages fail closed to a null location).
+  if path.len == 0 or path[0] == '/' or '\\' in path or '\0' in path:
+    return false
+  if not path.endsWith(".nim"):
+    return false
+  for seg in path.split('/'):
+    if seg.len == 0 or seg == "." or seg == "..":
+      return false
+  let name = path.split('/')[^1]
+  name.len > ".nim".len
+
+func ciNormalizedAbsolute(path: string): string {.raises: [].} =
+  ## Lexical normalization: collapse '/' runs, resolve '.' and '..' segments.
+  let raw = path.replace('\\', '/')
+  let rooted = raw.startsWith("/")
+  var stack: seq[string] = @[]
+  for seg in raw.split('/'):
+    if seg.len == 0 or seg == ".":
+      continue
+    elif seg == "..":
+      if stack.len > 0 and stack[^1] != "..":
+        discard stack.pop()
+      elif not rooted:
+        stack.add("..")
+    else:
+      stack.add(seg)
+  result = (if rooted: "/" else: "") & stack.join("/")
+
+proc ciSymlinkComponent(subjectRoot, relPath: string): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## True when any existing path component of relPath under subjectRoot is a
+  ## symbolic link (a resolution must never leave the measured checkout).
+  var cur = subjectRoot
+  for seg in relPath.split('/'):
+    cur = cur / seg
+    try:
+      let info = getFileInfo(cur, followSymlink = false)
+      if info.kind in {pcLinkToFile, pcLinkToDir}:
+        return true
+    except CatchableError:
+      return true
+  false
+
+proc ciResolveUnitLocation*(subjectRoot, unit, expectedBlob: string;
+    subjectMatchesCurrent: bool): JsonNode {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve one governed unit's declaration location from the measured
+  ## checkout bytes. Every precondition fails closed to JSON null (the item is
+  ## still emitted): matching current subject identity, a safe relative .nim
+  ## module path, a regular non-symlink file inside the subject root, a
+  ## measured SHA-256 equal to the recorded subjectBlob digest, and exactly one
+  ## scanner symbol match with a 1-based declaration/body-end range. Declared
+  ## source_location/sourceLines are never consulted here.
+  if not subjectMatchesCurrent or subjectRoot.len == 0:
+    return newJNull()
+  if expectedBlob.len != 64:
+    return newJNull()
+  for ch in expectedBlob:
+    if ch notin {'0'..'9', 'a'..'f'}:
+      return newJNull()
+  let sep = unit.find("::")
+  if sep <= 0 or sep + 2 >= unit.len:
+    return newJNull()
+  let modulePath = unit[0 ..< sep]
+  let symbol = unit[sep + 2 .. ^1]
+  if symbol.len == 0 or "::" in symbol:
+    return newJNull()
+  if not ciSafeRelativeModulePath(modulePath):
+    return newJNull()
+  let rootAbs = ciNormalizedAbsolute(absolutePath(subjectRoot))
+  let full = ciNormalizedAbsolute(absolutePath(subjectRoot / modulePath))
+  if full.len <= rootAbs.len or not full.startsWith(rootAbs & "/"):
+    return newJNull()
+  if ciSymlinkComponent(subjectRoot, modulePath):
+    return newJNull()
+  var content = ""
+  try:
+    let info = getFileInfo(full, followSymlink = false)
+    if info.kind != pcFile:
+      return newJNull()
+    content = readFile(full)
+  except CatchableError:
+    return newJNull()
+  if sha256Hex(content) != expectedBlob:
+    return newJNull()
+  var matches: seq[TopologySymbol] = @[]
+  for sym in scanTopologySource(modulePath, content):
+    if sym.functionName == symbol:
+      matches.add(sym)
+  if matches.len != 1:
+    return newJNull()
+  let line = matches[0].declarationLine
+  var endLine = matches[0].bodyEndLine
+  if endLine < line:
+    endLine = line
+  if line < 1:
+    return newJNull()
+  %*{
+    "file": modulePath,
+    "line": line,
+    "endLine": endLine,
+    "symbol": symbol,
+    "blobSha256": expectedBlob
+  }
+
+proc buildCiDiagnostics*(stateJson: JsonNode; subjectRoot: string;
+    runOutcome, subjectStatus: JsonNode): JsonNode {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Build the optional `diagnostics` block (§3.8). Returns nil when the state
+  ## carries no governed unit. Pure projection: no timestamps, run IDs or
+  ## absolute paths; items sorted by unit and capped at ciDiagnosticsMaxItems.
+  if stateJson.isNil or stateJson.kind != JObject:
+    return nil
+  var unitSeen: seq[string] = @[]
+  let findingEvidence = stateJson{"findingEvidence"}
+  if not findingEvidence.isNil and findingEvidence.kind == JObject:
+    for unit, _ in findingEvidence:
+      if unit.len > 0 and unit notin unitSeen:
+        unitSeen.add(unit)
+  let display = stateJson{"display"}
+  if not display.isNil and display.kind == JObject:
+    let units = display{"units"}
+    if not units.isNil and units.kind == JArray:
+      for u in units:
+        if u.isNil or u.kind != JObject:
+          continue
+        let unit = u{"targetSymbol"}.getStr("")
+        if unit.len > 0 and unit notin unitSeen:
+          unitSeen.add(unit)
+  if unitSeen.len == 0:
+    return nil
+  unitSeen.sort()
+  let verdict = runOutcome{"verdict"}.getStr("")
+  let matchesCurrent = subjectStatus{"matchesCurrent"}.getBool(false)
+  var items = newJArray()
+  for unit in unitSeen:
+    let ev = findingEvidence{unit}
+    let evObj = (not ev.isNil and ev.kind == JObject)
+    let machineEstablished = evObj and ev{"machineEstablished"}.getBool(false)
+    let claimOutcome = ciDiagnosticSanitize(
+      if evObj: ev{"claimOutcome"}.getStr("") else: "", 80)
+    let rowStatus = ciDiagnosticSanitize(
+      if evObj: ev{"rowStatus"}.getStr("") else: "", 80)
+    let subjectBlob = if evObj: ev{"subjectBlob"}.getStr("") else: ""
+    let unitText = ciDiagnosticSanitize(unit)
+    let verdictText = ciDiagnosticSanitize(verdict, 40)
+    var code = "unit.unresolved"
+    var message = ""
+    if machineEstablished:
+      code = "unit.disproved"
+      message = "Axiom unit " & unitText & ": disproof established (run verdict " &
+        verdictText & "; claimOutcome=" & claimOutcome & ", rowStatus=" &
+        rowStatus & ", machineEstablished=true)"
+    elif verdict == "PASS":
+      code = "unit.verified"
+      message = "Axiom unit " & unitText & ": verified under canonical PASS (" &
+        "run verdict PASS; claimOutcome=" & claimOutcome & ", rowStatus=" &
+        rowStatus & ", machineEstablished=false)"
+    else:
+      code = "unit.unresolved"
+      message = "Axiom unit " & unitText & ": verification unresolved (run verdict " &
+        verdictText & "; claimOutcome=" & claimOutcome & ", rowStatus=" &
+        rowStatus & ", machineEstablished=false)"
+    let location = ciResolveUnitLocation(subjectRoot, unit, subjectBlob,
+      matchesCurrent)
+    items.add(%*{
+      "unit": unit,
+      "code": code,
+      "severity": ciDiagnosticSeverity(code),
+      "message": ciDiagnosticSanitize(message),
+      "location": location
+    })
+  let total = items.len
+  var capped = newJArray()
+  for i in 0 ..< min(total, ciDiagnosticsMaxItems):
+    capped.add(items[i])
+  %*{
+    "schemaVersion": ciDiagnosticsSchemaVersion,
+    "totalCount": total,
+    "truncated": total > ciDiagnosticsMaxItems,
+    "items": capped,
+  }
+
+
 proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result[JsonNode, string] {.
     raises: [CatchableError], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -343,7 +569,12 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
     doc["claimOutputs"] = stateJson{"claimOutputs"}
   if not stateJson{"proposals"}.isNil and stateJson{"proposals"}.kind == JObject:
     doc["proposals"] = stateJson{"proposals"}
+  let diagnostics = buildCiDiagnostics(stateJson, subjectRoot, runOutcome,
+    subjectStatus)
+  if not diagnostics.isNil:
+    doc["diagnostics"] = diagnostics
   ok(doc)
+
 
 # ---------------------------------------------------------------------------
 # Upstream reporting logic (moved from cli/upstream_report_cli.nim)

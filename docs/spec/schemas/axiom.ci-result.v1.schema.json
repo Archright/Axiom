@@ -218,6 +218,10 @@
     "claimOutputs": {
       "type": "array",
       "description": "Optional claim IR v2 outputs copied verbatim from the proof state."
+    },
+    "diagnostics": {
+      "$ref": "#/$defs/ciDiagnostics",
+      "description": "Optional Core-resolved per-unit diagnostics (axiom.ci-diagnostics.v1, contract §3.8). Non-authority: never changes runOutcome, exit or subjectStatus."
     }
   },
   "$defs": {
@@ -315,6 +319,55 @@
           }
         },
         "overlaySpecRelPaths": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ciDiagnostics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "totalCount", "truncated", "items"],
+      "properties": {
+        "schemaVersion": {"const": "axiom.ci-diagnostics.v1"},
+        "totalCount": {"type": "integer", "minimum": 0},
+        "truncated": {"type": "boolean"},
+        "items": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {"$ref": "#/$defs/ciDiagnosticItem"}
+        }
+      }
+    },
+    "ciDiagnosticItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["unit", "code", "severity", "message", "location"],
+      "properties": {
+        "unit": {"type": "string", "minLength": 1},
+        "code": {"enum": ["unit.disproved", "unit.unresolved", "unit.verified"]},
+        "severity": {"enum": ["error", "warning", "info"]},
+        "message": {"type": "string", "minLength": 1},
+        "location": {
+          "oneOf": [
+            {"$ref": "#/$defs/ciDiagnosticLocation"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "ciDiagnosticLocation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "line", "endLine", "symbol", "blobSha256"],
+      "properties": {
+        "file": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^(?!/)(?!.*\\\\).+$",
+          "not": {"pattern": "(^|/)\\.\\.(/|$)"}
+        },
+        "line": {"type": "integer", "minimum": 1},
+        "endLine": {"type": "integer", "minimum": 1},
+        "symbol": {"type": "string", "minLength": 1},
+        "blobSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
       }
     }
   }

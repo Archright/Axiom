@@ -62,9 +62,39 @@
       "tree": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
     }
   },
-  "exit": {"axis": "BLOCK", "exitCode": 1},
-  "display": {"schemaVersion": "bug-verdict-display-v3", "units": [
-    {"schemaVersion": "bug-verdict-display-v3", "unitKey": "u1",
-     "displayLabel": "BUG_FOUND", "machineVerdict": "FAIL"}
-  ]}
+  "exit": {
+    "axis": "BLOCK",
+    "exitCode": 1
+  },
+  "display": {
+    "schemaVersion": "bug-verdict-display-v3",
+    "units": [
+      {
+        "schemaVersion": "bug-verdict-display-v3",
+        "unitKey": "u1",
+        "displayLabel": "BUG_FOUND",
+        "machineVerdict": "FAIL"
+      }
+    ]
+  },
+  "diagnostics": {
+    "schemaVersion": "axiom.ci-diagnostics.v1",
+    "totalCount": 1,
+    "truncated": false,
+    "items": [
+      {
+        "unit": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+        "code": "unit.disproved",
+        "severity": "error",
+        "message": "Axiom unit libp2p/protocols/kademlia/protobuf.nim::toBytes: disproof established (run verdict FAIL; claimOutcome=clDisproved, rowStatus=failed, machineEstablished=true)",
+        "location": {
+          "file": "libp2p/protocols/kademlia/protobuf.nim",
+          "line": 177,
+          "endLine": 187,
+          "symbol": "toBytes",
+          "blobSha256": "7c1b88438bc7d1dd7fa6eedff3957961f4c61e45c57fb0d4770f0ced33b7e9b6"
+        }
+      }
+    ]
+  }
 }
