@@ -154,6 +154,7 @@ inductive RExpr where
   | f64NextDown_ (e : RExpr)
   | f64Signum_ (e : RExpr)
   | f64NegCall_ (e : RExpr)
+  | f64CopySign_ (mag sign : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -474,6 +475,16 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x4C =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.f64NegCall_ e, off1)
+        | none => none
+    -- 0x4D F64CopySign (v1.64, issue #984): two recursive expressions (the
+    -- collapsed-tree f64::copysign Call returning into the return place:
+    -- magnitude tree then sign tree)
+    | 0x4D =>
+        match readRExpr data off0 with
+        | some (m, off1) =>
+          match readRExpr data off1 with
+          | some (sg, off2) => some (RExpr.f64CopySign_ m sg, off2)
+          | none => none
         | none => none
     | _ => none
 
@@ -1335,6 +1346,21 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
         if it == RType.f64T then
           some (f64NegExpr ie, RType.f64T, false)
         else none
+  | .f64CopySign_ mag sign =>
+      -- v1.64 (issue #984): collapsed-tree f64::copysign Call returning into
+      -- the return place. Both operands must be f64-typed; the result is the
+      -- v1.23 bit-pattern copysign `f64CopySignExpr`, mirroring the Nim leg's
+      -- rexF64CopySign arm.
+      match exprToIR env mag with
+      | none => none
+      | some (me, mt, _) =>
+        if mt != RType.f64T then none
+        else
+          match exprToIR env sign with
+          | none => none
+          | some (se, st, _) =>
+            if st != RType.f64T then none
+            else some (f64CopySignExpr me se, RType.f64T, false)
 
 /-- Rvalue -> IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).

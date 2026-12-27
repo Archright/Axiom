@@ -447,6 +447,13 @@ type
                      ## return place inside a collapsed branch block (measured
                      ## `if x.is_finite() { x.neg() } else { x }`).
                      ## `negCallArg` is the f64 operand expression; result f64.
+    rexF64CopySign   ## v1.64 (issue #984): the opaque f64::copysign intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.copysign(1.0) } else { x }`).
+                     ## `copySignMagArg` is the f64 magnitude expression and
+                     ## `copySignSignArg` the f64 sign expression (an exact
+                     ## constant in the measured shape); result f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -489,6 +496,8 @@ type
       signumArg*: RustExpr
     of rexF64NegCall:
       negCallArg*: RustExpr
+    of rexF64CopySign:
+      copySignMagArg*, copySignSignArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -828,6 +837,10 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.signumArg)
   of rexF64NegCall:
     validateRustExpr(e.negCallArg)
+  of rexF64CopySign:
+    let csMag = validateRustExpr(e.copySignMagArg)
+    if csMag != rceNone: return csMag
+    validateRustExpr(e.copySignSignArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

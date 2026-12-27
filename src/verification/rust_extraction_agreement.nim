@@ -886,6 +886,7 @@ func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: 
 func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1039,6 +1040,27 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   of rexF64NextDown: return collapsedF64NextDownArm(env, e)
   of rexF64Signum: return collapsedF64SignumArm(env, e)
   of rexF64NegCall: return collapsedF64NegCallArm(env, e)
+  of rexF64CopySign: return collapsedF64CopySignArm(env, e)
+
+func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.64 (issue #984): collapsed-tree f64::copysign Call returning into the
+  ## return place (`if x.is_finite() { x.copysign(1.0) } else { x }`). Both
+  ## operands must be f64-typed; the result is the v1.23 bit-pattern copysign
+  ## `rustF64CopySignExpr`, mirroring the Lean leg's `RExpr.f64CopySign_` arm
+  ## and the straight-line rrvF64CopySign lowering.
+  let mag = exprToIr(env, e.copySignMagArg)
+  if not mag.ok: return mag
+  if mag.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 copysign magnitude on non-f64 operand " &
+            $mag.ty.kind & " outside the closed grammar")
+  let sign = exprToIr(env, e.copySignSignArg)
+  if not sign.ok: return sign
+  if sign.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 copysign sign on non-f64 operand " &
+            $sign.ty.kind & " outside the closed grammar")
+  (true, rustF64CopySignExpr(mag.expr, sign.expr), rustF64Type(), false, "")
 
 func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.63 (issue #984): collapsed-tree `x.neg()` Neg trait-method Call
