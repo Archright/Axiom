@@ -358,6 +358,17 @@ jobs:
           set -euo pipefail
           [ "$(git rev-parse HEAD)" = "$GITHUB_SHA" ] \
             || { echo "::error::verify-metadata: trusted checkout SHA mismatch"; exit 1; }
+          # build_env.nim seed: the gate compile below uses --skipProjCfg, so
+          # config/vendors.nims cannot materialize the gitignored generated file
+          # on a fresh checkout. Seed only when absent from the tracked
+          # .default (the same fallback config.nims intends; admission-check.yml
+          # 2026-12-12 precedent). The judge does not consume the embedded build
+          # identity, and the target tree is never modified.
+          test -f src/generated/build_env.nim.default \
+            || { echo "::error::verify-metadata: build_env default absent"; exit 1; }
+          if [ ! -f src/generated/build_env.nim ]; then
+            cp src/generated/build_env.nim.default src/generated/build_env.nim
+          fi
           CH="$(nimble path checksums | head -1)"
           [ -n "$CH" ] || { echo "::error::verify-metadata: checksums dependency path missing"; exit 1; }
           nim c --hints:off --skipParentCfg --skipProjCfg \
