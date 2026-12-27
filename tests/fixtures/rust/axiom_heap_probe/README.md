@@ -1,6 +1,6 @@
-# axiom_heap_probe - in-repo Rust heap-handle fixture (issue #986, v1.81)
+# axiom_heap_probe - in-repo Rust heap-handle fixture (issue #986, v1.82)
 
-The Rust subject fixture for the v1.81 certified-subset heap-handle slice
+The Rust subject fixture for the v1.82 certified-subset heap-handle slice
 (issue #986): shared-reference handles `&str`, `&String`, `&Vec<u8>`,
 `&BTreeMap<u8, u8>` and `&IndexMap<u8, u8>` with the inherent `len(&self)`
 and `is_empty(&self)` methods, plus out-of-domain aliasing / mutation
@@ -76,7 +76,7 @@ committed LLBC must be re-measured, not overwritten silently.
 `axiom.specs.json` carries the twelve admitted subjects: the `len` subjects
 declare `result == len(<handle>)` and the `is_empty` subjects declare
 `result == is_empty(<handle>)`, where `len(...)` (sort u64) and
-`is_empty(...)` (bool Prop) are the v1.81 closed spec term calls over the
+`is_empty(...)` (bool Prop) are the v1.82 closed spec term calls over the
 shared heap handle. `str_len_eq` declares `result == (len(s) == len(t))`.
 The spec terms lower to the same uninterpreted heap symbols (`heapLen` /
 `heapIsEmpty`) the body derivation uses.

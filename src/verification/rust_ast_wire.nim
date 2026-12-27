@@ -313,13 +313,13 @@ const
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
   rwHeapLen* = 0x51'u8
-  ## v1.81 (issue #986): the measured inherent heap-handle `len(&self)` call
+  ## v1.82 (issue #986): the measured inherent heap-handle `len(&self)` call
   ## lowered to ONE operand (the parent heap handle place; payload = operand,
   ## same shape as rwUse). Additive on wire version 3: every existing tag
   ## encoding stays byte-identical and older readers reject the unknown tag
   ## with rweUnsupportedKind.
   rwHeapIsEmpty* = 0x52'u8
-  ## v1.81 (issue #986): the measured inherent heap-handle `is_empty(&self)`
+  ## v1.82 (issue #986): the measured inherent heap-handle `is_empty(&self)`
   ## call lowered to ONE operand (the parent heap handle place). Additive on
   ## wire version 3: every existing tag encoding stays byte-identical and
   ## older readers reject the unknown tag with rweUnsupportedKind.

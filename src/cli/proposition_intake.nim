@@ -364,11 +364,12 @@ func subjectPinCommit*(subject: string): string {.raises: [].} =
   let at = text.rfind('@')
   result = if at > 0 and at + 1 < text.len: text[at + 1 .. ^1].toLowerAscii() else: ""
 
-func witnessRequirementProblem*(witness: bool; capsuleOut: string;
+func witnessRequirementProblem*(witness: bool;
     claimOutputs: seq[JsonNode]; overlayCount: int): string {.raises: [].} =
   ## Fail-closed `--witness` requirement: every disproved v2 claim carries a
-  ## complete replayWitness record, and lane-form propositions (whose replay
-  ## witness is emitted in the evidence capsule) require --capsule-out.
+  ## complete replayWitness record. Lane-form propositions record their replay
+  ## witness material during the run and export it separately with
+  ## `ax cert capsule-export`; `--capsule-out` is no longer a prove surface.
   var problem = ""
   if witness:
     for co in claimOutputs:
@@ -383,8 +384,7 @@ func witnessRequirementProblem*(witness: bool; capsuleOut: string;
         if not rwOk and problem.len == 0:
           problem = "--witness: claim " & co{"id"}.getStr("") &
             " is clDisproved without a complete replayWitness record (fail-closed)"
-    if problem.len == 0 and overlayCount > 0 and capsuleOut.strip().len == 0:
-      problem = "--witness: lane-form propositions emit the replay witness in the evidence capsule; pass --capsule-out <dir> (fail-closed)"
+  discard overlayCount
   result = problem
 
 proc axiomStateDir*(): string {.
@@ -1604,6 +1604,12 @@ proc ingestPropositionsFile*(path: string;
   if stateRoot.len == 0:
     return err("[AXIOM] --proposals requires AXIOM_STATE_DIR (fail-closed): " &
       "no runtime overlay destination")
+  let proposalPath = stateRoot / "proposals" / "document.json"
+  try:
+    createDir(proposalPath.parentDir)
+    writeFile(proposalPath, rawText)
+  except CatchableError as e:
+    return err("cannot persist propositions document under the state root: " & e.msg)
   let installedRes = installRuntimeOverlays(resolution.overlays, stateRoot)
   if installedRes.isErr():
     return err(installedRes.error)

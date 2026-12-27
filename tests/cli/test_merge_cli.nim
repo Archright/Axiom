@@ -5093,7 +5093,116 @@ suite "adjudicateRotation -- Amendment A42 rotation companions (external-subject
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
 
-suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap handles)":
+suite "adjudicateRotation -- Amendment A43 rotation companions (P4 A1 evidence-capsule closure)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/cli/action_plan_cli.nim",
+    "100644 blob b02\tsrc/cli/axiom_engine.nim",
+    "100644 blob b03\tsrc/cli/cert_cli.nim",
+    "100644 blob b04\tsrc/cli/cli_surface_generated.nim",
+    "100644 blob b05\tsrc/cli/cli_types.nim",
+    "100644 blob b06\tsrc/cli/merge_cli.nim",
+    "100644 blob b07\tsrc/cli/proposition_intake.nim",
+    "100644 blob b08\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob b09\tsrc/verification/counterexample_replay.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/cli/action_plan_cli.nim",
+    "100644 blob a02\tsrc/cli/axiom_engine.nim",
+    "100644 blob a03\tsrc/cli/cert_cli.nim",
+    "100644 blob a04\tsrc/cli/cli_surface_generated.nim",
+    "100644 blob a05\tsrc/cli/cli_types.nim",
+    "100644 blob a06\tsrc/cli/merge_cli.nim",
+    "100644 blob a07\tsrc/cli/proposition_intake.nim",
+    "100644 blob a08\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob a09\tsrc/verification/counterexample_replay.nim")
+  let a43Companions = @[
+    "docs/spec/evidence_capsule_contract.md",
+    "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
+    "tests/cli/test_cert_capsule_verify_contract.nim",
+    "tests/specs/cert_capsule_verify_fail.json",
+    "tests/specs/cert_capsule_verify_pass.json"]
+  let a43Delta = @[
+    "Makefile",
+    "axiom.nimble",
+    "config/runtime/axiom.runtime-contract.json",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/guides/vs1_operator_command_sequence.md",
+    "docs/spec/byo_agent_proposition_contract.md",
+    "docs/spec/cert_lifecycle_contracts.md",
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/evidence_capsule_contract.md",
+    "docs/spec/productization_contract.md",
+    "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
+    "lakefile.toml",
+    "src/cli/action_plan_cli.nim",
+    "src/cli/axiom_engine.nim",
+    "src/cli/cert_cli.nim",
+    "src/cli/cli_surface_generated.nim",
+    "src/cli/cli_types.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/proposition_intake.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/batch_uap/ir_pipeline_runner.nim",
+    "src/verification/counterexample_replay.nim",
+    "tests/cli/test_ax_help.nim",
+    "tests/cli/test_cert_capsule_verify_contract.nim",
+    "tests/cli/test_cert_cli.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/cli/test_proposition_intake.nim",
+    "tests/specs/cert_capsule_verify_fail.json",
+    "tests/specs/cert_capsule_verify_pass.json"]
+
+  test "the measured A43 A1 delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a43Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A43 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/evidence_capsule_contract_v2.md",
+      "docs/spec/evidence_capsule_contract.md.bak",
+      "docs/spec/schemas/axiom.cert-capsule-verify.v2.schema.json",
+      "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json.bak",
+      "tests/cli/test_cert_capsule_verify_contract_v2.nim",
+      "tests/specs/cert_capsule_verify_pass_v2.json",
+      "tests/specs/cert_capsule_verify_fail.json.bak"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a43Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A43 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a43Companions & @["docs/spec/evidence_capsule_contract_v2.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A43 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a43Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A44 rotation companions (#986 v1.82 heap handles)":
   let b = lineSet(
     "100644 blob b01\tsrc/core/trusted/rust_canonical.nim",
     "100644 blob b02\tsrc/verification/llbc_to_canonical.nim",
@@ -5110,7 +5219,7 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap 
     "100644 blob a05\tsrc/verification/obligation/canonical_verification.nim",
     "100644 blob a06\tsrc/cli/merge_cli.nim",
     "100644 blob a07\tsrc/verification/rust_obligation_render.nim")
-  let a43Companions = @[
+  let a44Companions = @[
     "tests/fixtures/rust/axiom_heap_probe/Cargo.lock",
     "tests/fixtures/rust/axiom_heap_probe/Cargo.toml",
     "tests/fixtures/rust/axiom_heap_probe/README.md",
@@ -5118,7 +5227,7 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap 
     "tests/fixtures/rust/axiom_heap_probe/axiom_heap_probe.llbc",
     "tests/fixtures/rust/axiom_heap_probe/src/lib.rs",
     "tests/unit/test_rust_string_vec_map.nim"]
-  let a43Delta = @[
+  let a44Delta = @[
     "Makefile",
     "config/trusted_checker_closure.json",
     "docs/adr/0025-gateway-landing-authority.md",
@@ -5134,10 +5243,10 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap 
     "src/verification/rust_extraction_agreement.nim",
     "src/verification/rust_obligation_render.nim",
     "tests/cli/test_merge_cli.nim",
-    "tests/unit/test_rust_obligation_render.nim"] & a43Companions
+    "tests/unit/test_rust_obligation_render.nim"] & a44Companions
 
-  test "the measured A43 heap-handle delta qualifies for ROTATION":
-    let adj = adjudicateRotation(h, b, h, some(b), some(h), a43Delta)
+  test "the measured A44 heap-handle delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a44Delta)
     check adj.qualification == rqRotation
     check adj.check.closureChange
     check adj.check.allowlistOk
@@ -5145,7 +5254,7 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap 
     check adj.check.newAnchorOk
     check adj.reasonCode.len == 0
 
-  test "A43 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+  test "A44 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
     for neighbor in @[
       "tests/fixtures/rust/axiom_heap_probe/Cargo.toml.bak",
       "tests/fixtures/rust/axiom_heap_probe_v2/Cargo.toml",
@@ -5154,21 +5263,21 @@ suite "adjudicateRotation -- Amendment A43 rotation companions (#986 v1.81 heap 
       "tests/unit/test_rust_string_vec_map.nim.bak"]:
       checkpoint neighbor
       let adj = adjudicateRotation(h, b, h, some(b), some(h),
-        a43Delta & @[neighbor])
+        a44Delta & @[neighbor])
       check adj.qualification == rqNone
       check not adj.check.allowlistOk
       check adj.reasonCode == "ROT_ALLOWLIST"
 
-  test "registered A43 companions and an unregistered neighbor leave NORMAL unchanged":
+  test "registered A44 companions and an unregistered neighbor leave NORMAL unchanged":
     let adj = adjudicateRotation(b, b, b, some(b), some(b),
-      a43Companions & @["tests/unit/test_rust_string_vec_map_v2.nim"])
+      a44Companions & @["tests/unit/test_rust_string_vec_map_v2.nim"])
     check adj.qualification == rqNormal
     check not adj.check.closureChange
     check adj.check.allowlistOk
     check adj.reasonCode.len == 0
 
-  test "a stale pin still denies the full A43 delta before trust-surface routing":
-    let stale = adjudicateRotation(h, b, h, some(b), some(b), a43Delta)
+  test "a stale pin still denies the full A44 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a44Delta)
     check stale.qualification == rqRotation
     check stale.check.allowlistOk
     check stale.check.oldAnchorOk

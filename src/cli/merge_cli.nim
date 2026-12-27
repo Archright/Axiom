@@ -1209,7 +1209,30 @@ const
     "docs/spec/runtime_contract.md",
     "tests/cli/test_runtime_contract.nim",
     "tests/integration/test_ci_contract_e2e.nim",
-    # Amendment A43 (2026-12-28, #986 v1.81 heap-handle slice): the rotation
+    # Amendment A43 (2026-12-28, P4 A1 evidence-capsule closure):
+    # the rotation subject edits the trusted-closure members
+    # src/cli/action_plan_cli.nim, axiom_engine.nim, cert_cli.nim,
+    # cli_surface_generated.nim, cli_types.nim, proposition_intake.nim,
+    # src/verification/batch_uap/ir_pipeline_runner.nim and
+    # src/verification/counterexample_replay.nim, regenerates the A6 type
+    # registry, and re-anchors the closure pin. Already admitted: those closure
+    # members, config/trusted_checker_closure.json, docs/adr/** (RotationAdrGlob),
+    # the A6 generated type registry, Makefile (A5), axiom.nimble, lakefile.toml,
+    # docs/spec/productization_contract.md, docs/spec/cert_lifecycle_contracts.md,
+    # docs/spec/byo_agent_proposition_contract.md, docs/spec/ci_result_contract.md,
+    # docs/guides/vs1_operator_command_sequence.md, tests/cli/test_ax_help.nim,
+    # tests/cli/test_cert_cli.nim, tests/cli/test_proposition_intake.nim and
+    # tests/cli/test_merge_cli.nim (A-allowlist/A2 companions). The five paths
+    # below are the exact remaining companions measured by the PR #1664
+    # merge_group ROT_ALLOWLIST verdict: the evidence-capsule contract, the D7
+    # capsule-verify schema, the D7 contract test, and the two D7 fixtures.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A43.
+    "docs/spec/evidence_capsule_contract.md",
+    "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
+    "tests/cli/test_cert_capsule_verify_contract.nim",
+    "tests/specs/cert_capsule_verify_fail.json",
+    # Amendment A44 (2026-12-28, #986 v1.82 heap-handle slice): the rotation
     # subject edits trusted-closure members src/core/trusted/rust_canonical.nim
     # (canonical heap rvalues and the shared-handle SSOT rustHeapHandleSupported),
     # src/verification/llbc_to_canonical.nim (producer heap receiver and Call
@@ -1226,7 +1249,7 @@ const
     # exact remaining companions: the new measured charon 0.1.281 fixture that
     # drives the slice end to end (six files) and the new native contract
     # suite. Enumeration only -- no globs (A4 rule); non-member production src/
-    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A43.
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A44.
     "tests/fixtures/rust/axiom_heap_probe/Cargo.lock",
     "tests/fixtures/rust/axiom_heap_probe/Cargo.toml",
     "tests/fixtures/rust/axiom_heap_probe/README.md",

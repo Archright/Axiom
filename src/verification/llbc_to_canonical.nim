@@ -247,7 +247,7 @@ type
     ## Document-order streaming interning (see QUIRK NOTE 2).
     types: Table[int, JsonNode]
     layoutScalars: Table[int, JsonNode]
-      ## v1.81 (issue #986): layout-only scalar intern hints (Q12): the
+      ## v1.82 (issue #986): layout-only scalar intern hints (Q12): the
       ## measured `usize` result type of `len(&self)` has NO type-space
       ## definition - it is serialized ONLY as a layout {"Scalar": ...} pair.
       ## Registered as a FALLBACK HINT (never a type definition): the type
@@ -364,7 +364,7 @@ type
     op1, op2: RustOperand
 
   RefReceiverTemp = object
-    ## v1.81 (issue #986): one pending receiver reborrow temp (the measured
+    ## v1.82 (issue #986): one pending receiver reborrow temp (the measured
     ## `&*s` / `&*v` / `&*m` compiler-inserted `Ref{place: Deref}` temp).
     parentPlace: string
     handleTag: string
@@ -507,7 +507,7 @@ func looksLikeTyPayload(payload: JsonNode): bool =
   false
 
 func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =
-  ## v1.81 (issue #986): register layout-only {"Value": [id, {"Scalar":
+  ## v1.82 (issue #986): register layout-only {"Value": [id, {"Scalar":
   ## ...}]} pairs as FALLBACK HINTS (Q12: the layout id space is separate and
   ## never re-enters the type table; a hint is consulted ONLY when the type
   ## table has no definition for the id). Measured: the `usize` result type of
@@ -648,7 +648,7 @@ func nominalPathFromName(name: JsonNode; what: string):
   (okErr(), rustNominalPath(segs))
 
 func isStrBuiltinName(name: JsonNode): bool =
-  ## v1.81 (issue #986): the measured builtin `str` type name
+  ## v1.82 (issue #986): the measured builtin `str` type name
   ## ([{"Builtin": ["Str", 0]}], type_decls[1] of the heap probe).
   if name.isNil or name.kind != JArray or name.elems.len != 1: return false
   let elem = name.elems[0]
@@ -768,7 +768,7 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
     if builtin.isNil or builtin.kind != JString or builtin.str != "Tuple":
       return (malformed("tuple Adt payload without builtin=Tuple"), "")
   elif base == rustStrBuiltinTypeTag():
-    ## v1.81 (issue #986): builtin `str` carries builtin="Str" (measured).
+    ## v1.82 (issue #986): builtin `str` carries builtin="Str" (measured).
     if builtin.isNil or builtin.kind != JString or builtin.str != "Str":
       return (malformed("str builtin Adt payload without builtin=Str"), "")
   elif not builtin.isNil and builtin.kind != JNull:
@@ -2699,7 +2699,7 @@ func decodeDiscriminantAssign(w: var StmtWalker; rvNode: JsonNode;
 
 func decodeRefReceiverAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
                              dest: string): Err =
-  ## v1.81 (issue #986): the measured compiler-inserted method receiver
+  ## v1.82 (issue #986): the measured compiler-inserted method receiver
   ## reborrow `Assign(temp = Ref{place: Projection(Local parent, Deref),
   ## kind: Shared, ptr_metadata: Copy{Projection(Local parent, PtrMetadata)}
   ## | Const{...}})` (charon 0.1.281, heap probe: `&*s`, `&*v`, `&*m`).
@@ -2711,7 +2711,7 @@ func decodeRefReceiverAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   if w.pending.active:
     return malformed("Ref between the checked-add tuple assign and its " &
       "overflow assert/extraction")
-  let notRef = "Ref rvalue outside the closed v1.81 heap receiver shape " &
+  let notRef = "Ref rvalue outside the closed v1.82 heap receiver shape " &
     "(shared reborrow of one admitted heap handle only): "
   let payload = jField(rvNode, "Ref")
   if payload.isNil or payload.kind != JObject:
@@ -2786,7 +2786,7 @@ func decodeRefReceiverAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   okErr()
 
 func heapOwnerBase(tag: string): string =
-  ## v1.81 (issue #986): the nominal base of a heap handle referent spelling:
+  ## v1.82 (issue #986): the nominal base of a heap handle referent spelling:
   ## `alloc::vec::Vec<u8, alloc::alloc::Global>` -> `alloc::vec::Vec`; a
   ## non-generic referent (`str`, `alloc::string::String`) is unchanged.
   let referent = rustHeapHandleReferent(tag)
@@ -2795,7 +2795,7 @@ func heapOwnerBase(tag: string): string =
 
 func heapCalleeOwner(fd: JsonNode; interns: LlbcInternTables;
                      typeDecls: JsonNode): tuple[ok: bool, methodName, owner: string] =
-  ## v1.81 (issue #986): the measured inherent heap method callee shape
+  ## v1.82 (issue #986): the measured inherent heap method callee shape
   ## (charon 0.1.281): an item_meta.name path ending in
   ## [{Impl: {Ty: {kind: "InherentImplBlock", skip_binder: <owner>}}},
   ##  {Ident: ["len" | "is_empty", 0]}] with an all-Ident module prefix.
@@ -2850,7 +2850,7 @@ func heapCalleeOwner(fd: JsonNode; interns: LlbcInternTables;
 
 func decodeHeapCall(w: var StmtWalker; callPayload: JsonNode; fd: JsonNode;
                     genIsObject: bool): tuple[handled: bool, err: Err] =
-  ## v1.81 (issue #986): the measured inherent `len(&self)` / `is_empty(&self)`
+  ## v1.82 (issue #986): the measured inherent `len(&self)` / `is_empty(&self)`
   ## Call on an admitted heap handle (charon 0.1.281, heap probe):
   ##   Call{ Regular{Fun i, generics: ...}, args: [Move Local temp],
   ##         dest: Local0, safety: Inherit }
@@ -2860,7 +2860,7 @@ func decodeHeapCall(w: var StmtWalker; callPayload: JsonNode; fd: JsonNode;
   ## over the PARENT handle place. Every deviation fails closed.
   let (isHeap, methodName, owner) = heapCalleeOwner(fd, w.interns, w.typeDecls)
   if not isHeap: return (false, okErr())
-  let notHeap = "heap Call outside the closed v1.81 shape: "
+  let notHeap = "heap Call outside the closed v1.82 shape: "
   if not genIsObject: return (true, malformed("Call target without generics object"))
   if jStr(jField(callPayload, "safety"), "") != "Inherit":
     return (true, unsupported(notHeap & "safety is not Inherit"))
@@ -3717,7 +3717,7 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   let calleeDecl = w.funDecls.elems[idx]
   let intrinsic = f64CallIntrinsic(w, calleeDecl)
   if intrinsic.len == 0:
-    ## v1.81 (issue #986): the measured inherent heap len/is_empty Call (its
+    ## v1.82 (issue #986): the measured inherent heap len/is_empty Call (its
     ## generics are NON-EMPTY: regions [Body n], impl type/trait arguments).
     let (heapHandled, heapErr) = decodeHeapCall(w, callPayload, calleeDecl,
                                                 genArraysOk)

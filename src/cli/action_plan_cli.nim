@@ -20,7 +20,7 @@ func axCommandHelpEntriesCore(): seq[CommandHelpEntry] =
   @[
     CommandHelpEntry(
       name: "ax prove",
-      usage: "[--limit N] [--target <sym>] [--project <dir>] [--proposals <path>] [--spec <path> --subject <owner/repo>@<commit>] [--subject-binding <static|execution-bound>] [--witness] [--capsule-out <dir>] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap] [--fresh [--run-id ID --run-attempt N]]",
+      usage: "[--limit N] [--target <sym>] [--project <dir>] [--proposals <path>] [--spec <path> --subject <owner/repo>@<commit>] [--subject-binding <static|execution-bound>] [--witness] [--plan <path>] [--workers N] [--smt-timeout N] [--update-lock] [--legacy-uap] [--fresh [--run-id ID --run-attempt N]]",
       description: "Scan the subject source (repo kernel registry, or an external subject with --project + AXIOM_STATE_DIR), prove frontier targets in dependency waves (Z3 BMC + Lean kernel check + counterexample replay; no source is modified). --proposals/--spec accept BYO-agent propositions; --subject-binding execution-bound (explicit opt-in) measures the --project checkout commit/tree/repository and binds the run to that measured identity (fail-closed on mismatch; static schema v2 declared-pin behavior is unchanged by default)."
     ),
     CommandHelpEntry(
@@ -50,8 +50,8 @@ func axCommandHelpEntriesCore(): seq[CommandHelpEntry] =
     ),
     CommandHelpEntry(
       name: "ax cert",
-      usage: "[show|verify [--kernel] <path>|export|reconcile|reconcile-selected]",
-      description: "Inspect or verify proof certificates. verify checks recorded bytes and the local TrustCommit journal binding without re-executing kernels; verify --kernel additionally re-executes embedded Lean/Z3 artifacts; export/reconcile are separate certificate projections."
+      usage: "[show|verify [--kernel] <path>|export|verify-export|capsule-export --state-file <state> --out <dir>|capsule-verify --capsule <dir> [--json]|reconcile|reconcile-selected]",
+      description: "Inspect or verify proof certificates. verify checks recorded bytes and the local TrustCommit journal binding without re-executing kernels; verify --kernel additionally re-executes embedded Lean/Z3 artifacts; export/reconcile are separate certificate projections; capsule-export emits one portable evidence capsule from a persisted replay-agreement state (separate follow-up command; prove exit/runOutcome unchanged); capsule-verify re-verifies a capsule directory in a fresh process."
     ),
     CommandHelpEntry(
       name: "ax shadow",

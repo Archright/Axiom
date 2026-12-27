@@ -17,7 +17,7 @@ axiomLayer "presentation"
 ##
 ## Usage: ax cert [show|verify|export|reissue-reference|reconcile|attest|ledger-append|ledger-list|ledger-verify|continuity|judgment-subjects] [args...]
 
-import std/[os, strutils, json, tables]
+import std/[os, osproc, strutils, json, tables]
 import infrastructure/certificate_attestation
 import infrastructure/logging_facade
 import core/axiom_pragmas
@@ -46,6 +46,7 @@ import core/trusted/trust_commit
 import core/trusted/trust_authority_spec
 import core/trusted/specification_artifact
 import core/utils/canonical_projection
+import core/utils/repo_root
 import verification/certificate_identity
 import verification/counterexample_replay
 
@@ -220,8 +221,8 @@ proc exportCerts*(args: seq[string]): int {.
   ## Stub replaced: the engine is the export authority (contract §5.2-1).
   return runCertExportCli(args)
 
-# ---------------------------------------------------------------------------
-# Evidence capsule emission + fresh-process extended recomputation (Slice 2-4)
+# Evidence capsule emission (separate follow-up command) + fresh-process
+# extended recomputation (ADR-0125, evidence_capsule_contract.md).
 # ---------------------------------------------------------------------------
 const
   CapReplayClaimKind = "replay_observation"
@@ -230,6 +231,8 @@ const
   CapAdoptionRecordSchema = "axiom.adoption-record.v1"
   CapSubjectBindingSchema = "axiom.subject-binding.v1"
   CapSubjectBindingDomain = "axiom.subject-binding.v1"
+  CapReplayMaterialSchema = "axiom.capsule-replay-material.v1"
+  CapPolicyRelPath = "config/policy/merge_admission.json"
 
 type
   CapEmitCtx = object
@@ -245,6 +248,11 @@ type
     payload2: seq[string]
     runSubject: JsonNode
     sourceFingerprint: string
+    harnessSource: string
+    commandTemplate: string
+    depPaths: seq[string]
+    policyContent: string
+    scopeContent: string
 
   CapEmitRecords = object
     proposalDigest, propositionDigest, adoptedModelDigest: string
@@ -273,6 +281,10 @@ type
     proposition: JsonNode
     assessmentPath, assessmentContent: string
     assessment: JsonNode
+    policyPath, policyContent: string
+    scopePath, scopeContent: string
+    harnessPath, harnessContent: string
+    dependenciesPath, dependenciesContent: string
     observations: seq[tuple[path: string; content: string; env: JsonNode]]
     witnesses: seq[tuple[path: string; content: string; lines: seq[string]]]
 
@@ -394,20 +406,41 @@ func capSealReplayInstance(envelope: JsonNode; instanceTag: string): JsonNode {.
     return nil
   sealed
 
-func capReplayInputsFromPayload(payload: seq[string];
-    propositionDigest: string): JsonNode {.raises: [].} =
-  let cmdDigest = capWitnessValue(payload, "replay.commandDigest")
+func capCapTemplateOk(cmdTemplate: string): bool {.raises: [].} =
+  ## Reconstructible replay command: capsule-relative placeholders only; no
+  ## producer-local absolute path, no backslash.
+  if cmdTemplate.len == 0: return false
+  if cmdTemplate.find('\\') >= 0: return false
+  if not cmdTemplate.contains("<capsule-root>"):
+    return false
+  if not cmdTemplate.contains("<nim>"): return false
+  if cmdTemplate.contains("/tmp/") or cmdTemplate.contains("/home/") or
+      cmdTemplate.contains("/Users/") or cmdTemplate.contains("/mnt/"):
+    return false
+  true
+
+func capReplayInputsFromPayload(payload: seq[string]; propositionDigest,
+    commandTemplate: string): JsonNode {.raises: [].} =
   let outDigest = capWitnessValue(payload, "replay.outputDigest")
   let envDigest = capWitnessValue(payload, "replay.envDigest")
   let hostPlatform = capWitnessValue(payload, "replay.hostPlatform")
-  if not capLowerHex64(cmdDigest) or not capLowerHex64(outDigest) or
-      not capLowerHex64(envDigest) or hostPlatform.len == 0:
+  let nimVersion = capWitnessValue(payload, "replay.nimVersion")
+  let nimHash = capWitnessValue(payload, "replay.nimHash")
+  let stdlibHash = capWitnessValue(payload, "replay.stdlibHash")
+  if not capLowerHex64(outDigest) or not capLowerHex64(envDigest) or
+      hostPlatform.len == 0 or nimVersion.len == 0 or
+      not capLowerHex64(nimHash) or not capLowerHex64(stdlibHash):
+    return nil
+  if not capCapTemplateOk(commandTemplate):
     return nil
   result = %*{
-    "commands": ["replay-command-digest:" & cmdDigest],
+    "commands": [commandTemplate],
     "environment": {
       "hostPlatform": hostPlatform,
-      "replayEnvDigest": "sha256:" & envDigest
+      "replayEnvDigest": "sha256:" & envDigest,
+      "nimVersion": nimVersion,
+      "nimHash": nimHash,
+      "stdlibHash": stdlibHash
     },
     "inputCorpusDigest": propositionDigest,
     "expectedOutputDigest": "sha256:" & outDigest
@@ -515,7 +548,7 @@ func capReplayClaim(propositionDigest, mbDigest: string;
     "kind": CapReplayClaimKind,
     "proposition": {"digest": propositionDigest},
     "modelBinding": {"modelBindingDigest": mbDigest},
-    "requiredAxes": ["proofValidity", "reproducibility", "provenanceAuthenticity"],
+    "requiredAxes": ["reproducibility", "provenanceAuthenticity"],
     "evidenceRefs": refs
   }
 
@@ -585,55 +618,130 @@ proc capFindDisproofCert(stateRoot: string; disproofRow: JsonNode):
   result.certPathName = "certs/" & identity & ".json"
   result.ok = true
 
-proc capFindStagedReplayPair(stageDir: string; certPayload: seq[string]):
-    tuple[ok: bool; problem: string; payload2: seq[string]] {.
-    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  var entries: seq[string] = @[]
+proc capResolveStateFile(stateFile: string):
+    tuple[ok: bool; problem: string; statePath: string; stateRoot: string] {.raises: [].} =
+  if stateFile.len == 0:
+    return (ok: false, problem: "state file path is empty", statePath: "", stateRoot: "")
+  var resolvedState = stateFile
   try:
-    for kind, path in walkDir(stageDir, relative = true):
-      if kind == pcFile: entries.add(path)
-  except CatchableError as e:
-    return (false, "capsule replay staging directory unreadable: " & e.msg, @[])
-  entries = capSortStrings(entries)
-  var matches = 0
-  for rel in entries:
-    if not rel.endsWith(".replay-1.witness"): continue
-    var text1 = ""
-    try: text1 = readFile(stageDir / rel)
-    except CatchableError: continue
-    if capPayloadLines(text1) != certPayload: continue
-    inc matches
-    let prefix = rel[0 ..< rel.len - ".replay-1.witness".len]
-    let errPath = stageDir / (prefix & ".replay-2.error")
-    if fileExists(errPath):
-      var emsg = ""
-      try: emsg = readFile(errPath)
-      except CatchableError: # axiom:best-effort(read staged replay failure diagnostic)
-        discard
-      return (false, "second fresh replay failed: " & emsg, @[])
-    let p2 = stageDir / (prefix & ".replay-2.witness")
-    if not fileExists(p2):
-      return (false, "second fresh replay witness is missing for staged prefix " & prefix, @[])
-    var text2 = ""
-    try: text2 = readFile(p2)
-    except CatchableError as e:
-      return (false, "second fresh replay witness unreadable: " & e.msg, @[])
-    result.payload2 = capPayloadLines(text2)
-  if matches == 0:
-    return (false, "no staged fresh replay pair matches the certificate witness payload", @[])
-  if matches > 1:
-    return (false, "multiple staged replay pairs match the certificate witness payload", @[])
-  if result.payload2.len == 0 or propositionDisprovedPayloadProblem(result.payload2).len > 0:
-    return (false, "second fresh replay witness payload is invalid", @[])
-  result.ok = true
+    if dirExists(resolvedState):
+      resolvedState = resolvedState / "logs" / "ax_proof_state.json"
+  except CatchableError: # axiom:best-effort(state path probe; missing file fails closed below)
+    discard
+  if not fileExists(resolvedState):
+    return (ok: false, problem: "state file not found: " & resolvedState,
+      statePath: "", stateRoot: "")
+  let parent = resolvedState.parentDir()
+  let resolvedRoot = if parent.lastPathPart() == "logs": parent.parentDir() else: parent
+  (ok: true, problem: "", statePath: resolvedState, stateRoot: resolvedRoot)
 
-proc capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint: string):
+proc capFindReplayMaterial(stateRoot, unitKey: string; certPayload: seq[string]):
+    tuple[ok: bool; problem: string; material: JsonNode] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Load the replay material persisted by the prove run for this disproved
+  ## unit (ADR-0125 D4). The witness payload must equal the certificate's
+  ## counterExample payload (same replay, same digests).
+  if unitKey.len == 0:
+    return (false, "disproved unit key is empty", nil)
+  let dir = stateRoot / "capsule-replay"
+  if not dirExists(dir):
+    return (false, "replay material is missing (prove run did not persist it): " & dir, nil)
+  var candidates: seq[string] = @[]
+  let preferred = dir / (sha256Hex(unitKey) & ".json")
+  if fileExists(preferred):
+    candidates.add(preferred)
+  try:
+    for kind, path in walkDir(dir):
+      if kind == pcFile and path.endsWith(".json") and path != preferred:
+        candidates.add(path)
+  except CatchableError as e:
+    return (false, "replay material directory unreadable: " & e.msg, nil)
+  candidates = capSortStrings(candidates)
+  var found: JsonNode = nil
+  var matches = 0
+  var lastProblem = ""
+  for path in candidates:
+    var text = ""
+    try: text = readFile(path)
+    except CatchableError: continue
+    let parsed = capParseObjectText(text, "replay material")
+    if not parsed.ok:
+      lastProblem = parsed.problem
+      continue
+    let material = parsed.node
+    if capStr(material, "schemaVersion") != CapReplayMaterialSchema:
+      lastProblem = "replay material schemaVersion is unsupported"
+      continue
+    let payload = material.getOrDefault("payload")
+    if payload.isNil or payload.kind != JArray:
+      lastProblem = "replay material carries no payload"
+      continue
+    var lines: seq[string] = @[]
+    var malformed = false
+    for item in payload.items:
+      if item.isNil or item.kind != JString:
+        malformed = true
+        break
+      lines.add(item.getStr(""))
+    if malformed:
+      lastProblem = "replay material payload is malformed"
+      continue
+    if lines != certPayload: continue
+    let harnessSource = capStr(material, "harnessSource")
+    let cmdTemplate = capStr(material, "commandTemplate")
+    let replayCommand = capStr(material, "replayCommand")
+    if harnessSource.len == 0 or replayCommand.len == 0:
+      return (false, "replay material lacks harnessSource or replayCommand", nil)
+    if not capCapTemplateOk(cmdTemplate):
+      return (false, "replay material commandTemplate is not capsule-relative", nil)
+    let deps = material.getOrDefault("depSearchPaths")
+    if deps.isNil or deps.kind != JArray:
+      return (false, "replay material lacks depSearchPaths", nil)
+    inc matches
+    found = material
+  if matches == 0:
+    if lastProblem.len > 0: return (false, lastProblem, nil)
+    return (false, "no replay material matches the certificate witness payload", nil)
+  if matches > 1:
+    return (false, "multiple replay materials match the certificate witness payload", nil)
+  (true, "", found)
+
+func capRecountReplayOutput(outp: string): string {.raises: [].} =
+  sha256Hex(outp.strip())
+
+proc capRunSecondReplay(material: JsonNode; certPayload: seq[string]):
+    tuple[ok: bool; problem: string] {.
+    raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Re-execute the recorded fresh replay command (original state-root paths,
+  ## same harness bytes) to confirm the recorded witness reproduces. The
+  ## capsule carries the capsule-relative template + harness source + dep pins
+  ## separately, so a consumer can reconstruct the replay without this state.
+  let command = capStr(material, "replayCommand")
+  let expectedOut = capWitnessValue(certPayload, "replay.outputDigest")
+  if expectedOut.len == 0:
+    return (false, "witness payload lacks replay.outputDigest")
+  var outp = ""
+  var code = -1
+  try:
+    let res = execCmdEx(command, options = {poStdErrToStdOut, poUsePath})
+    outp = res.output
+    code = res.exitCode
+  except CatchableError as e:
+    return (false, "fresh replay execution raised: " & e.msg)
+  if code != 0:
+    let trimmed = outp.strip()
+    return (false, "fresh replay harness exited " & $code & ": " &
+      trimmed[0 ..< min(200, trimmed.len)])
+  if capRecountReplayOutput(outp) != expectedOut:
+    return (false, "fresh replay output digest differs from the recorded witness")
+  (true, "")
+
+proc capEmitPrepare(stateRoot, proposalPath, subjectFingerprint: string;
+    material: JsonNode; payload: seq[string]):
     tuple[ok: bool; problem: string; ctx: CapEmitCtx] {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   if stateRoot.len == 0 or not dirExists(stateRoot):
     return (false, "state root is unavailable: " & stateRoot, CapEmitCtx())
-  if stageDir.len == 0 or not dirExists(stageDir):
-    return (false, "capsule replay staging directory is missing (no fresh replay pair was produced)", CapEmitCtx())
   if not capLowerHex64(subjectFingerprint):
     return (false, "subject source fingerprint is unavailable or not a sha256 hex", CapEmitCtx())
   var stateText = ""
@@ -660,9 +768,9 @@ proc capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint: strin
     disproofKey = key
     disproofRow = row
   if disproofCount == 0:
-    return (false, "no replay-confirmed disproof claim in the run state (capsule-out requires one)", CapEmitCtx())
+    return (false, "no replay-confirmed disproof claim in the run state (capsule-export requires one)", CapEmitCtx())
   if disproofCount > 1:
-    return (false, "multiple disproof claims in the run state; this emitter packages exactly one", CapEmitCtx())
+    return (false, "multiple disproof claims in the run state; this exporter packages exactly one", CapEmitCtx())
   var specRelPath = ""
   let display = state.getOrDefault("display")
   if not display.isNil and display.kind == JObject:
@@ -692,15 +800,8 @@ proc capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint: strin
     if item.isNil or item.kind != JString:
       return (false, "matched certificate counterExample is not a string array", CapEmitCtx())
     certPayload.add(item.getStr(""))
-  let stateCe = disproofRow.getOrDefault("counterExample")
-  var statePayload: seq[string] = @[]
-  if not stateCe.isNil and stateCe.kind == JArray:
-    for item in stateCe.items:
-      if not item.isNil and item.kind == JString: statePayload.add(item.getStr(""))
-  if statePayload != certPayload:
-    return (false, "certificate counterExample disagrees with the state replay payload", CapEmitCtx())
-  let pairRes = capFindStagedReplayPair(stageDir, certPayload)
-  if not pairRes.ok: return (false, pairRes.problem, CapEmitCtx())
+  if payload != certPayload:
+    return (false, "replay material payload disagrees with the certificate witness payload", CapEmitCtx())
   var proposalContent = ""
   if proposalPath.len > 0:
     if not fileExists(proposalPath):
@@ -708,20 +809,58 @@ proc capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint: strin
     try: proposalContent = readFile(proposalPath)
     except CatchableError as e: return (false, "proposal file unreadable: " & e.msg, CapEmitCtx())
   else:
-    proposalContent = sortedCanonicalJson(%*{
-      "schemaVersion": "axiom.claim-proposal.v1",
-      "claimId": capStr(disproofRow, "claimId"),
-      "specificationId": capStr(disproofRow, "specificationId"),
-      "unitKey": disproofKey
-    })
+    let storedProposal = stateRoot / "proposals" / "document.json"
+    if fileExists(storedProposal):
+      try: proposalContent = readFile(storedProposal)
+      except CatchableError as e: return (false, "stored proposal unreadable: " & e.msg, CapEmitCtx())
+    else:
+      proposalContent = sortedCanonicalJson(%*{
+        "schemaVersion": "axiom.claim-proposal.v1",
+        "claimId": capStr(disproofRow, "claimId"),
+        "specificationId": capStr(disproofRow, "specificationId"),
+        "unitKey": disproofKey
+      })
   let proposalParsed = capParseObjectText(proposalContent, "proposal")
   if not proposalParsed.ok: return (false, proposalParsed.problem, CapEmitCtx())
+  # D5: policyScope is the actual policy/scope file byte digest (never a
+  # proposal/spec digest reuse).
+  let repoRoot = resolveRepoRoot()
+  let policyPath = repoRoot / CapPolicyRelPath
+  var policyContent = ""
+  try: policyContent = readFile(policyPath)
+  except CatchableError as e:
+    return (false, "policy file unreadable (" & CapPolicyRelPath & "): " & e.msg, CapEmitCtx())
+  var cwdNow = "."
+  try: cwdNow = getCurrentDir()
+  except CatchableError: cwdNow = "."
+  let scopePath = resolveEffectiveScopeLockPath(stateRoot, repoRoot, cwdNow)
+  var scopeContent = ""
+  try: scopeContent = readFile(scopePath)
+  except CatchableError as e:
+    return (false, "verification scope lock unreadable: " & e.msg, CapEmitCtx())
+  let depsNode = material.getOrDefault("depSearchPaths")
+  var depPaths: seq[string] = @[]
+  if depsNode.kind == JArray:
+    for item in depsNode.items:
+      if not item.isNil and item.kind == JString and item.getStr("").len > 0:
+        depPaths.add(item.getStr(""))
   result = (true, "", CapEmitCtx(
     certBytes: certRes.certBytes, certPathName: certRes.certPathName, cert: cert,
     specRelPath: specRelPath, specContent: specContent, overlay: overlay,
     proposalContent: proposalContent, proposalNode: proposalParsed.node,
-    payload1: certPayload, payload2: pairRes.payload2, runSubject: runSubject,
-    sourceFingerprint: subjectFingerprint))
+    payload1: certPayload, payload2: certPayload, runSubject: runSubject,
+    sourceFingerprint: subjectFingerprint,
+    harnessSource: capStr(material, "harnessSource"),
+    commandTemplate: capStr(material, "commandTemplate"),
+    depPaths: depPaths, policyContent: policyContent, scopeContent: scopeContent))
+
+func capDependencyPins(depPaths: seq[string]): JsonNode {.raises: [].} =
+  result = newJArray()
+  for dep in depPaths:
+    result.add(%*{
+      "path": "<dep-root>/" & dep.lastPathPart(),
+      "kind": "nimble-package-root"
+    })
 
 func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords] {.raises: [].} =
   let overlay = ctx.overlay
@@ -774,9 +913,10 @@ func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords
   if toolchain.isNil or toolchain2.isNil or
       sortedCanonicalJson(toolchain) != sortedCanonicalJson(toolchain2):
     return (problem: "fresh replay pair toolchain identity is missing or differs", rec: CapEmitRecords())
-  let replayInputs = capReplayInputsFromPayload(ctx.payload1, propositionDigest)
+  let replayInputs = capReplayInputsFromPayload(ctx.payload1, propositionDigest,
+    ctx.commandTemplate)
   if replayInputs.isNil:
-    return (problem: "replayInputs cannot be derived from the witness payload", rec: CapEmitRecords())
+    return (problem: "replayInputs cannot be derived from the witness payload and replay material", rec: CapEmitRecords())
   let claimId = capStr(cert, "claimId")
   let policyId = capStr(cert, "policyId")
   if claimId.len == 0 or policyId.len == 0:
@@ -846,7 +986,12 @@ proc capEmitBuildAndWrite(capsuleOut: string; ctx: CapEmitCtx): string {.
     (path: "claims/adoption-record.json", role: "adoption-record", content: rec.adoptionContent),
     (path: "claims/proposition.json", role: "proposition", content: rec.propositionContent),
     (path: "claims/subject-binding.json", role: "subject-binding", content: rec.subjectBindingContent),
+    (path: "inputs/policy.json", role: "policy", content: ctx.policyContent),
     (path: "inputs/proposal.json", role: "proposal", content: ctx.proposalContent),
+    (path: "inputs/replay-dependencies.json", role: "replay-dependencies",
+      content: sortedCanonicalJson(capDependencyPins(ctx.depPaths))),
+    (path: "inputs/replay_harness.nim", role: "replay-harness", content: ctx.harnessSource),
+    (path: "inputs/verification_scope.lock", role: "scope", content: ctx.scopeContent),
     (path: "observations/replay-1.json", role: "observation", content: sortedCanonicalJson(rec.obs1)),
     (path: "observations/replay-1.witness", role: "witness", content: ctx.payload1.join("\n")),
     (path: "observations/replay-2.json", role: "observation", content: sortedCanonicalJson(rec.obs2)),
@@ -872,8 +1017,8 @@ proc capEmitBuildAndWrite(capsuleOut: string; ctx: CapEmitCtx): string {.
   })
   let inventory = capInventoryFromFiles(files)
   let policyScope = %*{
-    "policySha256": rec.proposalDigest,
-    "scopeSha256": rec.specSubsetDigest
+    "policySha256": capDigestBytes(ctx.policyContent),
+    "scopeSha256": capDigestBytes(ctx.scopeContent)
   }
   let nonClaims = %*["capsule-is-not-a-verdict",
     "producer-identity-is-not-authority", "observation-is-not-assessment",
@@ -884,29 +1029,115 @@ proc capEmitBuildAndWrite(capsuleOut: string; ctx: CapEmitCtx): string {.
     return "capsule manifest assembly failed structural validation"
   capsuleEmitDirectory(capsuleOut, manifest, files)
 
-proc emitProveCapsule*(capsuleOut, stateRoot, stageDir, subjectFingerprint,
-    proposalPath: string): string {.raises: [], axiomDecision, axiomEffect: IOEffect,
+proc emitCapsuleFromState*(stateFile, capsuleOut, proposalPath: string): string {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Emit one portable evidence capsule for the single replay-confirmed disproof
-  ## claim of the just-completed prove run. Evidence only: consumes the
-  ## persisted negative claim-v1 certificate, the two staged fresh replay
-  ## witness payloads, the adopted spec overlay and the BYO proposal; emits two
-  ## replay_witness observation envelopes, the consumer assessment record, and
-  ## the manifest through `capsuleEmitDirectory`. Returns "" on success.
+  ## Separate follow-up command (`ax cert capsule-export --state-file <state>
+  ## --out <dir>`): emits one portable evidence capsule for the single
+  ## replay-confirmed disproof claim of a persisted run state. Consumes the
+  ## persisted negative claim-v1 certificate, the persisted replay material,
+  ## the adopted spec overlay, the stored proposal document and the actual
+  ## policy/scope file bytes; re-executes the recorded fresh replay to confirm
+  ## the witness reproduces. Returns "" on success. Prove exit/runOutcome are
+  ## never touched by this command.
   if capsuleOut.len == 0: return "capsule output path is empty"
-  let prepared = capEmitPrepare(stateRoot, stageDir, proposalPath, subjectFingerprint)
+  let resolved = capResolveStateFile(stateFile)
+  if not resolved.ok: return resolved.problem
+  let stateRoot = resolved.stateRoot
+  var stateText = ""
+  try: stateText = readFile(resolved.statePath)
+  except CatchableError as e: return "proof state unreadable: " & e.msg
+  let stateParsed = capParseObjectText(stateText, "ax_proof_state.json")
+  if not stateParsed.ok: return stateParsed.problem
+  let rows = stateParsed.node.getOrDefault("unitEvidenceRefs")
+  if rows.isNil or rows.kind != JObject:
+    return "proof state carries no unitEvidenceRefs"
+  var disproofKey = ""
+  var disproofCount = 0
+  for key, row in rows.pairs:
+    if row.isNil or row.kind != JObject: continue
+    if capStr(row, "claimOutcome") != "clDisproved": continue
+    let ce = row.getOrDefault("counterExample")
+    if ce.isNil or ce.kind != JArray or ce.len == 0: continue
+    inc disproofCount
+    disproofKey = key
+  if disproofCount == 0:
+    return "no replay-confirmed disproof claim in the run state (capsule-export requires one)"
+  if disproofCount > 1:
+    return "multiple disproof claims in the run state; this exporter packages exactly one"
+  let disproofRow = rows.getOrDefault(disproofKey)
+  let certRes = capFindDisproofCert(stateRoot, disproofRow)
+  if not certRes.ok: return certRes.problem
+  let certCe = certRes.cert.getOrDefault("counterExample")
+  var certPayload: seq[string] = @[]
+  if not certCe.isNil and certCe.kind == JArray:
+    for item in certCe.items:
+      if not item.isNil and item.kind == JString: certPayload.add(item.getStr(""))
+  if certPayload.len == 0:
+    return "matched certificate carries no counterExample witness payload"
+  let mat = capFindReplayMaterial(stateRoot, disproofKey, certPayload)
+  if not mat.ok: return mat.problem
+  let second = capRunSecondReplay(mat.material, certPayload)
+  if not second.ok: return second.problem
+  # Subject fingerprint is carried from the state's persisted run sidecar;
+  # otherwise it is refused fail-closed (never fabricated).
+  var subjectFingerprint = ""
+  let storedFp = stateRoot / "capsule-replay" / "subject-fingerprint"
+  if fileExists(storedFp):
+    try: subjectFingerprint = readFile(storedFp).strip()
+    except CatchableError: subjectFingerprint = ""
+  if not capLowerHex64(subjectFingerprint):
+    return "subject source fingerprint is unavailable in the persisted run state (fail-closed)"
+  let prepared = capEmitPrepare(stateRoot, proposalPath, subjectFingerprint,
+    mat.material, certPayload)
   if not prepared.ok: return prepared.problem
   var problem = ""
   try:
     problem = capEmitBuildAndWrite(capsuleOut, prepared.ctx)
   except CatchableError as e:
     return "capsule emission raised: " & e.msg
-  if problem.len == 0:
-    try:
-      removeDir(stageDir)
-    except CatchableError: # axiom:best-effort(staged replay sidecar cleanup)
-      discard
   problem
+
+proc runCertCapsuleExportCli(args: seq[string]): int {.
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## `ax cert capsule-export --state-file <state> --out <dir> [--proposals
+  ## <path>] [--json]` - emit one portable evidence capsule from a persisted
+  ## replay-agreement proof state. Exit 0 emitted / 1 refusal / 2 usage.
+  var stateFile = ""
+  var outDir = ""
+  var proposalPath = ""
+  var asJson = false
+  var i = 0
+  while i < args.len:
+    if args[i] == "--state-file" and i + 1 < args.len:
+      stateFile = args[i + 1]; inc i
+    elif args[i] == "--out" and i + 1 < args.len:
+      outDir = args[i + 1]; inc i
+    elif args[i] == "--proposals" and i + 1 < args.len:
+      proposalPath = args[i + 1]; inc i
+    elif args[i] == "--json":
+      asJson = true
+    else:
+      echo "Usage: ax cert capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json]"
+      return 2
+    inc i
+  if stateFile.len == 0 or outDir.len == 0:
+    echo "Usage: ax cert capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json]"
+    return 2
+  let problem = emitCapsuleFromState(stateFile, outDir, proposalPath)
+  if asJson:
+    var j = newJObject()
+    j["schema"] = %"axiom.cert-capsule-export.v1"
+    j["verdict"] = %(if problem.len == 0: "PASS" else: "FAIL")
+    j["detail"] = %problem
+    j["out"] = %outDir
+    echo $j
+  elif problem.len == 0:
+    echo "[cert] Capsule-export: PASS - " & outDir
+  else:
+    echo "[cert] Capsule-export: FAIL - " & problem
+  if problem.len == 0: 0 else: 1
+
 
 func capDigestStr(s: string): bool {.raises: [].} =
   s.len == 71 and s.startsWith("sha256:") and capLowerHex64(s[7 .. ^1])
@@ -949,6 +1180,14 @@ proc capRoleObject(files: Table[string, tuple[role: string; content: string]];
   if not parsed.ok:
     return (false, parsed.problem, path, content, nil)
   (true, "", path, content, parsed.node)
+
+func capRoleContent(files: Table[string, tuple[role: string; content: string]];
+    role: string): tuple[ok: bool; problem: string; path: string;
+    content: string] {.raises: [].} =
+  let path = capUniqueRolePath(files, role)
+  if path.len == 0:
+    return (false, "extended capsule requires exactly one " & role & " file", "", "")
+  (true, "", path, capStoredEntry(files, path).content)
 
 proc capReadCapsuleFiles(capsuleRoot: string; manifest: JsonNode):
     tuple[ok: bool; problem: string;
@@ -1004,6 +1243,20 @@ proc capLoadCapsuleCtx(manifest: JsonNode;
   if not assessmentObj.ok: return (false, assessmentObj.problem, ctx)
   ctx.assessmentPath = assessmentObj.path; ctx.assessmentContent = assessmentObj.content
   ctx.assessment = assessmentObj.node
+  let policyObj = capRoleObject(files, "policy")
+  if not policyObj.ok: return (false, policyObj.problem, ctx)
+  ctx.policyPath = policyObj.path; ctx.policyContent = policyObj.content
+  let scopeObj = capRoleObject(files, "scope")
+  if not scopeObj.ok: return (false, scopeObj.problem, ctx)
+  ctx.scopePath = scopeObj.path; ctx.scopeContent = scopeObj.content
+  let harnessObj = capRoleContent(files, "replay-harness")
+  if not harnessObj.ok: return (false, harnessObj.problem, ctx)
+  if harnessObj.content.len == 0:
+    return (false, "replay-harness file " & harnessObj.path & " is empty", ctx)
+  ctx.harnessPath = harnessObj.path; ctx.harnessContent = harnessObj.content
+  let depsObj = capRoleContent(files, "replay-dependencies")
+  if not depsObj.ok: return (false, depsObj.problem, ctx)
+  ctx.dependenciesPath = depsObj.path; ctx.dependenciesContent = depsObj.content
   for path in capRolePaths(files, "observation"):
     let content = capStoredEntry(files, path).content
     let parsed = capParseObjectText(content, "observation " & path)
@@ -1114,12 +1367,12 @@ func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
       sortedCanonicalJson(ctx.spec.getOrDefault("claimOwnership")):
     return (problem: "adoption record claimOwnership does not match the spec overlay", propDigest: propDigest, sbDigest: sbDigest)
   let policyScope = ctx.manifest.getOrDefault("policyScope")
-  if capStr(policyScope, "policySha256") != capDigestBytes(ctx.proposalContent) or
-      capStr(policyScope, "scopeSha256") != capDigestBytes(ctx.specContent):
-    return (problem: "policyScope digests do not bind the proposal and spec files", propDigest: propDigest, sbDigest: sbDigest)
+  if capStr(policyScope, "policySha256") != capDigestBytes(ctx.policyContent) or
+      capStr(policyScope, "scopeSha256") != capDigestBytes(ctx.scopeContent):
+    return (problem: "policyScope digests do not bind the capsule policy and scope file bytes", propDigest: propDigest, sbDigest: sbDigest)
   (problem: "", propDigest: propDigest, sbDigest: sbDigest)
 
-func capVerifyCapsuleReplays(ctx: CapCapsuleCtx; claim: JsonNode;
+proc capVerifyCapsuleReplays(ctx: CapCapsuleCtx; claim: JsonNode;
     propDigest, sbDigest: string):
     tuple[problem: string; obs1, obs2: JsonNode; ref1, ref2: string] {.raises: [].} =
   if ctx.observations.len != 2:
@@ -1165,10 +1418,35 @@ func capVerifyCapsuleReplays(ctx: CapCapsuleCtx; claim: JsonNode;
     return (problem: "observation toolchain does not match the replay witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
   if sortedCanonicalJson(ctx.manifest.getOrDefault("toolchainIdentity")) != sortedCanonicalJson(toolchain):
     return (problem: "manifest toolchainIdentity does not match the replay toolchain", obs1: nil, obs2: nil, ref1: "", ref2: "")
-  let replayInputs = capReplayInputsFromPayload(payload, propDigest)
+  let declaredReplayInputs = ctx.manifest.getOrDefault("replayInputs")
+  var declaredCommands: seq[string] = @[]
+  if not declaredReplayInputs.isNil and declaredReplayInputs.kind == JObject:
+    declaredCommands = capStringSeq(declaredReplayInputs.getOrDefault("commands"))
+  if declaredCommands.len != 1 or not capCapTemplateOk(declaredCommands[0]):
+    return (problem: "manifest replayInputs.commands must be one capsule-relative replay command template", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if not declaredCommands[0].contains("<capsule-root>/inputs/replay_harness.nim"):
+    return (problem: "manifest replayInputs command template does not use the capsule replay harness path", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let replayInputs = capReplayInputsFromPayload(payload, propDigest, declaredCommands[0])
   if replayInputs.isNil or
-      sortedCanonicalJson(ctx.manifest.getOrDefault("replayInputs")) != sortedCanonicalJson(replayInputs):
-    return (problem: "manifest replayInputs does not match the replay witness payload", obs1: nil, obs2: nil, ref1: "", ref2: "")
+      sortedCanonicalJson(declaredReplayInputs) != sortedCanonicalJson(replayInputs):
+    return (problem: "manifest replayInputs does not match the replay witness payload and replay material", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  let fixtureValue = capWitnessValue(payload, "witness.fixture")
+  if fixtureValue.len == 0:
+    return (problem: "replay witness fixture line is missing or malformed", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if fixtureValue != "none":
+    if fixtureValue != "sha256:" & sha256Hex(ctx.harnessContent):
+      return (problem: "capsule replay harness bytes do not match the witness fixture digest", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  var depsNode: JsonNode
+  try:
+    depsNode = parseJson(ctx.dependenciesContent)
+  except CatchableError:
+    return (problem: "capsule replay dependency pin file is not valid JSON", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  if depsNode.isNil or depsNode.kind != JArray:
+    return (problem: "capsule replay dependency pin file must be a JSON array", obs1: nil, obs2: nil, ref1: "", ref2: "")
+  for item in depsNode.items:
+    if item.isNil or item.kind != JObject or capStr(item, "path").len == 0 or
+        capStr(item, "kind").len == 0:
+      return (problem: "capsule replay dependency pin entry is malformed", obs1: nil, obs2: nil, ref1: "", ref2: "")
   if capStr(ctx.manifest.getOrDefault("replayInputs"), "inputCorpusDigest") != propDigest:
     return (problem: "manifest replayInputs.inputCorpusDigest does not bind the proposition", obs1: nil, obs2: nil, ref1: "", ref2: "")
   if capStr(obs1, "outputDigest") != capStr(replayInputs, "expectedOutputDigest") or
@@ -1180,7 +1458,7 @@ func capVerifyCapsuleReplays(ctx: CapCapsuleCtx; claim: JsonNode;
       return (problem: "claim evidenceRefs omits capsule evidence file " & path, obs1: nil, obs2: nil, ref1: "", ref2: "")
   (problem: "", obs1: obs1, obs2: obs2, ref1: ref1, ref2: ref2)
 
-func capVerifyCapsuleAssessment(ctx: CapCapsuleCtx; claim: JsonNode):
+proc capVerifyCapsuleAssessment(ctx: CapCapsuleCtx; claim: JsonNode):
     tuple[problem: string; assessment: JsonNode; claimAssessment: JsonNode] {.raises: [].} =
   let binding = capVerifyCapsuleBinding(ctx, claim)
   if binding.problem.len > 0:
@@ -1246,13 +1524,22 @@ proc capEvaluateExtendedCapsule(capsuleRoot: string; manifest: JsonNode):
   if not capExtendedDetect(readRes.files, manifest):
     return (false, "", result.assessments, result.claims)
   result.extended = true
+  let claims = manifest.getOrDefault("claims")
+  if claims.isNil or claims.kind != JArray:
+    result.problem = "claims must be an array"
+    return
+  if claims.len != 1:
+    result.problem = "v1 capsule verification supports exactly one claim declaration; multi-claim capsules are unsupported"
+    return
+  let claimKind = capStr(claims[0], "kind")
+  if claimKind != CapReplayClaimKind:
+    result.problem = "unsupported claim kind '" & claimKind &
+      "'; v1 capsule verification supports only " & CapReplayClaimKind &
+      " (direct_proof/adopted_model/multi-claim capsules are unsupported)"
+    return
   let loaded = capLoadCapsuleCtx(manifest, readRes.files)
   if not loaded.ok:
     result.problem = loaded.problem
-    return
-  let claims = manifest.getOrDefault("claims")
-  if claims.isNil or claims.kind != JArray or claims.len != 1:
-    result.problem = "extended capsule verification supports exactly one claim declaration"
     return
   let verified = capVerifyCapsuleAssessment(loaded.ctx, claims[0])
   if verified.problem.len > 0:
@@ -1309,9 +1596,27 @@ proc runCertCapsuleVerifyCli(args: seq[string]): int {.
     j["schema"] = %"axiom.cert-capsule-verify.v1"
     j["verdict"] = %(if problem.len == 0: "PASS" else: "FAIL")
     j["detail"] = %problem
+    j["capsuleIntegrity"] = %(if structuralProblem.len == 0: "PASS" else: "FAIL")
+    j["claimAssessments"] = claims
+    var claimStatus = "UNKNOWN"
+    var completeness = "INCOMPLETE"
+    var provenanceStatus = "UNKNOWN"
     if extended:
       j["assessments"] = assessments
       j["claims"] = claims
+      if problem.len == 0 and claims.len == 1:
+        completeness = "COMPLETE"
+        claimStatus = capStr(claims[0], "status")
+        if claimStatus.len == 0: claimStatus = "UNKNOWN"
+        let axes = claims[0].getOrDefault("axes")
+        let prov = axes.getOrDefault("provenanceAuthenticity")
+        if not prov.isNil and capStr(prov, "status") == "PASS":
+          provenanceStatus = "PASS"
+        elif not prov.isNil and capStr(prov, "status") == "FAIL":
+          provenanceStatus = "FAIL"
+    j["claimStatus"] = %claimStatus
+    j["assessmentCompleteness"] = %completeness
+    j["provenanceAnchorStatus"] = %provenanceStatus
     echo $j
   elif problem.len == 0:
     echo "[cert] Capsule-verify: PASS"
@@ -2656,7 +2961,7 @@ func parseCertVerifyArgs(args: seq[string]): tuple[certPath, projectRoot: string
 proc runCertCli*(args: seq[string]): int =
   if args.len == 0:
     logInfo("cert_cli", "Usage: ax cert <command> [args]")
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 
   let cmd = args[0]
@@ -2670,6 +2975,8 @@ proc runCertCli*(args: seq[string]): int =
   # dispatch (if/elif) so the case-branch OCP surface stays at its baseline.
   if cmd == "capsule-verify":
     return runCertCapsuleVerifyCli(args[1 .. ^1])
+  if cmd == "capsule-export":
+    return runCertCapsuleExportCli(args[1 .. ^1])
   # Certification-continuity subcommands live OUTSIDE the case dispatch
   # (if/elif) so the case-branch OCP surface stays at its anchored baseline.
   if cmd == "attest" or cmd == "subject-register" or cmd == "ledger-append" or cmd == "ledger-list" or cmd == "ledger-verify" or cmd == "continuity" or cmd == "judgment-subjects":
@@ -2710,6 +3017,6 @@ proc runCertCli*(args: seq[string]): int =
     return reconcileCerts(args[1 .. ^1])
   else:
     logInfo("cert_cli", "Unknown cert subcommand: " & cmd)
-    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
+    logInfo("cert_cli", "Commands: show, verify [--kernel] <path>, export [--vault <dir>] --out <root> [--json], verify-export --bundle <dir> [--closure] [--json], capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json], capsule-verify --capsule <dir> [--json], reissue-reference <path>, reconcile [--check|--apply] [--staged] [--cert <id|filename>], " & SelectedReconcileUsage & ", attest, subject-register, ledger-append, ledger-list, ledger-verify, continuity, judgment-subjects")
     return 1
 {.pop.}

@@ -321,13 +321,16 @@ suite "cert_cli - capsule-verify (fresh-process capsule directory verification)"
 suite "cert_cli - replay capsule emission + extended fresh-process recomputation":
   const replayCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
   const replayTree = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  const replayOut = "AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END"
+  const replayCommand = "sh -c \"printf 'AXIOM_REPLAY_BEGIN\\n4\\nAXIOM_REPLAY_END'\""
+  const replayTemplate = "\"<nim>\" c -r --hints:off --warnings:off --nimcache:\"<capsule-root>/replay/nimcache\" -o:\"<capsule-root>/replay/replay_harness_bin\" \"<capsule-root>/inputs/replay_harness.nim\""
 
   proc replayPayload(): seq[string] =
     let moduleSha = hash_kernel.sha256Hex("module")
     let inputsSha = hash_kernel.sha256Hex("subject-inputs")
     let footSha = hash_kernel.sha256Hex("repo-footprint")
-    let commandDigest = hash_kernel.sha256Hex("nim c -r harness.nim")
-    let outputDigest = hash_kernel.sha256Hex("AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END")
+    let commandDigest = hash_kernel.sha256Hex(replayCommand)
+    let outputDigest = hash_kernel.sha256Hex(replayOut)
     let nimVersion = "Nim Compiler Version 2.2.10 [Linux: amd64]"
     let nimHash = repeat('d', 64)
     let stdlibHash = repeat('e', 64)
@@ -366,15 +369,21 @@ suite "cert_cli - replay capsule emission + extended fresh-process recomputation
     ]
 
   proc writeReplayFixture(root: string; payload: seq[string]): tuple[
-      stateRoot, stageDir, capsuleOut, proposalPath: string] =
+      stateFile, stateRoot, capsuleOut, proposalPath, policyPath, scopePath: string] =
     let stateRoot = root / "state"
-    let stageDir = root / "stage"
     let capsuleOut = root / "capsule"
-    let proposalPath = root / "proposal.json"
+    let proposalPath = stateRoot / "proposals" / "document.json"
+    let policyPath = root / "config" / "policy" / "merge_admission.json"
+    let scopePath = root / "data" / "verification_scope.lock"
     createDir(stateRoot / "logs")
     createDir(stateRoot / "build" / "certificates")
     createDir(stateRoot / "specs")
-    createDir(stageDir)
+    createDir(stateRoot / "proposals")
+    createDir(stateRoot / "capsule-replay")
+    createDir(root / "config" / "policy")
+    createDir(root / "data")
+    writeFile(policyPath, "{\"schemaVersion\":1,\"policyId\":\"test-policy\"}\n")
+    writeFile(scopePath, "{\"schema_version\":3,\"kernel_total\":1}\n")
     let specId = hash_kernel.sha256Hex("ok|0|1.0.0")
     let claimId = repeat('c', 64)
     let specNode = %*{
@@ -448,10 +457,29 @@ suite "cert_cli - replay capsule emission + extended fresh-process recomputation
         }]
       }
     }
-    writeFile(stateRoot / "logs" / "ax_proof_state.json", $state)
-    writeFile(stageDir / "staged.replay-1.witness", payload.join("\n"))
-    writeFile(stageDir / "staged.replay-2.witness", payload.join("\n"))
-    (stateRoot, stageDir, capsuleOut, proposalPath)
+    let stateFile = stateRoot / "logs" / "ax_proof_state.json"
+    writeFile(stateFile, $state)
+    let unitKeyHash = hash_kernel.sha256Hex("mod.nim::fn")
+    let material = %*{
+      "schemaVersion": "axiom.capsule-replay-material.v1",
+      "unitKey": "mod.nim::fn",
+      "subjectRepoRoot": root,
+      "sourcePath": "mod.nim",
+      "payload": payloadNode,
+      "harnessSource": "echo \"AXIOM_REPLAY_BEGIN\"\necho \"4\"\necho \"AXIOM_REPLAY_END\"\n",
+      "commandTemplate": replayTemplate,
+      "replayCommand": replayCommand,
+      "depSearchPaths": [],
+      "nimVersion": "Nim Compiler Version 2.2.10 [Linux: amd64]",
+      "nimHash": repeat('d', 64),
+      "stdlibHash": repeat('e', 64),
+      "hostPlatform": "linux-amd64",
+      "subjectGitRef": replayCommit,
+      "exitCode": 0
+    }
+    writeFile(stateRoot / "capsule-replay" / (unitKeyHash & ".json"), $material)
+    writeFile(stateRoot / "capsule-replay" / "subject-fingerprint", repeat('f', 64) & "\n")
+    (stateFile, stateRoot, capsuleOut, proposalPath, policyPath, scopePath)
 
   proc rehashManifest(capsuleRoot: string) =
     let manifestPath = capsuleRoot / "manifest.json"
@@ -464,32 +492,60 @@ suite "cert_cli - replay capsule emission + extended fresh-process recomputation
     manifest["capsuleDigest"] = %capsuleDigestOfManifest(manifest)
     writeFile(manifestPath, $manifest)
 
-  test "emitted replay capsule PASSes recomputation; tamper FAILs; missing stage fails closed":
+  test "capsule-export emits a replay capsule that PASSes recomputation; tamper FAILs; missing material fails closed":
     let root = getTempDir() / "ax_capsule_replay_" & $getCurrentProcessId()
     removeDir(root)
     createDir(root)
+    let savedRoot = getEnv("AXIOM_ROOT", "")
     try:
+      putEnv("AXIOM_ROOT", root)
       let payload = replayPayload()
       let fixture = writeReplayFixture(root, payload)
-      let missingProblem = emitProveCapsule(fixture.capsuleOut,
-        fixture.stateRoot, root / "no-stage", repeat('f', 64),
-        fixture.proposalPath)
-      check "staging directory is missing" in missingProblem
-      let problem = emitProveCapsule(fixture.capsuleOut, fixture.stateRoot,
-        fixture.stageDir, repeat('f', 64), fixture.proposalPath)
+      let problem = emitCapsuleFromState(fixture.stateFile, fixture.capsuleOut, "")
       check problem == ""
+      let manifest = parseJson(readFile(fixture.capsuleOut / "manifest.json"))
+      check manifest["claims"][0]["kind"].getStr() == "replay_observation"
+      check manifest["claims"][0]["requiredAxes"].len == 2
+      check manifest["replayInputs"]["commands"][0].getStr() == replayTemplate
+      let policyBytes = readFile(fixture.policyPath)
+      let scopeBytes = readFile(fixture.scopePath)
+      check manifest["policyScope"]["policySha256"].getStr() ==
+        "sha256:" & hash_kernel.sha256Hex(policyBytes)
+      check manifest["policyScope"]["scopeSha256"].getStr() ==
+        "sha256:" & hash_kernel.sha256Hex(scopeBytes)
+      check fileExists(fixture.capsuleOut / "inputs" / "policy.json")
+      check fileExists(fixture.capsuleOut / "inputs" / "verification_scope.lock")
+      check fileExists(fixture.capsuleOut / "inputs" / "replay_harness.nim")
+      check fileExists(fixture.capsuleOut / "inputs" / "replay-dependencies.json")
       let ok = runCertVerifyCaptured(@["capsule-verify", "--capsule",
         fixture.capsuleOut, "--json"], root / ".ok.log")
       check ok.code == 0
       let doc = parseJson(ok.output)
       check doc["verdict"].getStr() == "PASS"
+      check doc["capsuleIntegrity"].getStr() == "PASS"
+      check doc["claimStatus"].getStr() == "UNKNOWN"
+      check doc["assessmentCompleteness"].getStr() == "COMPLETE"
+      check doc["provenanceAnchorStatus"].getStr() == "UNKNOWN"
       check doc["assessments"].len == 1
       check doc["assessments"][0]["schemaVersion"].getStr() == "axiom.assessment.v1"
       check doc["claims"].len == 1
-      check doc["claims"][0]["status"].getStr() == "UNKNOWN"
-      check doc["claims"][0]["axes"]["reproducibility"]["status"].getStr() == "PASS"
-      check doc["claims"][0]["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
-      check doc["claims"][0]["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+      check doc["claimAssessments"].len == 1
+      check doc["claimAssessments"][0]["status"].getStr() == "UNKNOWN"
+      check doc["claimAssessments"][0]["axes"]["reproducibility"]["status"].getStr() == "PASS"
+      check doc["claimAssessments"][0]["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
+      check doc["claimAssessments"][0]["axes"].hasKey("proofValidity") == false
+      check doc["assessments"][0]["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+      # CLI surface dispatch works.
+      let cliOut = root / "capsule-cli"
+      let cli = runCertVerifyCaptured(@["capsule-export", "--state-file",
+        fixture.stateFile, "--out", cliOut, "--json"], root / ".export.log")
+      check cli.code == 0
+      let cliDoc = parseJson(cli.output)
+      check cliDoc["schema"].getStr() == "axiom.cert-capsule-export.v1"
+      check cliDoc["verdict"].getStr() == "PASS"
+      check runCertCli(@["capsule-export"]) == 2
+      check runCertCli(@["capsule-export", "--state-file", fixture.stateFile]) == 2
+      # Tampered assessment record must fail recomputation.
       let assessmentPath = fixture.capsuleOut / "assessments" / "assessment.json"
       var assessment = parseJson(readFile(assessmentPath))
       assessment["axes"]["reproducibility"]["evidence"] = %*["tampered"]
@@ -501,9 +557,25 @@ suite "cert_cli - replay capsule emission + extended fresh-process recomputation
       let badDoc = parseJson(tampered.output)
       check badDoc["verdict"].getStr() == "FAIL"
       check "does not match consumer-recomputed" in badDoc["detail"].getStr()
+      # Unsupported claim kind is refused explicitly.
+      let kindPath = fixture.capsuleOut / "manifest.json"
+      var kindManifest = parseJson(readFile(kindPath))
+      kindManifest["claims"][0]["kind"] = %"adopted_model"
+      kindManifest["capsuleDigest"] = %capsuleDigestOfManifest(kindManifest)
+      writeFile(kindPath, $kindManifest)
+      let unsupported = runCertVerifyCaptured(@["capsule-verify", "--capsule",
+        fixture.capsuleOut, "--json"], root / ".unsupported.log")
+      check unsupported.code == 1
+      check "unsupported claim kind" in parseJson(unsupported.output)["detail"].getStr()
+      # Missing replay material fails closed on export.
+      removeDir(fixture.stateRoot / "capsule-replay")
+      let missing = emitCapsuleFromState(fixture.stateFile,
+        root / "capsule-missing", "")
+      check "replay material" in missing
     finally:
+      if savedRoot.len > 0: putEnv("AXIOM_ROOT", savedRoot) else: delEnv("AXIOM_ROOT")
       removeDir(root)
-      for suffix in [".ok.log", ".tampered.log"]:
+      for suffix in [".ok.log", ".tampered.log", ".unsupported.log", ".export.log"]:
         if fileExists(root & suffix): removeFile(root & suffix)
 
 {.pop.}

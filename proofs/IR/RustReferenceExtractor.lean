@@ -234,7 +234,7 @@ def heapHandleReferent (tag : String) : String :=
   else ""
 
 /-- The closed set of heap handle referents whose `len` / `is_empty` are
-    admitted (v1.81, issue #986): builtin `str`, `alloc::string::String`,
+    admitted (v1.82, issue #986): builtin `str`, `alloc::string::String`,
     `alloc::vec::Vec<...>`, `alloc::collections::btree::map::BTreeMap<...>`,
     `indexmap::map::IndexMap<...>`. The nominal spelling is the ONE type-tag
     grammar (rust_canonical.nim); this is the independent Lean-side reading
@@ -713,12 +713,12 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.boolNot op, off1)
         | none => none
-    -- 0x51 HeapLen (v1.81, issue #986): one operand (the parent heap handle)
+    -- 0x51 HeapLen (v1.82, issue #986): one operand (the parent heap handle)
     | 0x51 =>
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.heapLen op, off1)
         | none => none
-    -- 0x52 HeapIsEmpty (v1.81, issue #986): one operand (the parent handle)
+    -- 0x52 HeapIsEmpty (v1.82, issue #986): one operand (the parent handle)
     | 0x52 =>
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.heapIsEmpty op, off1)
@@ -1931,7 +1931,7 @@ private partial def encodeIR : IRExpr → Option ByteArray
       match encodeIR a with
       | none => none
       | some ab => some (putTag 0x09 ((putU64 0 emptyBA) ++ ab))
-  -- irCall (v1.81, issue #986): the ONLY admitted call names are the two
+  -- irCall (v1.82, issue #986): the ONLY admitted call names are the two
   -- uninterpreted heap-handle symbols heapLen / heapIsEmpty, each with
   -- exactly one argument; the wire payload is String(name) + UInt64(count) +
   -- IRExpr[count], byte-identical to ir_binary_codec.serializeIRExprAligned

@@ -195,19 +195,19 @@ suite "planAxActions — command-scoped help rows":
   test "ax help still carries the whole surface":
     let scoped = helpLinesOf(planAxActions(@["prove", "--help"]))
     let full = helpLinesOf(planAxActions(@["help"]))
-    check full.len == 35                       # "usage:" + 34 commands
+    check full.len == 32                       # "usage:" + 31 commands
     check scoped.len < full.len
 
   test "top-level ax --help still carries the whole surface":
     let full = helpLinesOf(planAxActions(@["--help"]))
-    check full.len == 35
+    check full.len == 32
     check helpLinesOf(planAxActions(@["-h"])) == full
 
   test "unknown subcommand falls back to the whole surface":
     # No subcommand matched, so there is no scoped row to scope to — the full
     # table is the only useful answer, and the exit class stays INVALID_INPUT.
     let lines = helpLinesOf(planAxActions(@["nonexistent"]))
-    check lines.len == 35
+    check lines.len == 32
 
   test "axCommandUsageLines is empty for an unknown help-table name":
     check axCommandUsageLines("ax no-such-command").len == 0
@@ -294,8 +294,8 @@ suite "help table matches parser-accepted subcommands":
   test "help table advertises exactly one entry per accepted subcommand":
     let helpKeys = helpTableKeys(ActionPlanSource)
     let accepted = parserKeys(ActionPlanSource)
-    check helpKeys.len == 34
-    check accepted.len == 34
+    check helpKeys.len == 31
+    check accepted.len == 31
     check helpKeys == accepted
 
   test "seed-registry is neither advertised nor accepted":

@@ -374,7 +374,7 @@ proc specBitsTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
 
 func specHeapTermCall(name: string; arg: SpecParseResult):
     SpecParseResult {.raises: [].} =
-  ## v1.81 (issue #986): the closed heap-handle TERM CALLS of the spec
+  ## v1.82 (issue #986): the closed heap-handle TERM CALLS of the spec
   ## grammar: `len(<handle term>)` (sort u64) and `is_empty(<handle term>)`
   ## (bool Prop). The argument must be a term of sort rtyRef whose typeTag is
   ## an admitted SHARED heap handle (rustHeapHandleSupported: &str, &String,
@@ -518,7 +518,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
         pos = p + 1
         return specBitsTermCall(s, pos, env, resultTy, name)
     if name in ["len", "is_empty"]:
-      ## v1.81 (issue #986): the heap-handle length / emptiness term calls.
+      ## v1.82 (issue #986): the heap-handle length / emptiness term calls.
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':

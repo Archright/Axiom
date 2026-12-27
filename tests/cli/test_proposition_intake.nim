@@ -1130,22 +1130,24 @@ suite "ax prove --subject/--spec/--witness surface (#1163)":
       "Archright/nim-libp2p@583F2C2E0BB005A82AF40EED73D1DBB6EA798227") ==
       "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
 
-  test "witnessRequirementProblem requires complete claim witness records and lane capsules":
-    check witnessRequirementProblem(false, "", @[], 1) == ""
+  test "witnessRequirementProblem requires complete claim witness records and no prove capsule flag":
+    check witnessRequirementProblem(false, @[], 1) == ""
     let defect = %*{"id": "sb-defect", "claimId": "abc",
       "claimOutcome": "clDisproved",
       "replayWitness": {"claimId": "abc", "modelComplete": true,
         "modelDigest": "sha256:deadbeef", "unsupportedReason": "no-adapter"}}
-    check witnessRequirementProblem(true, "", @[defect], 0) == ""
+    check witnessRequirementProblem(true, @[defect], 0) == ""
     let missing = %*{"id": "sb-defect", "claimId": "abc",
       "claimOutcome": "clDisproved"}
-    check witnessRequirementProblem(true, "", @[missing], 0).contains(
+    check witnessRequirementProblem(true, @[missing], 0).contains(
       "without a complete replayWitness record")
     let badDigest = %*{"id": "sb-defect", "claimId": "abc",
       "claimOutcome": "clDisproved",
       "replayWitness": {"claimId": "abc", "modelComplete": true,
         "modelDigest": ""}}
-    check witnessRequirementProblem(true, "", @[badDigest], 0) != ""
-    check witnessRequirementProblem(true, "", @[], 1).contains(
-      "pass --capsule-out <dir>")
-    check witnessRequirementProblem(true, "/tmp/capsule", @[], 1) == ""
+    check witnessRequirementProblem(true, @[badDigest], 0) != ""
+    # Lane-form overlays no longer require a prove capsule flag: the replay
+    # witness material is persisted by the run and exported separately with
+    # `ax cert capsule-export` (ADR-0125 D1).
+    check witnessRequirementProblem(true, @[], 1) == ""
+    check parseAxProveFlags(@["--capsule-out", "/tmp/x"]).isErr

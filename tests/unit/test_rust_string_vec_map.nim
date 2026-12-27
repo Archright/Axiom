@@ -1,4 +1,4 @@
-## Issue #986 - v1.81 heap-handle ADTs slice (String/&str, Vec, Map).
+## Issue #986 - v1.82 heap-handle ADTs slice (String/&str, Vec, Map).
 ##
 ## Contract under test (end-to-end, the smallest honest heap-handle slices):
 ##   producer (LLBC shared receiver reborrow + inherent len/is_empty Call on
@@ -133,7 +133,7 @@ proc synthRefType(mutableRef: bool; referent: string): RustType =
   RustType(kind: rtyRef, widthBits: 64, signedness: rsgUnsigned,
            typeTag: rustRefTypeTag(mutableRef, referent))
 
-suite "issue #986 v1.81 - admissible heap handle type tags (SSOT)":
+suite "issue #986 v1.82 - admissible heap handle type tags (SSOT)":
   test "the shared handle tags of the five admitted referents are admitted":
     for tag in [StrTag, StringTag, VecTag, BTreeTag, IndexMapTag]:
       checkpoint tag
@@ -155,7 +155,7 @@ suite "issue #986 v1.81 - admissible heap handle type tags (SSOT)":
       checkpoint tag
       check not rustHeapHandleSupported(tag)
 
-suite "issue #986 v1.81 - measured heap fixture: admitted subjects extract to canonical rrvHeapLen / rrvHeapIsEmpty":
+suite "issue #986 v1.82 - measured heap fixture: admitted subjects extract to canonical rrvHeapLen / rrvHeapIsEmpty":
   test "the twelve admitted subjects reach canonical heap rvalues with the parent handle place":
     if not fixturePresent: skip()
     let f = parseLlbcFile(FixturePath)
@@ -232,7 +232,7 @@ suite "issue #986 v1.81 - measured heap fixture: admitted subjects extract to ca
     let tail = llbcFunctionToCanonical(f.root, "axiom_heap_probe::str_tail")
     check tail.reason.contains("Aggregate")
 
-suite "issue #986 v1.81 - wire round trip (0x51 / 0x52)":
+suite "issue #986 v1.82 - wire round trip (0x51 / 0x52)":
   test "every admitted function's canonical wire round-trips byte-stably":
     if not fixturePresent: skip()
     let f = parseLlbcFile(FixturePath)
@@ -290,7 +290,7 @@ suite "issue #986 v1.81 - wire round trip (0x51 / 0x52)":
                            "h_empty_const", rustBoolType(), opConst = true)
     check validateRustCanonical(cEmpty) == rceUnsupportedGrammar
 
-suite "issue #986 v1.81 - closed spec grammar len(...) / is_empty(...)":
+suite "issue #986 v1.82 - closed spec grammar len(...) / is_empty(...)":
   test "the twelve sidecar specs are admitted by the spec grammar":
     if not fixturePresent: skip()
     let specsPath = FixturePath.parentDir() / "axiom.specs.json"
@@ -359,7 +359,7 @@ suite "issue #986 v1.81 - closed spec grammar len(...) / is_empty(...)":
     check not p.ok
     check p.reason.contains("incompatible sorts")
 
-suite "issue #986 v1.81 - INV-4 dual derivation and obligation rendering":
+suite "issue #986 v1.82 - INV-4 dual derivation and obligation rendering":
   test "every admitted function is INV-4 eaAgree and renders inside the template family":
     if not fixturePresent: skip()
     if not (lakePresent and leanProjectBuilt): skip()
@@ -469,7 +469,7 @@ suite "issue #986 v1.81 - INV-4 dual derivation and obligation rendering":
     let g = renderRustGuardObligationLean(c, "0".repeat(64), goal)
     check not g.ok
 
-suite "issue #986 v1.81 - canonical-level negative controls (aliasing / mutation fail closed)":
+suite "issue #986 v1.82 - canonical-level negative controls (aliasing / mutation fail closed)":
   test "a mutable handle canonical fails the Nim derivation":
     let c = heapCanon(rrvHeapLen, "h",
                       synthRefType(true, "alloc::vec::Vec<u8>"), "m_len", rustU64Type())
@@ -510,7 +510,7 @@ suite "issue #986 v1.81 - canonical-level negative controls (aliasing / mutation
     check not d2.ok
     check d2.error.contains("heap is_empty on non-admitted handle type")
 
-suite "issue #986 v1.81 - C6 Map order contract (BTreeMap sorted vs IndexMap insertion order)":
+suite "issue #986 v1.82 - C6 Map order contract (BTreeMap sorted vs IndexMap insertion order)":
   test "BTreeMap and IndexMap are distinct canonical handle tags (never conflated)":
     check BTreeTag != IndexMapTag
     check rustHeapHandleSupported(BTreeTag)
