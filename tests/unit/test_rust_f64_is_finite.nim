@@ -152,7 +152,11 @@
 ##     (106 specs), and v1.75 the collapsed-tree f64 `max` / `min` Call with
 ##     an exact f64 constant lhs (`rexF64Max` / `rexF64Min`, wire tags
 ##     `0x4E` / `0x4F`, unchanged) with the new measured subjects
-##     `max_const_lhs_f` and `min_const_lhs_f` (108 specs).
+##     `max_const_lhs_f` and `min_const_lhs_f` (108 specs), and v1.76 the
+##     collapsed-tree nested f64 `abs` Call feeding an outer `min` Call with
+##     an exact f64 constant rhs (`rexF64Min` over `rexF64Abs`, wire tags
+##     `0x4F` / `0x48`, unchanged) with the new measured subject
+##     `abs_then_min_f` (109 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12309,16 +12313,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 108
+        check specs.fields.len == 109
 
-    test "every admitted fixture function has a sidecar spec (108 admitted of 109; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (109 admitted of 110; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 109
+        check names.len == 110
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12330,7 +12334,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 108
+        check admitted == 109
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -20801,3 +20805,396 @@ if fixturePresent and lakePresent and leanProjectBuilt:
         "is_finite(x) || result == min(1.0, x)")
       check not constLhsAccepts("min_const_lhs_f",
         "result == min(1.0, x)")
+
+# ---------------------------------------------------------------------------
+# Suite 7d5: v1.76 - measured collapsed nested Call (abs binding a fresh
+# non-return f64 place consumed by the outer min with an exact f64 constant
+# rhs) returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.76 - collapsed nested f64::abs -> f64::min Call returning into the return place (rexF64Min over rexF64Abs)":
+
+    const ABSMINPOST = "!is_finite(x) || result == min(abs(x), 1.0)"
+
+    proc absMinTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "abs_then_min_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Min(rexF64Abs(x), 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_then_min_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = absMinTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Min and
+                e.thenExpr.minLhsArg.kind == rexF64Abs and
+                e.thenExpr.minLhsArg.absArg.kind == rexOperand and
+                e.thenExpr.minLhsArg.absArg.operand.kind == ropCopy and
+                e.thenExpr.minLhsArg.absArg.operand.place == "x" and
+                e.thenExpr.minRhsArg.kind == rexOperand and
+                e.thenExpr.minRhsArg.operand.kind == ropConstant and
+                e.thenExpr.minRhsArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.thenExpr.minRhsArg.operand.ty.kind == rtyFloat and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "the nested rexF64Min(rexF64Abs(x), 1.0) reuses tags 0x4F / 0x48 and round-trips on the wire":
+      check rwExprF64Min == 0x4F'u8
+      check rwExprF64Abs == 0x48'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_abs_min_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexF64Abs,
+                       absArg: RustExpr(kind: rexOperand,
+                         operand: RustOperand(kind: ropCopy, place: "x"))),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64),
+                         ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        let e = dec.canonical.body[0].rvalue.expr
+        check e.kind == rexF64Min
+        check e.minLhsArg.kind == rexF64Abs
+        check e.minLhsArg.absArg.operand.place == "x"
+        check e.minRhsArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x48'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "nested rexF64Min derivation: f64 nested min over abs and non-f64 inner operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_abs_min_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexF64Abs,
+                       absArg: RustExpr(kind: rexOperand,
+                         operand: RustOperand(kind: ropCopy, place: "x"))),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64),
+                         ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadInner = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_abs_min_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexF64Abs,
+                       absArg: RustExpr(kind: rexOperand,
+                         operand: RustOperand(kind: ropCopy, place: "x"))),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64),
+                         ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadInner = rustCanonicalToIr(cBadInner)
+      check not dBadInner.ok
+      check dBadInner.error.contains("collapsed f64 abs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_abs_min_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexF64Abs, absArg: nil),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64),
+                         ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: abs_then_min_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_then_min_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the abs_then_min_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::abs_then_min_f")
+        check specs["axiom_f64_probe::abs_then_min_f"]["post"].getStr() ==
+          ABSMINPOST
+
+    proc absMinCall(fds: JsonNode): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "abs_then_min_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                  cname[^1]["Ident"][0].getStr() == "min":
+                return k["Call"]["call"]
+      nil
+
+    proc absMinAbsCall(fds: JsonNode): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "abs_then_min_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                  cname[^1]["Ident"][0].getStr() == "abs":
+                return k["Call"]["call"]
+      nil
+
+    test "a mutated non-f64 inner abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      let call = absMinAbsCall(fds)
+      check not call.isNil
+      if not call.isNil and not boolTy.isNil:
+        call["dest"]["ty"] = boolTy.copy()
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("abs destination type is not f64")
+
+    test "a mutated re-assigned inner abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = absMinAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 1
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-f64 outer min destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      let call = absMinCall(fds)
+      check not call.isNil
+      if not call.isNil and not boolTy.isNil:
+        call["dest"]["ty"] = boolTy.copy()
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("min destination type is not f64")
+
+    test "a mutated re-assigned outer min destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = absMinCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 1
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-return outer min destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = absMinCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 2
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place '_2'")
+
+    test "a mutated non-f64 outer min rhs argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = absMinCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        var newArgs = newJArray()
+        newArgs.add(call["args"][0])
+        newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+        call["args"] = newArgs
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-admitted collapsed abs callee inside the nested call stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      let call = absMinAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_then_min_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7d6: v1.76 - closed-template rendering with the abs_then_min_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.76 - closed-template Lean obligation rendering (collapsed f64 nested abs-then-min)":
+
+    test "the abs_then_min_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_then_min_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::abs_then_min_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def abs_then_min_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7d7: v1.76 - real Lean kernel check of the collapsed f64 nested abs-then-min obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.76 - real Lean kernel check of the collapsed f64 nested abs-then-min obligation":
+
+    proc absThenMinAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_then_min_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "abs_then_min_f honest obligation accepted":
+      check absThenMinAccepts(
+        "!is_finite(x) || result == min(abs(x), 1.0)")
+
+    test "abs_then_min_f negative control: wrong and unconditional branch claims refused":
+      check not absThenMinAccepts("result == x")
+      check not absThenMinAccepts("!is_finite(x) || result == abs(x)")
+      check not absThenMinAccepts("!is_finite(x) || result == max(abs(x), 1.0)")
+      check not absThenMinAccepts("!is_finite(x) || result == min(x, 1.0)")
+      check not absThenMinAccepts("!is_finite(x) || result == min(abs(x), 0.5)")
+      check not absThenMinAccepts("result == min(abs(x), 1.0)")
+      check not absThenMinAccepts("is_finite(x) || result == min(abs(x), 1.0)")
