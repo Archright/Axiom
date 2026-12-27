@@ -150991,6 +150991,34 @@
       "ignorable": false,
       "leanType": "RustExprIr",
       "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "collapsedF64NegCallArm",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustExprIr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustExprIr",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "collapsedF64NegCallArm",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustExprIr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustExprIr",
+      "module": "src/verification/rust_extraction_agreement.nim",
       "name": "collapsedF64NextDownArm",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"

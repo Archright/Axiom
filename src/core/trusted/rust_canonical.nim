@@ -442,6 +442,11 @@ type
                      ## collapsed branch block (measured
                      ## `if x.is_finite() { x.signum() } else { x }`).
                      ## `signumArg` is the f64 operand expression; result f64.
+    rexF64NegCall    ## v1.63 (issue #984): the opaque Neg trait-method
+                     ## intrinsic `x.neg()` Call whose destination is the
+                     ## return place inside a collapsed branch block (measured
+                     ## `if x.is_finite() { x.neg() } else { x }`).
+                     ## `negCallArg` is the f64 operand expression; result f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -482,6 +487,8 @@ type
       nextDownArg*: RustExpr
     of rexF64Signum:
       signumArg*: RustExpr
+    of rexF64NegCall:
+      negCallArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -819,6 +826,8 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.nextDownArg)
   of rexF64Signum:
     validateRustExpr(e.signumArg)
+  of rexF64NegCall:
+    validateRustExpr(e.negCallArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
