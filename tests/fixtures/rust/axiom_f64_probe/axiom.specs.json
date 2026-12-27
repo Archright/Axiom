@@ -695,6 +695,34 @@
         "x <= 18446744073709551615"
       ]
     },
+    "axiom_f64_probe::abs_then_clamp_f": {
+      "post": "!is_finite(x) || result == clamp(abs(x), 0.0, 1.0)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::copysign_const_then_neg_f": {
+      "post": "!is_finite(x) || result == neg(copysign(x, 1.0))",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::min_place_then_abs_f": {
+      "post": "!is_finite(x) || result == abs(min(x, x))",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "axiom_f64_probe::clamp_place_then_abs_f": {
+      "post": "!is_finite(x) || result == abs(clamp(x, x, x))",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
     "axiom_f64_probe::abs_then_max_f": {
       "post": "!is_finite(x) || result == max(abs(x), 1.0)",
       "conditions": [

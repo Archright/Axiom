@@ -499,3 +499,23 @@ pub fn min_const_lhs_f(x: f64) -> f64 {
 pub fn abs_then_min_f(x: f64) -> f64 {
     if x.is_finite() { x.abs().min(1.0) } else { x }
 }
+
+
+pub fn abs_then_clamp_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs().clamp(0.0, 1.0) } else { x }
+}
+
+
+pub fn copysign_const_then_neg_f(x: f64) -> f64 {
+    if x.is_finite() { x.copysign(1.0).neg() } else { x }
+}
+
+
+pub fn min_place_then_abs_f(x: f64) -> f64 {
+    if x.is_finite() { x.min(x).abs() } else { x }
+}
+
+
+pub fn clamp_place_then_abs_f(x: f64) -> f64 {
+    if x.is_finite() { x.clamp(x, x).abs() } else { x }
+}

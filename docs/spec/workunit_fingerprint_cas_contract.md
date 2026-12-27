@@ -81,6 +81,13 @@ The `WorkUnitFingerprint` composes existing primitives from
   The bundle covers: `axiomExecutableDigest`, `axiomSourceDigest`, `leanVersion`,
   `z3Version`, `lakeVersion`, `nimVersion`, `dependencyDigests`, `runtimeDigest`,
   `evaluationImplementationDigest` (lines 210??18).
+  It is the `evaluation-implementation-v2` preimage over six measured fields:
+  `pnodeToCanon`, `astToIr`, `leanRenderer`, `denotationLean`, and (ADR-0125,
+  issue #1579) `rustExtractionAgreement`
+  (`src/verification/rust_extraction_agreement.nim`) and
+  `rustReferenceExtractorLean` (`proofs/IR/RustReferenceExtractor.lean`).
+  Editing either semantic implementation rotates the evaluation
+  implementation digest and the bound bundle fingerprint.
 
 - **`ExecutionContract`** (line 138) and its digest function
   `executionContractDigest` (line 173) produce `contractDigest`. The contract
