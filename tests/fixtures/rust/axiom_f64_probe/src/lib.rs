@@ -464,3 +464,8 @@ pub fn min_else_place_f(x: f64) -> f64 {
 pub fn copysign_else_place_f(x: f64) -> f64 {
     if x.is_finite() { x.copysign(x) } else { x }
 }
+
+
+pub fn clamp_else_place_f(x: f64) -> f64 {
+    if x.is_finite() { x.clamp(x, x) } else { x }
+}

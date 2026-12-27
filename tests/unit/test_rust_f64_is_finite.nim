@@ -133,7 +133,10 @@
 ##     and v1.70 the collapsed-tree f64 `copysign` intrinsic with two f64
 ##     places returning into the return place (`rexF64CopySign`, wire tag
 ##     `0x4D`, unchanged) with the new measured subject `copysign_else_place_f`
-##     (102 specs).
+##     (102 specs), and v1.71 the collapsed-tree f64 `clamp` intrinsic with
+##     three f64 places returning into the return place (`rexF64Clamp`, wire
+##     tag `0x50`, unchanged) with the new measured subject
+##     `clamp_else_place_f` (103 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12290,16 +12293,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 102
+        check specs.fields.len == 103
 
-    test "every admitted fixture function has a sidecar spec (102 admitted of 103; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (103 admitted of 104; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 103
+        check names.len == 104
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12311,7 +12314,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 102
+        check admitted == 103
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -17548,7 +17551,7 @@ if fixturePresent:
       check r.reason.contains("clamp value kind 'Const'")
       check r.reason.contains("typed f64 place only")
 
-    test "a mutated place hi bound stays fail-closed":
+    test "a mutated non-f64 place hi bound stays fail-closed":
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
@@ -17568,14 +17571,14 @@ if fixturePresent:
                 var newArgs = newJArray()
                 newArgs.add(k["Call"]["call"]["args"][0])
                 newArgs.add(k["Call"]["call"]["args"][1])
-                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
                 k["Call"]["call"]["args"] = newArgs
                 mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_const_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("clamp hi kind 'Move'")
+      check r.reason.contains("argument type is not f64")
 
     test "a mutated non-admitted collapsed clamp callee stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -18710,3 +18713,423 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not copysignElsePlaceAccepts("result == x")
       check not copysignElsePlaceAccepts("result == 0.0")
       check not copysignElsePlaceAccepts("result == copysign(x, 1.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7bw: v1.71 - measured collapsed f64::clamp three-place Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.71 - collapsed f64::clamp three-place Call returning into the return place (rexF64Clamp)":
+
+    const CLAMP3_POST = "!is_finite(x) || result == clamp(x, x, x)"
+
+    proc clampTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    proc clampThreePlaceCanonical(): RustCanonical =
+      RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp3_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+
+    test "clamp_else_place_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Clamp(x, x, x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_place_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = clampTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Clamp and
+                e.thenExpr.clampXArg.kind == rexOperand and
+                e.thenExpr.clampXArg.operand.kind == ropCopy and
+                e.thenExpr.clampXArg.operand.place == "x" and
+                e.thenExpr.clampLoArg.kind == rexOperand and
+                e.thenExpr.clampLoArg.operand.kind == ropCopy and
+                e.thenExpr.clampLoArg.operand.place == "x" and
+                e.thenExpr.clampHiArg.kind == rexOperand and
+                e.thenExpr.clampHiArg.operand.kind == ropCopy and
+                e.thenExpr.clampHiArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "the three-place rexF64Clamp reuses tag 0x50 and round-trips on the wire":
+      check rwExprF64Clamp == 0x50'u8
+      let c = clampThreePlaceCanonical()
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Clamp
+        check dec.canonical.body[0].rvalue.expr.clampLoArg.operand.place == "x"
+        check dec.canonical.body[0].rvalue.expr.clampHiArg.operand.place == "x"
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x50'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Clamp three-place derivation: f64 clamp and non-f64 operands refused":
+      let cGood = clampThreePlaceCanonical()
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadX = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp3_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBadX = rustCanonicalToIr(cBadX)
+      check not dBadX.ok
+      check dBadX.error.contains("collapsed f64 clamp value on non-f64 operand")
+      let cBadHi = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp3_bad_hi", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadHi = rustCanonicalToIr(cBadHi)
+      check not dBadHi.ok
+      check dBadHi.error.contains("collapsed f64 clamp hi on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp3_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampHiArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: clamp_else_place_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::clamp_else_place_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the clamp_else_place_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::clamp_else_place_f")
+        check specs["axiom_f64_probe::clamp_else_place_f"]["post"].getStr() ==
+          CLAMP3_POST
+
+    test "a mutated non-return clamp destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'clamp' outside the return-place shape")
+
+    test "a mutated constant value argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(%* {"Const": {"Deduplicated": 1}})
+                newArgs.add(k["Call"]["call"]["args"][1])
+                newArgs.add(k["Call"]["call"]["args"][2])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("clamp value kind 'Const'")
+      check r.reason.contains("typed f64 place only")
+
+    test "a mutated non-f64 value place stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+                newArgs.add(k["Call"]["call"]["args"][1])
+                newArgs.add(k["Call"]["call"]["args"][2])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 lo bound stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+                newArgs.add(k["Call"]["call"]["args"][2])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 hi bound stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(k["Call"]["call"]["args"][1])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-admitted collapsed clamp callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_place_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bx: v1.71 - closed-template rendering with the clamp_else_place_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.71 - closed-template Lean obligation rendering (collapsed f64 clamp three-place)":
+
+    test "the clamp_else_place_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_place_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::clamp_else_place_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def clamp_else_place_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7by: v1.71 - real Lean kernel check of the collapsed f64 clamp three-place obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.71 - real Lean kernel check of the collapsed f64 clamp three-place obligation":
+
+    proc clampElsePlaceAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_place_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "clamp_else_place_f honest obligation accepted":
+      check clampElsePlaceAccepts(
+        "!is_finite(x) || result == clamp(x, x, x)")
+
+    test "clamp_else_place_f negative control: unconditional branch claims refused":
+      check not clampElsePlaceAccepts("result == x")
+      check not clampElsePlaceAccepts("result == 0.0")
+      check not clampElsePlaceAccepts("result == clamp(x, 0.0, 1.0)")
