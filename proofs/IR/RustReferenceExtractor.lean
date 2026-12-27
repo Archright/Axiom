@@ -834,6 +834,19 @@ private def sameRTypeKind (a b : RType) : Bool :=
   | .f64T, .f64T => true
   | _, _ => false
 
+/-- issue #977 (typed shared ref): identity equality between a typed reference handle
+    (`refT`, an irVar operand) and a scalar integer discriminant LITERAL
+    (`int`, an irLit operand) -- the enum-tag read. Mirrors the Nim leg's
+    `rustDiscriminantHandleEq`: the handle value is the opaque discriminant
+    token, never an address. An integer variable or any other pairing is
+    refused. -/
+private def discriminantRefLiteralEq (lt : RType) (le : IRExpr)
+    (rt : RType) (re : IRExpr) : Bool :=
+  match lt, rt, le, re with
+  | .refT _, .int _ _, .var_ _ _, .lit _ => true
+  | .int _ _, .refT _, .lit _, .var_ _ _ => true
+  | _, _, _, _ => false
+
 /-- IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64
     bit-pattern token: true iff exponent bits 52..62 are not all ones. Over
     the unsigned token domain [0, 2^64-1] the finite patterns are exactly
@@ -1177,7 +1190,8 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           match form with
           | .eq =>
               if (!isScalarRType lt || !isScalarRType rt) &&
-                  !sameRTypeKind lt rt then none
+                  !sameRTypeKind lt rt &&
+                  !discriminantRefLiteralEq lt le rt re then none
               else if lt == RType.f64T && rt == RType.f64T then
                 some (f64EqPredicate le re, RType.boolT, true)
               else some (IRExpr.binOp BinOp.eq le re, RType.boolT, true)

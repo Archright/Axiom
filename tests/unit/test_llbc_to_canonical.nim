@@ -1523,9 +1523,9 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
     check r.canonical.sourceIdentity == "src/m2.rs:12:0-14:1"
     check countAddChecked(r.canonical) == 1
 
-  test "impl method exact name Dog::speak → SELECTED and ADMITTED as the " &
-      "anonymous &self shape (Stage 2B): the shared reference erases to an " &
-      "opaque u64 tag; the body is constant, so no projection is needed":
+  test "impl method exact name Dog::speak - SELECTED and ADMITTED with the " &
+      "typed shared reference handle &Dog (issue #977); the body is constant, " &
+      "so no projection is needed":
     let r = llbcFunctionToCanonical(f.root, "axiom_impl_probe::m1::Dog::speak")
     check r.ok
     check r.error == rceNone
@@ -1534,7 +1534,8 @@ suite "llbc_to_canonical — impl identity (axiom_impl_probe fixture)":
     check r.canonical.modulePath == "axiom_impl_probe::m1"
     check r.canonical.params.len == 1
     check r.canonical.params[0].name == "self"
-    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.kind == rtyRef
+    check r.canonical.params[0].ty.typeTag == "&axiom_impl_probe::m1::Dog"
     check r.canonical.params[0].ty.widthBits == 64
     check r.canonical.params[0].ty.signedness == rsgUnsigned
     check r.canonical.retType.kind == rtyInt
@@ -1792,7 +1793,8 @@ suite "llbc_to_canonical - trait impl admission (issue #983)":
     check r.canonical.sourceIdentity == "src/synth.rs:3:27-3:46"
     check r.canonical.params.len == 1
     check r.canonical.params[0].name == "self"
-    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.kind == rtyRef
+    check r.canonical.params[0].ty.typeTag == "&synth::Dog"
     check r.canonical.params[0].ty.widthBits == 64
     check r.canonical.params[0].ty.signedness == rsgUnsigned
     check r.canonical.retType.kind == rtyInt
@@ -2527,6 +2529,143 @@ suite "issue #977 - opaque type tag grammar (domain SSOT in rust_canonical)":
     check refR.ok
     check refR.canonical.params[0].ty.typeTag ==
       rustRefTypeTag(true, rustNominalPath(@["alloc", "string", "String"]))
+
+# --- issue #977: typed Ref Shared T handle and discriminant literal equality --
+
+proc sharedRefDoc(): JsonNode =
+  let tagAdt = opaqueTypeValue(2, adtPayload(1, @[], newJNull()))
+  let sharedRef = opaqueTypeValue(111, %*{
+    "Ref": [newJNull(), tagAdt, "Shared"]})
+  let boolRef = opaqueTypeValue(113, %*{"Scalar": "Bool"})
+  let boolConst = %*{"Const": {"Value": [130, [
+    {"Bool": true}, opaqueTypeValue(113, %*{"Scalar": "Bool"})]]}}
+  let holdBody = %*[
+    {"kind": {"Assign": [{"kind": {"Local": 0}},
+      {"Use": [boolConst, "Yes"]}]}},
+    {"kind": "Return"}
+  ]
+  var doc = parseJson(AddFixture)
+  doc["translated"]["type_decls"] = %*[
+    {"def_id": 0, "item_meta": {"name": [{"Ident": ["synth", 0]}]}},
+    {"def_id": 1, "item_meta": {"name": [
+      {"Ident": ["synth", 0]}, {"Ident": ["Tag", 0]}]}}
+  ]
+  doc["translated"]["fun_decls"] = %*[
+    opaqueFunDecl("shared_hold", sharedRef, boolRef, "r", holdBody)
+  ]
+  doc
+
+proc typedEnumTagDoc(): JsonNode =
+  let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+    "synth_enum_tag.synthetic.json"
+  var doc = parseJson(readFile(path))
+  doc["translated"]["type_decls"] = %*[
+    {"def_id": 0, "item_meta": {"name": [
+      {"Ident": ["synth", 0]}, {"Ident": ["N", 0]}]}}
+  ]
+  let innerRef = %*{"Value": [9, {"Adt": {"id": 0, "generics": {
+    "regions": [], "types": [], "const_generics": [], "trait_refs": []},
+    "builtin": newJNull()}}]}
+  let typedRef = %*{"Value": [1, {"Ref": [newJNull(), innerRef, "Shared"]}]}
+  doc["translated"]["fun_decls"][0]["signature"]["inputs"] = %*[typedRef]
+  doc["translated"]["fun_decls"][0]["body"]["Structured"]["locals"]["locals"][1]["ty"] =
+    typedRef
+  doc
+
+suite "issue #977 - typed Ref Shared handle and discriminant literal equality":
+
+  test "shared_hold: &Tag admitted as a typed rtyRef handle tagged &synth::Tag":
+    let doc = sharedRefDoc()
+    let r = llbcFunctionToCanonical(doc, "synth::shared_hold")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params[0].ty.kind == rtyRef
+    check r.canonical.params[0].ty.typeTag == "&synth::Tag"
+    check r.canonical.params[0].ty.widthBits == 64
+    let w = serializeCanonicalWire(r.canonical)
+    check w.ok
+    let decoded = deserializeCanonicalWire(w.bytes)
+    check decoded.ok
+    check decoded.canonical.params[0].ty.kind == rtyRef
+    check decoded.canonical.params[0].ty.typeTag == "&synth::Tag"
+
+  test "shared handle spec: equality with an integer literal admitted, variable rejected":
+    let doc = sharedRefDoc()
+    let r = llbcFunctionToCanonical(doc, "synth::shared_hold")
+    check r.ok
+    let env = @[(name: "r", ty: r.canonical.params[0].ty)]
+    let lit = parseClosedSpecPost("result == (r == 2)", env, r.canonical.retType)
+    check lit.ok
+    check not parseClosedSpecPost("result == (r == k)",
+      env & @[(name: "k", ty: rustU64Type())], r.canonical.retType).ok
+    check not parseClosedSpecPost("result == (r == true)",
+      env, r.canonical.retType).ok
+    let rend = renderRustObligationLean(r.canonical, "0".repeat(64), lit.expr)
+    check rend.ok
+    check rustTemplateInFamily(rend.leanSource)
+
+  test "null-referent shared reference keeps the legacy u64 tag erasure":
+    var doc = sharedRefDoc()
+    let nullSharedRef = %*{"Value": [115, {"Ref": [newJNull(), newJNull(), "Shared"]}]}
+    doc["translated"]["fun_decls"][0]["signature"]["inputs"] = %*[nullSharedRef]
+    doc["translated"]["fun_decls"][0]["body"]["Structured"]["locals"]["locals"][1]["ty"] =
+      nullSharedRef
+    let r = llbcFunctionToCanonical(doc, "synth::shared_hold")
+    check r.ok
+    check r.error == rceNone
+    check r.canonical.params[0].ty.kind == rtyInt
+    check r.canonical.params[0].ty.widthBits == 64
+    check r.canonical.params[0].ty.typeTag == ""
+
+  test "shared reference with a structural non-tag referent fails closed":
+    var doc = sharedRefDoc()
+    let typeVarRef = %*{"Value": [117, {"Ref": [newJNull(),
+      {"TypeVar": {"Bound": [0, 0]}}, "Shared"]}]}
+    doc["translated"]["fun_decls"][0]["signature"]["inputs"] = %*[typeVarRef]
+    let r = llbcFunctionToCanonical(doc, "synth::shared_hold")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("outside the closed signature type tag grammar")
+    var f32Doc = sharedRefDoc()
+    let f32Ref = %*{"Value": [118, {"Ref": [newJNull(),
+      {"Value": [119, {"Scalar": {"Float": "F32"}}]}, "Shared"]}]}
+    f32Doc["translated"]["fun_decls"][0]["signature"]["inputs"] = %*[f32Ref]
+    let f32R = llbcFunctionToCanonical(f32Doc, "synth::shared_hold")
+    check not f32R.ok
+    check f32R.error == rceUnsupportedGrammar
+    check f32R.reason.contains("float type 'F32'")
+
+  test "typed shared handle tag read compares against the discriminant literal":
+    let doc = typedEnumTagDoc()
+    let r = llbcFunctionToCanonical(doc, "synth::is_f64")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params[0].ty.kind == rtyRef
+    check r.canonical.params[0].ty.typeTag == "&synth::N"
+    let ir = rustCanonicalToIr(r.canonical)
+    check ir.ok
+    let e = r.canonical.body[0].rvalue.expr
+    check e.kind == rexIte
+    check e.cond.kind == rexBinaryOp and e.cond.form == rboOr
+    check e.cond.lhs.kind == rexBinaryOp and e.cond.lhs.form == rboEq
+    check e.cond.lhs.lhs.kind == rexOperand
+    check e.cond.lhs.lhs.operand.place == "self"
+    check e.cond.lhs.rhs.operand.kind == ropConstant
+    check e.cond.lhs.rhs.operand.value == 0
+
+  test "typed shared tag canonical agrees on BOTH INV-4 differential legs":
+    if not (lakePresent and leanProjectBuilt):
+      echo "  [SKIP] typed shared tag INV-4 differential (lake or proofs/.lake unavailable) - environment skip, not a failure"
+    else:
+      let doc = typedEnumTagDoc()
+      let r = llbcFunctionToCanonical(doc, "synth::is_f64")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical, projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
 
 # --- issue #984: f64 bit-pattern token signatures ----------------------------
 

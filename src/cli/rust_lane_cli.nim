@@ -519,6 +519,16 @@ proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     else:
       return
 
+func specRefDiscriminantLiteral(handle, lit: SpecParseResult): bool {.
+    raises: [].} =
+  ## issue #977 (typed shared ref): one side is a typed reference handle (rtyRef, the
+  ## measured `&self` tag token) and the other is a scalar integer LITERAL
+  ## (the variant tag constant 0/1/2). The handle value is the opaque
+  ## discriminant token, NOT an address; an integer variable or any other
+  ## sort is outside this pairing.
+  handle.sort.kind == rtyRef and lit.sort.kind == rtyInt and
+    lit.expr.kind == irLit and handle.expr.kind == irVar
+
 func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
     raises: [].} =
   ## Equality family (== / !=, issue #977): int, bool, opaque same-tag handles,
@@ -535,6 +545,12 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
   elif lhs.sort.kind in {rtyRef, rtyAdt} and
       lhs.sort.kind == rhs.sort.kind and
       lhs.sort.typeTag == rhs.sort.typeTag:
+    expr = irEq(lhs.expr, rhs.expr)
+  elif specRefDiscriminantLiteral(lhs, rhs) or
+      specRefDiscriminantLiteral(rhs, lhs):
+    ## issue #977 (typed shared ref): the enum-tag read compares the typed shared
+    ## reference handle (rtyRef, the opaque discriminant token) against a
+    ## scalar integer discriminant LITERAL only (never an int variable).
     expr = irEq(lhs.expr, rhs.expr)
   elif lhs.sort.kind == rtyFloat and rhs.sort.kind == rtyFloat:
     expr = rustF64EqPredicate(lhs.expr, rhs.expr)

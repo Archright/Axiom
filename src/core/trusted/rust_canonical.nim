@@ -655,9 +655,11 @@ func rustTupleTypeTag*(args: seq[string]): string =
 
 func rustRefTypeTag*(mutableRef: bool; referent: string): string {.inline.} =
   ## Reference typeTag spelling: `&mut <referent>` for a mutable reference,
-  ## `&<referent>` for a shared one. The shared form is spelled here for
-  ## grammar completeness even though the v1.5 shared-reference erasure to
-  ## u64 never reaches tag construction.
+  ## `&<referent>` for a shared one. Both forms are constructed by the
+  ## producer: v1.7 admits `Ref Mut T` as the opaque `rtyRef` handle and
+  ## issue #977 (typed shared ref) admits `Ref Shared T` with the same opaque handle
+  ## semantics (`&<T>`). The measured anonymous null-referent `&self` keeps
+  ## the legacy u64 erasure and never reaches tag construction.
   (if mutableRef: "&mut " else: "&") & referent
 
 func rustTypeTagExceedsLimit*(tag: string): bool {.inline.} =

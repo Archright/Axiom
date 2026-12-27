@@ -736,6 +736,10 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
 func refTypeTag(refPayload: JsonNode; interns: LlbcInternTables;
                 typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string] =
+  ## issue #977 (typed shared ref): shared and mutable references both build their tag
+  ## through the domain SSOT rustRefTypeTag (`&<T>` / `&mut <T>`). The
+  ## referent must be present and decodable by the closed type-tag grammar
+  ## (scalar / Adt / nested Ref); every other referent fails closed.
   if refPayload.kind != JArray or refPayload.elems.len != 3:
     return (malformed("reference type payload " & shapeName(refPayload)), "")
   let (pe, mutableRef) = refMutabilityOf(refPayload.elems[2])
@@ -776,11 +780,17 @@ func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
 
 func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
                        typeDecls: JsonNode): tuple[e: Err, ty: RustType] =
-  ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977) and the
-  ## v1.8 f64 bit-pattern token (issue #984):
+  ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977), the
+  ## v1.8 f64 bit-pattern token (issue #984) and the typed shared reference
+  ## handle (issue #977):
   ##   Scalar Bool/U8/U32/U64/Usize (Usize = U64 on the pinned x86_64 target)
   ##          and Float F64 (bit-pattern token; F32/F16/F128 rejected)
-  ##   Ref Shared  -> legacy Stage 2B tag erasure to u64 (unchanged)
+  ##   Ref Shared T -> rtyRef opaque handle tagged "&<T>" when the referent is
+  ##                  present and decodable by the closed type-tag grammar
+  ##                  (NO dereference, payload, aliasing or mutation semantics)
+  ##   Ref Shared <no referent> -> legacy Stage 2B tag erasure to u64, kept
+  ##                  byte-identical for the measured anonymous `&self`
+  ##                  enum-tag shape
   ##   Ref Mut T   -> rtyRef opaque handle tagged "&mut <T>" (T required)
   ##   Adt N<...>  -> rtyAdt opaque handle tagged with the structural nominal
   ##                  name (no lifetime/const generics, depth <= 6)
@@ -796,7 +806,17 @@ func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
               rustU8Type())
     let mutability = refPayload.elems[2]
     if mutability.kind == JString and mutability.str == "Shared":
-      return (okErr(), rustU64Type())
+      # issue #977 (typed shared ref): a shared reference WITH a referent is the typed
+      # opaque rtyRef handle `&<T>`, mirroring the v1.7 Ref Mut rule (the
+      # referent must decode through the closed type-tag grammar). A null
+      # referent keeps the legacy Stage 2B tag erasure to u64 byte-identical
+      # (the measured anonymous `&self` enum-tag shape and its certificates).
+      let sharedInner = refPayload.elems[1]
+      if sharedInner.isNil or sharedInner.kind == JNull:
+        return (okErr(), rustU64Type())
+      let (se, sharedTag) = refTypeTag(refPayload, interns, typeDecls, 0)
+      if se.err != rceNone: return (se, rustU8Type())
+      return (okErr(), rustRefType(sharedTag))
     if mutability.kind != JString or mutability.str != "Mut":
       return (unsupported("reference mutability " & shapeName(mutability) &
         " outside the closed v1 grammar (shared &self or &mut only)"),
