@@ -459,3 +459,8 @@ pub fn max_else_place_f(x: f64) -> f64 {
 pub fn min_else_place_f(x: f64) -> f64 {
     if x.is_finite() { x.min(x) } else { x }
 }
+
+
+pub fn copysign_else_place_f(x: f64) -> f64 {
+    if x.is_finite() { x.copysign(x) } else { x }
+}
