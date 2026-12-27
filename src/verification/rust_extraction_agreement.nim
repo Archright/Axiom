@@ -823,6 +823,28 @@ func f64BinaryOpFormExpr(form: RustBinOpForm; a, b: IRExpr):
   of rboGe: (true, rustF64LePredicate(b, a))
   of rboAnd, rboOr: (false, nil)
 
+func rustDiscriminantHandleEq(form: RustBinOpForm; l, r: RustExprIr): bool {.
+    raises: [].} =
+  ## issue #977 (typed shared ref): identity equality between a typed reference handle
+  ## (`rtyRef`, shared `&T` or mutable `&mut T`) and a scalar integer
+  ## discriminant literal (the enum-tag read: the tag place compared against
+  ## the variant tag constant u8/u32/u64/usize). The handle value is the
+  ## opaque discriminant token, NOT an address: the comparison is the same
+  ## token equality the legacy erased-u64 `&self` shape used, now carrying
+  ## the structural referent tag. Admitted pairings (form Eq only):
+  ##   - a handle operand (rtyRef irVar) against a scalar integer literal
+  ##     (rtyInt irLit); or
+  ##   - two handles of the same kind AND tag (the v1.7 sameRustSort rule).
+  ## Every other non-scalar pairing fails closed.
+  if form != rboEq: return false
+  if sameRustSort(l.ty, r.ty):
+    return true
+  let lHandle = l.ty.kind == rtyRef and l.expr.kind == irVar
+  let rHandle = r.ty.kind == rtyRef and r.expr.kind == irVar
+  let lIntLit = l.ty.kind == rtyInt and l.expr.kind == irLit
+  let rIntLit = r.ty.kind == rtyInt and r.expr.kind == irLit
+  (lHandle and rIntLit) or (rHandle and lIntLit)
+
 func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     raises: [].} =
   ## BinaryOp forms over already-evaluated operands. Scalar pairs admit Eq
@@ -846,7 +868,7 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
       return (true, rustF64LtPredicate(l.expr, r.expr), rustBoolType(), true,
               "")
     if not isScalarRustType(l.ty) or not isScalarRustType(r.ty):
-      if form != rboEq or not sameRustSort(l.ty, r.ty):
+      if not rustDiscriminantHandleEq(form, l, r):
         return (false, nil, rustBoolType(), true,
                 "non-scalar handle comparison outside the closed grammar")
     let op = if form == rboEq: boEq else: boLt
