@@ -290,6 +290,13 @@ with the pinned SHA-256 values recorded in that workflow. The helper also
 accepts `AXIOM_NLID_VSI` and `AXIOM_NLID_ROOT` from the environment, and falls
 back to `bin/vsi_nlid` or `build/vsi_nlid` in the repository.
 
+The `check-nim-theater` check uses `bin/check_nim_theater` when it is already
+built. When the binary is absent, the helper compiles
+`tools/ci/check_nim_theater.nim` with the `nim` on `PATH` into a private
+temporary directory and removes it afterwards, so the scan never writes into
+the worktree. If the binary is absent, the compiler is missing, or the
+allowlist file is missing, the required check is a failure rather than a skip.
+
 ### 11.2 Status model
 
 Every check reports one of four verdicts, and the helper never treats an
@@ -319,6 +326,7 @@ report as a machine-readable file.
 | `forbidden-extension` | yes | Newly added files outside the Language Ban allowlist, such as a new shell, Python, or JavaScript script. Write Nim instead. |
 | `closure-anchor` | yes | A `config/trusted_checker_closure.json` entry whose recorded blob differs from the effective blob of that member. Run `bin/reanchor_pin --ref HEAD --write` and commit the result. |
 | `callee-pin` | yes | A pinned callee commit in `.github/workflows/admission-gate-v2.yml` whose callee file blob differs from the callee blob at the head commit, or a pin that is not an ancestor of the head commit. Rotate the pin in the same pull request, in its own commit after the callee change. |
+| `check-nim-theater` | yes | The CI `check-nim-theater` target: `check_nim_theater --allowlist tools/ci/nim_theater_allowlist.json src/ tests/ tools/`. It catches a swallowed `except CatchableError: discard` without an `# axiom:best-effort(reason)` annotation and the other theater rules that the `static-gates` job runs. A missing binary, allowlist, or compiler is a failure. |
 | `docs-text` | yes | Added documentation lines that look like a synthetic cache key or a long hexadecimal value next to a key or cache word, and low-prose status lines that NLID may misclassify. This mirrors `tools/ci/docs_text_preflight.py`, which is a regular-expression heuristic only and does not replace the NLID dimension. |
 | `nlid` | yes when prose changed | The real NLID dimension: the helper calls `publication_script_eval --dimension nlid --mode diff` with the same policy, glossary, model, and entities that CI uses. Prose changes must be committed first. This is a true language-detection judgment, not a regular-expression heuristic. |
 | `reanchor-pin` | optional | `bin/reanchor_pin --ref HEAD`, the full closure derivation. Skipped when the binary is not built. |
@@ -358,3 +366,9 @@ report as a machine-readable file.
    through the timeline event `AutoMergeEnabledEvent` or the pull-request
    state. A null `autoMergeRequest` field can appear briefly while the arm is
    still pending in the queue.
+8. Before opening or updating a pull request, run the helper with
+   `--committed`. A `check-nim-theater` FAIL names the file, line, and rule;
+   repair the finding or add the `# axiom:best-effort(reason)` annotation.
+   A passing helper run is local evidence only and never replaces CI. The
+   `static-gates` job, the App verdict, and the merge queue remain the
+   authority that admits the change.

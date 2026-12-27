@@ -53,6 +53,20 @@ suite "pre_pr_preflight pure rules":
     eff["Makefile"] = "bbb"
     check pp.closureDrift(doc, eff) == @["ci/checker.mk"]
 
+  test "check-nim-theater output: finding lines kept, summary dropped":
+    let scanOut = "src/a.nim:12: [S1] Swallowed failure: except CatchableError: discard\n" &
+      "tools/ci/b.nim:7: [S4] some message\n\nFAIL: 2 theater pattern(s) detected\n"
+    check pp.theaterFindingLines(scanOut) == @[
+      "src/a.nim:12: [S1] Swallowed failure: except CatchableError: discard",
+      "tools/ci/b.nim:7: [S4] some message"]
+    check pp.theaterFindingLines("PASS: no theater patterns detected\n").len == 0
+
+  test "check-nim-theater verdict: clean pass, findings fail, other exit unknown":
+    check pp.theaterVerdict(0, @[]) == pp.stPass
+    check pp.theaterVerdict(1, @["src/a.nim:1: [S1] x"]) == pp.stFail
+    check pp.theaterVerdict(0, @["src/a.nim:1: [S1] x"]) == pp.stFail
+    check pp.theaterVerdict(2, @[]) == pp.stUnknown
+
   test "overall verdict separates optional skip from plain pass and fail":
     let pass = pp.CheckResult(name: "a", status: pp.stPass, required: true)
     let optSkip = pp.CheckResult(name: "b", status: pp.stSkippedOptional, required: false)
