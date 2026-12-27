@@ -144,7 +144,12 @@
 ##     whose outer unary f64 intrinsic consumes a fresh non-return f64 place
 ##     bound by an inner collapsed Call (`rexF64Abs` over `rexF64Max`, wire
 ##     tags `0x48` / `0x4E`, unchanged) with the new measured subject
-##     `max_place_then_abs_f` (105 specs).
+##     `max_place_then_abs_f` (105 specs), and v1.74 the collapsed-tree
+##     three-step chain of nested f64 Calls binding fresh non-return f64
+##     places consumed by the next admitted Call (`rexF64NegCall` over
+##     `rexF64Abs` over `rexF64Max`, wire tags `0x4C` / `0x48` / `0x4E`,
+##     unchanged) with the new measured subject `max_place_then_abs_then_neg_f`
+##     (106 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12301,16 +12306,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 105
+        check specs.fields.len == 106
 
-    test "every admitted fixture function has a sidecar spec (105 admitted of 106; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (106 admitted of 107; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 106
+        check names.len == 107
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12322,7 +12327,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 105
+        check admitted == 106
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -19910,3 +19915,416 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not maxThenAbsAccepts("result == x")
       check not maxThenAbsAccepts("result == abs(x)")
       check not maxThenAbsAccepts("result == max(x, x)")
+
+# ---------------------------------------------------------------------------
+# Suite 7cf: v1.74 - measured collapsed three-step chain (inner max binding a
+# fresh non-return f64 place, mid abs binding a second fresh non-return f64
+# place, outer neg returning into the return place)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.74 - collapsed three-step nested f64::max -> f64::abs -> Neg neg Call returning into the return place (rexF64NegCall over rexF64Abs over rexF64Max)":
+
+    const NEST3POST = "!is_finite(x) || result == neg(abs(max(x, x)))"
+
+    proc nest3Tree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "max_place_then_abs_then_neg_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64NegCall(rexF64Abs(rexF64Max(x, x))), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = nest3Tree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64NegCall and
+                e.thenExpr.negCallArg.kind == rexF64Abs and
+                e.thenExpr.negCallArg.absArg.kind == rexF64Max and
+                e.thenExpr.negCallArg.absArg.maxLhsArg.kind == rexOperand and
+                e.thenExpr.negCallArg.absArg.maxLhsArg.operand.kind == ropCopy and
+                e.thenExpr.negCallArg.absArg.maxLhsArg.operand.place == "x" and
+                e.thenExpr.negCallArg.absArg.maxRhsArg.kind == rexOperand and
+                e.thenExpr.negCallArg.absArg.maxRhsArg.operand.kind == ropCopy and
+                e.thenExpr.negCallArg.absArg.maxRhsArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "the nested rexF64NegCall(rexF64Abs(rexF64Max(x, x))) reuses tags 0x4C / 0x48 / 0x4E and round-trips on the wire":
+      check rwExprF64NegCall == 0x4C'u8
+      check rwExprF64Abs == 0x48'u8
+      check rwExprF64Max == 0x4E'u8
+      let xOp = RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropCopy, place: "x"))
+      let inner = RustExpr(kind: rexF64Max, maxLhsArg: xOp, maxRhsArg: xOp)
+      let folded = RustExpr(kind: rexF64Abs, absArg: inner)
+      let tree = RustExpr(kind: rexF64NegCall, negCallArg: folded)
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_max_abs_neg_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr, expr: tree)),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        let e = dec.canonical.body[0].rvalue.expr
+        check e.kind == rexF64NegCall
+        check e.negCallArg.kind == rexF64Abs
+        check e.negCallArg.absArg.kind == rexF64Max
+        check e.negCallArg.absArg.maxLhsArg.operand.place == "x"
+        check e.negCallArg.absArg.maxRhsArg.operand.place == "x"
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      for (oldTag, newTag) in [(0x4C'u8, 0x7C'u8), (0x4E'u8, 0x7E'u8)]:
+        var buf = w.bytes
+        var flipped = false
+        for i in 0 ..< buf.len:
+          if (i mod 8) == 0 and buf[i] == oldTag:
+            buf[i] = newTag
+            flipped = true
+            break
+        check flipped
+        let bad = deserializeCanonicalWire(buf)
+        check not bad.ok
+        check bad.error == rweUnsupportedKind
+
+    test "nested rexF64NegCall derivation: f64 neg over abs over max and non-f64 inner operand refused":
+      let xOp = RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropCopy, place: "x"))
+      let inner = RustExpr(kind: rexF64Max, maxLhsArg: xOp, maxRhsArg: xOp)
+      let folded = RustExpr(kind: rexF64Abs, absArg: inner)
+      let tree = RustExpr(kind: rexF64NegCall, negCallArg: folded)
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_max_abs_neg_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr, expr: tree)),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let uOp = RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropCopy, place: "x"))
+      let badInner = RustExpr(kind: rexF64Max, maxLhsArg: uOp, maxRhsArg: uOp)
+      let badFolded = RustExpr(kind: rexF64Abs, absArg: badInner)
+      let badTree = RustExpr(kind: rexF64NegCall, negCallArg: badFolded)
+      let cBadInner = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_max_abs_neg_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr, expr: badTree)),
+                RustStmt(kind: rskReturn)])
+      let dBadInner = rustCanonicalToIr(cBadInner)
+      check not dBadInner.ok
+      check dBadInner.error.contains("collapsed f64 max lhs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_max_abs_neg_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NegCall,
+                     negCallArg: RustExpr(kind: rexF64Abs,
+                       absArg: RustExpr(kind: rexF64Max,
+                         maxLhsArg: nil,
+                         maxRhsArg: RustExpr(kind: rexOperand,
+                           operand: RustOperand(kind: ropCopy, place: "x"))))))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: max_place_then_abs_then_neg_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the max_place_then_abs_then_neg_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::max_place_then_abs_then_neg_f")
+        check specs["axiom_f64_probe::max_place_then_abs_then_neg_f"]["post"].getStr() ==
+          NEST3POST
+
+    proc fixtureCallByLastIdent(fds: JsonNode; fnName, callee: string): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fnName:
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len >= 2 and cname[^1].hasKey("Ident") and
+                  cname[^1]["Ident"][0].getStr() == callee:
+                return k["Call"]["call"]
+      nil
+
+    test "a mutated non-f64 inner max destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "max")
+      check not call.isNil
+      call["dest"]["ty"] = boolTy.copy()
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("max destination type is not f64")
+
+    test "a mutated re-assigned inner max destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "max")
+      check not call.isNil
+      call["dest"]["kind"]["Local"] = %* 1
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceMalformed
+      check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-f64 intermediate abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "abs")
+      check not call.isNil
+      call["dest"]["ty"] = boolTy.copy()
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("abs destination type is not f64")
+
+    test "a mutated re-assigned intermediate abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "abs")
+      check not call.isNil
+      call["dest"]["kind"]["Local"] = %* 5
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceMalformed
+      check r.reason.contains("re-assignment of place '_5'")
+
+    test "a mutated non-f64 outer neg destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "neg")
+      check not call.isNil
+      call["dest"]["ty"] = boolTy.copy()
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("neg destination type is not f64")
+
+    test "a mutated re-assigned outer neg destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "neg")
+      check not call.isNil
+      call["dest"]["kind"]["Local"] = %* 4
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceMalformed
+      check r.reason.contains("re-assignment of place '_4'")
+
+    test "a mutated non-f64 inner max rhs argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "max")
+      check not call.isNil
+      var newArgs = newJArray()
+      newArgs.add(call["args"][0])
+      newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+      call["args"] = newArgs
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 outer neg argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = fixtureCallByLastIdent(fds, "max_place_then_abs_then_neg_f", "neg")
+      check not call.isNil
+      var newArgs = newJArray()
+      newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+      call["args"] = newArgs
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-admitted collapsed max callee inside the three-step chain stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_place_then_abs_then_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len >= 2 and cname[^1].hasKey("Ident") and
+                  cname[^1]["Ident"][0].getStr() == "max":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7d0: v1.74 - closed-template rendering with the max_place_then_abs_then_neg_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.74 - closed-template Lean obligation rendering (collapsed f64 three-step max-abs-neg chain)":
+
+    test "the max_place_then_abs_then_neg_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::max_place_then_abs_then_neg_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def max_place_then_abs_then_neg_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7d1: v1.74 - real Lean kernel check of the collapsed f64 three-step chain obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.74 - real Lean kernel check of the collapsed f64 three-step chain obligation":
+
+    proc maxAbsNegAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_place_then_abs_then_neg_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "max_place_then_abs_then_neg_f honest obligation accepted":
+      check maxAbsNegAccepts(
+        "!is_finite(x) || result == neg(abs(max(x, x)))")
+
+    test "max_place_then_abs_then_neg_f equivalent guarded form accepted":
+      check maxAbsNegAccepts(
+        "!is_finite(x) || result == neg(abs(x))")
+
+    test "max_place_then_abs_then_neg_f negative control: wrong and unconditional branch claims refused":
+      check not maxAbsNegAccepts("result == x")
+      check not maxAbsNegAccepts("result == abs(max(x, x))")
+      check not maxAbsNegAccepts("result == neg(max(x, x))")
+      check not maxAbsNegAccepts("result == max(x, x)")
+      check not maxAbsNegAccepts("result == neg(abs(max(x, x)))")
+      check not maxAbsNegAccepts("is_finite(x) || result == neg(abs(max(x, x)))")

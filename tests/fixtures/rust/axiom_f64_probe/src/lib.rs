@@ -479,3 +479,8 @@ pub fn abs_then_max_f(x: f64) -> f64 {
 pub fn max_place_then_abs_f(x: f64) -> f64 {
     if x.is_finite() { x.max(x).abs() } else { x }
 }
+
+
+pub fn max_place_then_abs_then_neg_f(x: f64) -> f64 {
+    if x.is_finite() { x.max(x).abs().neg() } else { x }
+}
