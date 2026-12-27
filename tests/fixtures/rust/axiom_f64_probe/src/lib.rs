@@ -434,3 +434,8 @@ pub fn neg_call_else_id_f(x: f64) -> f64 {
 pub fn copysign_else_const_f(x: f64) -> f64 {
     if x.is_finite() { x.copysign(1.0) } else { x }
 }
+
+
+pub fn max_else_half_f(x: f64) -> f64 {
+    if x.is_finite() { x.max(0.5) } else { x }
+}

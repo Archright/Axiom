@@ -114,7 +114,10 @@
 ##     subject `neg_call_else_id_f` (95 specs), and v1.64 the collapsed-tree
 ##     f64 `copysign` intrinsic in the place-plus-constant shape returning into
 ##     the return place (`rexF64CopySign`, wire tag `0x4D`) with the new
-##     measured subject `copysign_else_const_f` (96 specs).
+##     measured subject `copysign_else_const_f` (96 specs), and v1.65 the
+##     collapsed-tree f64 `max` intrinsic in the place-plus-constant shape
+##     returning into the return place (`rexF64Max`, wire tag `0x4E`) with the
+##     new measured subject `max_else_half_f` (97 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12271,16 +12274,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 96
+        check specs.fields.len == 97
 
-    test "every admitted fixture function has a sidecar spec (96 admitted of 97; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (97 admitted of 98; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 97
+        check names.len == 98
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12292,7 +12295,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 96
+        check admitted == 97
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -16601,3 +16604,334 @@ if fixturePresent and lakePresent and leanProjectBuilt:
     test "copysign_else_const_f negative control: unconditional branch claims refused":
       check not copySignElseConstAccepts("result == x")
       check not copySignElseConstAccepts("result == 0.0")
+
+# Suite 7be: v1.65 - measured collapsed f64::max Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.65 - collapsed f64::max Call returning into the return place (rexF64Max)":
+
+    const MAX_POST = "!is_finite(x) || result == max(x, 0.5)"
+
+    proc maxTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "max_else_half_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Max(x, 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = maxTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Max and
+                e.thenExpr.maxLhsArg.kind == rexOperand and
+                e.thenExpr.maxLhsArg.operand.kind == ropCopy and
+                e.thenExpr.maxLhsArg.operand.place == "x" and
+                e.thenExpr.maxRhsArg.kind == rexOperand and
+                e.thenExpr.maxRhsArg.operand.kind == ropConstant and
+                e.thenExpr.maxRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64) and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Max is additive tag 0x4E and an unknown tag fails closed":
+      check rwExprF64Max == 0x4E'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Max,
+                maxLhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                maxRhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: cast[int64](0x3FE0000000000000'u64),
+                    ty: rustF64Type()))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Max
+        check dec.canonical.body[0].rvalue.expr.maxRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4E'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Max derivation: f64 max and non-f64 operands refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadMag = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadMag = rustCanonicalToIr(cBadMag)
+      check not dBadMag.ok
+      check dBadMag.error.contains("collapsed f64 max lhs on non-f64 operand")
+      let cBadSign = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_bad_rhs", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadSign = rustCanonicalToIr(cBadSign)
+      check not dBadSign.ok
+      check dBadSign.error.contains("collapsed f64 max rhs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: max_else_half_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::max_else_half_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the max_else_half_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::max_else_half_f")
+        check specs["axiom_f64_probe::max_else_half_f"]["post"].getStr() ==
+          MAX_POST
+
+    test "a mutated non-return max destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'max' outside the return-place shape")
+
+    test "a mutated place rhs argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("max rhs kind 'Move'")
+
+    test "a mutated non-admitted collapsed max callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bf: v1.65 - closed-template rendering with the max_else_half_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.65 - closed-template Lean obligation rendering (collapsed f64 max)":
+
+    test "the max_else_half_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::max_else_half_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def max_else_half_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7bg: v1.65 - real Lean kernel check of the collapsed f64 max obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.65 - real Lean kernel check of the collapsed f64 max obligation":
+
+    proc maxElseHalfAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "max_else_half_f honest obligation accepted":
+      check maxElseHalfAccepts(
+        "!is_finite(x) || result == max(x, 0.5)")
+
+    test "max_else_half_f negative control: unconditional branch claims refused":
+      check not maxElseHalfAccepts("result == x")
+      check not maxElseHalfAccepts("result == 0.0")

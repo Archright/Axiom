@@ -4537,6 +4537,83 @@ func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
   (dest, RustExpr(kind: rexF64CopySign, copySignMagArg: magExpr,
                   copySignSignArg: signExpr))
 
+func collapseMaxCall(ctx: CollapseCtx; callPayload: JsonNode;
+                     env: seq[CollapseEnvEntry]; notAdmitted: string;
+                     err: var Err): tuple[dest: string, expr: RustExpr] =
+  ## v1.65 (issue #984): the measured collapsed f64::max Call returning into
+  ## the return place (`if x.is_finite() { x.max(0.5) } else { x }`): safety
+  ## Inherit, TWO arguments (an f64 place bound in the collapse environment,
+  ## then an EXACT f64 constant), a return-place destination of type f64.
+  ## Binds the destination to rexF64Max(lhs, rhs).
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 2:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "place-plus-constant shape of max")
+    return
+  let magNode = args.elems[0]
+  let magKey = soleKey(magNode)
+  if magKey != "Copy" and magKey != "Move":
+    err = unsupported(notAdmitted & "max lhs kind " &
+      shapeName(magNode) & " (typed f64 place only)")
+    return
+  let magTyRef = jField(jField(magNode, magKey), "ty")
+  if magTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
+  if moe.err != rceNone:
+    err = moe
+    return
+  let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
+  if mle.err != rceNone:
+    err = mle
+    return
+  let signNode = args.elems[1]
+  let signKey = soleKey(signNode)
+  if signKey != "Const" and signKey != "Constant":
+    err = unsupported(notAdmitted & "max rhs kind " &
+      shapeName(signNode) & " (exact f64 constant only)")
+    return
+  let (soe, signOp) = decodeOperand(signNode, ctx.localNames, ctx.interns)
+  if soe.err != rceNone:
+    err = soe
+    return
+  if signOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "max rhs constant type is not f64")
+    return
+  let (sle, signExpr) = collapseOperandToExpr(ctx, signOp, env)
+  if sle.err != rceNone:
+    err = sle
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'max' outside " &
+      "the return-place shape")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyFloat:
+    err = unsupported(notAdmitted & "max destination type is not f64")
+    return
+  (dest, RustExpr(kind: rexF64Max, maxLhsArg: magExpr, maxRhsArg: signExpr))
+
 func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
                       env: seq[CollapseEnvEntry]; err: var Err):
     tuple[dest: string, expr: RustExpr] =
@@ -4589,8 +4666,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
     "is_subnormal on one f64-typed place argument with a fresh bool " &
     "destination only, or abs / next_up / next_down / signum / neg returning " &
-    "into the return place, or copysign with an f64 place and an exact f64 " &
-    "constant returning into the return place): "
+    "into the return place, or copysign / max with an f64 place and an exact " &
+    "f64 constant returning into the return place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4650,6 +4727,10 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     let cs = collapseCopySignCall(ctx, callPayload, env, notAdmitted, err)
     if err.err != rceNone: return
     return (cs.dest, cs.expr)
+  if intrinsic == "max":
+    let mx = collapseMaxCall(ctx, callPayload, env, notAdmitted, err)
+    if err.err != rceNone: return
+    return (mx.dest, mx.expr)
   if intrinsic notin ["is_finite", "is_nan", "is_infinite", "is_sign_negative",
       "is_sign_positive", "is_normal", "is_subnormal", "abs", "next_up",
       "next_down", "signum", "neg"]:
