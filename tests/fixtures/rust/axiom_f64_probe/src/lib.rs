@@ -519,3 +519,8 @@ pub fn min_place_then_abs_f(x: f64) -> f64 {
 pub fn clamp_place_then_abs_f(x: f64) -> f64 {
     if x.is_finite() { x.clamp(x, x).abs() } else { x }
 }
+
+
+pub fn abs_then_copysign_const_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs().copysign(1.0) } else { x }
+}
