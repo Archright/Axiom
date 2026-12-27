@@ -157,6 +157,15 @@ with scoped runs would move the p95 without the p50 moving. Target selection
 authority remains section 6 of the spec (last-finisher observation), never this
 tool.
 
+## 4.1 Landing record
+
+Pull request 1642 landed the slice as a native two-parent MERGE commit
+`c40882d78a746d2b021df250d5c41864a9e6ba4f` (change commit
+`20f21cd366b06e8368ff3d0cb56945464f8107e1`) through the merge queue. Its main
+push run is `52059153933`, attempt 1, completed success. On that run
+`landing_observe.sh --main c40882d78a746d2b021df250d5c41864a9e6ba4f` returned
+`VERDICT: OBSERVED_SUCCESS` with manifest verdict PASS and tier dual-verified.
+
 ## 5. Validation and reproduction
 
 Local validation ran under WSL Nim 2.2.10 with `AXIOM_HERMETIC_BUILDING=1` and
