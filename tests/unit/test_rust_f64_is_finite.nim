@@ -176,7 +176,11 @@
 ##     `abs_then_copysign_const_f` (114 specs), and v1.82 the collapsed-tree
 ##     f64 `max` Call with the named constant `core::f64::consts::PI` as one
 ##     operand (`rexF64Max`, wire tag `0x4E`, unchanged) with the new measured
-##     subjects `pi_max_f` and `max_pi_f` (116 specs).
+##     subjects `pi_max_f` and `max_pi_f` (116 specs), and v1.83 the
+##     collapsed-tree nested f64 `copysign` Call with an exact f64 constant sign
+##     feeding an outer `abs` Call (`rexF64Abs` over `rexF64CopySign`, wire
+##     tags `0x48` / `0x4D`, unchanged) with the new measured subject
+##     `copysign_const_then_abs_f` (117 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12336,16 +12340,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 116
+        check specs.fields.len == 117
 
-    test "every admitted fixture function has a sidecar spec (116 admitted of 117; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (117 admitted of 118; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 117
+        check names.len == 118
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12357,7 +12361,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 116
+        check admitted == 117
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -23853,3 +23857,391 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not piMaxAccepts("max_pi_f", "!is_finite(x) || result == min(x, 3.141592653589793)")
       check not piMaxAccepts("max_pi_f", "result == max(x, 3.141592653589793)")
       check not piMaxAccepts("max_pi_f", "is_finite(x) || result == max(x, 3.141592653589793)")
+
+# ---------------------------------------------------------------------------
+# Suite 7ea: v1.83 - measured collapsed nested Call (copysign with an exact f64
+# constant sign binding a fresh non-return f64 place consumed by the outer abs)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.83 - collapsed nested f64::copysign -> f64::abs Call returning into the return place (rexF64Abs over rexF64CopySign)":
+
+    const COPYABSPOST = "!is_finite(x) || result == abs(copysign(x, 1.0))"
+
+    proc copyAbsTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "copysign_const_then_abs_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Abs(rexF64CopySign(x, 1.0)), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_const_then_abs_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = copyAbsTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Abs and
+                e.thenExpr.absArg.kind == rexF64CopySign and
+                e.thenExpr.absArg.copySignMagArg.kind == rexOperand and
+                e.thenExpr.absArg.copySignMagArg.operand.kind == ropCopy and
+                e.thenExpr.absArg.copySignMagArg.operand.place == "x" and
+                e.thenExpr.absArg.copySignSignArg.kind == rexOperand and
+                e.thenExpr.absArg.copySignSignArg.operand.kind == ropConstant and
+                e.thenExpr.absArg.copySignSignArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.thenExpr.absArg.copySignSignArg.operand.ty.kind == rtyFloat and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    proc copyAbsX(): RustExpr =
+      RustExpr(kind: rexOperand, operand: RustOperand(kind: ropCopy, place: "x"))
+
+    proc copyAbsCst(v: int64): RustExpr =
+      RustExpr(kind: rexOperand, operand: RustOperand(kind: ropConstant, value: v,
+        ty: rustF64Type()))
+
+    proc nestedCopyAbsCanon(name: string; innerTy: RustType): RustCanonical =
+      RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: name, returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: innerTy)],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Abs,
+                absArg: RustExpr(kind: rexF64CopySign,
+                  copySignMagArg: copyAbsX(),
+                  copySignSignArg: copyAbsCst(cast[int64](0x3FF0000000000000'u64)))))),
+          RustStmt(kind: rskReturn)])
+
+    test "the nested rexF64Abs(rexF64CopySign(x, 1.0)) reuses tags 0x48 / 0x4D and round-trips on the wire":
+      check rwExprF64Abs == 0x48'u8
+      check rwExprF64CopySign == 0x4D'u8
+      let c = nestedCopyAbsCanon("nested_copy_abs_of_x", rustF64Type())
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        let e = dec.canonical.body[0].rvalue.expr
+        check e.kind == rexF64Abs
+        check e.absArg.kind == rexF64CopySign
+        check e.absArg.copySignMagArg.operand.place == "x"
+        check e.absArg.copySignSignArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4D'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "nested rexF64Abs derivation: f64 nested abs over copysign and non-f64 inner operand refused":
+      let dGood = rustCanonicalToIr(nestedCopyAbsCanon("nested_copy_abs_of_x", rustF64Type()))
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let dBadInner = rustCanonicalToIr(nestedCopyAbsCanon("nested_copy_abs_of_u", rustU64Type()))
+      check not dBadInner.ok
+      check dBadInner.error.contains("collapsed f64 copysign magnitude on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_copy_abs_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Abs, absArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+      let cNil2 = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "nested_copy_abs_nil2", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Abs,
+                     absArg: RustExpr(kind: rexF64CopySign, copySignMagArg: nil,
+                       copySignSignArg: copyAbsCst(cast[int64](0x3FF0000000000000'u64)))))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil2) == rceMalformed
+
+    test "INV-4 differential: copysign_const_then_abs_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the copysign_const_then_abs_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::copysign_const_then_abs_f")
+        check specs["axiom_f64_probe::copysign_const_then_abs_f"]["post"].getStr() ==
+          COPYABSPOST
+
+    proc copyAbsFnStatements(fds: JsonNode): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "copysign_const_then_abs_f":
+          return fds[i]["body"]["Structured"]["body"]["statements"]
+      nil
+
+    proc copyAbsCall(fds: JsonNode): JsonNode =
+      let st = copyAbsFnStatements(fds)
+      if not st.isNil:
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Call"):
+            let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+            let cname = fds[idx]["item_meta"]["name"]
+            if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                cname[^1]["Ident"][0].getStr() == "copysign":
+              return k["Call"]["call"]
+      nil
+
+    proc copyAbsAbsCall(fds: JsonNode): JsonNode =
+      let st = copyAbsFnStatements(fds)
+      if not st.isNil:
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Call"):
+            let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+            let cname = fds[idx]["item_meta"]["name"]
+            if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                cname[^1]["Ident"][0].getStr() == "abs":
+              return k["Call"]["call"]
+      nil
+
+    proc copyAbsBoolTy(fds: JsonNode): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          return fds[i]["signature"]["inputs"][0].copy()
+      nil
+
+    test "a mutated non-f64 inner copysign destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let boolTy = copyAbsBoolTy(fds)
+      check not boolTy.isNil
+      let call = copyAbsCall(fds)
+      check not call.isNil
+      if not call.isNil and not boolTy.isNil:
+        call["dest"]["ty"] = boolTy.copy()
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("copysign destination type is not f64")
+
+    test "a mutated re-assigned inner copysign destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = copyAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 1
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-return inner copysign destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = copyAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 2
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place '_2'")
+
+    test "a mutated non-f64 inner copysign sign argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = copyAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        var newArgs = newJArray()
+        newArgs.add(call["args"][0])
+        newArgs.add(%* {"Move": {"kind": {"Local": 2}, "ty": {"Deduplicated": 1}}})
+        call["args"] = newArgs
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 outer abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let boolTy = copyAbsBoolTy(fds)
+      check not boolTy.isNil
+      let call = copyAbsAbsCall(fds)
+      check not call.isNil
+      if not call.isNil and not boolTy.isNil:
+        call["dest"]["ty"] = boolTy.copy()
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("abs destination type is not f64")
+
+    test "a mutated re-assigned outer abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = copyAbsAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 1
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-return outer abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      let call = copyAbsAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["dest"]["kind"]["Local"] = %* 2
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceMalformed
+        check r.reason.contains("re-assignment of place '_2'")
+
+    test "a mutated non-admitted collapsed copysign callee inside the nested call stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      let call = copyAbsCall(fds)
+      check not call.isNil
+      if not call.isNil:
+        call["func"]["Regular"]["kind"] = %* {"Fun": toBitsIdx}
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7eb: v1.83 - closed-template rendering with the copysign_const_then_abs_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.83 - closed-template Lean obligation rendering (collapsed f64 nested copysign-then-abs)":
+
+    test "the copysign_const_then_abs_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_const_then_abs_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::copysign_const_then_abs_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def copysign_const_then_abs_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ec: v1.83 - real Lean kernel check of the collapsed f64 nested copysign-then-abs obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.83 - real Lean kernel check of the collapsed f64 nested copysign-then-abs obligation":
+
+    proc copyThenAbsAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_const_then_abs_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "copysign_const_then_abs_f honest obligation accepted":
+      check copyThenAbsAccepts(
+        "!is_finite(x) || result == abs(copysign(x, 1.0))")
+
+    test "copysign_const_then_abs_f equivalent guarded form abs(x) accepted":
+      check copyThenAbsAccepts(
+        "!is_finite(x) || result == abs(x)")
+
+    test "copysign_const_then_abs_f negative control: wrong and unconditional branch claims refused":
+      check not copyThenAbsAccepts("result == x")
+      check not copyThenAbsAccepts("!is_finite(x) || result == neg(abs(x))")
+      check not copyThenAbsAccepts("!is_finite(x) || result == neg(copysign(x, 1.0))")
+      check not copyThenAbsAccepts("result == abs(copysign(x, 1.0))")
+      check not copyThenAbsAccepts("is_finite(x) || result == abs(copysign(x, 1.0))")
