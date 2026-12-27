@@ -469,3 +469,8 @@ pub fn copysign_else_place_f(x: f64) -> f64 {
 pub fn clamp_else_place_f(x: f64) -> f64 {
     if x.is_finite() { x.clamp(x, x) } else { x }
 }
+
+
+pub fn abs_then_max_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs().max(1.0) } else { x }
+}
