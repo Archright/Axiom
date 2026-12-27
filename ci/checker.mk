@@ -54,6 +54,10 @@ AXIOM_CI ?=
 	test-gateway-coverage ci-compile ci-bootstrap-cheap ci-bootstrap setup-hooks \
 	gateway-binaries gateway-binaries-consume gateway-hook-binary \
 	gateway-hook-binary-consume gateway-provision gateway-hook-provision \
+	gateway-hermetic-precondition gateway-build-run-gate gateway-build-nimtry \
+	gateway-build-git-wrapper gateway-build-command-policy-gate \
+	gateway-build-hotspot-coverage-gate gateway-build-conflict-marker-gate \
+	gateway-build-golden-master-gate gateway-build-all-gateway-runner \
 	ci-compile-products ci-compile-install-ax-cas \
 	ci-compile-gate-hook ci-compile-precompile-gates ci-compile-ax \
 	ci-skip-products ci-skip-install-ax-cas ci-skip-gate-hook \
@@ -84,9 +88,11 @@ GATEWAY_COVERAGE_DIR ?= tests/gateway_coverage
 # AXIOM_GATEWAY_BINARIES=consume and ASSERT presence instead of recompiling.
 # Arch boundary is load-bearing: x64 ci-bootstrap products cannot execute on arm,
 # so the two producers stay separate (never collapsed into one global producer).
-# The commands below are the historical per-shard commands verbatim — same source,
-# same flags, same order — so the R1-fast lane invariant ("same compile commands,
-# same flags, same runner") is preserved by construction, not by convention.
+# The commands below are the historical per-shard commands verbatim (same source,
+# same flags, same runner) delivered by the make-native phony build targets; the
+# R1-fast lane invariant is preserved by construction, not by convention. Under
+# `make -j` the 8 mint targets run concurrently (make owns the jobserver); each
+# carries its own nimcache and the unchanged flags.
 GATEWAY_LANDLANE_PRODUCTS := bin/run_gate bin/nimtry build/git_wrapper \
 	build/command_policy_gate bin/hotspot_coverage_gate bin/conflict_marker_gate \
 	bin/golden_master_gate bin/all_gateway_runner bin/impact_closure_selector
@@ -141,16 +147,51 @@ GATEWAY_CONSUME_ASSERT = \
 	done; \
 	echo "[AXIOM GATE] consume OK — $$n product(s) present and executable (compile=0)"
 
-gateway-binaries: bin/impact_closure_selector ## Mint the 9 landing-lane products (producer only — arch-matched minting authority)
+# Slice 6A (2026-12-27): the 8 plain-flag landing-lane recipes are make-native
+# phony build targets so `make -j$(nproc) gateway-binaries` (candidate-build-arm)
+# compiles them concurrently via make's jobserver (GNU Make manual, Parallel
+# Execution). A phony target has no file timestamp check, so every invocation
+# runs all 8 compiles even when a checkout reuses an existing workspace
+# (actions/checkout with `clean: false` never guarantees an empty bin/).
+# Each recipe passes its own --nimcache:build/nimcache/release/<product>: a plain
+# `nim c -d:release` otherwise shares build/nimcache/release (config.nims) and
+# concurrent compiles race during link. Compile flags stay the historical plain
+# flag set (config.nims is the build contract; no --skipProjCfg). The
+# hermetic-verdict read is a literal prerequisite barrier so the check completes
+# before any compile starts under -j. Local incremental lanes keep the file
+# targets below. Comments stay OUT of recipe lines: derive_checker_closure.nim
+# parses every recipe line as a command token stream (walkMakeTarget).
+gateway-hermetic-precondition:
+	@if [ "$${AXIOM_HERMETIC_BUILDING:-}" = "1" ]; then \
+	  grep -qE 'VerifierBuildId\* = "[0-9a-f]{64}"' src/generated/build_env.nim || { echo "FAIL: VerifierBuildId not measured (64-hex) before gateway-binaries; run ci-compile-hermetic-measure first"; exit 1; }; \
+	fi
+
+gateway-binaries: bin/impact_closure_selector gateway-hermetic-precondition gateway-build-run-gate gateway-build-nimtry gateway-build-git-wrapper gateway-build-command-policy-gate gateway-build-hotspot-coverage-gate gateway-build-conflict-marker-gate gateway-build-golden-master-gate gateway-build-all-gateway-runner ## Mint the 9 landing-lane products (producer only — arch-matched minting authority)
 	@echo "[AXIOM GATE] Building gateway execution binaries (landing lane)..."
-	nim c --hints:off -d:release -o:bin/run_gate src/cli/run_gate.nim
-	nim c --hints:off -d:release -o:bin/nimtry src/gate/nimtry.nim
-	nim c --hints:off -d:release -o:build/git_wrapper src/gate/utils/git_wrapper.nim
-	nim c --hints:off -d:release -o:build/command_policy_gate src/gate/utils/command_policy_gate.nim
-	nim c --hints:off -d:release -o:bin/hotspot_coverage_gate src/gate/runners/hotspot_coverage_gate.nim
-	nim c --hints:off -d:release -o:bin/conflict_marker_gate src/gate/runners/conflict_marker_gate.nim
-	nim c --hints:off -d:release -o:bin/golden_master_gate src/gate/runners/golden_master_gate.nim
-	nim c --hints:off -d:release -o:bin/all_gateway_runner tests/gateway/all_gateway_runner.nim
+
+gateway-build-run-gate: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/run_gate -o:bin/run_gate src/cli/run_gate.nim
+
+gateway-build-nimtry: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/nimtry -o:bin/nimtry src/gate/nimtry.nim
+
+gateway-build-git-wrapper: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/git_wrapper -o:build/git_wrapper src/gate/utils/git_wrapper.nim
+
+gateway-build-command-policy-gate: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/command_policy_gate -o:build/command_policy_gate src/gate/utils/command_policy_gate.nim
+
+gateway-build-hotspot-coverage-gate: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/hotspot_coverage_gate -o:bin/hotspot_coverage_gate src/gate/runners/hotspot_coverage_gate.nim
+
+gateway-build-conflict-marker-gate: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/conflict_marker_gate -o:bin/conflict_marker_gate src/gate/runners/conflict_marker_gate.nim
+
+gateway-build-golden-master-gate: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/golden_master_gate -o:bin/golden_master_gate src/gate/runners/golden_master_gate.nim
+
+gateway-build-all-gateway-runner: gateway-hermetic-precondition
+	$(NIM) c --hints:off -d:release --nimcache:build/nimcache/release/all_gateway_runner -o:bin/all_gateway_runner tests/gateway/all_gateway_runner.nim
 
 gateway-binaries-consume: ## Assert the 9 landing-lane products came from the minting producer (no recompile)
 	$(call GATEWAY_CONSUME_ASSERT,landing-lane,$(GATEWAY_LANDLANE_PRODUCTS))
@@ -304,14 +345,16 @@ bin/nimtry: src/gate/nimtry.nim $(shell find src -name '*.nim')
 # The remaining landing-lane products, as file targets for the LOCAL debug lanes
 # (test-gateway-all / test-gateway-coverage) so a warm re-run recompiles nothing.
 #
-# The CI mint (`gateway-binaries`) deliberately keeps its inline plain `nim c`
-# recipe: it runs on a fresh CI checkout (bin/ empty), so file targets there would
-# recompile anyway (no benefit = theater), and its plain `nim c -d:release` loads
-# config.nims (embeds data/command_policy.json, generates build_env.nim) — a build
-# the NIM_TOOL_FLAGS (--skipProjCfg) targets above do NOT reproduce (measured:
-# run_gate 214KB vs 192KB). These five products keep the producer's plain flags
-# for the same reason; the two that staticRead data/command_policy.json also
-# declare it as a prerequisite so a data edit forces a rebuild (fail-closed).
+# The CI mint (`gateway-binaries`) uses the make-native PHONY targets above,
+# never these file targets: a file target is skipped when the output is newer
+# than its prerequisites, so a reused workspace (checkout clean:false) could
+# carry a stale binary through the manifest. The plain `nim c -d:release` of the
+# mint loads config.nims (embeds data/command_policy.json, generates
+# build_env.nim) -- a build the NIM_TOOL_FLAGS (--skipProjCfg) targets above
+# do NOT reproduce (measured: run_gate 214KB vs 192KB). These five products
+# keep the plain flags for the same reason; the two that staticRead
+# data/command_policy.json also declare it as a prerequisite so a data edit
+# forces a rebuild (fail-closed).
 #
 # Scope is over-approximate (src tree), never under: a missed rebuild in a
 # verdict-producing binary is a wrong verdict; a needless stat is free.
@@ -670,8 +713,10 @@ ci-bootstrap: ## Build tools -> init hooks -> baseline (prerequisites for all st
 # ~54m43s (39m preamble + 15m43s full gateway compile queue) is detected in
 # minutes. T= selects the single test (same positional-filter mechanism the
 # runner already supports). This target is a strict SUBSET of the landing lane:
-# its three compiles are the first/second/eighth lines of gateway-binaries
-# verbatim — same compile commands, same flags, same runner — plus the same
+# its three compiles are the first/second/eighth products of the gateway-binaries
+# mint (gateway-build-run-gate, gateway-build-nimtry,
+# gateway-build-all-gateway-runner; same sources, same plain flags, same
+# runner) plus the same
 # --skip-known-failing policy; only the test list is filtered. R1-fast PASS
 # implies nothing about R1-full; R1-full always runs afterwards in the same job.
 T ?= tests/gateway/run_gate_feature_test.nim
