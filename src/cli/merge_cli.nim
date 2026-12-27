@@ -1232,6 +1232,7 @@ const
     "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
     "tests/cli/test_cert_capsule_verify_contract.nim",
     "tests/specs/cert_capsule_verify_fail.json",
+    "tests/specs/cert_capsule_verify_pass.json",
     # Amendment A44 (2026-12-28, #986 v1.82 heap-handle slice): the rotation
     # subject edits trusted-closure members src/core/trusted/rust_canonical.nim
     # (canonical heap rvalues and the shared-handle SSOT rustHeapHandleSupported),
