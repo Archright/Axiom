@@ -173,7 +173,10 @@
 ##     collapsed-tree nested f64 `abs` Call feeding an outer `copysign` Call
 ##     with an exact f64 constant sign (`rexF64CopySign` over `rexF64Abs`,
 ##     wire tags `0x4D` / `0x48`, unchanged) with the new measured subject
-##     `abs_then_copysign_const_f` (114 specs).
+##     `abs_then_copysign_const_f` (114 specs), and v1.82 the collapsed-tree
+##     f64 `max` Call with the named constant `core::f64::consts::PI` as one
+##     operand (`rexF64Max`, wire tag `0x4E`, unchanged) with the new measured
+##     subjects `pi_max_f` and `max_pi_f` (116 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12333,16 +12336,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 114
+        check specs.fields.len == 116
 
-    test "every admitted fixture function has a sidecar spec (114 admitted of 115; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (116 admitted of 117; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 115
+        check names.len == 117
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12354,7 +12357,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 114
+        check admitted == 116
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -23452,3 +23455,401 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not absThenCopyAccepts("!is_finite(x) || result == copysign(abs(x), -1.0)")
       check not absThenCopyAccepts("result == copysign(abs(x), 1.0)")
       check not absThenCopyAccepts("is_finite(x) || result == copysign(abs(x), 1.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7e7: v1.82 - measured collapsed max Call with the named f64 constant
+# core::f64::consts::PI as one operand (pi_max_f lhs, max_pi_f rhs)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.82 - collapsed f64::max Call with the named constant PI as one operand (rexF64Max)":
+
+    const PIMAXPOST = "!is_finite(x) || result == max(3.141592653589793, x)"
+    const MAXPIPOST = "!is_finite(x) || result == max(x, 3.141592653589793)"
+    const PI_BITS = cast[int64](0x400921FB54442D18'u64)
+
+    proc piTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "pi_max_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Max(PI, x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::pi_max_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = piTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Max and
+                e.thenExpr.maxLhsArg.kind == rexOperand and
+                e.thenExpr.maxLhsArg.operand.kind == ropConstant and
+                e.thenExpr.maxLhsArg.operand.value == PI_BITS and
+                e.thenExpr.maxLhsArg.operand.ty.kind == rtyFloat and
+                e.thenExpr.maxRhsArg.kind == rexOperand and
+                e.thenExpr.maxRhsArg.operand.kind == ropCopy and
+                e.thenExpr.maxRhsArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "max_pi_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Max(x, PI), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_pi_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = piTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Max and
+                e.thenExpr.maxLhsArg.kind == rexOperand and
+                e.thenExpr.maxLhsArg.operand.kind == ropCopy and
+                e.thenExpr.maxLhsArg.operand.place == "x" and
+                e.thenExpr.maxRhsArg.kind == rexOperand and
+                e.thenExpr.maxRhsArg.operand.kind == ropConstant and
+                e.thenExpr.maxRhsArg.operand.value == PI_BITS and
+                e.thenExpr.maxRhsArg.operand.ty.kind == rtyFloat and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    proc piXExpr(): RustExpr =
+      RustExpr(kind: rexOperand, operand: RustOperand(kind: ropCopy, place: "x"))
+
+    proc piCstExpr(): RustExpr =
+      RustExpr(kind: rexOperand, operand: RustOperand(kind: ropConstant,
+        value: PI_BITS, ty: rustF64Type()))
+
+    proc piMaxCanon(name: string; innerTy: RustType; lhsConst: bool): RustCanonical =
+      let m = if lhsConst:
+        RustExpr(kind: rexF64Max, maxLhsArg: piCstExpr(), maxRhsArg: piXExpr())
+      else:
+        RustExpr(kind: rexF64Max, maxLhsArg: piXExpr(), maxRhsArg: piCstExpr())
+      RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: name, returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: innerTy)],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIte,
+                     cond: RustExpr(kind: rexIsFinite, isFiniteArg: piXExpr()),
+                     thenExpr: m, elseExpr: piXExpr()))),
+                RustStmt(kind: rskReturn)])
+
+    test "rexF64Max with the PI constant reuses tag 0x4E and round-trips on the wire":
+      check rwExprF64Max == 0x4E'u8
+      let c1 = piMaxCanon("synth_pi_max", rustF64Type(), true)
+      let c2 = piMaxCanon("synth_max_pi", rustF64Type(), false)
+      check validateRustCanonical(c1) == rceNone
+      check validateRustCanonical(c2) == rceNone
+      for c in [c1, c2]:
+        let w = serializeCanonicalWire(c)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+        var flipped = false
+        var buf = w.bytes
+        for i in countdown(buf.len - 1, 0):
+          if buf[i] == 0x4E'u8 and (i mod 8) == 0:
+            buf[i] = 0x7E'u8
+            flipped = true
+            break
+        check flipped
+        let bad = deserializeCanonicalWire(buf)
+        check not bad.ok
+        check bad.error == rweUnsupportedKind
+
+    test "PI-max derivation: f64 max with non-f64 operand refused":
+      let d1 = rustCanonicalToIr(piMaxCanon("synth_pi_max", rustF64Type(), true))
+      check d1.ok
+      check d1.body.kind == irIf
+      let d2 = rustCanonicalToIr(piMaxCanon("synth_max_pi", rustF64Type(), false))
+      check d2.ok
+      let bad = rustCanonicalToIr(piMaxCanon("synth_pi_max_u", rustU64Type(), true))
+      check not bad.ok
+      check bad.error.contains("non-f64 operand")
+
+    test "INV-4 differential: pi_max_f and max_pi_f agree byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for name in ["axiom_f64_probe::pi_max_f", "axiom_f64_probe::max_pi_f"]:
+          let r = llbcFunctionToCanonical(f.root, name)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the pi_max_f and max_pi_f posts":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::pi_max_f")
+        check specs["axiom_f64_probe::pi_max_f"]["post"].getStr() == PIMAXPOST
+        check specs.hasKey("axiom_f64_probe::max_pi_f")
+        check specs["axiom_f64_probe::max_pi_f"]["post"].getStr() == MAXPIPOST
+
+    proc piFnStatements(fds: JsonNode; fn: string): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fn:
+          return fds[i]["body"]["Structured"]["body"]["statements"]
+      nil
+
+    proc piMaxCall(fds: JsonNode; fn: string): JsonNode =
+      let st = piFnStatements(fds, fn)
+      if not st.isNil:
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Call"):
+            let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+            let cname = fds[idx]["item_meta"]["name"]
+            if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                cname[^1]["Ident"][0].getStr() == "max":
+              return k["Call"]["call"]
+      nil
+
+    proc piBoolTy(fds: JsonNode): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          return fds[i]["signature"]["inputs"][0].copy()
+      nil
+
+    test "a mutated non-f64 max destination stays fail-closed (both subjects)":
+      for fn in ["pi_max_f", "max_pi_f"]:
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let boolTy = piBoolTy(fds)
+        check not boolTy.isNil
+        let call = piMaxCall(fds, fn)
+        check not call.isNil
+        if not call.isNil and not boolTy.isNil:
+          call["dest"]["ty"] = boolTy.copy()
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("max destination type is not f64")
+
+    test "a mutated re-assigned max destination stays fail-closed (both subjects)":
+      for fn in ["pi_max_f", "max_pi_f"]:
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = piMaxCall(fds, fn)
+        check not call.isNil
+        if not call.isNil:
+          call["dest"]["kind"]["Local"] = %* 1
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceMalformed
+          check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-return max destination stays fail-closed (both subjects)":
+      for fn in ["pi_max_f", "max_pi_f"]:
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = piMaxCall(fds, fn)
+        check not call.isNil
+        if not call.isNil:
+          call["dest"]["kind"]["Local"] = %* 2
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceMalformed
+          check r.reason.contains("re-assignment of place '_2'")
+
+    test "a mutated non-f64 PI named-constant operand stays fail-closed (both subjects)":
+      for fn in ["pi_max_f", "max_pi_f"]:
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let boolTy = piBoolTy(fds)
+        check not boolTy.isNil
+        let call = piMaxCall(fds, fn)
+        check not call.isNil
+        if not call.isNil and not boolTy.isNil:
+          var mutated = false
+          for ai in 0 ..< call["args"].len:
+            let a = call["args"][ai]
+            if a.kind == JObject and a.hasKey("Copy") and a["Copy"].hasKey("kind") and
+                a["Copy"]["kind"].kind == JObject and a["Copy"]["kind"].hasKey("Global"):
+              call["args"][ai]["Copy"]["ty"] = boolTy.copy()
+              mutated = true
+          check mutated
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 place operand stays fail-closed (both subjects)":
+      for fn in ["pi_max_f", "max_pi_f"]:
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let boolTy = piBoolTy(fds)
+        check not boolTy.isNil
+        let call = piMaxCall(fds, fn)
+        check not call.isNil
+        if not call.isNil and not boolTy.isNil:
+          var newArgs = newJArray()
+          for ai in 0 ..< call["args"].len:
+            let a = call["args"][ai]
+            if a.kind == JObject and a.hasKey("Move"):
+              newArgs.add(%* {"Move": {"kind": {"Local": 2}, "ty": boolTy}})
+            else:
+              newArgs.add(a)
+          call["args"] = newArgs
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-admitted max callee stays fail-closed (pi_max_f)":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      let call = piMaxCall(fds, "pi_max_f")
+      check not call.isNil
+      if not call.isNil:
+        call["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+        let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::pi_max_f")
+        check not r.ok
+        check r.error == rceUnsupportedGrammar
+        check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7e8: v1.82 - closed-template rendering with the pi_max_f and max_pi_f posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.82 - closed-template Lean obligation rendering (collapsed f64 PI max)":
+
+    for fn in ["pi_max_f", "max_pi_f"]:
+      test "the " & fn & " sidecar post renders inside the closed template family":
+        let f = parseLlbcFile(FixturePath)
+        let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+        if fileExists(specsPath):
+          let specs = parseJson(readFile(specsPath))["specs"]
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rend.leanSource.contains("def " & fn & " : Int \u2192 Int :=")
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7e9: v1.82 - real Lean kernel check of the collapsed f64 PI max obligations
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.82 - real Lean kernel check of the collapsed f64 PI max obligations":
+
+    proc piMaxAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "pi_max_f honest obligation accepted":
+      check piMaxAccepts("pi_max_f",
+        "!is_finite(x) || result == max(3.141592653589793, x)")
+
+    test "pi_max_f commuted guarded form accepted":
+      check piMaxAccepts("pi_max_f",
+        "!is_finite(x) || result == max(x, 3.141592653589793)")
+
+    test "pi_max_f negative control: wrong and unconditional branch claims refused":
+      check not piMaxAccepts("pi_max_f", "result == x")
+      check not piMaxAccepts("pi_max_f", "!is_finite(x) || result == max(1.0, x)")
+      check not piMaxAccepts("pi_max_f", "!is_finite(x) || result == min(3.141592653589793, x)")
+      check not piMaxAccepts("pi_max_f", "!is_finite(x) || result == 3.141592653589793")
+      check not piMaxAccepts("pi_max_f", "result == max(3.141592653589793, x)")
+      check not piMaxAccepts("pi_max_f", "is_finite(x) || result == max(3.141592653589793, x)")
+
+    test "max_pi_f honest obligation accepted":
+      check piMaxAccepts("max_pi_f",
+        "!is_finite(x) || result == max(x, 3.141592653589793)")
+
+    test "max_pi_f commuted guarded form accepted":
+      check piMaxAccepts("max_pi_f",
+        "!is_finite(x) || result == max(3.141592653589793, x)")
+
+    test "max_pi_f negative control: wrong and unconditional branch claims refused":
+      check not piMaxAccepts("max_pi_f", "result == x")
+      check not piMaxAccepts("max_pi_f", "!is_finite(x) || result == max(x, 1.0)")
+      check not piMaxAccepts("max_pi_f", "!is_finite(x) || result == min(x, 3.141592653589793)")
+      check not piMaxAccepts("max_pi_f", "result == max(x, 3.141592653589793)")
+      check not piMaxAccepts("max_pi_f", "is_finite(x) || result == max(x, 3.141592653589793)")

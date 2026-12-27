@@ -1,4 +1,4 @@
-# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.81)
+# axiom_f64_probe - in-repo Rust subject fixture (issue #984, v1.82)
 
 The Rust subject fixture for the f64 `is_finite` (v1.9), `is_nan` (v1.10),
 `is_infinite` (v1.11), IEEE-754 equality (v1.12), `is_sign_negative` (v1.13),
@@ -7,21 +7,21 @@ IEEE-754 f64 body ordering (v1.17), and the exponent-class predicates
 `is_normal`/`is_subnormal` (v1.18), the f64-returning absolute
 value `abs` (v1.19), the bit-pattern reinterpretations `to_bits` /
 `from_bits` (v1.20), and the exact binary64 literal functions (v1.21) capability slices. This tree is a MEASURED Charon 0.1.281 extraction of an
-one-hundred-and-fifteen-function probe crate - nothing here is invented; `src/lib.rs` carries
+one-hundred-and-seventeen-function probe crate - nothing here is invented; `src/lib.rs` carries
 the measured source exactly as extracted.
 
 ## Contents
 
 | file | role |
 |---|---|
-| `src/lib.rs` | the subject source (115 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`, `abs_neg_const_f`, `neg_call_f`, `neg_call_const_f`, `pick_lt_half_f`, `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f`, `pick_ne_half_f`, `nan_else_id`, `inf_else_neg_f`, `signbit_else_neg_f`, `posbit_else_neg_f`, `normal_else_neg_f`, `subnorm_else_neg_f`, `neg_else_id_f`, `abs_else_id_f`, `next_up_else_id_f`, `next_down_else_id_f`, `signum_else_id_f`, `neg_call_else_id_f`, `copysign_else_const_f`, `max_else_half_f`, `min_else_half_f`, `clamp_else_const_f`, `max_else_place_f`, `min_else_place_f`, `copysign_else_place_f`, `clamp_else_place_f`, `abs_then_max_f`, `max_place_then_abs_f`, `max_place_then_abs_then_neg_f`, `max_const_lhs_f`, `min_const_lhs_f`, `abs_then_min_f`, `abs_then_clamp_f`, `copysign_const_then_neg_f`, `min_place_then_abs_f`, `clamp_place_then_abs_f`, `abs_then_copysign_const_f`) |
+| `src/lib.rs` | the subject source (117 fns: `is_finite_f`, `is_nan_f`, `is_infinite_f`, `is_sign_negative_f`, `is_sign_positive_f`, `eq_f`, `id_f`, `is_finite_then_id`, `lt_f`, `le_f`, `gt_f`, `ge_f`, `is_normal_f`, `is_subnormal_f`, `abs_f`, `to_bits_f`, `from_bits_f`, `half_f`, `neg_one_half_f`, `neg_zero_f`, `lt_half_f`, `eq_half_f`, `pick_half_f`, `tenth_f`, `big_f`, `copysign_f`, `inf_const_f`, `neg_inf_const_f`, `nan_const_f`, `max_const_f`, `min_const_f`, `min_pos_const_f`, `eps_const_f`, `eq_inf_const_f`, `copysign_inf_const_f`, `signum_f`, `neg_float_f`, `max_f`, `min_f`, `next_up_f`, `next_down_f`, `pi_const_f` .. `log10_2_const_f`, `clamp_f`, `ne_f`, `clamp_range_f`, `max_half_f`, `min_half_f`, `copysign_neg_f`, `max_half_lhs_f`, `abs_const_recv_f`, `not_bool_f`, `not_eq_f`, `not_lt_f`, `not_param_f`, `not_local_f`, `not_and_param_f`, `signum_const_f`, `is_finite_const_f`, `is_sign_negative_const_f`, `is_normal_const_f`, `from_bits_const_f`, `to_bits_const_f`, `next_up_const_f`, `next_down_const_f`, `u64_to_f64_const_f`, `u32_to_f64_const_f`, `f64_to_u32_const_f`, `f64_to_u64_const_f`, `f64_to_u32_param_f`, `abs_neg_const_f`, `neg_call_f`, `neg_call_const_f`, `pick_lt_half_f`, `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f`, `pick_ne_half_f`, `nan_else_id`, `inf_else_neg_f`, `signbit_else_neg_f`, `posbit_else_neg_f`, `normal_else_neg_f`, `subnorm_else_neg_f`, `neg_else_id_f`, `abs_else_id_f`, `next_up_else_id_f`, `next_down_else_id_f`, `signum_else_id_f`, `neg_call_else_id_f`, `copysign_else_const_f`, `max_else_half_f`, `min_else_half_f`, `clamp_else_const_f`, `max_else_place_f`, `min_else_place_f`, `copysign_else_place_f`, `clamp_else_place_f`, `abs_then_max_f`, `max_place_then_abs_f`, `max_place_then_abs_then_neg_f`, `max_const_lhs_f`, `min_const_lhs_f`, `abs_then_min_f`, `abs_then_clamp_f`, `copysign_const_then_neg_f`, `min_place_then_abs_f`, `clamp_place_then_abs_f`, `abs_then_copysign_const_f`, `pi_max_f`, `max_pi_f`) |
 | `Cargo.toml` / `Cargo.lock` | the crate identity (name `f64-probe`, edition 2021, no dependencies) |
 | `axiom_f64_probe.llbc` | the committed Charon extraction (JSON) |
 | `axiom.specs.json` | the subject-owned spec declaration (see below) |
 
 ## Provenance
 
-- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`, the v1.43 constant-argument function `abs_neg_const_f`, and the v1.44 `Neg` trait-method functions `neg_call_f` and `neg_call_const_f`, and the v1.46 collapsed-`Lt` function `pick_lt_half_f`, the v1.47 collapsed ordering and inequality functions `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f` and `pick_ne_half_f`, the v1.52 collapsed-nan function `nan_else_id`, and the v1.53 collapsed-infinity function `inf_else_neg_f`, and the v1.54 collapsed-sign function `signbit_else_neg_f`, the v1.55 collapsed-positive-sign function `posbit_else_neg_f`, and the v1.56 collapsed-normal function `normal_else_neg_f`, the v1.57 collapsed-subnormal function `subnorm_else_neg_f`, the v1.58 collapsed-negation function `neg_else_id_f`, the v1.59 collapsed-abs function `abs_else_id_f`, the v1.60 collapsed next_up function `next_up_else_id_f`, the v1.61 collapsed next_down function `next_down_else_id_f`, the v1.62 collapsed signum function `signum_else_id_f`, the v1.63 collapsed neg-call function `neg_call_else_id_f`, the v1.64 collapsed copysign function `copysign_else_const_f`, the v1.65 collapsed max function `max_else_half_f`, the v1.66 collapsed min function `min_else_half_f`, the v1.67 collapsed clamp function `clamp_else_const_f`, the v1.68 collapsed max two-place function `max_else_place_f`, the v1.69 collapsed min two-place function `min_else_place_f`, the v1.70 collapsed copysign two-place function `copysign_else_place_f`, the v1.71 collapsed clamp three-place function `clamp_else_place_f`, the v1.72 collapsed nested abs-then-max function `abs_then_max_f`, the v1.73 collapsed nested max-then-abs function `max_place_then_abs_f`, the v1.74 collapsed nested max-then-abs-then-neg function `max_place_then_abs_then_neg_f`, and the v1.75 collapsed constant-lhs max and min functions `max_const_lhs_f` and `min_const_lhs_f`, the v1.76 collapsed nested abs-then-min function `abs_then_min_f`, the v1.77 collapsed nested abs-then-clamp function `abs_then_clamp_f`, the v1.78 collapsed nested copysign-const-then-neg function `copysign_const_then_neg_f`, the v1.79 collapsed nested min-then-abs function `min_place_then_abs_f`, the v1.80 collapsed nested clamp-then-abs function `clamp_place_then_abs_f`, and the v1.81 collapsed nested abs-then-copysign function `abs_then_copysign_const_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
+- **Measured**: 2026-12-25 (re-measured for the v1.21 literal functions `half_f` through `big_f` and the v1.23 `copysign_f` and the v1.24 named-constant functions `inf_const_f` through `copysign_inf_const_f`, the v1.25 `signum_f`, the v1.26 `neg_float_f`, the v1.27 `max_f` / `min_f`, the v1.28 `next_up_f` / `next_down_f` and the v1.29 `core::f64::consts` constants `pi_const_f` through `log10_2_const_f`, the v1.30 `clamp_f`, the v1.32 `ne_f` (body `x != y`), the v1.33 constant-argument functions `clamp_range_f` through `abs_const_recv_f`, the v1.34 boolean-negation functions `not_bool_f` through `not_and_param_f`, the v1.36 constant-argument function `signum_const_f`, the v1.37 predicate constant-argument functions `is_finite_const_f`, `is_sign_negative_const_f` and `is_normal_const_f`, the v1.38 constant-argument functions `from_bits_const_f` and `to_bits_const_f`, the v1.39 constant-argument functions `next_up_const_f` and `next_down_const_f`, the v1.40 integer-to-f64 cast constant functions `u64_to_f64_const_f` and `u32_to_f64_const_f`, the v1.41 float-to-integer cast constant functions `f64_to_u32_const_f`, `f64_to_u64_const_f` and `f64_to_u32_param_f`, the v1.43 constant-argument function `abs_neg_const_f`, and the v1.44 `Neg` trait-method functions `neg_call_f` and `neg_call_const_f`, and the v1.46 collapsed-`Lt` function `pick_lt_half_f`, the v1.47 collapsed ordering and inequality functions `pick_le_half_f`, `pick_gt_half_f`, `pick_ge_half_f` and `pick_ne_half_f`, the v1.52 collapsed-nan function `nan_else_id`, and the v1.53 collapsed-infinity function `inf_else_neg_f`, and the v1.54 collapsed-sign function `signbit_else_neg_f`, the v1.55 collapsed-positive-sign function `posbit_else_neg_f`, and the v1.56 collapsed-normal function `normal_else_neg_f`, the v1.57 collapsed-subnormal function `subnorm_else_neg_f`, the v1.58 collapsed-negation function `neg_else_id_f`, the v1.59 collapsed-abs function `abs_else_id_f`, the v1.60 collapsed next_up function `next_up_else_id_f`, the v1.61 collapsed next_down function `next_down_else_id_f`, the v1.62 collapsed signum function `signum_else_id_f`, the v1.63 collapsed neg-call function `neg_call_else_id_f`, the v1.64 collapsed copysign function `copysign_else_const_f`, the v1.65 collapsed max function `max_else_half_f`, the v1.66 collapsed min function `min_else_half_f`, the v1.67 collapsed clamp function `clamp_else_const_f`, the v1.68 collapsed max two-place function `max_else_place_f`, the v1.69 collapsed min two-place function `min_else_place_f`, the v1.70 collapsed copysign two-place function `copysign_else_place_f`, the v1.71 collapsed clamp three-place function `clamp_else_place_f`, the v1.72 collapsed nested abs-then-max function `abs_then_max_f`, the v1.73 collapsed nested max-then-abs function `max_place_then_abs_f`, the v1.74 collapsed nested max-then-abs-then-neg function `max_place_then_abs_then_neg_f`, and the v1.75 collapsed constant-lhs max and min functions `max_const_lhs_f` and `min_const_lhs_f`, the v1.76 collapsed nested abs-then-min function `abs_then_min_f`, the v1.77 collapsed nested abs-then-clamp function `abs_then_clamp_f`, the v1.78 collapsed nested copysign-const-then-neg function `copysign_const_then_neg_f`, the v1.79 collapsed nested min-then-abs function `min_place_then_abs_f`, the v1.80 collapsed nested clamp-then-abs function `clamp_place_then_abs_f`, the v1.81 collapsed nested abs-then-copysign function `abs_then_copysign_const_f`, and the v1.82 collapsed named-constant PI max functions `pi_max_f` and `max_pi_f`; the earlier functions are unchanged) on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6` - the same pin as
   `PinnedCharonVersion` / `PinnedCharonPinCommit`
   (`src/verification/extraction_provenance.nim:65-70`)). The toolchain is
@@ -40,9 +40,9 @@ the measured source exactly as extracted.
 ## Fingerprints
 
 - `src/lib.rs` sha256:
-  af28c1ad10fcca7e57978c882088cbb8fc7881bb0e582ce2fd308f3b6f3120ba
+  4198cea0ce29bbdba5545caf0f449acf49d11e738f1f8b15ff5d8bc85330bf5e
 - `axiom_f64_probe.llbc` sha256:
-  2b06c901adcaad6822a21ff0c7e0b28c43f085dc7aa033db6604e592f4e547b2
+  5b489259efaa4cac5de551ad1862e54820d40248403cccf7a0535057de03014c
 
 ## Exact regeneration command
 
@@ -969,9 +969,10 @@ that slice). Real Lean kernel
  Both INV-4 derivations lower the nested tree to the v1.19 absolute value under
  the v1.64 copysign (`rustF64AbsExpr` / `f64AbsExpr` under
  `rustF64CopySignExpr` / `f64CopySignExpr`). The sidecar states `!is_finite(x)
- || result == copysign(abs(x), 1.0)` (one hundred and fourteen specs; one
- hundred and fourteen of the one hundred and fifteen measured functions, only
- the fail-closed control `f64_to_u32_param_f` still has no spec). Honest limit:
+ || result == copysign(abs(x), 1.0)` (one hundred and fourteen specs at that
+ slice; one hundred and fourteen of the then one hundred and fifteen measured
+ functions, only the fail-closed control `f64_to_u32_param_f` still had no
+ spec). Honest limit:
  the else branch returns the input token unchanged, so a non-finite input
  passes through and the sidecar states the `!is_finite(x) || result ==
  copysign(abs(x), 1.0)` obligation (the unguarded form is refused by the real
@@ -982,3 +983,23 @@ that slice). Real Lean kernel
  collapsed `abs` / `copysign` / `max` / `min` / `clamp` Call; a re-assigned or
  non-f64 destination and every other `Call` shape inside a collapsed tree stay
  fail-closed.
+
+ In v1.82 the collapsed named-constant PI max shape is admitted without any
+ source change: the new measured subjects `pi_max_f(x: f64) -> f64` (body `if
+ x.is_finite() { core::f64::consts::PI.max(x) } else { x }`) and
+ `max_pi_f(x: f64) -> f64` (body `if x.is_finite() { x.max(core::f64::consts::PI)
+ } else { x }`) are added to the fixture. The opaque `core::f64::consts::PI`
+ Global constant is a `Copy` of a Global named f64 constant whose bit pattern
+ is resolved by the v1.24 named-constant decoder, and the opaque binary `max`
+ Call binds the return place to the existing canonical expression node
+ `rexF64Max(3.141592653589793, x)` / `rexF64Max(x, 3.141592653589793)` (wire
+ tag `0x4E`, unchanged). Both INV-4 derivations lower the tree to the v1.27
+ maximum (`rustF64MaxExpr` / `f64MaxExpr`). The sidecar states `!is_finite(x)
+ || result == max(3.141592653589793, x)` and `!is_finite(x) || result ==
+ max(x, 3.141592653589793)` (one hundred and sixteen specs; one hundred and
+ sixteen of the one hundred and seventeen measured functions, only the
+ fail-closed control `f64_to_u32_param_f` still has no spec). Honest limit:
+ the else branch returns the input token unchanged, so a non-finite input
+ passes through and the sidecar states the guarded obligation (the unguarded
+ form is refused by the real Lean kernel on a non-finite pass-through). The
+ tests pinning this slice live in the file `tests/unit/test_rust_f64_is_finite.nim`.

@@ -524,3 +524,13 @@ pub fn clamp_place_then_abs_f(x: f64) -> f64 {
 pub fn abs_then_copysign_const_f(x: f64) -> f64 {
     if x.is_finite() { x.abs().copysign(1.0) } else { x }
 }
+
+
+pub fn pi_max_f(x: f64) -> f64 {
+    if x.is_finite() { core::f64::consts::PI.max(x) } else { x }
+}
+
+
+pub fn max_pi_f(x: f64) -> f64 {
+    if x.is_finite() { x.max(core::f64::consts::PI) } else { x }
+}
