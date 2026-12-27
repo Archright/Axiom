@@ -4462,11 +4462,13 @@ func collapseCallOneF64Arg(ctx: CollapseCtx; callPayload: JsonNode;
 func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
                           env: seq[CollapseEnvEntry]; notAdmitted: string;
                           err: var Err): tuple[dest: string, expr: RustExpr] =
-  ## v1.64 (issue #984): the measured collapsed f64::copysign Call returning
-  ## into the return place (`if x.is_finite() { x.copysign(1.0) } else { x }`):
-  ## safety Inherit, TWO arguments (an f64 place bound in the collapse
-  ## environment, then an EXACT f64 constant), a return-place destination of
-  ## type f64. Binds the destination to rexF64CopySign(magnitude, sign).
+  ## v1.64/v1.70 (issue #984): the measured collapsed f64::copysign Call
+  ## returning into the return place (`if x.is_finite() { x.copysign(1.0) }
+  ## else { x }` and, since v1.70, `if x.is_finite() { x.copysign(x) } else
+  ## { x }`): safety Inherit, TWO arguments (an f64 place bound in the collapse
+  ## environment, then an EXACT f64 constant (v1.64) or an f64 place bound in
+  ## the collapse environment (v1.70)), a return-place destination of type
+  ## f64. Binds the destination to rexF64CopySign(magnitude, sign).
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     err = unsupported(notAdmitted & "safety '" & safety & "'")
@@ -4474,7 +4476,7 @@ func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
   let args = jField(callPayload, "args")
   if args.isNil or args.kind != JArray or args.elems.len != 2:
     err = unsupported(notAdmitted & "argument count outside the measured " &
-      "place-plus-constant shape of copysign")
+      "place-plus-constant-or-place shape of copysign")
     return
   let magNode = args.elems[0]
   let magKey = soleKey(magNode)
@@ -4499,15 +4501,24 @@ func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
     return
   let signNode = args.elems[1]
   let signKey = soleKey(signNode)
-  if signKey != "Const" and signKey != "Constant":
+  if signKey != "Const" and signKey != "Constant" and signKey != "Move" and
+      signKey != "Copy":
     err = unsupported(notAdmitted & "copysign sign kind " &
-      shapeName(signNode) & " (exact f64 constant only)")
+      shapeName(signNode) & " (exact f64 constant or place only)")
     return
+  if signKey == "Move" or signKey == "Copy":
+    let signTyRef = jField(jField(signNode, signKey), "ty")
+    if signTyRef.isNil:
+      err = malformed("Call argument without a type annotation")
+      return
+    if not decodeTypeIsF64(signTyRef, ctx.interns, ctx.typeDecls):
+      err = unsupported(notAdmitted & "argument type is not f64")
+      return
   let (soe, signOp) = decodeOperand(signNode, ctx.localNames, ctx.interns)
   if soe.err != rceNone:
     err = soe
     return
-  if signOp.ty.kind != rtyFloat:
+  if signOp.kind == ropConstant and signOp.ty.kind != rtyFloat:
     err = unsupported(notAdmitted & "copysign sign constant type is not f64")
     return
   let (sle, signExpr) = collapseOperandToExpr(ctx, signOp, env)
@@ -4850,8 +4861,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     "destination only, or abs / next_up / next_down / signum / neg returning " &
     "into the return place, or copysign / max / min with an f64 place and an " &
     "exact f64 constant, clamp with an f64 place and two exact f64 " &
-    "constants, or max / min with two f64 places, returning into the return " &
-    "place): "
+    "constants, or copysign / max / min with two f64 places, returning into " &
+    "the return place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
