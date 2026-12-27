@@ -544,3 +544,8 @@ pub fn copysign_const_then_abs_f(x: f64) -> f64 {
 pub fn neg_then_abs_f(x: f64) -> f64 {
     if x.is_finite() { x.neg().abs() } else { x }
 }
+
+
+pub fn neg_then_abs_then_neg_f(x: f64) -> f64 {
+    if x.is_finite() { x.neg().abs().neg() } else { x }
+}
