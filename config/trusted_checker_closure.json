@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "42138d3c156146bc7c52a02d815b02ac1a2bd91c"
+      "sha": "4da69b8594fd46415d4cffd691dfc06a0c60063a"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ce59bd69a7fa3290767714908b747369938cb513"
+      "sha": "675f8931b026ff586f7a3439d3b856140e5992a8"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "dc1298756724b903686f3c8e90aa10a0b4f70782"
+      "sha": "c135a49c659950fe491c3850f0ed05cea6ddbd0e"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "63faed2c61c714c6355516ee28dc42c7882593c1"
+      "sha": "3bb3701eb23959e2ea5a8cb173aba000e1546983"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -3859,7 +3859,7 @@
     "src/verification/obligation/canonical_verification.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b2437d227667e816a01355302980f35193658087"
+      "sha": "da0edfa880aa4a116dbc21e7c034721267b02ccc"
     },
     "src/verification/obligation/golden_fixture_ir.nim": {
       "mode": "100644",
@@ -4149,12 +4149,12 @@
     "src/verification/rust_ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "883f12585b4a6c7ff0cdf32d393f1946c2fb1c8a"
+      "sha": "a3bfc5f6ecc5f42e52553b835e20f4ec671434ac"
     },
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ef80c9d58a36ff5b87a1eb8935e48bb2d7f51280"
+      "sha": "dbb769daea3141f07d413f073deedaf1ffb9d980"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e997e2479c6d5b579eca54e6ae3b243f4b42e9d0"
+      "sha": "a4d697ba5eae0fb4639e53df4ea6f5cd26f57133"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
