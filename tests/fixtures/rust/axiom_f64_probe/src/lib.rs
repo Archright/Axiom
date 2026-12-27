@@ -384,3 +384,68 @@ pub fn inf_else_neg_f(x: f64) -> f64 {
 pub fn signbit_else_neg_f(x: f64) -> f64 {
     if x.is_sign_negative() { 0.0 } else { x }
 }
+
+
+pub fn posbit_else_neg_f(x: f64) -> f64 {
+    if x.is_sign_positive() { 0.0 } else { x }
+}
+
+
+pub fn normal_else_neg_f(x: f64) -> f64 {
+    if x.is_normal() { 0.0 } else { x }
+}
+
+
+pub fn subnorm_else_neg_f(x: f64) -> f64 {
+    if x.is_subnormal() { 0.0 } else { x }
+}
+
+
+pub fn neg_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { -x } else { x }
+}
+
+
+pub fn abs_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs() } else { x }
+}
+
+
+pub fn next_up_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.next_up() } else { x }
+}
+
+
+pub fn next_down_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.next_down() } else { x }
+}
+
+
+pub fn signum_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.signum() } else { x }
+}
+
+
+pub fn neg_call_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.neg() } else { x }
+}
+
+
+pub fn copysign_else_const_f(x: f64) -> f64 {
+    if x.is_finite() { x.copysign(1.0) } else { x }
+}
+
+
+pub fn max_else_half_f(x: f64) -> f64 {
+    if x.is_finite() { x.max(0.5) } else { x }
+}
+
+
+pub fn min_else_half_f(x: f64) -> f64 {
+    if x.is_finite() { x.min(0.5) } else { x }
+}
+
+
+pub fn clamp_else_const_f(x: f64) -> f64 {
+    if x.is_finite() { x.clamp(0.0, 1.0) } else { x }
+}

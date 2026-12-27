@@ -880,6 +880,18 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
      "ordering or inequality form " & $form &
      " inside a collapsed expression tree outside the closed grammar")
 
+func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64MinMaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64ClampArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
   ## bool node (comparison/combinator) from a bool VALUE (operand/ite, Int
@@ -989,6 +1001,238 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
               "collapsed f64 is_sign_negative on non-f64 operand " &
               $inner.ty.kind & " outside the closed grammar")
     (true, rustF64IsSignNegativePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsSignPositive:
+    ## v1.55 (issue #984): collapsed-tree f64::is_sign_positive predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsSignPositivePredicate`), mirroring the Lean leg's
+    ## `RExpr.isSignPositive_` arm and the straight-line rrvIsSignPositive
+    ## lowering.
+    let inner = exprToIr(env, e.isSignPositiveArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_sign_positive on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSignPositivePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsNormal:
+    ## v1.56 (issue #984): collapsed-tree f64::is_normal predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsNormalPredicate`), mirroring the Lean leg's
+    ## `RExpr.isNormal_` arm and the straight-line rrvIsNormal lowering.
+    let inner = exprToIr(env, e.isNormalArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_normal on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsNormalPredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsSubnormal:
+    ## v1.57 (issue #984): collapsed-tree f64::is_subnormal predicate. The
+    ## operand must be f64-typed; the result is a Prop-valued bool
+    ## (`rustF64IsSubnormalPredicate`), mirroring the Lean leg's
+    ## `RExpr.isSubnormal_` arm and the straight-line rrvIsSubnormal lowering.
+    let inner = exprToIr(env, e.isSubnormalArg)
+    if not inner.ok: return inner
+    if inner.ty.kind != rtyFloat:
+      return (false, nil, rustBoolType(), false,
+              "collapsed f64 is_subnormal on non-f64 operand " &
+              $inner.ty.kind & " outside the closed grammar")
+    (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
+  of rexF64Neg: return collapsedF64NegArm(env, e)
+  of rexF64Abs: return collapsedF64AbsArm(env, e)
+  of rexF64NextUp: return collapsedF64NextUpArm(env, e)
+  of rexF64NextDown: return collapsedF64NextDownArm(env, e)
+  of rexF64Signum: return collapsedF64SignumArm(env, e)
+  of rexF64NegCall: return collapsedF64NegCallArm(env, e)
+  of rexF64CopySign: return collapsedF64CopySignArm(env, e)
+  of rexF64Max, rexF64Min, rexF64Clamp: return collapsedF64CallArm(env, e)
+
+func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.65-v1.67 (issue #984): the shared dispatch for the collapsed-tree
+  ## f64 Call arms (max, min, clamp) so exprToIr stays inside the
+  ## effective-SLOC limit.
+  if e.kind == rexF64Clamp:
+    return collapsedF64ClampArm(env, e)
+  collapsedF64MinMaxArm(env, e)
+
+func collapsedF64ClampArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.67 (issue #984): collapsed-tree f64::clamp Call returning into the
+  ## return place (`if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`). All
+  ## three operands must be f64-typed; the result is the v1.30
+  ## `rustF64ClampExpr(x, lo, hi)` expression, mirroring the Lean leg's
+  ## `RExpr.f64Clamp_` arm and the straight-line rrvF64Clamp lowering.
+  let x = exprToIr(env, e.clampXArg)
+  if not x.ok: return x
+  if x.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp value on non-f64 operand " &
+            $x.ty.kind & " outside the closed grammar")
+  let lo = exprToIr(env, e.clampLoArg)
+  if not lo.ok: return lo
+  if lo.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp lo on non-f64 operand " &
+            $lo.ty.kind & " outside the closed grammar")
+  let hi = exprToIr(env, e.clampHiArg)
+  if not hi.ok: return hi
+  if hi.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp hi on non-f64 operand " &
+            $hi.ty.kind & " outside the closed grammar")
+  (true, rustF64ClampExpr(x.expr, lo.expr, hi.expr), rustF64Type(), false, "")
+
+func collapsedF64MinMaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.65/v1.66 (issue #984): collapsed-tree f64::max / f64::min Call
+  ## returning into the return place (`if x.is_finite() { x.max(0.5) } else
+  ## { x }` / `x.min(0.5)`). Both operands must be f64-typed; the result is
+  ## the v1.27 bit-pattern maximum / minimum `rustF64MaxExpr` /
+  ## `rustF64MinExpr`, mirroring the Lean leg's `RExpr.f64Max_` /
+  ## `RExpr.f64Min_` arms and the straight-line rrvF64Max / rrvF64Min
+  ## lowering. Shares one arm so exprToIr stays inside the effective-SLOC
+  ## limit.
+  let isMax = e.kind == rexF64Max
+  let name = if isMax: "max" else: "min"
+  let lhsArg = if isMax: e.maxLhsArg else: e.minLhsArg
+  let rhsArg = if isMax: e.maxRhsArg else: e.minRhsArg
+  let lhs = exprToIr(env, lhsArg)
+  if not lhs.ok: return lhs
+  if lhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 " & name & " lhs on non-f64 operand " &
+            $lhs.ty.kind & " outside the closed grammar")
+  let rhs = exprToIr(env, rhsArg)
+  if not rhs.ok: return rhs
+  if rhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 " & name & " rhs on non-f64 operand " &
+            $rhs.ty.kind & " outside the closed grammar")
+  if isMax:
+    return (true, rustF64MaxExpr(lhs.expr, rhs.expr), rustF64Type(), false, "")
+  (true, rustF64MinExpr(lhs.expr, rhs.expr), rustF64Type(), false, "")
+
+func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.65 (issue #984): collapsed-tree f64::max Call returning into the
+  ## return place (`if x.is_finite() { x.max(0.5) } else { x }`). Both
+  ## operands must be f64-typed; the result is the v1.27 bit-pattern maximum
+  ## `rustF64MaxExpr`, mirroring the Lean leg's `RExpr.f64Max_` arm and the
+  ## straight-line rrvF64Max lowering.
+  let lhs = exprToIr(env, e.maxLhsArg)
+  if not lhs.ok: return lhs
+  if lhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 max lhs on non-f64 operand " &
+            $lhs.ty.kind & " outside the closed grammar")
+  let rhs = exprToIr(env, e.maxRhsArg)
+  if not rhs.ok: return rhs
+  if rhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 max rhs on non-f64 operand " &
+            $rhs.ty.kind & " outside the closed grammar")
+  (true, rustF64MaxExpr(lhs.expr, rhs.expr), rustF64Type(), false, "")
+
+func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.64 (issue #984): collapsed-tree f64::copysign Call returning into the
+  ## return place (`if x.is_finite() { x.copysign(1.0) } else { x }`). Both
+  ## operands must be f64-typed; the result is the v1.23 bit-pattern copysign
+  ## `rustF64CopySignExpr`, mirroring the Lean leg's `RExpr.f64CopySign_` arm
+  ## and the straight-line rrvF64CopySign lowering.
+  let mag = exprToIr(env, e.copySignMagArg)
+  if not mag.ok: return mag
+  if mag.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 copysign magnitude on non-f64 operand " &
+            $mag.ty.kind & " outside the closed grammar")
+  let sign = exprToIr(env, e.copySignSignArg)
+  if not sign.ok: return sign
+  if sign.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 copysign sign on non-f64 operand " &
+            $sign.ty.kind & " outside the closed grammar")
+  (true, rustF64CopySignExpr(mag.expr, sign.expr), rustF64Type(), false, "")
+
+func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.63 (issue #984): collapsed-tree `x.neg()` Neg trait-method Call
+  ## returning into the return place (`if x.is_finite() { x.neg() } else
+  ## { x }`). The operand must be f64-typed; the result is the v1.26
+  ## bit-pattern sign flip `rustF64NegExpr`, mirroring the Lean leg's
+  ## `RExpr.f64NegCall_` arm and the straight-line rrvF64Neg lowering.
+  let inner = exprToIr(env, e.negCallArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 neg call on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NegExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.62 (issue #984): collapsed-tree f64::signum Call returning into the
+  ## return place (`if x.is_finite() { x.signum() } else { x }`). The operand
+  ## must be f64-typed; the result is the v1.25 bit-pattern signum
+  ## `rustF64SignumExpr`, mirroring the Lean leg's `RExpr.f64Signum_` arm and
+  ## the straight-line rrvF64Signum lowering.
+  let inner = exprToIr(env, e.signumArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 signum on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64SignumExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.61 (issue #984): collapsed-tree f64::next_down Call returning into the
+  ## return place (`if x.is_finite() { x.next_down() } else { x }`). The
+  ## operand must be f64-typed; the result is the v1.28 bit-pattern nextDown
+  ## `rustF64NextDownExpr`, mirroring the Lean leg's `RExpr.f64NextDown_` arm
+  ## and the straight-line rrvF64NextDown lowering.
+  let inner = exprToIr(env, e.nextDownArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 next_down on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NextDownExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.60 (issue #984): collapsed-tree f64::next_up Call returning into the
+  ## return place (`if x.is_finite() { x.next_up() } else { x }`). The operand
+  ## must be f64-typed; the result is the v1.28 bit-pattern nextUp
+  ## `rustF64NextUpExpr`, mirroring the Lean leg's `RExpr.f64NextUp_` arm and
+  ## the straight-line rrvF64NextUp lowering.
+  let inner = exprToIr(env, e.nextUpArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 next_up on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NextUpExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.59 (issue #984): collapsed-tree f64::abs Call returning into the
+  ## return place (`if x.is_finite() { x.abs() } else { x }`). The operand
+  ## must be f64-typed; the result is the v1.19 bit-pattern absolute value
+  ## `rustF64AbsExpr`, mirroring the Lean leg's `RExpr.f64Abs_` arm and the
+  ## straight-line rrvF64Abs lowering.
+  let inner = exprToIr(env, e.absArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 abs on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64AbsExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.58 (issue #984): collapsed-tree f64 negation (UnaryOp Neg(Wrap) on one
+  ## f64-typed place). The operand must be f64-typed; the result is the v1.26
+  ## bit-pattern sign flip `rustF64NegExpr`, mirroring the Lean leg's
+  ## `RExpr.f64Neg_` arm and the straight-line rrvF64Neg lowering. Kept out of
+  ## exprToIr to stay within the 150 effective-SLOC limit.
+  let inner = exprToIr(env, e.negArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 neg on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NegExpr(inner.expr), rustF64Type(), false, "")
 
 func f64UnaryRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

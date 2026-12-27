@@ -145,6 +145,19 @@ inductive RExpr where
   | isNan_ (e : RExpr)
   | isInfinite_ (e : RExpr)
   | isSignNegative_ (e : RExpr)
+  | isSignPositive_ (e : RExpr)
+  | isNormal_ (e : RExpr)
+  | isSubnormal_ (e : RExpr)
+  | f64Neg_ (e : RExpr)
+  | f64Abs_ (e : RExpr)
+  | f64NextUp_ (e : RExpr)
+  | f64NextDown_ (e : RExpr)
+  | f64Signum_ (e : RExpr)
+  | f64NegCall_ (e : RExpr)
+  | f64CopySign_ (mag sign : RExpr)
+  | f64Max_ (lhs rhs : RExpr)
+  | f64Min_ (lhs rhs : RExpr)
+  | f64Clamp_ (x lo hi : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -411,6 +424,103 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x43 =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.isSignNegative_ e, off1)
+        | none => none
+    -- 0x44 IsSignPositive (v1.55, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_sign_positive predicate call)
+    | 0x44 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isSignPositive_ e, off1)
+        | none => none
+    -- 0x45 IsNormal (v1.56, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_normal predicate call)
+    | 0x45 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isNormal_ e, off1)
+        | none => none
+    -- 0x46 IsSubnormal (v1.57, issue #984): one recursive expression (the
+    -- collapsed-tree f64::is_subnormal predicate call)
+    | 0x46 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.isSubnormal_ e, off1)
+        | none => none
+    -- 0x47 F64Neg (v1.58, issue #984): one recursive expression (the
+    -- collapsed-tree float negation UnaryOp Neg(Wrap) on a f64 place)
+    | 0x47 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64Neg_ e, off1)
+        | none => none
+    -- 0x48 F64Abs (v1.59, issue #984): one recursive expression (the
+    -- collapsed-tree f64::abs Call returning into the return place)
+    | 0x48 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64Abs_ e, off1)
+        | none => none
+    -- 0x49 F64NextUp (v1.60, issue #984): one recursive expression (the
+    -- collapsed-tree f64::next_up Call returning into the return place)
+    | 0x49 =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64NextUp_ e, off1)
+        | none => none
+    -- 0x4A F64NextDown (v1.61, issue #984): one recursive expression (the
+    -- collapsed-tree f64::next_down Call returning into the return place)
+    | 0x4A =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64NextDown_ e, off1)
+        | none => none
+    -- 0x4B F64Signum (v1.62, issue #984): one recursive expression (the
+    -- collapsed-tree f64::signum Call returning into the return place)
+    | 0x4B =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64Signum_ e, off1)
+        | none => none
+    -- 0x4C F64NegCall (v1.63, issue #984): one recursive expression (the
+    -- collapsed-tree Neg trait-method Call returning into the return place)
+    | 0x4C =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64NegCall_ e, off1)
+        | none => none
+    -- 0x4D F64CopySign (v1.64, issue #984): two recursive expressions (the
+    -- collapsed-tree f64::copysign Call returning into the return place:
+    -- magnitude tree then sign tree)
+    | 0x4D =>
+        match readRExpr data off0 with
+        | some (m, off1) =>
+          match readRExpr data off1 with
+          | some (sg, off2) => some (RExpr.f64CopySign_ m sg, off2)
+          | none => none
+        | none => none
+    -- 0x4E F64Max (v1.65, issue #984): two recursive expressions (the
+    -- collapsed-tree f64::max Call returning into the return place: left
+    -- tree then right tree)
+    | 0x4E =>
+        match readRExpr data off0 with
+        | some (l, off1) =>
+          match readRExpr data off1 with
+          | some (r, off2) => some (RExpr.f64Max_ l r, off2)
+          | none => none
+        | none => none
+    -- 0x4F F64Min (v1.66, issue #984): two recursive expressions (the
+    -- collapsed-tree f64::min Call returning into the return place: left
+    -- tree then right tree)
+    | 0x4F =>
+        match readRExpr data off0 with
+        | some (l, off1) =>
+          match readRExpr data off1 with
+          | some (r, off2) => some (RExpr.f64Min_ l r, off2)
+          | none => none
+        | none => none
+    -- 0x50 F64Clamp (v1.67, issue #984): three recursive expressions (the
+    -- collapsed-tree f64::clamp Call returning into the return place: value
+    -- tree, then lo tree, then hi tree)
+    | 0x50 =>
+        match readRExpr data off0 with
+        | some (x, off1) =>
+          match readRExpr data off1 with
+          | some (lo, off2) =>
+            match readRExpr data off2 with
+            | some (hi, off3) => some (RExpr.f64Clamp_ x lo hi, off3)
+            | none => none
+          | none => none
         | none => none
     | _ => none
 
@@ -1174,8 +1284,170 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
         if it == RType.f64T then
           some (f64IsSignNegativePredicate ie, RType.boolT, true)
         else none
+  | .isSignPositive_ inner =>
+      -- v1.55 (issue #984): collapsed-tree f64::is_sign_positive predicate.
+      -- The operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsSignPositivePredicate`), mirroring the Nim leg's
+      -- rexIsSignPositive arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsSignPositivePredicate ie, RType.boolT, true)
+        else none
+  | .isNormal_ inner =>
+      -- v1.56 (issue #984): collapsed-tree f64::is_normal predicate. The
+      -- operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsNormalPredicate`), mirroring the Nim leg's rexIsNormal arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsNormalPredicate ie, RType.boolT, true)
+        else none
+  | .isSubnormal_ inner =>
+      -- v1.57 (issue #984): collapsed-tree f64::is_subnormal predicate. The
+      -- operand must be f64-typed; the result is a Prop-valued bool
+      -- (`f64IsSubnormalPredicate`), mirroring the Nim leg's rexIsSubnormal
+      -- arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64IsSubnormalPredicate ie, RType.boolT, true)
+        else none
+  | .f64Neg_ inner =>
+      -- v1.58 (issue #984): collapsed-tree float negation (UnaryOp Neg(Wrap)
+      -- on one f64-typed place). The operand must be f64-typed; the result
+      -- is the v1.26 bit-pattern sign flip `f64NegExpr`, mirroring the Nim
+      -- leg's rexF64Neg arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NegExpr ie, RType.f64T, false)
+        else none
+  | .f64Abs_ inner =>
+      -- v1.59 (issue #984): collapsed-tree f64::abs Call returning into the
+      -- return place. The operand must be f64-typed; the result is the
+      -- v1.19 bit-pattern absolute value `f64AbsExpr`, mirroring the Nim
+      -- leg's rexF64Abs arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64AbsExpr ie, RType.f64T, false)
+        else none
+  | .f64NextUp_ inner =>
+      -- v1.60 (issue #984): collapsed-tree f64::next_up Call returning into
+      -- the return place. The operand must be f64-typed; the result is the
+      -- v1.28 bit-pattern nextUp `f64NextUpExpr`, mirroring the Nim leg's
+      -- rexF64NextUp arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NextUpExpr ie, RType.f64T, false)
+        else none
+  | .f64NextDown_ inner =>
+      -- v1.61 (issue #984): collapsed-tree f64::next_down Call returning into
+      -- the return place. The operand must be f64-typed; the result is the
+      -- v1.28 bit-pattern nextDown `f64NextDownExpr`, mirroring the Nim leg's
+      -- rexF64NextDown arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NextDownExpr ie, RType.f64T, false)
+        else none
+  | .f64Signum_ inner =>
+      -- v1.62 (issue #984): collapsed-tree f64::signum Call returning into the
+      -- return place. The operand must be f64-typed; the result is the v1.25
+      -- bit-pattern signum `f64SignumExpr`, mirroring the Nim leg's
+      -- rexF64Signum arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64SignumExpr ie, RType.f64T, false)
+        else none
+  | .f64NegCall_ inner =>
+      -- v1.63 (issue #984): collapsed-tree `x.neg()` Neg trait-method Call
+      -- returning into the return place. The operand must be f64-typed; the
+      -- result is the v1.26 bit-pattern sign flip `f64NegExpr`, mirroring the
+      -- Nim leg's rexF64NegCall arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NegExpr ie, RType.f64T, false)
+        else none
+  | .f64CopySign_ mag sign =>
+      -- v1.64 (issue #984): collapsed-tree f64::copysign Call returning into
+      -- the return place. Both operands must be f64-typed; the result is the
+      -- v1.23 bit-pattern copysign `f64CopySignExpr`, mirroring the Nim leg's
+      -- rexF64CopySign arm.
+      match exprToIR env mag with
+      | none => none
+      | some (me, mt, _) =>
+        if mt != RType.f64T then none
+        else
+          match exprToIR env sign with
+          | none => none
+          | some (se, st, _) =>
+            if st != RType.f64T then none
+            else some (f64CopySignExpr me se, RType.f64T, false)
+  | .f64Max_ lhs rhs =>
+      -- v1.65 (issue #984): collapsed-tree f64::max Call returning into the
+      -- return place. Both operands must be f64-typed; the result is the
+      -- v1.27 bit-pattern maximum `f64MaxExpr`, mirroring the Nim leg's
+      -- rexF64Max arm.
+      match exprToIR env lhs with
+      | none => none
+      | some (le, lt, _) =>
+        if lt != RType.f64T then none
+        else
+          match exprToIR env rhs with
+          | none => none
+          | some (re, rt, _) =>
+            if rt != RType.f64T then none
+            else some (f64MaxExpr le re, RType.f64T, false)
+  | .f64Min_ lhs rhs =>
+      -- v1.66 (issue #984): collapsed-tree f64::min Call returning into the
+      -- return place. Both operands must be f64-typed; the result is the
+      -- v1.27 bit-pattern minimum `f64MinExpr`, mirroring the Nim leg's
+      -- rexF64Min arm.
+      match exprToIR env lhs with
+      | none => none
+      | some (le, lt, _) =>
+        if lt != RType.f64T then none
+        else
+          match exprToIR env rhs with
+          | none => none
+          | some (re, rt, _) =>
+            if rt != RType.f64T then none
+            else some (f64MinExpr le re, RType.f64T, false)
+  | .f64Clamp_ x lo hi =>
+      -- v1.67 (issue #984): collapsed-tree f64::clamp Call returning into the
+      -- return place. All three operands must be f64-typed; the result is the
+      -- v1.30 `f64ClampExpr`, mirroring the Nim leg's rexF64Clamp arm.
+      match exprToIR env x with
+      | none => none
+      | some (xe, xt, _) =>
+        if xt != RType.f64T then none
+        else
+          match exprToIR env lo with
+          | none => none
+          | some (le, lt, _) =>
+            if lt != RType.f64T then none
+            else
+              match exprToIR env hi with
+              | none => none
+              | some (he, ht, _) =>
+                if ht != RType.f64T then none
+                else some (f64ClampExpr xe le he, RType.f64T, false)
 
-/-- Rvalue → IR + result type.
+/-- Rvalue -> IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
     BinaryOp(And/Or) → binOp on the Prop forms of both operands, result bool.
     Expr → the collapsed tree (see exprToIR).

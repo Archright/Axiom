@@ -3792,32 +3792,50 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     ## UnaryOp Not on a bool-typed place after the short-circuit Switch bound
     ## a local (charon 0.1.281: `Assign(dest, UnaryOp: ["Not", {"Move" or
     ## "Copy": <bool-typed place>}])`). The operand resolves through the
-    ## collapse environment to its expression tree and is wrapped in rexNot;
-    ## every other UnaryOp shape stays fail-closed.
+    ## collapse environment to its expression tree and is wrapped in rexNot.
+    ## v1.58 (issue #984) admits the measured float negation UnaryOp
+    ## Neg(Wrap) on one f64-typed place inside a collapsed branch block
+    ## (`if x.is_finite() { -x } else { x }`), wrapped in rexF64Neg. Every
+    ## other UnaryOp shape stays fail-closed.
     let payload = jField(rvNode, "UnaryOp")
     if payload.isNil or payload.kind != JArray or payload.elems.len != 2:
       return (malformed("malformed UnaryOp payload"), nil)
     let opNode = payload.elems[0]
-    if opNode.kind != JString or opNode.str != "Not":
+    var notOp = false
+    var negWrapOp = false
+    if opNode.kind == JString and opNode.str == "Not":
+      notOp = true
+    elif opNode.kind == JObject and soleKey(opNode) == "Neg":
+      let negForm = jField(opNode, "Neg")
+      if negForm.isNil or negForm.kind != JString or negForm.str != "Wrap":
+        return (unsupported("UnaryOp Neg form " & shapeName(negForm) &
+          " outside the boolean Switch collapse (Wrap only)"), nil)
+      negWrapOp = true
+    else:
       return (unsupported("UnaryOp operator " & shapeName(opNode) &
-        " outside the boolean Switch collapse (Not only)"), nil)
+        " outside the boolean Switch collapse (Not or Neg(Wrap) only)"), nil)
     let argNode = payload.elems[1]
     let argKey = soleKey(argNode)
     if argKey != "Copy" and argKey != "Move":
-      return (unsupported("UnaryOp Not operand kind " & shapeName(argNode) &
+      return (unsupported("UnaryOp " & (if notOp: "Not" else: "Neg") &
+        " operand kind " & shapeName(argNode) &
         " outside the boolean Switch collapse (typed place only)"), nil)
     let argTyRef = jField(jField(argNode, argKey), "ty")
     if argTyRef.isNil or argTyRef.kind != JObject:
-      return (malformed("UnaryOp Not operand without a type annotation"), nil)
+      return (malformed("UnaryOp operand without a type annotation"), nil)
     let (ate, argTy) = decodeTypeRef(argTyRef, ctx.interns, ctx.typeDecls)
     if ate.err != rceNone:
-      return (malformed("UnaryOp Not operand type: " & ate.reason), nil)
-    if argTy.kind != rtyBool:
+      return (malformed("UnaryOp operand type: " & ate.reason), nil)
+    if notOp and argTy.kind != rtyBool:
       return (unsupported("UnaryOp Not operand type is not bool"), nil)
+    if negWrapOp and argTy.kind != rtyFloat:
+      return (unsupported("UnaryOp Neg operand type is not f64"), nil)
     let (oe, op) = decodeOperand(argNode, ctx.localNames, ctx.interns)
     if oe.err != rceNone: return (oe, nil)
     let (le, lx) = collapseOperandToExpr(ctx, op, env)
     if le.err != rceNone: return (le, nil)
+    if negWrapOp:
+      return (okErr(), RustExpr(kind: rexF64Neg, negArg: lx))
     (okErr(), RustExpr(kind: rexNot, notArg: lx))
   of "Discriminant":
     let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
@@ -4156,6 +4174,16 @@ func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
     if destTy.kind != rtyBool:
       return unsupported("UnaryOp Not inside the boolean Switch collapse " &
         "requires a bool destination")
+  if expr != nil and expr.kind == rexF64Neg:
+    let destTyRef = jField(payload.elems[0], "ty")
+    if destTyRef.isNil or destTyRef.kind != JObject:
+      return malformed("UnaryOp Neg destination without a type annotation")
+    let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+    if dte.err != rceNone:
+      return malformed("UnaryOp Neg destination type: " & dte.reason)
+    if destTy.kind != rtyFloat:
+      return unsupported("UnaryOp Neg inside the boolean Switch collapse " &
+        "requires an f64 destination")
   if dest == ctx.returnPlace:
     if retSeen:
       return malformed("re-assignment of return place '" & dest & "'")
@@ -4348,7 +4376,14 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
     elif key == "Call":
       let cr = evalCollapseCall(ctx, jField(kindNode, "Call"), e, err)
       if err.err != rceNone: return nil
-      e.add((name: cr.dest, expr: cr.expr))
+      if cr.dest == ctx.returnPlace:
+        if retSeen:
+          err = malformed("re-assignment of return place '" & cr.dest & "'")
+          return nil
+        ret = cr.expr
+        retSeen = true
+      else:
+        e.add((name: cr.dest, expr: cr.expr))
     elif key == "Assert":
       err = unsupported("Assert outside the checked-add pattern " &
         "(boolean Switch collapse)")
@@ -4393,6 +4428,352 @@ func collapseBody(ctx: CollapseCtx; stmts: JsonNode; params: seq[RustParam];
   c.body.add(RustStmt(kind: rskReturn))
   okErr()
 
+func collapseCallOneF64Arg(ctx: CollapseCtx; callPayload: JsonNode;
+                           env: seq[CollapseEnvEntry]; notAdmitted: string;
+                           err: var Err): tuple[e: Err, expr: RustExpr] =
+  ## v1.49-v1.60 (issue #984): the shared one-f64-argument adapter of the
+  ## collapsed Call shapes: safety Inherit, exactly ONE Move/Copy argument
+  ## whose type annotation is f64, decoded into the operand expression (the
+  ## argument must be a place already bound in the collapse environment).
+  ## Extracted from `evalCollapseCall` in v1.60 to keep the function inside
+  ## the effective-SLOC budget; every check and message is unchanged.
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    return (unsupported(notAdmitted & "safety '" & safety & "'"), nil)
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 1:
+    return (unsupported(notAdmitted & "argument count outside the measured " &
+      "one-f64-argument shape"), nil)
+  let argNode = args.elems[0]
+  let argKey = soleKey(argNode)
+  if argKey != "Copy" and argKey != "Move":
+    return (unsupported(notAdmitted & "argument kind " & shapeName(argNode) &
+      " (typed f64 place only)"), nil)
+  let argTyRef = jField(jField(argNode, argKey), "ty")
+  if argTyRef.isNil:
+    return (malformed("Call argument without a type annotation"), nil)
+  if not decodeTypeIsF64(argTyRef, ctx.interns, ctx.typeDecls):
+    return (unsupported(notAdmitted & "argument type is not f64"), nil)
+  let (ae, argOp) = decodeOperand(argNode, ctx.localNames, ctx.interns)
+  if ae.err != rceNone:
+    return (ae, nil)
+  collapseOperandToExpr(ctx, argOp, env)
+
+func collapseCopySignCall(ctx: CollapseCtx; callPayload: JsonNode;
+                          env: seq[CollapseEnvEntry]; notAdmitted: string;
+                          err: var Err): tuple[dest: string, expr: RustExpr] =
+  ## v1.64 (issue #984): the measured collapsed f64::copysign Call returning
+  ## into the return place (`if x.is_finite() { x.copysign(1.0) } else { x }`):
+  ## safety Inherit, TWO arguments (an f64 place bound in the collapse
+  ## environment, then an EXACT f64 constant), a return-place destination of
+  ## type f64. Binds the destination to rexF64CopySign(magnitude, sign).
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 2:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "place-plus-constant shape of copysign")
+    return
+  let magNode = args.elems[0]
+  let magKey = soleKey(magNode)
+  if magKey != "Copy" and magKey != "Move":
+    err = unsupported(notAdmitted & "copysign magnitude kind " &
+      shapeName(magNode) & " (typed f64 place only)")
+    return
+  let magTyRef = jField(jField(magNode, magKey), "ty")
+  if magTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
+  if moe.err != rceNone:
+    err = moe
+    return
+  let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
+  if mle.err != rceNone:
+    err = mle
+    return
+  let signNode = args.elems[1]
+  let signKey = soleKey(signNode)
+  if signKey != "Const" and signKey != "Constant":
+    err = unsupported(notAdmitted & "copysign sign kind " &
+      shapeName(signNode) & " (exact f64 constant only)")
+    return
+  let (soe, signOp) = decodeOperand(signNode, ctx.localNames, ctx.interns)
+  if soe.err != rceNone:
+    err = soe
+    return
+  if signOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "copysign sign constant type is not f64")
+    return
+  let (sle, signExpr) = collapseOperandToExpr(ctx, signOp, env)
+  if sle.err != rceNone:
+    err = sle
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'copysign' outside " &
+      "the return-place shape")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyFloat:
+    err = unsupported(notAdmitted & "copysign destination type is not f64")
+    return
+  (dest, RustExpr(kind: rexF64CopySign, copySignMagArg: magExpr,
+                  copySignSignArg: signExpr))
+
+func collapseMaxCall(ctx: CollapseCtx; callPayload: JsonNode;
+                     env: seq[CollapseEnvEntry]; notAdmitted: string;
+                     err: var Err): tuple[dest: string, expr: RustExpr] =
+  ## v1.65 (issue #984): the measured collapsed f64::max Call returning into
+  ## the return place (`if x.is_finite() { x.max(0.5) } else { x }`): safety
+  ## Inherit, TWO arguments (an f64 place bound in the collapse environment,
+  ## then an EXACT f64 constant), a return-place destination of type f64.
+  ## Binds the destination to rexF64Max(lhs, rhs).
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 2:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "place-plus-constant shape of max")
+    return
+  let magNode = args.elems[0]
+  let magKey = soleKey(magNode)
+  if magKey != "Copy" and magKey != "Move":
+    err = unsupported(notAdmitted & "max lhs kind " &
+      shapeName(magNode) & " (typed f64 place only)")
+    return
+  let magTyRef = jField(jField(magNode, magKey), "ty")
+  if magTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
+  if moe.err != rceNone:
+    err = moe
+    return
+  let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
+  if mle.err != rceNone:
+    err = mle
+    return
+  let signNode = args.elems[1]
+  let signKey = soleKey(signNode)
+  if signKey != "Const" and signKey != "Constant":
+    err = unsupported(notAdmitted & "max rhs kind " &
+      shapeName(signNode) & " (exact f64 constant only)")
+    return
+  let (soe, signOp) = decodeOperand(signNode, ctx.localNames, ctx.interns)
+  if soe.err != rceNone:
+    err = soe
+    return
+  if signOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "max rhs constant type is not f64")
+    return
+  let (sle, signExpr) = collapseOperandToExpr(ctx, signOp, env)
+  if sle.err != rceNone:
+    err = sle
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'max' outside " &
+      "the return-place shape")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyFloat:
+    err = unsupported(notAdmitted & "max destination type is not f64")
+    return
+  (dest, RustExpr(kind: rexF64Max, maxLhsArg: magExpr, maxRhsArg: signExpr))
+
+func collapseMinCall(ctx: CollapseCtx; callPayload: JsonNode;
+                     env: seq[CollapseEnvEntry]; notAdmitted: string;
+                     err: var Err): tuple[dest: string, expr: RustExpr] =
+  ## v1.66 (issue #984): the measured collapsed f64::min Call returning into
+  ## the return place (`if x.is_finite() { x.min(0.5) } else { x }`): safety
+  ## Inherit, TWO arguments (an f64 place bound in the collapse environment,
+  ## then an EXACT f64 constant), a return-place destination of type f64.
+  ## Binds the destination to rexF64Min(lhs, rhs).
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 2:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "place-plus-constant shape of min")
+    return
+  let magNode = args.elems[0]
+  let magKey = soleKey(magNode)
+  if magKey != "Copy" and magKey != "Move":
+    err = unsupported(notAdmitted & "min lhs kind " &
+      shapeName(magNode) & " (typed f64 place only)")
+    return
+  let magTyRef = jField(jField(magNode, magKey), "ty")
+  if magTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
+  if moe.err != rceNone:
+    err = moe
+    return
+  let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
+  if mle.err != rceNone:
+    err = mle
+    return
+  let signNode = args.elems[1]
+  let signKey = soleKey(signNode)
+  if signKey != "Const" and signKey != "Constant":
+    err = unsupported(notAdmitted & "min rhs kind " &
+      shapeName(signNode) & " (exact f64 constant only)")
+    return
+  let (soe, signOp) = decodeOperand(signNode, ctx.localNames, ctx.interns)
+  if soe.err != rceNone:
+    err = soe
+    return
+  if signOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "min rhs constant type is not f64")
+    return
+  let (sle, signExpr) = collapseOperandToExpr(ctx, signOp, env)
+  if sle.err != rceNone:
+    err = sle
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'min' outside " &
+      "the return-place shape")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyFloat:
+    err = unsupported(notAdmitted & "min destination type is not f64")
+    return
+  (dest, RustExpr(kind: rexF64Min, minLhsArg: magExpr, minRhsArg: signExpr))
+
+func collapseClampCall(ctx: CollapseCtx; callPayload: JsonNode;
+                     env: seq[CollapseEnvEntry]; notAdmitted: string;
+                     err: var Err): tuple[dest: string, expr: RustExpr] =
+  ## v1.67 (issue #984): the measured collapsed f64::clamp Call returning into
+  ## the return place (`if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`):
+  ## safety Inherit, THREE arguments (an f64 place bound in the collapse
+  ## environment, then two EXACT f64 constants), a return-place destination of
+  ## type f64. Binds the destination to rexF64Clamp(x, lo, hi).
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    err = unsupported(notAdmitted & "safety '" & safety & "'")
+    return
+  let args = jField(callPayload, "args")
+  if args.isNil or args.kind != JArray or args.elems.len != 3:
+    err = unsupported(notAdmitted & "argument count outside the measured " &
+      "place-plus-two-constants shape of clamp")
+    return
+  let xNode = args.elems[0]
+  let xKey = soleKey(xNode)
+  if xKey != "Copy" and xKey != "Move":
+    err = unsupported(notAdmitted & "clamp value kind " &
+      shapeName(xNode) & " (typed f64 place only)")
+    return
+  let xTyRef = jField(jField(xNode, xKey), "ty")
+  if xTyRef.isNil:
+    err = malformed("Call argument without a type annotation")
+    return
+  if not decodeTypeIsF64(xTyRef, ctx.interns, ctx.typeDecls):
+    err = unsupported(notAdmitted & "argument type is not f64")
+    return
+  let (xoe, xOp) = decodeOperand(xNode, ctx.localNames, ctx.interns)
+  if xoe.err != rceNone:
+    err = xoe
+    return
+  let (xle, xExpr) = collapseOperandToExpr(ctx, xOp, env)
+  if xle.err != rceNone:
+    err = xle
+    return
+  var boundExpr: array[2, RustExpr]
+  let boundNames = ["lo", "hi"]
+  for k in 0 .. 1:
+    let bNode = args.elems[k + 1]
+    let bKey = soleKey(bNode)
+    if bKey != "Const" and bKey != "Constant":
+      err = unsupported(notAdmitted & "clamp " & boundNames[k] & " kind " &
+        shapeName(bNode) & " (exact f64 constant only)")
+      return
+    let (boe, bOp) = decodeOperand(bNode, ctx.localNames, ctx.interns)
+    if boe.err != rceNone:
+      err = boe
+      return
+    if bOp.ty.kind != rtyFloat:
+      err = unsupported(notAdmitted & "clamp " & boundNames[k] &
+        " constant type is not f64")
+      return
+    let (ble, bExpr) = collapseOperandToExpr(ctx, bOp, env)
+    if ble.err != rceNone:
+      err = ble
+      return
+    boundExpr[k] = bExpr
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic 'clamp' outside " &
+      "the return-place shape")
+    return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if destTy.kind != rtyFloat:
+    err = unsupported(notAdmitted & "clamp destination type is not f64")
+    return
+  (dest, RustExpr(kind: rexF64Clamp, clampXArg: xExpr, clampLoArg: boundExpr[0],
+                  clampHiArg: boundExpr[1]))
+
 func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
                       env: seq[CollapseEnvEntry]; err: var Err):
     tuple[dest: string, expr: RustExpr] =
@@ -4409,12 +4790,45 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## rexIsInfinite(argument tree). v1.54 (issue #984) admits the measured
   ## f64::is_sign_negative Call in the same shape
   ## (`if x.is_sign_negative() { 0.0 } else { x }`) and binds the
-  ## destination to rexIsSignNegative(argument tree). Every other Call shape
-  ## stays fail-closed.
+  ## destination to rexIsSignNegative(argument tree). v1.55 (issue #984)
+  ## admits the measured f64::is_sign_positive Call in the same shape
+  ## (`if x.is_sign_positive() { 0.0 } else { x }`) and binds the destination
+  ## to rexIsSignPositive(argument tree). v1.56 (issue #984) admits the
+  ## measured f64::is_normal Call in the same shape
+  ## (`if x.is_normal() { 0.0 } else { x }`) and binds the destination to
+  ## rexIsNormal(argument tree). v1.57 (issue #984) admits the measured
+  ## f64::is_subnormal Call in the same shape
+  ## (`if x.is_subnormal() { 0.0 } else { x }`) and binds the destination to
+  ## rexIsSubnormal(argument tree). v1.59 (issue #984) admits the measured
+  ## f64::abs Call returning into the return place inside a collapsed branch
+  ## block (`if x.is_finite() { x.abs() } else { x }`) and binds the
+  ## destination to rexF64Abs(argument tree). v1.60 (issue #984) admits the
+  ## measured f64::next_up Call returning into the return place in the same
+  ## branch-block shape (`if x.is_finite() { x.next_up() } else { x }`) and
+  ## binds the destination to rexF64NextUp(argument tree). v1.61 (issue #984)
+  ## admits the measured f64::next_down Call returning into the return place in
+  ## the same branch-block shape (`if x.is_finite() { x.next_down() } else
+  ## { x }`) and binds the destination to rexF64NextDown(argument tree). v1.62
+  ## (issue #984) admits the measured f64::signum Call returning into the
+  ## return place in the same branch-block shape (`if x.is_finite() {
+  ## x.signum() } else { x }`) and binds the destination to
+  ## rexF64Signum(argument tree). v1.63 (issue #984) admits the measured Neg
+  ## trait-method Call (`x.neg()`) returning into the return place in the same
+  ## branch-block shape (`if x.is_finite() { x.neg() } else { x }`) and binds
+  ## the destination to rexF64NegCall(argument tree). v1.64 (issue #984)
+  ## admits the measured f64::copysign Call whose two arguments are an f64
+  ## place and an exact f64 constant, returning into the return place (`if
+  ## x.is_finite() { x.copysign(1.0) } else { x }`), through the dedicated
+  ## `collapseCopySignCall` adapter (rexF64CopySign tree, wire tag 0x4D).
+  ## Every other Call shape stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
-    "is_infinite or is_sign_negative on one f64-typed place argument with " &
-    "a fresh bool destination only): "
+    "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
+    "is_subnormal on one f64-typed place argument with a fresh bool " &
+    "destination only, or abs / next_up / next_down / signum / neg returning " &
+    "into the return place, or copysign / max / min with an f64 place and an " &
+    "exact f64 constant, or clamp with an f64 place and two exact f64 " &
+    "constants, returning into the return place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4470,37 +4884,27 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     err = unsupported("statement kind 'Call' outside the closed v1 grammar " &
       "(never silently dropped)")
     return
-  if intrinsic != "is_finite" and intrinsic != "is_nan" and
-      intrinsic != "is_infinite" and intrinsic != "is_sign_negative":
+  if intrinsic == "copysign":
+    let cs = collapseCopySignCall(ctx, callPayload, env, notAdmitted, err)
+    if err.err != rceNone: return
+    return (cs.dest, cs.expr)
+  if intrinsic == "max" or intrinsic == "min" or intrinsic == "clamp":
+    var r: tuple[dest: string, expr: RustExpr]
+    if intrinsic == "clamp":
+      r = collapseClampCall(ctx, callPayload, env, notAdmitted, err)
+    elif intrinsic == "max":
+      r = collapseMaxCall(ctx, callPayload, env, notAdmitted, err)
+    else:
+      r = collapseMinCall(ctx, callPayload, env, notAdmitted, err)
+    if err.err != rceNone: return
+    return (r.dest, r.expr)
+  if intrinsic notin ["is_finite", "is_nan", "is_infinite", "is_sign_negative",
+      "is_sign_positive", "is_normal", "is_subnormal", "abs", "next_up",
+      "next_down", "signum", "neg"]:
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
-  let safety = jStr(jField(callPayload, "safety"), "")
-  if safety != "Inherit":
-    err = unsupported(notAdmitted & "safety '" & safety & "'")
-    return
-  let args = jField(callPayload, "args")
-  if args.isNil or args.kind != JArray or args.elems.len != 1:
-    err = unsupported(notAdmitted & "argument count outside the measured " &
-      "one-f64-argument shape")
-    return
-  let argNode = args.elems[0]
-  let argKey = soleKey(argNode)
-  if argKey != "Copy" and argKey != "Move":
-    err = unsupported(notAdmitted & "argument kind " & shapeName(argNode) &
-      " (typed f64 place only)")
-    return
-  let argTyRef = jField(jField(argNode, argKey), "ty")
-  if argTyRef.isNil:
-    err = malformed("Call argument without a type annotation")
-    return
-  if not decodeTypeIsF64(argTyRef, ctx.interns, ctx.typeDecls):
-    err = unsupported(notAdmitted & "argument type is not f64")
-    return
-  let (ae, argOp) = decodeOperand(argNode, ctx.localNames, ctx.interns)
-  if ae.err != rceNone:
-    err = ae
-    return
-  let (le, argExpr) = collapseOperandToExpr(ctx, argOp, env)
+  let (le, argExpr) = collapseCallOneF64Arg(ctx, callPayload, env, notAdmitted,
+    err)
   if le.err != rceNone:
     err = le
     return
@@ -4509,14 +4913,21 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if de.err != rceNone:
     err = de
     return
-  if dest == ctx.returnPlace:
+  let returnPlaceIntrinsic = intrinsic in ["abs", "next_up", "next_down",
+    "signum", "neg"]
+  if dest == ctx.returnPlace and not returnPlaceIntrinsic:
     err = unsupported(notAdmitted & "destination is the return place")
     return
-  var found = false
-  discard collapseEnvFind(env, dest, found)
-  if found:
-    err = malformed("re-assignment of place '" & dest & "'")
+  if returnPlaceIntrinsic and dest != ctx.returnPlace:
+    err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic &
+      "' outside the return-place shape")
     return
+  if dest != ctx.returnPlace:
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
   let destTyRef = jField(destNode, "ty")
   if destTyRef.isNil:
     err = malformed("Call destination without a type annotation")
@@ -4525,6 +4936,19 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if dte.err != rceNone:
     err = malformed("Call destination type: " & dte.reason)
     return
+  if returnPlaceIntrinsic:
+    if destTy.kind != rtyFloat:
+      err = unsupported(notAdmitted & intrinsic & " destination type is not f64")
+      return
+    if intrinsic == "abs":
+      return (dest, RustExpr(kind: rexF64Abs, absArg: argExpr))
+    if intrinsic == "next_up":
+      return (dest, RustExpr(kind: rexF64NextUp, nextUpArg: argExpr))
+    if intrinsic == "next_down":
+      return (dest, RustExpr(kind: rexF64NextDown, nextDownArg: argExpr))
+    if intrinsic == "signum":
+      return (dest, RustExpr(kind: rexF64Signum, signumArg: argExpr))
+    return (dest, RustExpr(kind: rexF64NegCall, negCallArg: argExpr))
   if destTy.kind != rtyBool:
     err = unsupported(notAdmitted & "destination type is not bool")
     return
@@ -4535,6 +4959,13 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if intrinsic == "is_sign_negative":
     return (dest, RustExpr(kind: rexIsSignNegative,
                            isSignNegativeArg: argExpr))
+  if intrinsic == "is_sign_positive":
+    return (dest, RustExpr(kind: rexIsSignPositive,
+                           isSignPositiveArg: argExpr))
+  if intrinsic == "is_normal":
+    return (dest, RustExpr(kind: rexIsNormal, isNormalArg: argExpr))
+  if intrinsic == "is_subnormal":
+    return (dest, RustExpr(kind: rexIsSubnormal, isSubnormalArg: argExpr))
   (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
 
 # ---------------------------------------------------------------------------

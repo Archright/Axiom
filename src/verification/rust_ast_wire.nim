@@ -350,6 +350,99 @@ const
   ## expression (the f64 operand tree). Additive on wire version 3: every
   ## existing tag encoding stays byte-identical and older readers reject the
   ## unknown tag with rweUnsupportedKind.
+  rwExprIsSignPositive* = 0x44'u8
+  ## v1.55 (issue #984): the opaque f64::is_sign_positive intrinsic call
+  ## inside a collapsed expression tree (the measured
+  ## `if x.is_sign_positive() { 0.0 } else { x }`). Payload = one recursive
+  ## expression (the f64 operand tree). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
+  rwExprIsNormal* = 0x45'u8
+  ## v1.56 (issue #984): the opaque f64::is_normal intrinsic call inside a
+  ## collapsed expression tree (the measured `if x.is_normal() { 0.0 } else
+  ## { x }`). Payload = one recursive expression (the f64 operand tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwExprIsSubnormal* = 0x46'u8
+  ## v1.57 (issue #984): the opaque f64::is_subnormal intrinsic call inside
+  ## a collapsed expression tree (the measured `if x.is_subnormal() { 0.0 }
+  ## else { x }`). Payload = one recursive expression (the f64 operand tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwExprF64Neg* = 0x47'u8
+  ## v1.58 (issue #984): the measured float negation UnaryOp Neg(Wrap) on
+  ## one f64-typed place inside a collapsed expression tree (the measured
+  ## `if x.is_finite() { -x } else { x }`). Payload = one recursive
+  ## expression (the f64 operand tree). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
+  rwExprF64Abs* = 0x48'u8
+  ## v1.59 (issue #984): the opaque f64::abs intrinsic Call whose destination
+  ## is the return place inside a collapsed branch block (the measured
+  ## `if x.is_finite() { x.abs() } else { x }`). Payload = one recursive
+  ## expression (the f64 operand tree). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
+  rwExprF64NextUp* = 0x49'u8
+  ## v1.60 (issue #984): the opaque f64::next_up intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.next_up() } else { x }`). Payload = one
+  ## recursive expression (the f64 operand tree). Additive on wire version 3:
+  ## every existing tag encoding stays byte-identical and older readers reject
+  ## the unknown tag with rweUnsupportedKind.
+  rwExprF64NextDown* = 0x4A'u8
+  ## v1.61 (issue #984): the opaque f64::next_down intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.next_down() } else { x }`). Payload = one
+  ## recursive expression (the f64 operand tree). Additive on wire version 3:
+  ## every existing tag encoding stays byte-identical and older readers reject
+  ## the unknown tag with rweUnsupportedKind.
+  rwExprF64Signum* = 0x4B'u8
+  ## v1.62 (issue #984): the opaque f64::signum intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.signum() } else { x }`). Payload = one
+  ## recursive expression (the f64 operand tree). Additive on wire version 3:
+  ## every existing tag encoding stays byte-identical and older readers reject
+  ## the unknown tag with rweUnsupportedKind.
+  rwExprF64NegCall* = 0x4C'u8
+  ## v1.63 (issue #984): the opaque Neg trait-method intrinsic `x.neg()` Call
+  ## whose destination is the return place inside a collapsed branch block
+  ## (the measured `if x.is_finite() { x.neg() } else { x }`). Payload = one
+  ## recursive expression (the f64 operand tree). Additive on wire version 3:
+  ## every existing tag encoding stays byte-identical and older readers reject
+  ## the unknown tag with rweUnsupportedKind.
+  rwExprF64CopySign* = 0x4D'u8
+  ## v1.64 (issue #984): the opaque f64::copysign intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.copysign(1.0) } else { x }`). Payload = two
+  ## recursive expressions (the f64 magnitude tree then the f64 sign tree).
+  ## Additive on wire version 3: every existing tag encoding stays
+  ## byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
+  rwExprF64Max* = 0x4E'u8
+  ## v1.65 (issue #984): the opaque f64::max intrinsic Call whose destination
+  ## is the return place inside a collapsed branch block (the measured
+  ## `if x.is_finite() { x.max(0.5) } else { x }`). Payload = two recursive
+  ## expressions (the f64 left tree then the f64 right tree). Additive on wire
+  ## version 3: every existing tag encoding stays byte-identical and older
+  ## readers reject the unknown tag with rweUnsupportedKind.
+  rwExprF64Min* = 0x4F'u8
+  ## v1.66 (issue #984): the opaque f64::min intrinsic Call whose destination
+  ## is the return place inside a collapsed branch block (the measured
+  ## `if x.is_finite() { x.min(0.5) } else { x }`). Payload = two recursive
+  ## expressions (the f64 left tree then the f64 right tree). Additive on wire
+  ## version 3: every existing tag encoding stays byte-identical and older
+  ## readers reject the unknown tag with rweUnsupportedKind.
+  rwExprF64Clamp* = 0x50'u8
+  ## v1.67 (issue #984): the opaque f64::clamp intrinsic Call whose
+  ## destination is the return place inside a collapsed branch block (the
+  ## measured `if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`). Payload =
+  ## three recursive expressions (the f64 value tree, then the f64 lo tree and
+  ## the f64 hi tree). Additive on wire version 3: every existing tag encoding
+  ## stays byte-identical and older readers reject the unknown tag with
+  ## rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -572,6 +665,55 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   of rexIsSignNegative:
     writeTagAligned(buf, rwExprIsSignNegative)
     serializeExprWire(buf, e.isSignNegativeArg)
+  of rexIsSignPositive:
+    writeTagAligned(buf, rwExprIsSignPositive)
+    serializeExprWire(buf, e.isSignPositiveArg)
+  of rexIsNormal:
+    writeTagAligned(buf, rwExprIsNormal)
+    serializeExprWire(buf, e.isNormalArg)
+  of rexIsSubnormal:
+    writeTagAligned(buf, rwExprIsSubnormal)
+    serializeExprWire(buf, e.isSubnormalArg)
+  of rexF64Neg:
+    writeTagAligned(buf, rwExprF64Neg)
+    serializeExprWire(buf, e.negArg)
+  of rexF64Abs:
+    writeTagAligned(buf, rwExprF64Abs)
+    serializeExprWire(buf, e.absArg)
+  of rexF64NextUp:
+    writeTagAligned(buf, rwExprF64NextUp)
+    serializeExprWire(buf, e.nextUpArg)
+  of rexF64NextDown:
+    writeTagAligned(buf, rwExprF64NextDown)
+    serializeExprWire(buf, e.nextDownArg)
+  of rexF64Signum:
+    writeTagAligned(buf, rwExprF64Signum)
+    serializeExprWire(buf, e.signumArg)
+  of rexF64NegCall:
+    writeTagAligned(buf, rwExprF64NegCall)
+    serializeExprWire(buf, e.negCallArg)
+  of rexF64CopySign:
+    writeTagAligned(buf, rwExprF64CopySign)
+    let mag = serializeExprWire(buf, e.copySignMagArg)
+    if not mag.ok: return mag
+    serializeExprWire(buf, e.copySignSignArg)
+  of rexF64Max:
+    writeTagAligned(buf, rwExprF64Max)
+    let ml = serializeExprWire(buf, e.maxLhsArg)
+    if not ml.ok: return ml
+    serializeExprWire(buf, e.maxRhsArg)
+  of rexF64Min:
+    writeTagAligned(buf, rwExprF64Min)
+    let nl = serializeExprWire(buf, e.minLhsArg)
+    if not nl.ok: return nl
+    serializeExprWire(buf, e.minRhsArg)
+  of rexF64Clamp:
+    writeTagAligned(buf, rwExprF64Clamp)
+    let cx = serializeExprWire(buf, e.clampXArg)
+    if not cx.ok: return cx
+    let clo = serializeExprWire(buf, e.clampLoArg)
+    if not clo.ok: return clo
+    serializeExprWire(buf, e.clampHiArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -857,6 +999,48 @@ func decodeBinOpForm(code: uint64; form: out RustBinOpForm): bool =
   else: false
 
 func deserializeExprWire(r: var WireReader; outE: out RustExpr;
+                         err: out RustWireError; outKind: var string): bool
+
+func deserializeTwoExprWire(r: var WireReader; a, b: var RustExpr;
+                            err: out RustWireError; outKind: var string): bool =
+  ## v1.65 (issue #984): the shared two-expression reader for the additive
+  ## binary tree tags (copysign, max). Keeps deserializeExprWire within the
+  ## 150 effective-SLOC limit.
+  if not deserializeExprWire(r, a, err, outKind):
+    return false
+  deserializeExprWire(r, b, err, outKind)
+
+func deserializeClampExprWire(r: var WireReader; outE: out RustExpr;
+                              err: out RustWireError;
+                              outKind: var string): bool =
+  ## v1.67 (issue #984): the three-expression clamp branch of
+  ## deserializeExprWire (value tree, lo tree, hi tree). Keeps
+  ## deserializeExprWire within the 150 effective-SLOC limit.
+  var xArg, loArg, hiArg: RustExpr
+  if not deserializeExprWire(r, xArg, err, outKind):
+    return false
+  if not deserializeTwoExprWire(r, loArg, hiArg, err, outKind):
+    return false
+  outE = RustExpr(kind: rexF64Clamp, clampXArg: xArg, clampLoArg: loArg,
+                  clampHiArg: hiArg)
+  true
+
+func deserializeMinMaxExprWire(r: var WireReader; tag: uint64;
+                               outE: out RustExpr; err: out RustWireError;
+                               outKind: var string): bool =
+  ## v1.66 (issue #984): the shared max / min branch of deserializeExprWire
+  ## (two recursive expressions: lhs then rhs). Keeps deserializeExprWire
+  ## within the 150 effective-SLOC limit.
+  var lhsArg, rhsArg: RustExpr
+  if not deserializeTwoExprWire(r, lhsArg, rhsArg, err, outKind):
+    return false
+  if tag == uint64(rwExprF64Max):
+    outE = RustExpr(kind: rexF64Max, maxLhsArg: lhsArg, maxRhsArg: rhsArg)
+  else:
+    outE = RustExpr(kind: rexF64Min, minLhsArg: lhsArg, minRhsArg: rhsArg)
+  true
+
+func deserializeExprWire(r: var WireReader; outE: out RustExpr;
                          err: out RustWireError; outKind: var string): bool =
   err = rweMalformed
   outKind = ""
@@ -934,6 +1118,72 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     outE = RustExpr(kind: rexIsSignNegative,
                     isSignNegativeArg: isSignNegativeArg)
     true
+  of uint64(rwExprIsSignPositive):
+    var isSignPositiveArg: RustExpr
+    if not deserializeExprWire(r, isSignPositiveArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsSignPositive,
+                    isSignPositiveArg: isSignPositiveArg)
+    true
+  of uint64(rwExprIsNormal):
+    var isNormalArg: RustExpr
+    if not deserializeExprWire(r, isNormalArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsNormal, isNormalArg: isNormalArg)
+    true
+  of uint64(rwExprIsSubnormal):
+    var isSubnormalArg: RustExpr
+    if not deserializeExprWire(r, isSubnormalArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexIsSubnormal, isSubnormalArg: isSubnormalArg)
+    true
+  of uint64(rwExprF64Neg):
+    var negArg: RustExpr
+    if not deserializeExprWire(r, negArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64Neg, negArg: negArg)
+    true
+  of uint64(rwExprF64Abs):
+    var absArg: RustExpr
+    if not deserializeExprWire(r, absArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64Abs, absArg: absArg)
+    true
+  of uint64(rwExprF64NextUp):
+    var nextUpArg: RustExpr
+    if not deserializeExprWire(r, nextUpArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64NextUp, nextUpArg: nextUpArg)
+    true
+  of uint64(rwExprF64NextDown):
+    var nextDownArg: RustExpr
+    if not deserializeExprWire(r, nextDownArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64NextDown, nextDownArg: nextDownArg)
+    true
+  of uint64(rwExprF64Signum):
+    var signumArg: RustExpr
+    if not deserializeExprWire(r, signumArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64Signum, signumArg: signumArg)
+    true
+  of uint64(rwExprF64NegCall):
+    var negCallArg: RustExpr
+    if not deserializeExprWire(r, negCallArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64NegCall, negCallArg: negCallArg)
+    true
+  of uint64(rwExprF64CopySign):
+    var magArg, signArg: RustExpr
+    if not deserializeTwoExprWire(r, magArg, signArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64CopySign, copySignMagArg: magArg,
+                    copySignSignArg: signArg)
+    true
+  of uint64(rwExprF64Max), uint64(rwExprF64Min):
+    return deserializeMinMaxExprWire(r, tag, outE, err, outKind)
+  of uint64(rwExprF64Clamp):
+    return deserializeClampExprWire(r, outE, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "expr-tag/" & $tag

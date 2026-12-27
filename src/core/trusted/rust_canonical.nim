@@ -401,6 +401,80 @@ type
                      ## (measured `if x.is_sign_negative() { 0.0 } else { x }`).
                      ## `isSignNegativeArg` is the f64 operand expression;
                      ## result bool (a Prop).
+    rexIsSignPositive ## v1.55 (issue #984): the opaque f64::is_sign_positive
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_sign_positive() { 0.0 } else { x }`).
+                     ## `isSignPositiveArg` is the f64 operand expression;
+                     ## result bool (a Prop).
+    rexIsNormal      ## v1.56 (issue #984): the opaque f64::is_normal
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_normal() { 0.0 } else { x }`).
+                     ## `isNormalArg` is the f64 operand expression;
+                     ## result bool (a Prop).
+    rexIsSubnormal   ## v1.57 (issue #984): the opaque f64::is_subnormal
+                     ## intrinsic call inside a collapsed expression tree
+                     ## (measured `if x.is_subnormal() { 0.0 } else { x }`).
+                     ## `isSubnormalArg` is the f64 operand expression;
+                     ## result bool (a Prop).
+    rexF64Neg        ## v1.58 (issue #984): the measured float negation
+                     ## UnaryOp Neg(Wrap) on one f64-typed place inside a
+                     ## collapsed expression tree (measured
+                     ## `if x.is_finite() { -x } else { x }`).
+                     ## `negArg` is the f64 operand expression; the result
+                     ## is f64.
+    rexF64Abs        ## v1.59 (issue #984): the opaque f64::abs intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.abs() } else { x }`).
+                     ## `absArg` is the f64 operand expression; result f64.
+    rexF64NextUp     ## v1.60 (issue #984): the opaque f64::next_up intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.next_up() } else { x }`).
+                     ## `nextUpArg` is the f64 operand expression; result f64.
+    rexF64NextDown   ## v1.61 (issue #984): the opaque f64::next_down intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.next_down() } else { x }`).
+                     ## `nextDownArg` is the f64 operand expression; result f64.
+    rexF64Signum     ## v1.62 (issue #984): the opaque f64::signum intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.signum() } else { x }`).
+                     ## `signumArg` is the f64 operand expression; result f64.
+    rexF64NegCall    ## v1.63 (issue #984): the opaque Neg trait-method
+                     ## intrinsic `x.neg()` Call whose destination is the
+                     ## return place inside a collapsed branch block (measured
+                     ## `if x.is_finite() { x.neg() } else { x }`).
+                     ## `negCallArg` is the f64 operand expression; result f64.
+    rexF64CopySign   ## v1.64 (issue #984): the opaque f64::copysign intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.copysign(1.0) } else { x }`).
+                     ## `copySignMagArg` is the f64 magnitude expression and
+                     ## `copySignSignArg` the f64 sign expression (an exact
+                     ## constant in the measured shape); result f64.
+    rexF64Max        ## v1.65 (issue #984): the opaque f64::max intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.max(0.5) } else { x }`).
+                     ## `maxLhsArg` is the f64 left expression and `maxRhsArg`
+                     ## the f64 right expression (an exact constant in the
+                     ## measured shape); result f64.
+    rexF64Min        ## v1.66 (issue #984): the opaque f64::min intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.min(0.5) } else { x }`).
+                     ## `minLhsArg` is the f64 left expression and `minRhsArg`
+                     ## the f64 right expression (an exact constant in the
+                     ## measured shape); result f64.
+    rexF64Clamp      ## v1.67 (issue #984): the opaque f64::clamp intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`).
+                     ## `clampXArg` is the f64 value expression and
+                     ## `clampLoArg` / `clampHiArg` the f64 bounds (exact
+                     ## constants in the measured shape); result f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -425,6 +499,32 @@ type
       isInfiniteArg*: RustExpr
     of rexIsSignNegative:
       isSignNegativeArg*: RustExpr
+    of rexIsSignPositive:
+      isSignPositiveArg*: RustExpr
+    of rexIsNormal:
+      isNormalArg*: RustExpr
+    of rexIsSubnormal:
+      isSubnormalArg*: RustExpr
+    of rexF64Neg:
+      negArg*: RustExpr
+    of rexF64Abs:
+      absArg*: RustExpr
+    of rexF64NextUp:
+      nextUpArg*: RustExpr
+    of rexF64NextDown:
+      nextDownArg*: RustExpr
+    of rexF64Signum:
+      signumArg*: RustExpr
+    of rexF64NegCall:
+      negCallArg*: RustExpr
+    of rexF64CopySign:
+      copySignMagArg*, copySignSignArg*: RustExpr
+    of rexF64Max:
+      maxLhsArg*, maxRhsArg*: RustExpr
+    of rexF64Min:
+      minLhsArg*, minRhsArg*: RustExpr
+    of rexF64Clamp:
+      clampXArg*, clampLoArg*, clampHiArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -746,6 +846,42 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     validateRustExpr(e.isInfiniteArg)
   of rexIsSignNegative:
     validateRustExpr(e.isSignNegativeArg)
+  of rexIsSignPositive:
+    validateRustExpr(e.isSignPositiveArg)
+  of rexIsNormal:
+    validateRustExpr(e.isNormalArg)
+  of rexIsSubnormal:
+    validateRustExpr(e.isSubnormalArg)
+  of rexF64Neg:
+    validateRustExpr(e.negArg)
+  of rexF64Abs:
+    validateRustExpr(e.absArg)
+  of rexF64NextUp:
+    validateRustExpr(e.nextUpArg)
+  of rexF64NextDown:
+    validateRustExpr(e.nextDownArg)
+  of rexF64Signum:
+    validateRustExpr(e.signumArg)
+  of rexF64NegCall:
+    validateRustExpr(e.negCallArg)
+  of rexF64CopySign:
+    let csMag = validateRustExpr(e.copySignMagArg)
+    if csMag != rceNone: return csMag
+    validateRustExpr(e.copySignSignArg)
+  of rexF64Max:
+    let maxLhs = validateRustExpr(e.maxLhsArg)
+    if maxLhs != rceNone: return maxLhs
+    validateRustExpr(e.maxRhsArg)
+  of rexF64Min:
+    let minLhs = validateRustExpr(e.minLhsArg)
+    if minLhs != rceNone: return minLhs
+    validateRustExpr(e.minRhsArg)
+  of rexF64Clamp:
+    let clX = validateRustExpr(e.clampXArg)
+    if clX != rceNone: return clX
+    let clLo = validateRustExpr(e.clampLoArg)
+    if clLo != rceNone: return clLo
+    validateRustExpr(e.clampHiArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

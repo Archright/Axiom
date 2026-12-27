@@ -10,6 +10,7 @@
 > **Erratum (2026-12-04)**: current required-context count is 6, not 7 — `config/policy/merge_admission.json` v1.27.0 has five `requiredValidations` plus the `admission-check` verdict context. The current count references in §1.1, §3, and §3.3 are corrected; the metric formulas are unchanged. The prior 7-context wording remains in git history.
 > **Erratum (2026-12-15)**: the count is **7** again — the 2026-12-08 promotion of `verify-trusted-writer-set` (`config/policy/merge_admission.json` v1.28.2) added the seventh context. The count references in §1.1, §3 and §3.3 are corrected again; the formulas are still unchanged.
 > **Erratum (2026-12-24)**: the count is **6** — the 2026-12-23 Phase F consolidation (PR #1523, `config/policy/merge_admission.json` v1.29.0; ruleset 27097366 PUT 2026-12-24T06:23:16+09:00) removed the duplicate `axiom-operational-slice` required context; the producer job remains a direct, positively asserted `needs:` dependency of the surviving required context `readiness-verdict`. The count references in §1.1, §3 and §3.3 are corrected; the formulas are still unchanged.
+> **Erratum (2026-12-27)**: node weight in §2.5 stays the signed bucket interval `w(n) = max(completed_at | bucket n) - min(started_at | bucket n)` and is NOT clamped to 0; the `max(0, ..)` clamp belongs to `runnerSeconds` (§2.2) only. The v2 implementation in `tools/ci/ci_admission_observe.nim` (`bucketRecords`) had clamped a negative node span to 0. On 166 admission-gate merge_group cycles (2026-12-20 to 2026-12-26) 90 cycles carry a negative node span from a `skipped` record, and the clamp turned 18 of them into the hard error `criticalPathSeconds > wallSeconds` (§8 #6) even though the path sum never exceeds the wall when the signed weight is kept as written. `bucketRecords` now keeps the signed weight and still records the anomaly; no formula above changes.
 
 ## §0. Purpose
 
@@ -126,6 +127,7 @@ stepSeconds(stepName) = Σ max(0, step.completed_at - step.started_at)
 - Nodes are the **top-level job ids** attributed by §7.1. The node set must match the YAML `jobs:` key set exactly.
 - Node weight is the bucket interval: `w(n) = max(completed_at | bucket n) − min(started_at | bucket n)`.
 - Edge weight `p → n` runs from predecessor completion to consumer creation: `e(p→n) = min(created_at | bucket n) − max(completed_at | bucket p)`.
+- Node weight is the signed interval as written: a `skipped` record whose `completed_at` precedes its `started_at` gives a negative `w(n)` and an anomaly record; the node weight is never clamped. Only the edge weight `e < 0` is clamped (erratum 2026-12-27).
 - `e < 0` is **clamped to 0 and recorded as an anomaly**. Measured basis: a `skipped` record can have `completed_at` earlier than `created_at` (the original observation `gateway / proof-reconcile` was −2 s; the reproduction sample in this document was −1 s). The clamp does not erase that fact — it survives as an anomaly count.
 - `criticalPathSeconds = max(path) [ Σ w + Σ clamp(e) ]`, where a path runs from a source to a sink.
 

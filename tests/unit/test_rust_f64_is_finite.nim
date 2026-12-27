@@ -89,7 +89,41 @@
 ##     `0x42`) with the new measured subject `inf_else_neg_f` (85 specs),
 ##     and v1.54 the collapsed-tree f64 `is_sign_negative` intrinsic
 ##     (`rexIsSignNegative`, wire tag `0x43`) with the new measured subject
-##     `signbit_else_neg_f` (86 specs).
+##     `signbit_else_neg_f` (86 specs), and v1.55 the collapsed-tree f64
+##     `is_sign_positive` intrinsic (`rexIsSignPositive`, wire tag `0x44`)
+##     with the new measured subject `posbit_else_neg_f` (87 specs), and
+##     v1.56 the collapsed-tree f64 `is_normal` intrinsic (`rexIsNormal`,
+##     wire tag `0x45`) with the new measured subject `normal_else_neg_f`
+##     (88 specs), and v1.57 the collapsed-tree f64 `is_subnormal` intrinsic
+##     (`rexIsSubnormal`, wire tag `0x46`) with the new measured subject
+##     `subnorm_else_neg_f` (89 specs), and v1.58 the collapsed-tree f64
+##     negation `-x` (`rexF64Neg`, wire tag `0x47`) with the new measured
+##     subject `neg_else_id_f` (90 specs), and v1.59 the collapsed-tree f64
+##     `abs` intrinsic returning into the return place (`rexF64Abs`, wire tag
+##     `0x48`) with the new measured subject `abs_else_id_f` (91 specs), and
+##     v1.60 the collapsed-tree f64 `next_up` intrinsic returning into the
+##     return place (`rexF64NextUp`, wire tag `0x49`) with the new measured
+##     subject `next_up_else_id_f` (92 specs), and v1.61 the collapsed-tree f64
+##     `next_down` intrinsic returning into the return place (`rexF64NextDown`,
+##     wire tag `0x4A`) with the new measured subject `next_down_else_id_f`
+##     (93 specs), and v1.62 the collapsed-tree f64 `signum` intrinsic
+##     returning into the return place (`rexF64Signum`, wire tag `0x4B`) with
+##     the new measured subject `signum_else_id_f` (94 specs), and v1.63 the
+##     collapsed-tree `Neg` trait-method intrinsic `neg` returning into the
+##     return place (`rexF64NegCall`, wire tag `0x4C`) with the new measured
+##     subject `neg_call_else_id_f` (95 specs), and v1.64 the collapsed-tree
+##     f64 `copysign` intrinsic in the place-plus-constant shape returning into
+##     the return place (`rexF64CopySign`, wire tag `0x4D`) with the new
+##     measured subject `copysign_else_const_f` (96 specs), and v1.65 the
+##     collapsed-tree f64 `max` intrinsic in the place-plus-constant shape
+##     returning into the return place (`rexF64Max`, wire tag `0x4E`) with the
+##     new measured subject `max_else_half_f` (97 specs), and v1.66 the
+##     collapsed-tree f64 `min` intrinsic in the place-plus-constant shape
+##     returning into the return place (`rexF64Min`, wire tag `0x4F`) with the
+##     new measured subject `min_else_half_f` (98 specs), and v1.67 the
+##     collapsed-tree f64 `clamp` intrinsic in the place-plus-two-constants
+##     shape returning into the return place (`rexF64Clamp`, wire tag `0x50`)
+##     with the new measured subject `clamp_else_const_f` (99 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -11563,13 +11597,14 @@ if fixturePresent:
             if k.kind == JObject and k.hasKey("Assign"):
               let rv = k["Assign"][1]
               if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].kind == JString:
-                rv["UnaryOp"].elems[0] = %* {"Neg": "Wrap"}
+                rv["UnaryOp"].elems[0] = %* "BitNot"
                 mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::not_and_param_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("outside the boolean Switch collapse (Not only)")
+      check r.reason.contains("operator 'BitNot'")
+      check r.reason.contains("(Not or Neg(Wrap) only)")
 
 # ---------------------------------------------------------------------------
 # Suite 7h: v1.48 - closed-template rendering with the not_and_param_f post
@@ -11855,16 +11890,16 @@ if fixturePresent:
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
-      var isNormalIdx = -1
+      var isAbsIdx = -1
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
         if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
             nm[3].hasKey("Ident") and
             nm[0]["Ident"][0].getStr() == "core" and
             nm[1]["Ident"][0].getStr() == "f64" and
-            nm[3]["Ident"][0].getStr() == "is_normal":
-          isNormalIdx = i
-      check isNormalIdx >= 0
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
       var mutated = false
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
@@ -11874,14 +11909,14 @@ if fixturePresent:
           for j in 0 ..< st.len:
             let k = st[j]["kind"]
             if k.kind == JObject and k.hasKey("Call"):
-              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isNormalIdx
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
               mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root,
         "axiom_f64_probe::is_finite_then_id")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("callee intrinsic 'is_normal'")
+      check r.reason.contains("callee intrinsic 'abs'")
 
     test "a mutated non-Inherit collapsed is_finite safety stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -12245,16 +12280,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 86
+        check specs.fields.len == 99
 
-    test "every admitted fixture function has a sidecar spec (86 admitted of 87; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (99 admitted of 100; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 87
+        check names.len == 100
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12266,7 +12301,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 86
+        check admitted == 99
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -12588,16 +12623,16 @@ if fixturePresent:
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
-      var isNormalIdx = -1
+      var isAbsIdx = -1
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
         if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
             nm[3].hasKey("Ident") and
             nm[0]["Ident"][0].getStr() == "core" and
             nm[1]["Ident"][0].getStr() == "f64" and
-            nm[3]["Ident"][0].getStr() == "is_normal":
-          isNormalIdx = i
-      check isNormalIdx >= 0
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
       var mutated = false
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
@@ -12607,14 +12642,14 @@ if fixturePresent:
           for j in 0 ..< st.len:
             let k = st[j]["kind"]
             if k.kind == JObject and k.hasKey("Call"):
-              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isNormalIdx
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
               mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root,
         "axiom_f64_probe::nan_else_id")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("callee intrinsic 'is_normal'")
+      check r.reason.contains("callee intrinsic 'abs'")
 
     test "a mutated non-Inherit collapsed is_nan safety stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -12962,16 +12997,16 @@ if fixturePresent:
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
-      var isNormalIdx = -1
+      var isAbsIdx = -1
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
         if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
             nm[3].hasKey("Ident") and
             nm[0]["Ident"][0].getStr() == "core" and
             nm[1]["Ident"][0].getStr() == "f64" and
-            nm[3]["Ident"][0].getStr() == "is_normal":
-          isNormalIdx = i
-      check isNormalIdx >= 0
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
       var mutated = false
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
@@ -12981,14 +13016,14 @@ if fixturePresent:
           for j in 0 ..< st.len:
             let k = st[j]["kind"]
             if k.kind == JObject and k.hasKey("Call"):
-              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isNormalIdx
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
               mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root,
         "axiom_f64_probe::inf_else_neg_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("callee intrinsic 'is_normal'")
+      check r.reason.contains("callee intrinsic 'abs'")
 
     test "a mutated non-Inherit collapsed is_infinite safety stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -13337,16 +13372,16 @@ if fixturePresent:
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
-      var isNormalIdx = -1
+      var isAbsIdx = -1
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
         if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
             nm[3].hasKey("Ident") and
             nm[0]["Ident"][0].getStr() == "core" and
             nm[1]["Ident"][0].getStr() == "f64" and
-            nm[3]["Ident"][0].getStr() == "is_normal":
-          isNormalIdx = i
-      check isNormalIdx >= 0
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
       var mutated = false
       for i in 0 ..< fds.len:
         let nm = fds[i]["item_meta"]["name"]
@@ -13356,14 +13391,14 @@ if fixturePresent:
           for j in 0 ..< st.len:
             let k = st[j]["kind"]
             if k.kind == JObject and k.hasKey("Call"):
-              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isNormalIdx
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
               mutated = true
       check mutated
       let r = llbcFunctionToCanonical(g.root,
         "axiom_f64_probe::signbit_else_neg_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("callee intrinsic 'is_normal'")
+      check r.reason.contains("callee intrinsic 'abs'")
 
     test "a mutated non-Inherit collapsed is_sign_negative safety stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -13489,3 +13524,4134 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not signbitElseNegAccepts("is_finite(result)")
       check not signbitElseNegAccepts(
         "(is_sign_negative(x) && result == x) || (!is_sign_negative(x) && result == 0.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7aa: v1.55 - measured collapsed f64::is_sign_positive Call
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.55 - collapsed f64::is_sign_positive intrinsic Call (rexIsSignPositive)":
+
+    test "posbit_else_neg_f lowers to rrvExpr with rexIsSignPositive under rexIte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::posbit_else_neg_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsSignPositive and
+                e.cond.isSignPositiveArg.kind == rexOperand and
+                e.thenExpr.kind == rexOperand and
+                e.elseExpr.kind == rexOperand and
+                e.thenExpr.operand.kind == ropConstant and
+                e.thenExpr.operand.ty.kind == rtyFloat:
+              sawTree = true
+              check e.cond.isSignPositiveArg.operand.kind == ropCopy
+              check e.cond.isSignPositiveArg.operand.place == "x"
+              check e.elseExpr.operand.place == "x"
+              check e.thenExpr.operand.valueU64 == 0'u64
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        if d.body.kind == irIf:
+          let bv = irTypeBitVec64()
+          check canonicalizePredicate(d.body.ifCond) ==
+            canonicalizePredicate(rustF64IsSignPositivePredicate(irVar("x", bv)))
+          check canonicalizePredicate(d.body.ifThen) ==
+            canonicalizePredicate(irLit(0))
+          check canonicalizePredicate(d.body.ifElse) ==
+            canonicalizePredicate(irVar("x", bv))
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprIsSignPositive is additive tag 0x44 and an unknown tag fails closed":
+      check rwExprIsSignPositive == 0x44'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "posbit_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexIsSignPositive,
+                isSignPositiveArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexIsSignPositive
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x44'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexIsSignPositive derivation: Prop predicate and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "posbit_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSignPositive,
+                     isSignPositiveArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      check canonicalizePredicate(dGood.body.ifCond) ==
+        canonicalizePredicate(rustF64IsSignPositivePredicate(irVar("x",
+          irTypeBitVec64())))
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "posbit_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSignPositive,
+                     isSignPositiveArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 is_sign_positive on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "posbit_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSignPositive,
+                     isSignPositiveArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: posbit_else_neg_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::posbit_else_neg_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the posbit_else_neg_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::posbit_else_neg_f")
+        check specs["axiom_f64_probe::posbit_else_neg_f"]["post"].getStr() ==
+          "(is_sign_positive(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_sign_positive(x) && !is_nan(x) && result == x)"
+
+    test "a mutated non-f64 collapsed is_sign_positive argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"][0]["Move"]["ty"] = boolTy.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-bool collapsed is_sign_positive destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["ty"] = f64Ty.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination type is not bool")
+
+    test "a mutated non-admitted collapsed callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var isAbsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'abs'")
+
+    test "a mutated non-Inherit collapsed is_sign_positive safety stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["safety"] = %* "Explicit"
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("safety 'Explicit'")
+
+    test "a mutated returned-place collapsed is_sign_positive destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["kind"]["Local"] = %* 0
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination is the return place")
+
+    test "a mutated collapsed is_sign_positive argument count stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "posbit_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"] = %* []
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::posbit_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument count outside the measured")
+
+# ---------------------------------------------------------------------------
+# Suite 7ab: v1.55 - closed-template rendering with the posbit_else_neg_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.55 - closed-template Lean obligation rendering (collapsed is_sign_positive)":
+
+    test "the posbit_else_neg_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::posbit_else_neg_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::posbit_else_neg_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def posbit_else_neg_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ac: v1.55 - real Lean kernel check of the collapsed is_sign_positive obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.55 - real Lean kernel check of the collapsed is_sign_positive obligation":
+
+    proc posbitElseNegAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::posbit_else_neg_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "posbit_else_neg_f honest obligation accepted":
+      check posbitElseNegAccepts(
+        "(is_sign_positive(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_sign_positive(x) && !is_nan(x) && result == x)")
+
+    test "posbit_else_neg_f negative control: unconditional branch claims refused":
+      check not posbitElseNegAccepts("result == x")
+      check not posbitElseNegAccepts("result == 0.0")
+
+    test "posbit_else_neg_f negative control: finiteness and crossed branch claims refused":
+      check not posbitElseNegAccepts("is_finite(result)")
+      check not posbitElseNegAccepts(
+        "(is_sign_positive(x) && result == x) || (!is_sign_positive(x) && result == 0.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7ad: v1.56 - measured collapsed f64::is_normal Call
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.56 - collapsed f64::is_normal intrinsic Call (rexIsNormal)":
+
+    test "normal_else_neg_f lowers to rrvExpr with rexIsNormal under rexIte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::normal_else_neg_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsNormal and
+                e.cond.isNormalArg.kind == rexOperand and
+                e.thenExpr.kind == rexOperand and
+                e.elseExpr.kind == rexOperand and
+                e.thenExpr.operand.kind == ropConstant and
+                e.thenExpr.operand.ty.kind == rtyFloat:
+              sawTree = true
+              check e.cond.isNormalArg.operand.kind == ropCopy
+              check e.cond.isNormalArg.operand.place == "x"
+              check e.elseExpr.operand.place == "x"
+              check e.thenExpr.operand.valueU64 == 0'u64
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        if d.body.kind == irIf:
+          let bv = irTypeBitVec64()
+          check canonicalizePredicate(d.body.ifCond) ==
+            canonicalizePredicate(rustF64IsNormalPredicate(irVar("x", bv)))
+          check canonicalizePredicate(d.body.ifThen) ==
+            canonicalizePredicate(irLit(0))
+          check canonicalizePredicate(d.body.ifElse) ==
+            canonicalizePredicate(irVar("x", bv))
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprIsNormal is additive tag 0x45 and an unknown tag fails closed":
+      check rwExprIsNormal == 0x45'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "normal_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexIsNormal,
+                isNormalArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexIsNormal
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x45'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexIsNormal derivation: Prop predicate and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "normal_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsNormal,
+                     isNormalArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      check canonicalizePredicate(dGood.body.ifCond) ==
+        canonicalizePredicate(rustF64IsNormalPredicate(irVar("x",
+          irTypeBitVec64())))
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "normal_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsNormal,
+                     isNormalArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 is_normal on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "normal_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsNormal,
+                     isNormalArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: normal_else_neg_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::normal_else_neg_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the normal_else_neg_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::normal_else_neg_f")
+        check specs["axiom_f64_probe::normal_else_neg_f"]["post"].getStr() ==
+          "(is_normal(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_normal(x) && !is_nan(x) && result == x)"
+
+    test "a mutated non-f64 collapsed is_normal argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"][0]["Move"]["ty"] = boolTy.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-bool collapsed is_normal destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["ty"] = f64Ty.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination type is not bool")
+
+    test "a mutated non-admitted collapsed callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var isAbsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'abs'")
+
+    test "a mutated non-Inherit collapsed is_normal safety stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["safety"] = %* "Explicit"
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("safety 'Explicit'")
+
+    test "a mutated returned-place collapsed is_normal destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["kind"]["Local"] = %* 0
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination is the return place")
+
+    test "a mutated collapsed is_normal argument count stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "normal_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"] = %* []
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::normal_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument count outside the measured")
+
+# ---------------------------------------------------------------------------
+# Suite 7ae: v1.56 - closed-template rendering with the normal_else_neg_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.56 - closed-template Lean obligation rendering (collapsed is_normal)":
+
+    test "the normal_else_neg_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::normal_else_neg_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::normal_else_neg_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def normal_else_neg_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7af: v1.56 - real Lean kernel check of the collapsed is_normal obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.56 - real Lean kernel check of the collapsed is_normal obligation":
+
+    proc normalElseNegAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::normal_else_neg_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "normal_else_neg_f honest obligation accepted":
+      check normalElseNegAccepts(
+        "(is_normal(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_normal(x) && !is_nan(x) && result == x)")
+
+    test "normal_else_neg_f negative control: unconditional branch claims refused":
+      check not normalElseNegAccepts("result == x")
+      check not normalElseNegAccepts("result == 0.0")
+
+    test "normal_else_neg_f negative control: finiteness and crossed branch claims refused":
+      check not normalElseNegAccepts("is_finite(result)")
+      check not normalElseNegAccepts(
+        "(is_normal(x) && result == x) || (!is_normal(x) && result == 0.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7ag: v1.57 - measured collapsed f64::is_subnormal Call
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.57 - collapsed f64::is_subnormal intrinsic Call (rexIsSubnormal)":
+
+    test "subnorm_else_neg_f lowers to rrvExpr with rexIsSubnormal under rexIte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::subnorm_else_neg_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsSubnormal and
+                e.cond.isSubnormalArg.kind == rexOperand and
+                e.thenExpr.kind == rexOperand and
+                e.elseExpr.kind == rexOperand and
+                e.thenExpr.operand.kind == ropConstant and
+                e.thenExpr.operand.ty.kind == rtyFloat:
+              sawTree = true
+              check e.cond.isSubnormalArg.operand.kind == ropCopy
+              check e.cond.isSubnormalArg.operand.place == "x"
+              check e.elseExpr.operand.place == "x"
+              check e.thenExpr.operand.valueU64 == 0'u64
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        check d.body.kind == irIf
+        if d.body.kind == irIf:
+          let bv = irTypeBitVec64()
+          check canonicalizePredicate(d.body.ifCond) ==
+            canonicalizePredicate(rustF64IsSubnormalPredicate(irVar("x", bv)))
+          check canonicalizePredicate(d.body.ifThen) ==
+            canonicalizePredicate(irLit(0))
+          check canonicalizePredicate(d.body.ifElse) ==
+            canonicalizePredicate(irVar("x", bv))
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprIsSubnormal is additive tag 0x46 and an unknown tag fails closed":
+      check rwExprIsSubnormal == 0x46'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "subnorm_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexIsSubnormal,
+                isSubnormalArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexIsSubnormal
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x46'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexIsSubnormal derivation: Prop predicate and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "subnorm_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSubnormal,
+                     isSubnormalArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      check canonicalizePredicate(dGood.body.ifCond) ==
+        canonicalizePredicate(rustF64IsSubnormalPredicate(irVar("x",
+          irTypeBitVec64())))
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "subnorm_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSubnormal,
+                     isSubnormalArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 is_subnormal on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "subnorm_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustBoolType(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexIsSubnormal,
+                     isSubnormalArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: subnorm_else_neg_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::subnorm_else_neg_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the subnorm_else_neg_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::subnorm_else_neg_f")
+        check specs["axiom_f64_probe::subnorm_else_neg_f"]["post"].getStr() ==
+          "(is_subnormal(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_subnormal(x) && !is_nan(x) && result == x)"
+
+    test "a mutated non-f64 collapsed is_subnormal argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"][0]["Move"]["ty"] = boolTy.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-bool collapsed is_subnormal destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var f64Ty: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          f64Ty = fds[i]["signature"]["inputs"][0].copy()
+      check not f64Ty.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["ty"] = f64Ty.copy()
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination type is not bool")
+
+    test "a mutated non-admitted collapsed callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var isAbsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "abs":
+          isAbsIdx = i
+      check isAbsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* isAbsIdx
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'abs'")
+
+    test "a mutated non-Inherit collapsed is_subnormal safety stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["safety"] = %* "Explicit"
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("safety 'Explicit'")
+
+    test "a mutated returned-place collapsed is_subnormal destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["dest"]["kind"]["Local"] = %* 0
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("destination is the return place")
+
+    test "a mutated collapsed is_subnormal argument count stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "subnorm_else_neg_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              k["Call"]["call"]["args"] = %* []
+              mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root,
+        "axiom_f64_probe::subnorm_else_neg_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("argument count outside the measured")
+
+# ---------------------------------------------------------------------------
+# Suite 7ah: v1.57 - closed-template rendering with the subnorm_else_neg_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.57 - closed-template Lean obligation rendering (collapsed is_subnormal)":
+
+    test "the subnorm_else_neg_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::subnorm_else_neg_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::subnorm_else_neg_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def subnorm_else_neg_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ai: v1.57 - real Lean kernel check of the collapsed is_subnormal obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.57 - real Lean kernel check of the collapsed is_subnormal obligation":
+
+    proc subnormElseNegAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::subnorm_else_neg_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "subnorm_else_neg_f honest obligation accepted":
+      check subnormElseNegAccepts(
+        "(is_subnormal(x) && result == 0.0) || (is_nan(x) && is_nan(result)) || (!is_subnormal(x) && !is_nan(x) && result == x)")
+
+    test "subnorm_else_neg_f negative control: unconditional branch claims refused":
+      check not subnormElseNegAccepts("result == x")
+      check not subnormElseNegAccepts("result == 0.0")
+
+    test "subnorm_else_neg_f negative control: finiteness and crossed branch claims refused":
+      check not subnormElseNegAccepts("is_finite(result)")
+      check not subnormElseNegAccepts(
+        "(is_subnormal(x) && result == x) || (!is_subnormal(x) && result == 0.0)")
+
+# ---------------------------------------------------------------------------
+# Suite 7aj: v1.58 - measured collapsed float negation UnaryOp Neg(Wrap)
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.58 - collapsed f64 negation UnaryOp Neg(Wrap) (rexF64Neg)":
+
+    test "neg_else_id_f lowers to rrvExpr with rexF64Neg under rexIte":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawIte = false
+        var sawNeg = false
+        proc hasNeg(e: RustExpr): bool =
+          if e == nil: return false
+          if e.kind == rexF64Neg and e.negArg != nil and
+              e.negArg.kind == rexOperand and
+              e.negArg.operand.kind == ropCopy and e.negArg.operand.place == "x":
+            return true
+          if e.kind == rexIte:
+            return hasNeg(e.thenExpr) or hasNeg(e.elseExpr)
+          if e.kind == rexNot: return hasNeg(e.notArg)
+          false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+            let e = s.rvalue.expr
+            if e.kind == rexIte:
+              sawIte = true
+            if hasNeg(e):
+              sawNeg = true
+        check sawIte
+        check sawNeg
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Neg is additive tag 0x47 and an unknown tag fails closed":
+      check rwExprF64Neg == 0x47'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Neg,
+                negArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Neg
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x47'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Neg derivation: f64 sign flip and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Neg,
+                     negArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Neg,
+                     negArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 neg on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Neg, negArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: neg_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::neg_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the neg_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::neg_else_id_f")
+        check specs["axiom_f64_probe::neg_else_id_f"]["post"].getStr() ==
+          "!is_finite(x) || result == neg(x)"
+
+    test "a mutated non-f64 collapsed Neg operand stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp"):
+                rv["UnaryOp"][1]["Move"]["ty"] = boolTy.copy()
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Neg operand type is not f64")
+
+    test "a mutated collapsed Neg form stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp"):
+                rv["UnaryOp"].elems[0] = %* {"Neg": "Unchecked"}
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Neg form")
+      check r.reason.contains("(Wrap only)")
+
+    test "a mutated collapsed Neg operand kind stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp"):
+                rv["UnaryOp"].elems[1] = %* {"Constant": 1}
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Neg operand kind")
+
+    test "a mutated non-f64 collapsed Neg destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var boolTy: JsonNode = nil
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "not_and_param_f":
+          boolTy = fds[i]["signature"]["inputs"][0].copy()
+      check not boolTy.isNil
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Assign"):
+              let rv = k["Assign"][1]
+              if rv.hasKey("UnaryOp"):
+                k["Assign"].elems[0]["ty"] = boolTy.copy()
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("UnaryOp Neg inside the boolean Switch collapse requires an f64 destination")
+
+# ---------------------------------------------------------------------------
+# Suite 7ak: v1.58 - closed-template rendering with the neg_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.58 - closed-template Lean obligation rendering (collapsed f64 neg)":
+
+    test "the neg_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::neg_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def neg_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7al: v1.58 - real Lean kernel check of the collapsed f64 neg obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.58 - real Lean kernel check of the collapsed f64 neg obligation":
+
+    proc negElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "neg_else_id_f honest obligation accepted":
+      check negElseIdAccepts(
+        "!is_finite(x) || result == neg(x)")
+
+    test "neg_else_id_f negative control: unconditional branch claims refused":
+      check not negElseIdAccepts("result == x")
+      check not negElseIdAccepts("result == 0.0")
+
+# ---------------------------------------------------------------------------
+# Suite 7am: v1.59 - measured collapsed f64::abs Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.59 - collapsed f64::abs Call returning into the return place (rexF64Abs)":
+
+    test "abs_else_id_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Abs(x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Abs and
+                e.thenExpr.absArg.kind == rexOperand and
+                e.thenExpr.absArg.operand.kind == ropCopy and
+                e.thenExpr.absArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Abs is additive tag 0x48 and an unknown tag fails closed":
+      check rwExprF64Abs == 0x48'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "abs_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Abs,
+                absArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Abs
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x48'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Abs derivation: f64 absolute value and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "abs_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Abs,
+                     absArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "abs_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Abs,
+                     absArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 abs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "abs_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Abs, absArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: abs_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::abs_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the abs_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::abs_else_id_f")
+        check specs["axiom_f64_probe::abs_else_id_f"]["post"].getStr() ==
+          "is_nan(x) || result == abs(x) || result == x"
+
+    test "a mutated non-return abs destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "abs_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "abs":
+                k["Call"]["call"]["dest"]["kind"]["Local"] = %* 2
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'abs' outside the return-place shape")
+
+    test "a mutated non-admitted collapsed abs callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "abs_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "abs":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::abs_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7an: v1.59 - closed-template rendering with the abs_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.59 - closed-template Lean obligation rendering (collapsed f64 abs)":
+
+    test "the abs_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::abs_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def abs_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ao: v1.59 - real Lean kernel check of the collapsed f64 abs obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.59 - real Lean kernel check of the collapsed f64 abs obligation":
+
+    proc absElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::abs_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "abs_else_id_f honest obligation accepted":
+      check absElseIdAccepts(
+        "is_nan(x) || result == abs(x) || result == x")
+
+    test "abs_else_id_f negative control: unconditional branch claims refused":
+      check not absElseIdAccepts("result == x")
+      check not absElseIdAccepts("result == 0.0")
+
+# ---------------------------------------------------------------------------
+# Suite 7ap: v1.60 - measured collapsed f64::next_up Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.60 - collapsed f64::next_up Call returning into the return place (rexF64NextUp)":
+
+    test "next_up_else_id_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64NextUp(x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_up_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64NextUp and
+                e.thenExpr.nextUpArg.kind == rexOperand and
+                e.thenExpr.nextUpArg.operand.kind == ropCopy and
+                e.thenExpr.nextUpArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64NextUp is additive tag 0x49 and an unknown tag fails closed":
+      check rwExprF64NextUp == 0x49'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_up_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64NextUp,
+                nextUpArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64NextUp
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x49'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64NextUp derivation: f64 nextUp and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_up_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextUp,
+                     nextUpArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_up_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextUp,
+                     nextUpArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 next_up on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_up_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextUp, nextUpArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: next_up_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::next_up_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the next_up_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::next_up_else_id_f")
+        check specs["axiom_f64_probe::next_up_else_id_f"]["post"].getStr() ==
+          "!is_finite(x) || result == next_up(x)"
+
+    test "a mutated non-return next_up destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "next_up_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "next_up":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::next_up_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'next_up' outside the return-place shape")
+
+    test "a mutated non-admitted collapsed next_up callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "next_up_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "next_up":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::next_up_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7aq: v1.60 - closed-template rendering with the next_up_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.60 - closed-template Lean obligation rendering (collapsed f64 next_up)":
+
+    test "the next_up_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_up_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::next_up_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def next_up_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ar: v1.60 - real Lean kernel check of the collapsed f64 next_up obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.60 - real Lean kernel check of the collapsed f64 next_up obligation":
+
+    proc nextUpElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_up_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "next_up_else_id_f honest obligation accepted":
+      check nextUpElseIdAccepts(
+        "!is_finite(x) || result == next_up(x)")
+
+    test "next_up_else_id_f negative control: unconditional branch claims refused":
+      check not nextUpElseIdAccepts("result == x")
+      check not nextUpElseIdAccepts("result == 0.0")
+      check not nextUpElseIdAccepts("is_finite(result)")
+
+# ---------------------------------------------------------------------------
+# Suite 7as: v1.61 - measured collapsed f64::next_down Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.61 - collapsed f64::next_down Call returning into the return place (rexF64NextDown)":
+
+    test "next_down_else_id_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64NextDown(x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_down_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64NextDown and
+                e.thenExpr.nextDownArg.kind == rexOperand and
+                e.thenExpr.nextDownArg.operand.kind == ropCopy and
+                e.thenExpr.nextDownArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64NextDown is additive tag 0x4A and an unknown tag fails closed":
+      check rwExprF64NextDown == 0x4A'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_down_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64NextDown,
+                nextDownArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64NextDown
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4A'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64NextDown derivation: f64 nextDown and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_down_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextDown,
+                     nextDownArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_down_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextDown,
+                     nextDownArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 next_down on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "next_down_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NextDown, nextDownArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: next_down_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::next_down_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the next_down_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::next_down_else_id_f")
+        check specs["axiom_f64_probe::next_down_else_id_f"]["post"].getStr() ==
+          "!is_finite(x) || result == next_down(x)"
+
+    test "a mutated non-return next_down destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "next_down_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "next_down":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::next_down_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'next_down' outside the return-place shape")
+
+    test "a mutated non-admitted collapsed next_down callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "next_down_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "next_down":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::next_down_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7at: v1.61 - closed-template rendering with the next_down_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.61 - closed-template Lean obligation rendering (collapsed f64 next_down)":
+
+    test "the next_down_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_down_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::next_down_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def next_down_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7au: v1.61 - real Lean kernel check of the collapsed f64 next_down obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.61 - real Lean kernel check of the collapsed f64 next_down obligation":
+
+    proc nextDownElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::next_down_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "next_down_else_id_f honest obligation accepted":
+      check nextDownElseIdAccepts(
+        "!is_finite(x) || result == next_down(x)")
+
+    test "next_down_else_id_f negative control: unconditional branch claims refused":
+      check not nextDownElseIdAccepts("result == x")
+      check not nextDownElseIdAccepts("result == 0.0")
+      check not nextDownElseIdAccepts("is_finite(result)")
+
+# Suite 7av: v1.62 - measured collapsed f64::signum Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.62 - collapsed f64::signum Call returning into the return place (rexF64Signum)":
+
+    test "signum_else_id_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Signum(x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Signum and
+                e.thenExpr.signumArg.kind == rexOperand and
+                e.thenExpr.signumArg.operand.kind == ropCopy and
+                e.thenExpr.signumArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Signum is additive tag 0x4B and an unknown tag fails closed":
+      check rwExprF64Signum == 0x4B'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "signum_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Signum,
+                signumArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Signum
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4B'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Signum derivation: f64 signum and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "signum_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Signum,
+                     signumArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "signum_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Signum,
+                     signumArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 signum on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "signum_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Signum, signumArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: signum_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::signum_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the signum_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::signum_else_id_f")
+        check specs["axiom_f64_probe::signum_else_id_f"]["post"].getStr() ==
+          "!is_finite(x) || result == 1.0 || result == -1.0"
+
+    test "a mutated non-return signum destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "signum_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "signum":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::signum_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'signum' outside the return-place shape")
+
+    test "a mutated non-admitted collapsed signum callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "signum_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "signum":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::signum_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7aw: v1.62 - closed-template rendering with the signum_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.62 - closed-template Lean obligation rendering (collapsed f64 signum)":
+
+    test "the signum_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::signum_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def signum_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ax: v1.62 - real Lean kernel check of the collapsed f64 signum obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.62 - real Lean kernel check of the collapsed f64 signum obligation":
+
+    proc signumElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::signum_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "signum_else_id_f honest obligation accepted":
+      check signumElseIdAccepts(
+        "!is_finite(x) || result == 1.0 || result == -1.0")
+
+    test "signum_else_id_f negative control: unconditional branch claims refused":
+      check not signumElseIdAccepts("result == x")
+      check not signumElseIdAccepts("result == 0.0")
+      check not signumElseIdAccepts("is_finite(result)")
+
+# Suite 7ay: v1.63 - measured collapsed Neg trait-method neg Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.63 - collapsed Neg trait-method neg Call returning into the return place (rexF64NegCall)":
+
+    test "neg_call_else_id_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64NegCall(x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_call_else_id_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte:
+            let e = s.rvalue.expr
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64NegCall and
+                e.thenExpr.negCallArg.kind == rexOperand and
+                e.thenExpr.negCallArg.operand.kind == ropCopy and
+                e.thenExpr.negCallArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64NegCall is additive tag 0x4C and an unknown tag fails closed":
+      check rwExprF64NegCall == 0x4C'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_call_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64NegCall,
+                negCallArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x"))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64NegCall
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4C'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64NegCall derivation: f64 sign bit flip and non-f64 operand refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_call_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NegCall,
+                     negCallArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBad = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_call_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NegCall,
+                     negCallArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x"))))),
+                RustStmt(kind: rskReturn)])
+      let dBad = rustCanonicalToIr(cBad)
+      check not dBad.ok
+      check dBad.error.contains("collapsed f64 neg call on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "neg_call_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64NegCall, negCallArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: neg_call_else_id_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::neg_call_else_id_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the neg_call_else_id_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::neg_call_else_id_f")
+        check specs["axiom_f64_probe::neg_call_else_id_f"]["post"].getStr() ==
+          "!is_finite(x) || result == neg(x)"
+
+    test "a mutated non-return neg call destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_call_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 5 and cname[4]["Ident"][0].getStr() == "neg":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_call_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'neg' outside the return-place shape")
+
+    test "a mutated non-admitted collapsed neg call callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "neg_call_else_id_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 5 and cname[4]["Ident"][0].getStr() == "neg":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::neg_call_else_id_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7az: v1.63 - closed-template rendering with the neg_call_else_id_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.63 - closed-template Lean obligation rendering (collapsed f64 neg call)":
+
+    test "the neg_call_else_id_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_call_else_id_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::neg_call_else_id_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def neg_call_else_id_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7ba: v1.63 - real Lean kernel check of the collapsed f64 neg call obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.63 - real Lean kernel check of the collapsed f64 neg call obligation":
+
+    proc negCallElseIdAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::neg_call_else_id_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "neg_call_else_id_f honest obligation accepted":
+      check negCallElseIdAccepts(
+        "!is_finite(x) || result == neg(x)")
+
+    test "neg_call_else_id_f negative control: unconditional branch claims refused":
+      check not negCallElseIdAccepts("result == x")
+      check not negCallElseIdAccepts("result == 0.0")
+      check not negCallElseIdAccepts("is_finite(result)")
+
+# ---------------------------------------------------------------------------
+# Suite 7bb: v1.64 - measured collapsed f64::copysign Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.64 - collapsed f64::copysign Call returning into the return place (rexF64CopySign)":
+
+    const COPYSIGN_POST = "!is_finite(x) || result == copysign(x, 1.0)"
+
+    proc copysignTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "copysign_else_const_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64CopySign(x, 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_else_const_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = copysignTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64CopySign and
+                e.thenExpr.copySignMagArg.kind == rexOperand and
+                e.thenExpr.copySignMagArg.operand.kind == ropCopy and
+                e.thenExpr.copySignMagArg.operand.place == "x" and
+                e.thenExpr.copySignSignArg.kind == rexOperand and
+                e.thenExpr.copySignSignArg.operand.kind == ropConstant and
+                e.thenExpr.copySignSignArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64CopySign is additive tag 0x4D and an unknown tag fails closed":
+      check rwExprF64CopySign == 0x4D'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "copysign_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64CopySign,
+                copySignMagArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                copySignSignArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: cast[int64](0x3FF0000000000000'u64),
+                    ty: rustF64Type()))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64CopySign
+        check dec.canonical.body[0].rvalue.expr.copySignSignArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4D'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64CopySign derivation: f64 copysign and non-f64 operands refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "copysign_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64CopySign,
+                     copySignMagArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     copySignSignArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadMag = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "copysign_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64CopySign,
+                     copySignMagArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     copySignSignArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadMag = rustCanonicalToIr(cBadMag)
+      check not dBadMag.ok
+      check dBadMag.error.contains("collapsed f64 copysign magnitude on non-f64 operand")
+      let cBadSign = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "copysign_bad_sign", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64CopySign,
+                     copySignMagArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     copySignSignArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadSign = rustCanonicalToIr(cBadSign)
+      check not dBadSign.ok
+      check dBadSign.error.contains("collapsed f64 copysign sign on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "copysign_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64CopySign,
+                     copySignMagArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     copySignSignArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: copysign_else_const_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::copysign_else_const_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the copysign_else_const_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::copysign_else_const_f")
+        check specs["axiom_f64_probe::copysign_else_const_f"]["post"].getStr() ==
+          COPYSIGN_POST
+
+    test "a mutated non-return copysign destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "copysign_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "copysign":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'copysign' outside the return-place shape")
+
+    test "a mutated place sign argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "copysign_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "copysign":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("copysign sign kind 'Move'")
+
+    test "a mutated non-admitted collapsed copysign callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "copysign_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "copysign":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::copysign_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bc: v1.64 - closed-template rendering with the copysign_else_const_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.64 - closed-template Lean obligation rendering (collapsed f64 copysign)":
+
+    test "the copysign_else_const_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_else_const_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::copysign_else_const_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def copysign_else_const_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7bd: v1.64 - real Lean kernel check of the collapsed f64 copysign obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.64 - real Lean kernel check of the collapsed f64 copysign obligation":
+
+    proc copySignElseConstAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::copysign_else_const_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "copysign_else_const_f honest obligation accepted":
+      check copySignElseConstAccepts(
+        "!is_finite(x) || result == copysign(x, 1.0)")
+
+    test "copysign_else_const_f negative control: unconditional branch claims refused":
+      check not copySignElseConstAccepts("result == x")
+      check not copySignElseConstAccepts("result == 0.0")
+
+# Suite 7be: v1.65 - measured collapsed f64::max Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.65 - collapsed f64::max Call returning into the return place (rexF64Max)":
+
+    const MAX_POST = "!is_finite(x) || result == max(x, 0.5)"
+
+    proc maxTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "max_else_half_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Max(x, 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = maxTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Max and
+                e.thenExpr.maxLhsArg.kind == rexOperand and
+                e.thenExpr.maxLhsArg.operand.kind == ropCopy and
+                e.thenExpr.maxLhsArg.operand.place == "x" and
+                e.thenExpr.maxRhsArg.kind == rexOperand and
+                e.thenExpr.maxRhsArg.operand.kind == ropConstant and
+                e.thenExpr.maxRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64) and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Max is additive tag 0x4E and an unknown tag fails closed":
+      check rwExprF64Max == 0x4E'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Max,
+                maxLhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                maxRhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: cast[int64](0x3FE0000000000000'u64),
+                    ty: rustF64Type()))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Max
+        check dec.canonical.body[0].rvalue.expr.maxRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4E'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Max derivation: f64 max and non-f64 operands refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadMag = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadMag = rustCanonicalToIr(cBadMag)
+      check not dBadMag.ok
+      check dBadMag.error.contains("collapsed f64 max lhs on non-f64 operand")
+      let cBadSign = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_bad_rhs", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadSign = rustCanonicalToIr(cBadSign)
+      check not dBadSign.ok
+      check dBadSign.error.contains("collapsed f64 max rhs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "max_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Max,
+                     maxLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     maxRhsArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: max_else_half_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::max_else_half_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the max_else_half_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::max_else_half_f")
+        check specs["axiom_f64_probe::max_else_half_f"]["post"].getStr() ==
+          MAX_POST
+
+    test "a mutated non-return max destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'max' outside the return-place shape")
+
+    test "a mutated place rhs argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("max rhs kind 'Move'")
+
+    test "a mutated non-admitted collapsed max callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bf: v1.65 - closed-template rendering with the max_else_half_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.65 - closed-template Lean obligation rendering (collapsed f64 max)":
+
+    test "the max_else_half_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::max_else_half_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def max_else_half_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7bg: v1.65 - real Lean kernel check of the collapsed f64 max obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.65 - real Lean kernel check of the collapsed f64 max obligation":
+
+    proc maxElseHalfAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_else_half_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "max_else_half_f honest obligation accepted":
+      check maxElseHalfAccepts(
+        "!is_finite(x) || result == max(x, 0.5)")
+
+    test "max_else_half_f negative control: unconditional branch claims refused":
+      check not maxElseHalfAccepts("result == x")
+      check not maxElseHalfAccepts("result == 0.0")
+
+# Suite 7bh: v1.66 - measured collapsed f64::min Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.66 - collapsed f64::min Call returning into the return place (rexF64Min)":
+
+    const MAX_POST = "!is_finite(x) || result == min(x, 0.5)"
+
+    proc minTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "min_else_half_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Min(x, 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_else_half_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = minTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Min and
+                e.thenExpr.minLhsArg.kind == rexOperand and
+                e.thenExpr.minLhsArg.operand.kind == ropCopy and
+                e.thenExpr.minLhsArg.operand.place == "x" and
+                e.thenExpr.minRhsArg.kind == rexOperand and
+                e.thenExpr.minRhsArg.operand.kind == ropConstant and
+                e.thenExpr.minRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64) and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Min is additive tag 0x4F and an unknown tag fails closed":
+      check rwExprF64Min == 0x4F'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "min_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Min,
+                minLhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                minRhsArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: cast[int64](0x3FE0000000000000'u64),
+                    ty: rustF64Type()))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Min
+        check dec.canonical.body[0].rvalue.expr.minRhsArg.operand.value == cast[int64](0x3FE0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x4F'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Min derivation: f64 min and non-f64 operands refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "min_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadMag = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "min_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FE0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadMag = rustCanonicalToIr(cBadMag)
+      check not dBadMag.ok
+      check dBadMag.error.contains("collapsed f64 min lhs on non-f64 operand")
+      let cBadSign = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "min_bad_rhs", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     minRhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadSign = rustCanonicalToIr(cBadSign)
+      check not dBadSign.ok
+      check dBadSign.error.contains("collapsed f64 min rhs on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "min_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Min,
+                     minLhsArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     minRhsArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: min_else_half_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::min_else_half_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the min_else_half_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::min_else_half_f")
+        check specs["axiom_f64_probe::min_else_half_f"]["post"].getStr() ==
+          MAX_POST
+
+    test "a mutated non-return min destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "min_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "min":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::min_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'min' outside the return-place shape")
+
+    test "a mutated place rhs argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "min_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "min":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::min_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("min rhs kind 'Move'")
+
+    test "a mutated non-admitted collapsed min callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "min_else_half_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "min":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::min_else_half_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bi: v1.66 - closed-template rendering with the min_else_half_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.66 - closed-template Lean obligation rendering (collapsed f64 min)":
+
+    test "the min_else_half_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_else_half_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::min_else_half_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def min_else_half_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7bj: v1.66 - real Lean kernel check of the collapsed f64 min obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.66 - real Lean kernel check of the collapsed f64 min obligation":
+
+    proc minElseHalfAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_else_half_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "min_else_half_f honest obligation accepted":
+      check minElseHalfAccepts(
+        "!is_finite(x) || result == min(x, 0.5)")
+
+    test "min_else_half_f negative control: unconditional branch claims refused":
+      check not minElseHalfAccepts("result == x")
+      check not minElseHalfAccepts("result == 0.0")
+
+# Suite 7bk: v1.67 - measured collapsed f64::clamp Call returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.67 - collapsed f64::clamp Call returning into the return place (rexF64Clamp)":
+
+    const CLAMP_POST = "!is_finite(x) || result == clamp(x, 0.0, 1.0)"
+
+    proc clampTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "clamp_else_const_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Clamp(x, 0.0, 1.0), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_const_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = clampTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Clamp and
+                e.thenExpr.clampXArg.kind == rexOperand and
+                e.thenExpr.clampXArg.operand.kind == ropCopy and
+                e.thenExpr.clampXArg.operand.place == "x" and
+                e.thenExpr.clampLoArg.kind == rexOperand and
+                e.thenExpr.clampLoArg.operand.kind == ropConstant and
+                e.thenExpr.clampLoArg.operand.value == 0'i64 and
+                e.thenExpr.clampLoArg.operand.ty.kind == rtyFloat and
+                e.thenExpr.clampHiArg.kind == rexOperand and
+                e.thenExpr.clampHiArg.operand.kind == ropConstant and
+                e.thenExpr.clampHiArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.thenExpr.clampHiArg.operand.ty.kind == rtyFloat and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "rwExprF64Clamp is additive tag 0x50 and an unknown tag fails closed":
+      check rwExprF64Clamp == 0x50'u8
+      let c = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp_of_x",
+        returnPlace: "_0", failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[
+          RustStmt(kind: rskAssign, dest: "_0",
+            rvalue: RustRvalue(kind: rrvExpr,
+              expr: RustExpr(kind: rexF64Clamp,
+                clampXArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropCopy, place: "x")),
+                clampLoArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: 0'i64,
+                    ty: rustF64Type())),
+                clampHiArg: RustExpr(kind: rexOperand,
+                  operand: RustOperand(kind: ropConstant, value: cast[int64](0x3FF0000000000000'u64),
+                    ty: rustF64Type()))))),
+          RustStmt(kind: rskReturn)])
+      check validateRustCanonical(c) == rceNone
+      let w = serializeCanonicalWire(c)
+      check w.ok
+      let dec = deserializeCanonicalWire(w.bytes)
+      check dec.ok
+      if dec.ok:
+        check dec.canonical.body[0].rvalue.expr.kind == rexF64Clamp
+        check dec.canonical.body[0].rvalue.expr.clampLoArg.operand.value == 0'i64
+        check dec.canonical.body[0].rvalue.expr.clampHiArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+        check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+      var buf = w.bytes
+      var flipped = false
+      for i in countdown(buf.len - 1, 0):
+        if buf[i] == 0x50'u8 and (i mod 8) == 0:
+          buf[i] = 0x7E'u8
+          flipped = true
+          break
+      check flipped
+      let bad = deserializeCanonicalWire(buf)
+      check not bad.ok
+      check bad.error == rweUnsupportedKind
+
+    test "rexF64Clamp derivation: f64 clamp and non-f64 operands refused":
+      let cGood = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp_of_x", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 0'i64, ty: rustF64Type())),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dGood = rustCanonicalToIr(cGood)
+      check dGood.ok
+      check dGood.body.kind == irIf
+      let cBadX = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp_of_u", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustU64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 0'i64, ty: rustF64Type())),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadX = rustCanonicalToIr(cBadX)
+      check not dBadX.ok
+      check dBadX.error.contains("collapsed f64 clamp value on non-f64 operand")
+      let cBadHi = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp_bad_hi", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 0'i64, ty: rustF64Type())),
+                     clampHiArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 1'i64, ty: rustU64Type()))))),
+                RustStmt(kind: rskReturn)])
+      let dBadHi = rustCanonicalToIr(cBadHi)
+      check not dBadHi.ok
+      check dBadHi.error.contains("collapsed f64 clamp hi on non-f64 operand")
+      let cNil = RustCanonical(
+        modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+        funcName: "clamp_nil", returnPlace: "_0",
+        failureMode: rfmNoneObserved,
+        params: @[RustParam(name: "x", ty: rustF64Type())],
+        retType: rustF64Type(),
+        body: @[RustStmt(kind: rskAssign, dest: "_0",
+                 rvalue: RustRvalue(kind: rrvExpr,
+                   expr: RustExpr(kind: rexF64Clamp,
+                     clampXArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropCopy, place: "x")),
+                     clampLoArg: RustExpr(kind: rexOperand,
+                       operand: RustOperand(kind: ropConstant,
+                         value: 0'i64, ty: rustF64Type())),
+                     clampHiArg: nil))),
+                RustStmt(kind: rskReturn)])
+      check validateRustCanonical(cNil) == rceMalformed
+
+    test "INV-4 differential: clamp_else_const_f agrees byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        let r = llbcFunctionToCanonical(f.root,
+          "axiom_f64_probe::clamp_else_const_f")
+        check r.ok
+        if r.ok:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the clamp_else_const_f post":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::clamp_else_const_f")
+        check specs["axiom_f64_probe::clamp_else_const_f"]["post"].getStr() ==
+          CLAMP_POST
+
+    test "a mutated non-return clamp destination stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                let dk = k["Call"]["call"]["dest"]["kind"]
+                if dk.kind == JObject and dk.hasKey("Local"):
+                  dk["Local"] = %* 2
+                  mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'clamp' outside the return-place shape")
+
+    test "a mutated place value argument stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(%* {"Const": {"Deduplicated": 1}})
+                newArgs.add(k["Call"]["call"]["args"][1])
+                newArgs.add(k["Call"]["call"]["args"][2])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("clamp value kind 'Const'")
+      check r.reason.contains("typed f64 place only")
+
+    test "a mutated place hi bound stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                var newArgs = newJArray()
+                newArgs.add(k["Call"]["call"]["args"][0])
+                newArgs.add(k["Call"]["call"]["args"][1])
+                newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 0}}})
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("clamp hi kind 'Move'")
+
+    test "a mutated non-admitted collapsed clamp callee stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "clamp_else_const_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "clamp":
+                k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::clamp_else_const_f")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7bl: v1.67 - closed-template rendering with the clamp_else_const_f post
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.67 - closed-template Lean obligation rendering (collapsed f64 clamp)":
+
+    test "the clamp_else_const_f sidecar post renders inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_const_f")
+        check r.ok
+        if r.ok:
+          let post = parseClosedSpecPost(
+            specs["axiom_f64_probe::clamp_else_const_f"]["post"].getStr(),
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check post.ok
+          if post.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              post.expr)
+            check rend.ok
+            check rustTemplateInFamily(rend.leanSource)
+            check rend.leanSource.contains("def clamp_else_const_f : Int \u2192 Int :=")
+            check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7bm: v1.67 - real Lean kernel check of the collapsed f64 clamp obligation
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.67 - real Lean kernel check of the collapsed f64 clamp obligation":
+
+    proc clampElseConstAccepts(post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::clamp_else_const_f")
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "clamp_else_const_f honest obligation accepted":
+      check clampElseConstAccepts(
+        "!is_finite(x) || result == clamp(x, 0.0, 1.0)")
+
+    test "clamp_else_const_f negative control: unconditional branch claims refused":
+      check not clampElseConstAccepts("result == x")
+      check not clampElseConstAccepts("result == 0.0")
