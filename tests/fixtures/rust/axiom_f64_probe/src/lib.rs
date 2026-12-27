@@ -499,3 +499,8 @@ pub fn min_const_lhs_f(x: f64) -> f64 {
 pub fn abs_then_min_f(x: f64) -> f64 {
     if x.is_finite() { x.abs().min(1.0) } else { x }
 }
+
+
+pub fn abs_then_clamp_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs().clamp(0.0, 1.0) } else { x }
+}
