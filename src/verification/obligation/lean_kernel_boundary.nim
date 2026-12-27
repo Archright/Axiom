@@ -175,11 +175,18 @@ proc measureEvaluationImplementationDigests*(): EvaluationImplementationDigests 
   ## These are the modules that GIVE the subject its verified semantics;
   ## a change to any of them must invalidate evidence produced before it.
   ## Exported for the run-level reuse-verification context and tests.
+  ## ADR-0125 (issue #1579) adds the two semantic-contract legs: the Nim
+  ## executable F64 lowering (rust_extraction_agreement.nim) and the
+  ## independently written Lean reference semantics
+  ## (RustReferenceExtractor.lean). A missing or unreadable file measures
+  ## as "" and fails the binding closed.
   EvaluationImplementationDigests(
     pnodeToCanon: measuredFileDigest("src/core/trusted/pnode_to_canon.nim"),
     astToIr: measuredFileDigest("src/core/trusted/ast_to_ir.nim"),
     leanRenderer: measuredFileDigest("src/core/trusted/ir_to_lean.nim"),
-    denotationLean: measuredFileDigest("proofs/IR/Denotation.lean")
+    denotationLean: measuredFileDigest("proofs/IR/Denotation.lean"),
+    rustExtractionAgreement: measuredFileDigest("src/verification/rust_extraction_agreement.nim"),
+    rustReferenceExtractorLean: measuredFileDigest("proofs/IR/RustReferenceExtractor.lean")
   )
 
 proc resolveLeanBinaryPath*(): string {.

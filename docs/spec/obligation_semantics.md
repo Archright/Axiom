@@ -116,6 +116,17 @@ ObligationId(bound) = SHA-256(
 
 **평가 구현 바인딩**: `toolchain` fingerprint(`computeBundleDigest`)는 lowering 구현 — `pnode_to_canon.nim`, `ast_to_ir.nim`, IR→Lean 렌더러, `proofs/IR/Denotation.lean` — 의 콘텐츠 digest(`evaluationImplementationDigest`, `identity.nim`)를 반드시 포함한다. 이는 의미론을 조용히 넓히는 "수정"이 이전 증거를 재사용할 수 없게 한다. 실행 id는 `computeSemanticBundleFingerprintBound`을 통해 동일한 digest를 소화한다. subject의 checks/div 의미 프로파일은 별도 라벨이 아니라 이 의미-정의 모듈들의 콘텐츠 digest로 바인딩된다.
 
+**Semantic-contract leg binding (ADR-0125, issue #1579)**:
+`EvaluationImplementationDigests` also carries `rustExtractionAgreement`
+(`src/verification/rust_extraction_agreement.nim`, the Nim executable F64
+semantic lowering) and `rustReferenceExtractorLean`
+(`proofs/IR/RustReferenceExtractor.lean`, the independently written Lean
+reference semantics). The preimage tag is `evaluation-implementation-v2`.
+Editing either semantic implementation changes the evaluation implementation
+digest and the bound bundle fingerprint, so evidence issued under the old
+semantics is not reused. A missing file measures as the empty string and
+fails the binding closed.
+
 **섀도 모델 부착 거부**: `newCanonicalLeanEvidenceBound`는 (1) `binding.irDigest`를 실제 funcDef로부터 재측정하고, (2) id를 바인딩으로부터 재계산하여 일치를 강제하며, (3) `binding.leanSourceHash`가 실제 증거 소스와, (4) `binding.toolchainFingerprint`가 실제 측정 fingerprint와 일치함을 요구한다. 임의 단계의 불일치는 err이고 KAA는 존재하지 않는 것과 같다. 손으로 쓴 Lean 정의·stdlib 대체물·LLM 생성 정의는 렌더링된 소스와 다른 `leanSource` 해시를 가지므로, 주어진 bound id 아래 봉인될 수 없다.
 
 #### 2.1a-4 Constructed-model binding mode (`bbmConstructedModel`, Axiom v5.1)

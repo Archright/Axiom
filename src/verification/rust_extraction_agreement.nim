@@ -134,18 +134,14 @@ func irLetRust(name: string; v, body: IRExpr): IRExpr {.raises: [].} =
   IRExpr(kind: irLet, letName: name, letVal: v, letBody: body,
          isCompileTime: false, typ: body.typ)
 
-# IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64 bit-pattern
-# token. The rtyFloat domain is [0, 2^64-1] (the width-64 type-derived range
-# precondition): the unsigned reading of the IEEE-754-2008 binary64 encoding
-# (bit 63 sign, bits 62..52 exponent, bits 51..0 fraction). A pattern is finite
-# iff the exponent bits are not all ones; the sign bit and the fraction are
-# irrelevant. Over that domain the finite patterns are exactly
-#     x < 0x7FF0000000000000                            (sign 0)
-#     or 0x8000000000000000 <= x < 0xFFF0000000000000   (sign 1)
-# stated with UNSIGNED less-than (boLtU -> bvult in SMT, Int `<` in the Lean
-# token model where 0 <= x < 2^64 makes it exact). `0x8000000000000000 <= x`
-# is `not (x < 0x8000000000000000)`. Linear integer arithmetic only, so the
-# rendered obligation stays inside the closed omega template family.
+# ---------------------------------------------------------------------------
+# IEEE-754 binary64 bit-pattern constants and reusable semantic primitives
+# (issue #1579, ADR-0125)
+# ---------------------------------------------------------------------------
+# These constants span the IEEE-754-2008 binary64 encoding of the width-64
+# bit-pattern token (bit 63 sign, bits 62..52 exponent, bits 51..0 fraction).
+# The rtyFloat domain is [0, 2^64-1] (the width-64 type-derived range
+# precondition).
 const
   RustF64PosExpAllOnesLo = 0x7FF0000000000000'u64
     ## lowest non-finite pattern with sign bit 0 (+infinity); < 2^63, so the
@@ -154,7 +150,116 @@ const
     ## 2^63 - the sign bit; patterns >= this are the negative half.
   RustF64NegExpAllOnesLo = 0xFFF0000000000000'u64
     ## lowest non-finite pattern with sign bit 1 (-infinity).
+  RustF64PosNanLo = 0x7FF0000000000001'u64
+    ## lowest sign-0 NaN pattern (smallest signaling NaN); < 2^63, so the
+    ## signed-domain IR literal carries it exactly.
+  RustF64NegNanLo = 0xFFF0000000000001'u64
+    ## lowest sign-1 NaN pattern.
+  RustF64ZeroHigh = 0x8000000000000001'u64
+    ## the pattern immediately above -0.0 (sign bit + 1): the single-point
+    ## upper bound that makes the zero primitive cover exactly {+0.0, -0.0}.
+  RustF64SubnormalLo = 0x0010000000000000'u64
+    ## lowest positive normal pattern: patterns below it (excluding zero)
+    ## are positive subnormals.
+  RustF64NegSubnormalHi = 0x8010000000000000'u64
+    ## lowest negative normal pattern: patterns from ZeroHigh up to (not
+    ## including) it are negative subnormals.
+  RustF64MaxU64 = 0xFFFFFFFFFFFFFFFF'u64
+    ## all-ones width-64 token (2^64 - 1): the subtraction identity used by
+    ## the subtraction-only set-sign and step primitives.
 
+# Each entry below is the single Nim-side implementation of one contract
+# fragment of the language-independent F64 semantic contract (ADR-0125) and
+# is reused by every operation that needs it. The Lean reference extractor
+# implements the same contract fragments independently (hand-written, no
+# shared generator) in proofs/IR/RustReferenceExtractor.lean. The primitives
+# emit the same IR trees the operation bodies emitted before this slice, so
+# the Canonical IR and Wire contracts do not move.
+
+func rustF64SignBitClearExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive SIGN_BIT_CLEAR(x): TRUE iff bit 63 of the width-64
+  ## bit-pattern token is clear (unsigned x < 2^63). Reused by the sign,
+  ## finiteness, classification, equality, ordering and transformation
+  ## operations.
+  IRExpr(typ: irTypeBool(), kind: irBinOp, binOp: boLtU, binLhs: x,
+    binRhs: irLitU64(RustF64SignBit))
+
+func rustF64SignBitSetExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive SIGN_BIT_SET(x): TRUE iff bit 63 is set, i.e.
+  ## `not SIGN_BIT_CLEAR(x)`. Reused by the sign, finiteness, classification,
+  ## equality, ordering and stepping operations.
+  IRExpr(typ: irTypeBool(), kind: irUnaryOp, unaryOp: uoNot,
+    unaryArg: rustF64SignBitClearExpr(x))
+
+func rustF64IsZeroExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive IS_ZERO(x): TRUE iff the token is exactly +0.0
+  ## (x < 1) or exactly -0.0 (sign bit set and x < 0x8000000000000001).
+  ## Reused by equality, ordering and the next_up / next_down operations.
+  let boolT = irTypeBool()
+  IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
+    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+      binRhs: irLit(1)),
+    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
+      binLhs: rustF64SignBitSetExpr(x),
+      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
+        binRhs: irLitU64(RustF64ZeroHigh))))
+
+func rustF64ClearSignExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive CLEAR_SIGN(x): the token with bit 63 cleared
+  ## (if SIGN_BIT_CLEAR(x) then x else x - 2^63). Reused by abs, copysign
+  ## and neg.
+  let bvT = irTypeBitVec64()
+  IRExpr(typ: bvT, kind: irIf, ifCond: rustF64SignBitClearExpr(x),
+    ifThen: x,
+    ifElse: IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: x,
+      binRhs: irLitU64(RustF64SignBit)))
+
+func rustF64SetSignExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive SET_SIGN(x): the token with bit 63 set, written with
+  ## subtraction only (if SIGN_BIT_CLEAR(x) then MAX - ((MAX - x) - 2^63)
+  ## else x; MAX = 2^64 - 1). Reused by copysign and neg.
+  let bvT = irTypeBitVec64()
+  let maxU64 = irLitU64(RustF64MaxU64)
+  let signBitLit = irLitU64(RustF64SignBit)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: x)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxMinusX, binRhs: signBitLit)
+  let xPosHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: inner)
+  IRExpr(typ: bvT, kind: irIf, ifCond: rustF64SignBitClearExpr(x),
+    ifThen: xPosHalf, ifElse: x)
+
+func rustF64StepPlusOneExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive STEP_PLUS_ONE(x): x + 1 over the unsigned token,
+  ## written with subtraction only as MAX - ((MAX - x) - 1). Reused by
+  ## next_up and next_down.
+  let bvT = irTypeBitVec64()
+  let maxU64 = irLitU64(RustF64MaxU64)
+  let tiny = irLit(1)
+  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxU64, binRhs: x)
+  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
+    binLhs: maxMinusX, binRhs: tiny)
+  IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
+    binRhs: inner)
+
+func rustF64StepMinusOneExpr*(x: IRExpr): IRExpr {.raises: [].} =
+  ## Semantic primitive STEP_MINUS_ONE(x): x - 1 over the unsigned token.
+  ## Reused by next_up and next_down.
+  IRExpr(typ: irTypeBitVec64(), kind: irBinOp, binOp: boSub, binLhs: x,
+    binRhs: irLit(1))
+
+# IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64 bit-pattern
+# token. A pattern is finite iff the exponent bits are not all ones; the sign
+# bit and the fraction are irrelevant. Over that domain the finite patterns are
+# exactly
+#     x < 0x7FF0000000000000                            (sign 0)
+#     or 0x8000000000000000 <= x < 0xFFF0000000000000   (sign 1)
+# stated with UNSIGNED less-than (boLtU -> bvult in SMT, Int `<` in the Lean
+# token model where 0 <= x < 2^64 makes it exact). `0x8000000000000000 <= x`
+# is `not (x < 0x8000000000000000)`. Linear integer arithmetic only, so the
+# rendered obligation stays inside the closed omega template family.
 func rustF64IsFinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 finiteness predicate over the bit-pattern token
   ## `x`: TRUE iff exponent bits 52..62 are NOT all ones. Comparison nodes
@@ -165,13 +270,10 @@ func rustF64IsFinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   let boolT = irTypeBool()
   let posFinite = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
     binRhs: irLit(cast[int64](RustF64PosExpAllOnesLo)))
-  let signClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-    binRhs: irLitU64(RustF64SignBit))
   let negBelow = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
     binRhs: irLitU64(RustF64NegExpAllOnesLo))
   let negFinite = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-                   unaryArg: signClear),
+    binLhs: rustF64SignBitSetExpr(x),
     binRhs: negBelow)
   IRExpr(typ: boolT, kind: irBinOp, binOp: boOr, binLhs: posFinite,
          binRhs: negFinite)
@@ -188,13 +290,6 @@ func rustF64IsFinitePredicate*(x: IRExpr): IRExpr {.raises: [].} =
 # 0xFFF0000000000000), so +-infinity stays excluded. Linear integer arithmetic
 # only, so the rendered obligation stays inside the closed omega template
 # family.
-const
-  RustF64PosNanLo = 0x7FF0000000000001'u64
-    ## lowest sign-0 NaN pattern (smallest signaling NaN); < 2^63, so the
-    ## signed-domain IR literal carries it exactly.
-  RustF64NegNanLo = 0xFFF0000000000001'u64
-    ## lowest sign-1 NaN pattern.
-
 func rustF64IsNanPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 NaN predicate over the bit-pattern token `x`:
   ## TRUE iff exponent bits 52..62 are all ones AND fraction bits 51..0 are
@@ -202,8 +297,7 @@ func rustF64IsNanPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## explicitly, so the SMT encoder reads the and/or operands as Bool and
   ## emits and/or, never bvand/bvor.
   let boolT = irTypeBool()
-  let posBelowSign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: x, binRhs: irLitU64(RustF64SignBit))
+  let posBelowSign = rustF64SignBitClearExpr(x)
   let posAboveLo = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
     unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
       binRhs: irLit(cast[int64](RustF64PosNanLo))))
@@ -262,10 +356,7 @@ func rustF64IsSignNegativePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 sign-bit predicate over the bit-pattern token `x`:
   ## TRUE iff bit 63 is set. The negation node carries typ Bool explicitly, so
   ## the SMT encoder reads the operand as Bool and emits not, never bvnot.
-  let boolT = irTypeBool()
-  IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-    unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: x, binRhs: irLitU64(RustF64SignBit)))
+  rustF64SignBitSetExpr(x)
 
 # IEEE-754 binary64 sign-bit test (v1.16, issue #984) over the width-64
 # bit-pattern token: TRUE iff the sign bit (bit 63) is clear, i.e. the token is
@@ -279,9 +370,7 @@ func rustF64IsSignPositivePredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 sign-bit predicate over the bit-pattern token `x`:
   ## TRUE iff bit 63 is clear. The comparison node carries typ Bool explicitly,
   ## so the SMT encoder reads it as Bool and emits bvult, never bvand.
-  let boolT = irTypeBool()
-  IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: x, binRhs: irLitU64(RustF64SignBit))
+  rustF64SignBitClearExpr(x)
 
 # IEEE-754 binary64 equality (v1.12, issue #984) over two width-64 bit-pattern
 # tokens. TRUE iff neither operand is NaN and the compared values are equal:
@@ -298,17 +387,6 @@ func rustF64IsSignPositivePredicate*(x: IRExpr): IRExpr {.raises: [].} =
 # connectives only (linear integer arithmetic), so the SMT lowering is the
 # exact bit-pattern test and the rendered obligation stays inside the closed
 # omega template family.
-const
-  RustF64ZeroHigh = 0x8000000000000001'u64
-    ## the pattern immediately above -0.0 (sign bit + 1): the single-point
-    ## upper bound that makes isZero cover exactly {+0.0, -0.0}.
-  RustF64SubnormalLo = 0x0010000000000000'u64
-    ## lowest positive normal pattern: patterns below it (excluding zero)
-    ## are positive subnormals.
-  RustF64NegSubnormalHi = 0x8010000000000000'u64
-    ## lowest negative normal pattern: patterns from ZeroHigh up to (not
-    ## including) it are negative subnormals.
-
 # IEEE-754 binary64 exponent-class predicates (v1.18, issue #984) over the
 # width-64 bit-pattern token:
 #   isSubnormal(x) = (0 < x < 0x0010000000000000)
@@ -334,9 +412,7 @@ func rustF64IsSubnormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
       binRhs: irLit(cast[int64](RustF64SubnormalLo))),
     binRhs: posAboveZero)
   let negBelow = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-      unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-        binRhs: irLitU64(RustF64SignBit))),
+    binLhs: rustF64SignBitSetExpr(x),
     binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
       binRhs: irLitU64(RustF64NegSubnormalHi)))
   let negSub = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
@@ -362,14 +438,7 @@ func rustF64AbsExpr*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 absolute value over the bit-pattern token `x`:
   ## the token with bit 63 cleared. The comparison node carries typ Bool
   ## explicitly; both branches are width-64 tokens.
-  let boolT = irTypeBool()
-  let bvT = irTypeBitVec64()
-  IRExpr(typ: bvT, kind: irIf,
-    ifCond: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: x, binRhs: irLitU64(RustF64SignBit)),
-    ifThen: x,
-    ifElse: IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-      binLhs: x, binRhs: irLitU64(RustF64SignBit)))
+  rustF64ClearSignExpr(x)
 
 func rustF64CopySignExpr*(magnitude, sign: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 copy-sign (v1.23, issue #984) over two width-64
@@ -387,27 +456,10 @@ func rustF64CopySignExpr*(magnitude, sign: IRExpr): IRExpr {.raises: [].} =
   ## precondition channel. Unsigned less-than, linear subtraction and
   ## if-then-else only, so the rendered obligation stays inside the closed
   ## omega template family.
-  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
-  let boolT = irTypeBool()
   let bvT = irTypeBitVec64()
-  let signBit = irLitU64(RustF64SignBit)
-  let maxU64 = irLitU64(maxU64Bits)
-  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: magnitude, binRhs: signBit)
-  let xNegHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: magnitude, binRhs: signBit)
-  let magClearSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
-    ifThen: magnitude, ifElse: xNegHalf)
-  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxU64, binRhs: magnitude)
-  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxMinusX, binRhs: signBit)
-  let xPosHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxU64, binRhs: inner)
-  let magSetSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
-    ifThen: xPosHalf, ifElse: magnitude)
-  let ySignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: sign, binRhs: signBit)
+  let magClearSign = rustF64ClearSignExpr(magnitude)
+  let magSetSign = rustF64SetSignExpr(magnitude)
+  let ySignClear = rustF64SignBitClearExpr(sign)
   IRExpr(typ: bvT, kind: irIf, ifCond: ySignClear,
     ifThen: magClearSign, ifElse: magSetSign)
 
@@ -440,27 +492,9 @@ func rustF64NegExpr*(x: IRExpr): IRExpr {.raises: [].} =
   ## less-than, linear subtraction and if-then-else only, so the rendered
   ## obligation stays inside the closed omega template family. -0.0 maps to
   ## +0.0 and back; NaN payloads keep their bits with the sign flipped.
-  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
-  let boolT = irTypeBool()
   let bvT = irTypeBitVec64()
-  let signBit = irLitU64(RustF64SignBit)
-  let maxU64 = irLitU64(maxU64Bits)
-  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: x, binRhs: signBit)
-  let xNegHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: x, binRhs: signBit)
-  let magClearSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
-    ifThen: x, ifElse: xNegHalf)
-  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxU64, binRhs: x)
-  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxMinusX, binRhs: signBit)
-  let xPosHalf = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub,
-    binLhs: maxU64, binRhs: inner)
-  let magSetSign = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
-    ifThen: xPosHalf, ifElse: x)
-  IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
-    ifThen: magSetSign, ifElse: magClearSign)
+  IRExpr(typ: bvT, kind: irIf, ifCond: rustF64SignBitClearExpr(x),
+    ifThen: rustF64SetSignExpr(x), ifElse: rustF64ClearSignExpr(x))
 
 func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   ## Exact IEEE-754 binary64 normal-number predicate over the bit-pattern
@@ -471,9 +505,7 @@ func rustF64IsNormalPredicate*(x: IRExpr): IRExpr {.raises: [].} =
   let tinyPos = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
     binRhs: irLit(cast[int64](RustF64SubnormalLo)))
   let tinyNeg = IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-    binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-      unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-        binRhs: irLitU64(RustF64SignBit))),
+    binLhs: rustF64SignBitSetExpr(x),
     binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
       binRhs: irLitU64(RustF64NegSubnormalHi)))
   let allZeroExp = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
@@ -497,24 +529,8 @@ func rustF64EqPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
       unaryArg: ltAB),
     binRhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
       unaryArg: ltBA))
-  let aZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: a, binRhs: irLit(1)),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-      binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-        unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-          binLhs: a, binRhs: irLitU64(RustF64SignBit))),
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-        binLhs: a, binRhs: irLitU64(RustF64ZeroHigh))))
-  let bZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: b, binRhs: irLit(1)),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-      binLhs: IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-        unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-          binLhs: b, binRhs: irLitU64(RustF64SignBit))),
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-        binLhs: b, binRhs: irLitU64(RustF64ZeroHigh))))
+  let aZero = rustF64IsZeroExpr(a)
+  let bZero = rustF64IsZeroExpr(b)
   let notNanA = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
     unaryArg: rustF64IsNanPredicate(a))
   let notNanB = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
@@ -551,28 +567,12 @@ func rustF64LtPredicate*(a, b: IRExpr): IRExpr {.raises: [].} =
   ## encoder reads the and/or/not operands as Bool and emits and/or/not,
   ## never bvand/bvor.
   let boolT = irTypeBool()
-  let ltASign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: a, binRhs: irLitU64(RustF64SignBit))
-  let ltBSign = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-    binLhs: b, binRhs: irLitU64(RustF64SignBit))
-  let signA = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-    unaryArg: ltASign)
-  let signB = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-    unaryArg: ltBSign)
-  let aZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: a, binRhs: irLit(1)),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-      binLhs: signA,
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-        binLhs: a, binRhs: irLitU64(RustF64ZeroHigh))))
-  let bZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-      binLhs: b, binRhs: irLit(1)),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
-      binLhs: signB,
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU,
-        binLhs: b, binRhs: irLitU64(RustF64ZeroHigh))))
+  let ltASign = rustF64SignBitClearExpr(a)
+  let ltBSign = rustF64SignBitClearExpr(b)
+  let signA = rustF64SignBitSetExpr(a)
+  let signB = rustF64SignBitSetExpr(b)
+  let aZero = rustF64IsZeroExpr(a)
+  let bZero = rustF64IsZeroExpr(b)
   let notBothZero = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
     unaryArg: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd,
       binLhs: aZero, binRhs: bZero))
@@ -684,35 +684,18 @@ func rustF64NextUpExpr*(x: IRExpr): IRExpr {.raises: [].} =
   ## `+` node and the renderer never enters the integer overflow precondition
   ## channel. Unsigned less-than, linear subtraction and if-then-else only
   ## (closed omega template family).
-  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
   let boolT = irTypeBool()
   let bvT = irTypeBitVec64()
-  let maxU64 = irLitU64(maxU64Bits)
-  let signBit = irLitU64(RustF64SignBit)
   let posInfBits = irLit(cast[int64](RustF64PosExpAllOnesLo))
   let tinyBits = irLit(1)
   let xNan = rustF64IsNanPredicate(x)
   let xPosInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boEq, binLhs: x,
     binRhs: posInfBits)
-  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-    binRhs: signBit)
-  let xSignSet = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-    unaryArg: xSignClear)
-  let xZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-      binRhs: tinyBits),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: xSignSet,
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-        binRhs: irLitU64(RustF64ZeroHigh))))
+  let xSignClear = rustF64SignBitClearExpr(x)
+  let xZero = rustF64IsZeroExpr(x)
   # positive step: x + 1 = MAX - ((MAX - x) - 1)  (subtraction only)
-  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
-    binRhs: x)
-  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxMinusX,
-    binRhs: tinyBits)
-  let xPlusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
-    binRhs: inner)
-  let xMinusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: x,
-    binRhs: tinyBits)
+  let xPlusOne = rustF64StepPlusOneExpr(x)
+  let xMinusOne = rustF64StepMinusOneExpr(x)
   let stepped = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
     ifThen: xPlusOne, ifElse: xMinusOne)
   let zeroStep = IRExpr(typ: bvT, kind: irIf, ifCond: xZero, ifThen: tinyBits,
@@ -733,36 +716,19 @@ func rustF64NextDownExpr*(x: IRExpr): IRExpr {.raises: [].} =
   ##     form MAX - ((MAX - x) - 1)).
   ## Unsigned less-than, linear subtraction and if-then-else only (closed
   ## omega template family).
-  const maxU64Bits = 0xFFFFFFFFFFFFFFFF'u64
   let boolT = irTypeBool()
   let bvT = irTypeBitVec64()
-  let maxU64 = irLitU64(maxU64Bits)
-  let signBit = irLitU64(RustF64SignBit)
   let negInfBits = irLitU64(RustF64NegExpAllOnesLo)
-  let negTinyBits = irLitU64(0x8000000000000001'u64)
+  let negTinyBits = irLitU64(RustF64ZeroHigh)
   let tinyBits = irLit(1)
   let xNan = rustF64IsNanPredicate(x)
   let xNegInf = IRExpr(typ: boolT, kind: irBinOp, binOp: boEq, binLhs: x,
     binRhs: negInfBits)
-  let xSignClear = IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-    binRhs: signBit)
-  let xSignSet = IRExpr(typ: boolT, kind: irUnaryOp, unaryOp: uoNot,
-    unaryArg: xSignClear)
-  let xZero = IRExpr(typ: boolT, kind: irBinOp, binOp: boOr,
-    binLhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-      binRhs: tinyBits),
-    binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boAnd, binLhs: xSignSet,
-      binRhs: IRExpr(typ: boolT, kind: irBinOp, binOp: boLtU, binLhs: x,
-        binRhs: irLitU64(RustF64ZeroHigh))))
+  let xSignClear = rustF64SignBitClearExpr(x)
+  let xZero = rustF64IsZeroExpr(x)
   # negative step up: x + 1 = MAX - ((MAX - x) - 1)  (subtraction only)
-  let maxMinusX = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
-    binRhs: x)
-  let inner = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxMinusX,
-    binRhs: tinyBits)
-  let xPlusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: maxU64,
-    binRhs: inner)
-  let xMinusOne = IRExpr(typ: bvT, kind: irBinOp, binOp: boSub, binLhs: x,
-    binRhs: tinyBits)
+  let xPlusOne = rustF64StepPlusOneExpr(x)
+  let xMinusOne = rustF64StepMinusOneExpr(x)
   let stepped = IRExpr(typ: bvT, kind: irIf, ifCond: xSignClear,
     ifThen: xMinusOne, ifElse: xPlusOne)
   let zeroStep = IRExpr(typ: bvT, kind: irIf, ifCond: xZero,

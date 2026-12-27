@@ -382,21 +382,33 @@ func computeSemanticBundleFingerprint*(
 ## semantics could keep reusing evidence produced under the old semantics.
 ## Every field is a measured sha256 hex digest or "" — "" is its own component
 ## value, so an unmeasured implementation can never be equal to a measured one.
+##
+## ADR-0125 (issue #1579) extends the set with the two legs of the
+## language-independent F64 semantic contract: the Nim executable semantic
+## lowering (rust_extraction_agreement.nim) and the independently written
+## Lean reference semantics (RustReferenceExtractor.lean). Editing either
+## semantic implementation changes this digest and therefore the bound bundle
+## fingerprint, so evidence produced under the old semantics cannot be reused.
+## The version tag moves to v2 because the preimage shape changed.
 
 type EvaluationImplementationDigests* = object
   pnodeToCanon*: string
   astToIr*: string
   leanRenderer*: string
   denotationLean*: string
+  rustExtractionAgreement*: string
+  rustReferenceExtractorLean*: string
 
 func evaluationImplementationDigest*(d: EvaluationImplementationDigests): string {.
   raises: [].} =
   sha256Hex(
-    "evaluation-implementation-v1" &
+    "evaluation-implementation-v2" &
     "|pnodeToCanon=" & d.pnodeToCanon &
     "|astToIr=" & d.astToIr &
     "|leanRenderer=" & d.leanRenderer &
-    "|denotationLean=" & d.denotationLean
+    "|denotationLean=" & d.denotationLean &
+    "|rustExtractionAgreement=" & d.rustExtractionAgreement &
+    "|rustReferenceExtractorLean=" & d.rustReferenceExtractorLean
   )
 
 func computeSemanticBundleFingerprintBound*(
