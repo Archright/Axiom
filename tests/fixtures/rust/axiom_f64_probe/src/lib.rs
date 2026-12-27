@@ -444,3 +444,8 @@ pub fn max_else_half_f(x: f64) -> f64 {
 pub fn min_else_half_f(x: f64) -> f64 {
     if x.is_finite() { x.min(0.5) } else { x }
 }
+
+
+pub fn clamp_else_const_f(x: f64) -> f64 {
+    if x.is_finite() { x.clamp(0.0, 1.0) } else { x }
+}
