@@ -468,6 +468,13 @@ type
                      ## `minLhsArg` is the f64 left expression and `minRhsArg`
                      ## the f64 right expression (an exact constant in the
                      ## measured shape); result f64.
+    rexF64Clamp      ## v1.67 (issue #984): the opaque f64::clamp intrinsic
+                     ## Call whose destination is the return place inside a
+                     ## collapsed branch block (measured
+                     ## `if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`).
+                     ## `clampXArg` is the f64 value expression and
+                     ## `clampLoArg` / `clampHiArg` the f64 bounds (exact
+                     ## constants in the measured shape); result f64.
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -516,6 +523,8 @@ type
       maxLhsArg*, maxRhsArg*: RustExpr
     of rexF64Min:
       minLhsArg*, minRhsArg*: RustExpr
+    of rexF64Clamp:
+      clampXArg*, clampLoArg*, clampHiArg*: RustExpr
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -867,6 +876,12 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     let minLhs = validateRustExpr(e.minLhsArg)
     if minLhs != rceNone: return minLhs
     validateRustExpr(e.minRhsArg)
+  of rexF64Clamp:
+    let clX = validateRustExpr(e.clampXArg)
+    if clX != rceNone: return clX
+    let clLo = validateRustExpr(e.clampLoArg)
+    if clLo != rceNone: return clLo
+    validateRustExpr(e.clampHiArg)
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

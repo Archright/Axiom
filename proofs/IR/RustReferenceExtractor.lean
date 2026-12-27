@@ -157,6 +157,7 @@ inductive RExpr where
   | f64CopySign_ (mag sign : RExpr)
   | f64Max_ (lhs rhs : RExpr)
   | f64Min_ (lhs rhs : RExpr)
+  | f64Clamp_ (x lo hi : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -506,6 +507,19 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
         | some (l, off1) =>
           match readRExpr data off1 with
           | some (r, off2) => some (RExpr.f64Min_ l r, off2)
+          | none => none
+        | none => none
+    -- 0x50 F64Clamp (v1.67, issue #984): three recursive expressions (the
+    -- collapsed-tree f64::clamp Call returning into the return place: value
+    -- tree, then lo tree, then hi tree)
+    | 0x50 =>
+        match readRExpr data off0 with
+        | some (x, off1) =>
+          match readRExpr data off1 with
+          | some (lo, off2) =>
+            match readRExpr data off2 with
+            | some (hi, off3) => some (RExpr.f64Clamp_ x lo hi, off3)
+            | none => none
           | none => none
         | none => none
     | _ => none
@@ -1413,6 +1427,25 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           | some (re, rt, _) =>
             if rt != RType.f64T then none
             else some (f64MinExpr le re, RType.f64T, false)
+  | .f64Clamp_ x lo hi =>
+      -- v1.67 (issue #984): collapsed-tree f64::clamp Call returning into the
+      -- return place. All three operands must be f64-typed; the result is the
+      -- v1.30 `f64ClampExpr`, mirroring the Nim leg's rexF64Clamp arm.
+      match exprToIR env x with
+      | none => none
+      | some (xe, xt, _) =>
+        if xt != RType.f64T then none
+        else
+          match exprToIR env lo with
+          | none => none
+          | some (le, lt, _) =>
+            if lt != RType.f64T then none
+            else
+              match exprToIR env hi with
+              | none => none
+              | some (he, ht, _) =>
+                if ht != RType.f64T then none
+                else some (f64ClampExpr xe le he, RType.f64T, false)
 
 /-- Rvalue -> IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).

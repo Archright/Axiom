@@ -889,6 +889,8 @@ func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises:
 func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64MinMaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64ClampArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1043,7 +1045,41 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   of rexF64Signum: return collapsedF64SignumArm(env, e)
   of rexF64NegCall: return collapsedF64NegCallArm(env, e)
   of rexF64CopySign: return collapsedF64CopySignArm(env, e)
-  of rexF64Max, rexF64Min: return collapsedF64MinMaxArm(env, e)
+  of rexF64Max, rexF64Min, rexF64Clamp: return collapsedF64CallArm(env, e)
+
+func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.65-v1.67 (issue #984): the shared dispatch for the collapsed-tree
+  ## f64 Call arms (max, min, clamp) so exprToIr stays inside the
+  ## effective-SLOC limit.
+  if e.kind == rexF64Clamp:
+    return collapsedF64ClampArm(env, e)
+  collapsedF64MinMaxArm(env, e)
+
+func collapsedF64ClampArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.67 (issue #984): collapsed-tree f64::clamp Call returning into the
+  ## return place (`if x.is_finite() { x.clamp(0.0, 1.0) } else { x }`). All
+  ## three operands must be f64-typed; the result is the v1.30
+  ## `rustF64ClampExpr(x, lo, hi)` expression, mirroring the Lean leg's
+  ## `RExpr.f64Clamp_` arm and the straight-line rrvF64Clamp lowering.
+  let x = exprToIr(env, e.clampXArg)
+  if not x.ok: return x
+  if x.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp value on non-f64 operand " &
+            $x.ty.kind & " outside the closed grammar")
+  let lo = exprToIr(env, e.clampLoArg)
+  if not lo.ok: return lo
+  if lo.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp lo on non-f64 operand " &
+            $lo.ty.kind & " outside the closed grammar")
+  let hi = exprToIr(env, e.clampHiArg)
+  if not hi.ok: return hi
+  if hi.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 clamp hi on non-f64 operand " &
+            $hi.ty.kind & " outside the closed grammar")
+  (true, rustF64ClampExpr(x.expr, lo.expr, hi.expr), rustF64Type(), false, "")
 
 func collapsedF64MinMaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.65/v1.66 (issue #984): collapsed-tree f64::max / f64::min Call
