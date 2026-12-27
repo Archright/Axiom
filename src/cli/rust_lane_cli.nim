@@ -372,6 +372,33 @@ proc specBitsTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   SpecParseResult(ok: true, expr: arg.expr, sort: rustF64Type(), isProp: false,
                   reason: "")
 
+func specHeapTermCall(name: string; arg: SpecParseResult):
+    SpecParseResult {.raises: [].} =
+  ## v1.83 (issue #986): the closed heap-handle TERM CALLS of the spec
+  ## grammar: `len(<handle term>)` (sort u64) and `is_empty(<handle term>)`
+  ## (bool Prop). The argument must be a term of sort rtyRef whose typeTag is
+  ## an admitted SHARED heap handle (rustHeapHandleSupported: &str, &String,
+  ## &Vec<..>, &BTreeMap<..>, &IndexMap<..>); `&mut` handles and every other
+  ## sort fail closed. The call lowers to the SAME uninterpreted heapLen /
+  ## heapIsEmpty IR calls the body derivation uses (no aliasing, borrow,
+  ## content or mutation meaning is modeled).
+  if arg.sort.kind != rtyRef or not rustHeapHandleSupported(arg.sort.typeTag):
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' " & name & "(...) requires a shared heap handle operand " &
+      "(&str, &String, &Vec, &BTreeMap, &IndexMap) - outside the closed grammar")
+  if name == "len":
+    return SpecParseResult(ok: true,
+      expr: IRExpr(kind: irCall, callName: "heapLen", callArgs: @[arg.expr],
+                   typ: irTypeBitVec64()),
+      sort: rustU64Type(), isProp: false, reason: "")
+  SpecParseResult(ok: true,
+    expr: IRExpr(kind: irBinOp, binOp: boEq,
+                 binLhs: IRExpr(kind: irCall, callName: "heapIsEmpty",
+                                callArgs: @[arg.expr],
+                                typ: irTypeBitVec64()),
+                 binRhs: irLit(1), typ: irTypeBool()),
+    sort: rustBoolType(), isProp: true, reason: "")
+
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
   ## primary := ident | is_finite "(" specOr ")" | is_nan "(" specOr ")" |
@@ -490,6 +517,20 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       if p < s.len and s[p] == '(':
         pos = p + 1
         return specBitsTermCall(s, pos, env, resultTy, name)
+    if name in ["len", "is_empty"]:
+      ## v1.83 (issue #986): the heap-handle length / emptiness term calls.
+      var p = pos
+      while p < s.len and s[p] in {' ', '\t'}: inc p
+      if p < s.len and s[p] == '(':
+        pos = p + 1
+        let arg = specOr(s, pos, env, resultTy)
+        if not arg.ok: return arg
+        while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+        if pos >= s.len or s[pos] != ')':
+          return SpecParseResult(ok: false, reason:
+            "spec 'post' " & name & "(...) expected ')' - outside the closed grammar")
+        inc pos
+        return specHeapTermCall(name, arg)
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &

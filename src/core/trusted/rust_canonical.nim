@@ -373,6 +373,20 @@ type
                      ## (subtraction only; over the bool domain {0, 1} it is
                      ## the boolean negation, and its Prop view is
                      ## `not (operand = 1)` via the existing coercion rule).
+    rrvHeapLen       ## v1.83 (issue #986) heap-collection length: the
+                     ## measured inherent `len(&self)` method call on an
+                     ## admitted heap handle type (`&str`, `&String`,
+                     ## `&Vec<u8>`, `&BTreeMap<..>`, `&IndexMap<..>`).
+                     ## `heapLenOperand` is an rtyRef place of that set;
+                     ## result u64 (usize). Semantics: the uninterpreted
+                     ## `heapLen : Int -> Int` over the opaque handle token
+                     ## (no buffer/content/aliasing/mutation model).
+    rrvHeapIsEmpty   ## v1.83 (issue #986) heap-collection emptiness: the
+                     ## measured inherent `is_empty(&self)` method call on an
+                     ## admitted heap handle type. `heapIsEmptyOperand` is an
+                     ## rtyRef place of that set; result bool. Semantics: the
+                     ## uninterpreted `heapIsEmpty : Int -> Int` predicate
+                     ## over the opaque handle token.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -575,6 +589,10 @@ type
       clampLhsOperand*, clampLoOperand*, clampHiOperand*: RustOperand
     of rrvBoolNot:
       notOperand*: RustOperand
+    of rrvHeapLen:
+      heapLenOperand*: RustOperand
+    of rrvHeapIsEmpty:
+      heapIsEmptyOperand*: RustOperand
 
   RustStmtKind* = enum
     rskStorageLive
@@ -652,6 +670,41 @@ func rustTupleTypeTag*(args: seq[string]): string =
   of 0: "()"
   of 1: "(" & args[0] & ",)"
   else: "(" & args.join(", ") & ")"
+
+func rustStrBuiltinTypeTag*(): string {.inline.} =
+  ## v1.83 (issue #986): the canonical typeTag spelling of the Rust builtin
+  ## unsized `str` type (the referent of `&str`). A single segment (no "::")
+  ## cannot collide with any rustNominalPath spelling (length >= 2), so the
+  ## builtin spelling stays unambiguous in the one rtyAdt/rtyRef tag
+  ## namespace. The producer delegates the spelling here (SSOT).
+  "str"
+
+func rustHeapHandleReferent*(tag: string): string {.inline.} =
+  ## v1.83 (issue #986): the referent of an opaque SHARED-reference handle
+  ## tag (`&<referent>`); "" for a mutable reference (`&mut <referent>`) and
+  ## for any non-reference spelling. The alias/borrow meaning is NOT modeled:
+  ## a shared handle is an opaque width-64 token (`&mut` stays out of scope).
+  if tag.len > 1 and tag[0] == '&' and tag[1] != 'm':
+    return tag[1 .. ^1]
+  ""
+
+func rustHeapHandleSupported*(tag: string): bool {.raises: [].} =
+  ## v1.83 (issue #986): the closed set of heap handle typeTags whose
+  ## `len` / `is_empty` operations are admitted: the shared-reference
+  ## handles (`&<referent>`) of the builtin `str`, `alloc::string::String`,
+  ## `alloc::vec::Vec<...>` (measured `Vec<u8, alloc::alloc::Global>`),
+  ## `alloc::collections::btree::map::BTreeMap<...>` and
+  ## `indexmap::map::IndexMap<...>`. `&mut` handles, scalar handles and every
+  ## other nominal type fail closed.
+  let referent = rustHeapHandleReferent(tag)
+  if referent.len == 0:
+    return false
+  referent == rustStrBuiltinTypeTag() or
+    referent == "alloc::string::String" or
+    (referent.startsWith("alloc::vec::Vec<") and referent.endsWith(">")) or
+    (referent.startsWith("alloc::collections::btree::map::BTreeMap<") and
+      referent.endsWith(">")) or
+    (referent.startsWith("indexmap::map::IndexMap<") and referent.endsWith(">"))
 
 func rustRefTypeTag*(mutableRef: bool; referent: string): string {.inline.} =
   ## Reference typeTag spelling: `&mut <referent>` for a mutable reference,
@@ -1006,6 +1059,15 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## (the bool sort of the place is enforced by both IR derivations).
     if rv.notOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.notOperand)
+  of rrvHeapLen:
+    ## v1.83 (issue #986): a heap handle is a place only (constants are
+    ## outside the closed grammar; the handle sort is enforced by both IR
+    ## derivations against the place environment).
+    if rv.heapLenOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.heapLenOperand)
+  of rrvHeapIsEmpty:
+    if rv.heapIsEmptyOperand.kind == ropConstant: rceUnsupportedGrammar
+    else: validateRustOperand(rv.heapIsEmptyOperand)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

@@ -1232,7 +1232,32 @@ const
     "docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json",
     "tests/cli/test_cert_capsule_verify_contract.nim",
     "tests/specs/cert_capsule_verify_fail.json",
-    "tests/specs/cert_capsule_verify_pass.json"]
+    "tests/specs/cert_capsule_verify_pass.json",
+    # Amendment A44 (2026-12-28, #986 v1.83 heap-handle slice): the rotation
+    # subject edits trusted-closure members src/core/trusted/rust_canonical.nim
+    # (canonical heap rvalues and the shared-handle SSOT rustHeapHandleSupported),
+    # src/verification/llbc_to_canonical.nim (producer heap receiver and Call
+    # admission), src/verification/rust_ast_wire.nim (wire tags 0x51/0x52),
+    # src/verification/rust_extraction_agreement.nim (Nim leg), and
+    # src/verification/obligation/canonical_verification.nim (Lean lowering),
+    # regenerates the A6 type registry, and re-anchors the closure pin. Already
+    # admitted: those closure keys, the closure pin and this closure document,
+    # docs/adr/** (RotationAdrGlob), the A6 generated type registry, Makefile
+    # (A5), docs/spec/rust_certified_subset.md and src/cli/rust_lane_cli.nim
+    # (A5), proofs/IR/RustReferenceExtractor.lean (A5-era proofs companion),
+    # tests/cli/test_merge_cli.nim (A2 companion), and tests/unit/
+    # test_rust_obligation_render.nim (A38). The seven paths below are the
+    # exact remaining companions: the new measured charon 0.1.281 fixture that
+    # drives the slice end to end (six files) and the new native contract
+    # suite. Enumeration only -- no globs (A4 rule); non-member production src/
+    # remains outside (A2 (i)). Authority: ADR-0025 Amendment A44.
+    "tests/fixtures/rust/axiom_heap_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_heap_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_heap_probe/README.md",
+    "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_heap_probe/axiom_heap_probe.llbc",
+    "tests/fixtures/rust/axiom_heap_probe/src/lib.rs",
+    "tests/unit/test_rust_string_vec_map.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

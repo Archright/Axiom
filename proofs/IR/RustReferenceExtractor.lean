@@ -188,6 +188,8 @@ inductive RRvalue where
   | f64NextDown (op : ROperand)
   | f64Clamp (x lo hi : ROperand)
   | boolNot (op : ROperand)
+  | heapLen (op : ROperand)
+  | heapIsEmpty (op : ROperand)
   deriving BEq, Repr, Inhabited
 
 inductive RStmt where
@@ -223,6 +225,30 @@ def rtypeSupported : RType → Bool
   | .refT tag => !tag.isEmpty
   | .adtT tag => !tag.isEmpty
   | .f64T => true
+
+/-- The referent of a SHARED reference handle tag `&<referent>` ("" for a
+    mutable `&mut <referent>` handle or a non-reference spelling). -/
+def heapHandleReferent (tag : String) : String :=
+  if tag.startsWith "&" && !(tag.startsWith "&m") then
+    (tag.drop 1).toString
+  else ""
+
+/-- The closed set of heap handle referents whose `len` / `is_empty` are
+    admitted (v1.83, issue #986): builtin `str`, `alloc::string::String`,
+    `alloc::vec::Vec<...>`, `alloc::collections::btree::map::BTreeMap<...>`,
+    `indexmap::map::IndexMap<...>`. The nominal spelling is the ONE type-tag
+    grammar (rust_canonical.nim); this is the independent Lean-side reading
+    of the admitted set. -/
+def heapHandleReferentSupported (r : String) : Bool :=
+  r == "str" ||
+  r == "alloc::string::String" ||
+  (r.startsWith "alloc::vec::Vec<" && r.endsWith ">") ||
+  (r.startsWith "alloc::collections::btree::map::BTreeMap<" && r.endsWith ">") ||
+  (r.startsWith "indexmap::map::IndexMap<" && r.endsWith ">")
+
+def heapHandleSupported (tag : String) : Bool :=
+  let r := heapHandleReferent tag
+  !r.isEmpty && heapHandleReferentSupported r
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent wire decoder (8-byte aligned; own reading of the layout doc)
@@ -686,6 +712,16 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
     | 0x3D =>
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.boolNot op, off1)
+        | none => none
+    -- 0x51 HeapLen (v1.83, issue #986): one operand (the parent heap handle)
+    | 0x51 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.heapLen op, off1)
+        | none => none
+    -- 0x52 HeapIsEmpty (v1.83, issue #986): one operand (the parent handle)
+    | 0x52 =>
+        match readROperand data off0 with
+        | some (op, off1) => some (RRvalue.heapIsEmpty op, off1)
         | none => none
     | _ => none
 
@@ -1671,6 +1707,27 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       | some (oe, ot) =>
         if ot != RType.boolT then none
         else some (IRExpr.binOp BinOp.sub (IRExpr.lit 1) oe, RType.boolT)
+  | .heapLen op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        match ot with
+        | .refT tag =>
+            if heapHandleSupported tag then
+              some (IRExpr.call "heapLen" [oe], RType.int 64 false)
+            else none
+        | _ => none
+  | .heapIsEmpty op =>
+      match operandExpr env op with
+      | none => none
+      | some (oe, ot) =>
+        match ot with
+        | .refT tag =>
+            if heapHandleSupported tag then
+              some (IRExpr.binOp BinOp.eq (IRExpr.call "heapIsEmpty" [oe])
+                      (IRExpr.lit 1), RType.boolT)
+            else none
+        | _ => none
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -1820,6 +1877,18 @@ private def binOpNum : BinOp → Option UInt64
   | .ltU => some 16
   | _ => none
 
+private partial def encodeIRList (enc : IRExpr → Option ByteArray)
+    (args : List IRExpr) : Option ByteArray :=
+  match args with
+  | [] => some emptyBA
+  | a :: rest =>
+      match enc a with
+      | none => none
+      | some ab =>
+          match encodeIRList enc rest with
+          | none => none
+          | some rb => some (ab ++ rb)
+
 private partial def encodeIR : IRExpr → Option ByteArray
   | .lit v =>
       match putLitPayload v with
@@ -1862,6 +1931,20 @@ private partial def encodeIR : IRExpr → Option ByteArray
       match encodeIR a with
       | none => none
       | some ab => some (putTag 0x09 ((putU64 0 emptyBA) ++ ab))
+  -- irCall (v1.83, issue #986): the ONLY admitted call names are the two
+  -- uninterpreted heap-handle symbols heapLen / heapIsEmpty, each with
+  -- exactly one argument; the wire payload is String(name) + UInt64(count) +
+  -- IRExpr[count], byte-identical to ir_binary_codec.serializeIRExprAligned
+  -- (0x07 = irCall). Any other call name or arity fails closed.
+  | .call name args =>
+      let arityOk := args.length == 1
+      let nameOk := name == "heapLen" || name == "heapIsEmpty"
+      if !arityOk || !nameOk then none
+      else
+        match encodeIRList encodeIR args with
+        | none => none
+        | some argBytes =>
+            some (putTag 0x07 ((putString name emptyBA) ++ (putU64 (UInt64.ofNat args.length) emptyBA) ++ argBytes))
   -- floatLit, compile-time let, case, call, other unary ops, recCall, loop,
   -- stringLit, cast: outside the Rust certified subset (fail-closed)
   | _ => none

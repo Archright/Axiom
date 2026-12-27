@@ -2068,3 +2068,28 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A43 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A42 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's explicit authorization of the P4 A1 Core closure completion through merge in this session, plus the measured PR #1664 merge_group `ROT_ALLOWLIST` verdict (five paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
+
+
+## Amendment A44 (2026-12-28)
+
+**Scope**: finite amendment of A2 (i) for the Rust certified-subset heap-handle slice (#986 v1.83: `&str`/`String`, `Vec`, `BTreeMap` and `IndexMap` shared-handle `len` / `is_empty`). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure members `src/core/trusted/rust_canonical.nim` (canonical heap rvalues and the shared-handle SSOT), `src/verification/llbc_to_canonical.nim` (producer heap receiver and Call admission), `src/verification/rust_ast_wire.nim` (wire tags `0x51` / `0x52`), `src/verification/rust_extraction_agreement.nim` (Nim leg), and `src/verification/obligation/canonical_verification.nim` (Lean lowering), regenerates the A6 type registry, and re-anchors the closure pin. Already allowed: those closure keys, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), `docs/spec/rust_certified_subset.md` and `src/cli/rust_lane_cli.nim` (A5), `proofs/IR/RustReferenceExtractor.lean` (A5-era proofs companion), `tests/cli/test_merge_cli.nim` (A2 companion), and `tests/unit/test_rust_obligation_render.nim` (A38). The seven paths below are the exact remaining companions: the new measured charon 0.1.281 fixture that drives the slice end to end (six files) and the new native contract suite.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following seven paths:
+
+   - `tests/fixtures/rust/axiom_heap_probe/Cargo.lock`
+   - `tests/fixtures/rust/axiom_heap_probe/Cargo.toml`
+   - `tests/fixtures/rust/axiom_heap_probe/README.md`
+   - `tests/fixtures/rust/axiom_heap_probe/axiom.specs.json`
+   - `tests/fixtures/rust/axiom_heap_probe/axiom_heap_probe.llbc`
+   - `tests/fixtures/rust/axiom_heap_probe/src/lib.rs`
+   - `tests/unit/test_rust_string_vec_map.nim`
+
+2. **Scope bound**: this authorizes seven exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A44 suite in `tests/cli/test_merge_cli.nim` exercises the measured heap-handle delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A44 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A43 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

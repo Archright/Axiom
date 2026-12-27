@@ -312,6 +312,17 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwHeapLen* = 0x51'u8
+  ## v1.83 (issue #986): the measured inherent heap-handle `len(&self)` call
+  ## lowered to ONE operand (the parent heap handle place; payload = operand,
+  ## same shape as rwUse). Additive on wire version 3: every existing tag
+  ## encoding stays byte-identical and older readers reject the unknown tag
+  ## with rweUnsupportedKind.
+  rwHeapIsEmpty* = 0x52'u8
+  ## v1.83 (issue #986): the measured inherent heap-handle `is_empty(&self)`
+  ## call lowered to ONE operand (the parent heap handle place). Additive on
+  ## wire version 3: every existing tag encoding stays byte-identical and
+  ## older readers reject the unknown tag with rweUnsupportedKind.
   # expression-tree tags (payload of rwExpr)
   rwExprOperand* = 0x25'u8
   rwExprBinaryOp* = 0x26'u8
@@ -801,6 +812,12 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvBoolNot:
     writeTagAligned(buf, rwBoolNot)
     serializeOperandWire(buf, rv.notOperand)
+  of rrvHeapLen:
+    writeTagAligned(buf, rwHeapLen)
+    serializeOperandWire(buf, rv.heapLenOperand)
+  of rrvHeapIsEmpty:
+    writeTagAligned(buf, rwHeapIsEmpty)
+    serializeOperandWire(buf, rv.heapIsEmptyOperand)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -1212,6 +1229,10 @@ func deserializeOneOperandRvalue(r: var WireReader; kind: RustRvalueKind;
     outRv = RustRvalue(kind: rrvF64NextDown, nextDownOperand: op)
   of rrvBoolNot:
     outRv = RustRvalue(kind: rrvBoolNot, notOperand: op)
+  of rrvHeapLen:
+    outRv = RustRvalue(kind: rrvHeapLen, heapLenOperand: op)
+  of rrvHeapIsEmpty:
+    outRv = RustRvalue(kind: rrvHeapIsEmpty, heapIsEmptyOperand: op)
   else: return false
   true
 
@@ -1371,6 +1392,10 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     true
   of uint64(rwBoolNot):
     deserializeOneOperandRvalue(r, rrvBoolNot, outRv, err, outKind)
+  of uint64(rwHeapLen):
+    deserializeOneOperandRvalue(r, rrvHeapLen, outRv, err, outKind)
+  of uint64(rwHeapIsEmpty):
+    deserializeOneOperandRvalue(r, rrvHeapIsEmpty, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag
