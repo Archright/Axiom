@@ -2046,3 +2046,25 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A42 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A41 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-26. Basis: the owner's explicit point-in-time approval of the A41 amendment and the follow-up Phase B registration in this session. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A43 (2026-12-28)
+
+**Scope**: finite amendment of A2 (i) for the P4 A1 evidence-capsule closure (PR #1664: separate capsule-export, D1-D9, v0.8.0). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure members `src/cli/action_plan_cli.nim`, `src/cli/axiom_engine.nim`, `src/cli/cert_cli.nim`, `src/cli/cli_surface_generated.nim`, `src/cli/cli_types.nim`, `src/cli/proposition_intake.nim`, `src/verification/batch_uap/ir_pipeline_runner.nim` and `src/verification/counterexample_replay.nim`, regenerates the A6 type registry, and re-anchors the closure pin. Already allowed: those closure members, `config/trusted_checker_closure.json`, `docs/adr/**` (`RotationAdrGlob`), `src/generated/type_registry_metadata.json` (A6), `Makefile` (A5), `axiom.nimble`, `lakefile.toml`, `docs/spec/productization_contract.md`, `docs/spec/cert_lifecycle_contracts.md`, `docs/spec/byo_agent_proposition_contract.md`, `docs/spec/ci_result_contract.md`, `docs/guides/vs1_operator_command_sequence.md`, `tests/cli/test_ax_help.nim`, `tests/cli/test_cert_cli.nim`, `tests/cli/test_proposition_intake.nim` and `tests/cli/test_merge_cli.nim` (A-allowlist/A2 companions). The five paths below are the exact remaining companions measured by the PR #1664 merge_group `ROT_ALLOWLIST` verdict.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following five paths:
+
+   - `docs/spec/evidence_capsule_contract.md`: the evidence-capsule normative contract amended for D1-D9
+   - `docs/spec/schemas/axiom.cert-capsule-verify.v1.schema.json`: the closed D7 capsule-verify result schema
+   - `tests/cli/test_cert_capsule_verify_contract.nim`: D7 schema and fixture contract test
+   - `tests/specs/cert_capsule_verify_fail.json`: D7 verify-result fail fixture
+   - `tests/specs/cert_capsule_verify_pass.json`: D7 verify-result pass fixture
+
+2. **Scope bound**: this authorizes five exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A43 suite in `tests/cli/test_merge_cli.nim` exercises the measured A1 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A43 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A42 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's explicit authorization of the P4 A1 Core closure completion through merge in this session, plus the measured PR #1664 merge_group `ROT_ALLOWLIST` verdict (five paths blocked). This approval covers this finite registration only and is not manual-merge authorization.
