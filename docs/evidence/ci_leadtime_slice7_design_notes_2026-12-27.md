@@ -98,8 +98,10 @@ A new seeding path in `ci-cache-publisher.yml`, not a new writer:
   trusted workflow on the same tree; restoring it must not skip any
   verification that current `candidate-build-arm` performs on its own
   output (manifest SHA-256, `build_sha`, executable bits).
-- Measurement gate: with only 4 post-6A merge_group cycles today, the
-  benefit on admission-gate wall is unmeasured. The design should not be
+- Measurement gate: with only 4 post-6A merge_group cycles at the time of
+  this note (7 cycles including the PR #1658 cycle, see
+  `docs/evidence/ci_leadtime_slice7b_measurement_2026-12-27.md`), the benefit
+  on admission-gate wall is unmeasured. The design should not be
   implemented before a stable post-6A distribution exists (at least 20
   observations per the slice 7 rule), and then only as its own measured
   slice.
