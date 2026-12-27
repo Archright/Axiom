@@ -20,7 +20,11 @@
   same-generator outputs are not independent evidence). Any divergence from
   the Nim leg on the certified subset MUST surface as a byte mismatch in the
   per-run differential (rust_extraction_agreement.nim → eaMismatch /
-  eaReferenceError), never as a silent agreement.
+  eaReferenceError), never as a silent agreement. The IEEE-754 binary64
+  semantic primitives (issue #1579, ADR-0125) are likewise hand-written
+  here from the language-independent F64 semantic contract: the Nim leg
+  implements the same contract fragments independently and no shared code
+  generator exists between the two legs.
 
   SUPPORTED SUBSET — exactly the measured 11-node grammar (the closed tag
   table of src/verification/rust_ast_wire.nim; anything else is a hard
@@ -847,6 +851,66 @@ private def discriminantRefLiteralEq (lt : RType) (le : IRExpr)
   | .int _ _, .refT _, .lit _, .var_ _ _ => true
   | _, _, _, _ => false
 
+/- =====================================================================
+    Reusable IEEE-754 binary64 semantic primitives (issue #1579, ADR-0125)
+
+    Each helper below is one contract fragment of the language-independent
+    F64 semantic contract (ADR-0125), HAND-WRITTEN here from the contract's
+    denotation tables and independent of the Nim leg
+    (src/verification/rust_extraction_agreement.nim rustF64*Expr helpers);
+    there is no shared generator or copy-derivation between the two legs
+    (INV-4). The helpers emit the same IRExpr trees the f64 operation defs
+    emitted before this slice, so the serialized IR wire bytes are
+    unchanged and every existing proof stays byte-identical.
+    ===================================================================== -/
+
+/-- SIGN_BIT_CLEAR(x): true iff bit 63 of the width-64 bit-pattern token is
+    clear (unsigned x < 2^63). -/
+private def f64SignBitClear (x : IRExpr) : IRExpr :=
+  IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+
+/-- SIGN_BIT_SET(x): true iff bit 63 is set, i.e. `not SIGN_BIT_CLEAR(x)`. -/
+private def f64SignBitSet (x : IRExpr) : IRExpr :=
+  IRExpr.unaryOp UnaryOp.not_ (f64SignBitClear x)
+
+/-- IS_ZERO(x): true iff the token is exactly +0.0 (x < 1) or exactly -0.0
+    (sign bit set and x < 0x8000000000000001). -/
+private def f64IsZero (x : IRExpr) : IRExpr :=
+  IRExpr.binOp BinOp.or_
+    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 1))
+    (IRExpr.binOp BinOp.and_
+      (f64SignBitSet x)
+      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775809)))
+
+/-- CLEAR_SIGN(x): the token with bit 63 cleared (if SIGN_BIT_CLEAR(x) then
+    x else x - 2^63). -/
+private def f64ClearSign (x : IRExpr) : IRExpr :=
+  IRExpr.ifThenElse (f64SignBitClear x) x
+    (IRExpr.binOp BinOp.sub x (IRExpr.lit 9223372036854775808))
+
+/-- SET_SIGN(x): the token with bit 63 set, written with subtraction only
+    (if SIGN_BIT_CLEAR(x) then MAX - ((MAX - x) - 2^63) else x; MAX = 2^64 - 1). -/
+private def f64SetSign (x : IRExpr) : IRExpr :=
+  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
+  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
+  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
+  let inner := IRExpr.binOp BinOp.sub maxMinusX signBitLit
+  let xPosHalf := IRExpr.binOp BinOp.sub maxU64Lit inner
+  IRExpr.ifThenElse (f64SignBitClear x) xPosHalf x
+
+/-- STEP_PLUS_ONE(x): x + 1 over the unsigned token, written with subtraction
+    only as MAX - ((MAX - x) - 1). -/
+private def f64StepPlusOne (x : IRExpr) : IRExpr :=
+  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
+  let tinyLit : IRExpr := IRExpr.lit 1
+  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
+  let inner := IRExpr.binOp BinOp.sub maxMinusX tinyLit
+  IRExpr.binOp BinOp.sub maxU64Lit inner
+
+/-- STEP_MINUS_ONE(x): x - 1 over the unsigned token. -/
+private def f64StepMinusOne (x : IRExpr) : IRExpr :=
+  IRExpr.binOp BinOp.sub x (IRExpr.lit 1)
+
 /-- IEEE-754 binary64 finiteness (v1.9, issue #984) over the width-64
     bit-pattern token: true iff exponent bits 52..62 are not all ones. Over
     the unsigned token domain [0, 2^64-1] the finite patterns are exactly
@@ -855,9 +919,8 @@ private def discriminantRefLiteralEq (lt : RType) (le : IRExpr)
     the Nim leg's rustF64IsFinitePredicate byte-for-byte. -/
 private def f64IsFinitePredicate (x : IRExpr) : IRExpr :=
   let posFinite := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9218868437227405312)
-  let signClear := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
   let negBelow := IRExpr.binOp BinOp.ltU x (IRExpr.lit 18442240474082181120)
-  let negFinite := IRExpr.binOp BinOp.and_ (IRExpr.unaryOp UnaryOp.not_ signClear) negBelow
+  let negFinite := IRExpr.binOp BinOp.and_ (f64SignBitSet x) negBelow
   IRExpr.binOp BinOp.or_ posFinite negFinite
 
 /-- IEEE-754 binary64 NaN (v1.10, issue #984) over the width-64 bit-pattern
@@ -868,7 +931,7 @@ private def f64IsFinitePredicate (x : IRExpr) : IRExpr :=
     `not (x < 0xFFF0000000000001)`, using unsigned less-than (BinOp.ltU).
     Mirrors the Nim leg's rustF64IsNanPredicate byte-for-byte. -/
 private def f64IsNanPredicate (x : IRExpr) : IRExpr :=
-  let posBelowSign := IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+  let posBelowSign := f64SignBitClear x
   let posAboveLo := IRExpr.unaryOp UnaryOp.not_
     (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9218868437227405313))
   let posNan := IRExpr.binOp BinOp.and_ posBelowSign posAboveLo
@@ -902,18 +965,16 @@ private def f64IsInfinitePredicate (x : IRExpr) : IRExpr :=
     NaN payloads. Mirrors the Nim leg's rustF64IsSignNegativePredicate
     byte-for-byte. -/
 private def f64IsSignNegativePredicate (x : IRExpr) : IRExpr :=
-  IRExpr.unaryOp UnaryOp.not_
-    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808))
+  f64SignBitSet x
 
 /-- IEEE-754 binary64 sign-bit test (v1.16, issue #984) over the width-64
     bit-pattern token: true iff the sign bit (bit 63) is clear, i.e. the token
-    is below 0x8000000000000000. Over the unsigned token domain
-    [0, 2^64-1]: x < 0x8000000000000000 using unsigned less-than
-    (BinOp.ltU). Covers +0.0, positive finite values, +infinity and positive
-    NaN payloads. Mirrors the Nim leg's rustF64IsSignPositivePredicate
-    byte-for-byte. -/
+    is below 0x8000000000000000. Over the unsigned token domain [0, 2^64-1]:
+    x < 0x8000000000000000 using unsigned less-than (BinOp.ltU). Covers +0.0,
+    positive finite values, +infinity and positive NaN payloads. Mirrors the
+    Nim leg's rustF64IsSignPositivePredicate byte-for-byte. -/
 private def f64IsSignPositivePredicate (x : IRExpr) : IRExpr :=
-  IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)
+  f64SignBitClear x
 
 /-- IEEE-754 binary64 subnormal predicate (v1.18, issue #984) over the
     width-64 bit-pattern token: true iff exponent bits 52..62 are all zero
@@ -927,8 +988,7 @@ private def f64IsSubnormalPredicate (x : IRExpr) : IRExpr :=
       (IRExpr.binOp BinOp.ltU x (IRExpr.lit 1)))
   let negSub := IRExpr.binOp BinOp.and_
     (IRExpr.binOp BinOp.and_
-      (IRExpr.unaryOp UnaryOp.not_
-        (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)))
+      (f64SignBitSet x)
       (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9227875636482146304)))
     (IRExpr.unaryOp UnaryOp.not_
       (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775809)))
@@ -941,8 +1001,7 @@ private def f64IsSubnormalPredicate (x : IRExpr) : IRExpr :=
 private def f64IsNormalPredicate (x : IRExpr) : IRExpr :=
   let tinyPos := IRExpr.binOp BinOp.ltU x (IRExpr.lit 4503599627370496)
   let tinyNeg := IRExpr.binOp BinOp.and_
-    (IRExpr.unaryOp UnaryOp.not_
-      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808)))
+    (f64SignBitSet x)
     (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9227875636482146304))
   let allZeroExp := IRExpr.binOp BinOp.or_ tinyPos tinyNeg
   IRExpr.binOp BinOp.and_ (f64IsFinitePredicate x)
@@ -952,10 +1011,7 @@ private def f64IsNormalPredicate (x : IRExpr) : IRExpr :=
     bit (bit 63): if x < 0x8000000000000000 then x else x - 0x8000000000000000.
     Mirrors the Nim leg's rustF64AbsExpr byte-for-byte. -/
 private def f64AbsExpr (x : IRExpr) : IRExpr :=
-  IRExpr.ifThenElse
-    (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775808))
-    x
-    (IRExpr.binOp BinOp.sub x (IRExpr.lit 9223372036854775808))
+  f64ClearSign x
 
 /-- IEEE-754 binary64 copy-sign (v1.23, issue #984): keep the magnitude bits
     of `x` and take the sign bit of `y`:
@@ -967,16 +1023,9 @@ private def f64AbsExpr (x : IRExpr) : IRExpr :=
     The set-sign arm is subtraction-only (MAX - ((MAX - x) - 2^63) = x + 2^63
     for x < 2^63), mirroring the Nim leg's rustF64CopySignExpr byte-for-byte. -/
 private def f64CopySignExpr (x y : IRExpr) : IRExpr :=
-  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
-  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
-  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
-  let magClearSign := IRExpr.ifThenElse xSignClear x
-    (IRExpr.binOp BinOp.sub x signBitLit)
-  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
-  let inner := IRExpr.binOp BinOp.sub maxMinusX signBitLit
-  let xPosHalf := IRExpr.binOp BinOp.sub maxU64Lit inner
-  let magSetSign := IRExpr.ifThenElse xSignClear xPosHalf x
-  let ySignClear := IRExpr.binOp BinOp.ltU y signBitLit
+  let magClearSign := f64ClearSign x
+  let magSetSign := f64SetSign x
+  let ySignClear := f64SignBitClear y
   IRExpr.ifThenElse ySignClear magClearSign magSetSign
 
 /-- Rust `f64::signum` (v1.25, issue #984): a NaN operand yields the
@@ -998,16 +1047,7 @@ private def f64SignumExpr (x : IRExpr) : IRExpr :=
       neg(x)       = if signClear(x) then setSign(x) else clearSign(x)
     Mirrors the Nim leg's rustF64NegExpr byte-for-byte. -/
 private def f64NegExpr (x : IRExpr) : IRExpr :=
-  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
-  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
-  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
-  let clearHalf := IRExpr.ifThenElse xSignClear x
-    (IRExpr.binOp BinOp.sub x signBitLit)
-  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
-  let inner := IRExpr.binOp BinOp.sub maxMinusX signBitLit
-  let xPosHalf := IRExpr.binOp BinOp.sub maxU64Lit inner
-  let setHalf := IRExpr.ifThenElse xSignClear xPosHalf x
-  IRExpr.ifThenElse xSignClear setHalf clearHalf
+  IRExpr.ifThenElse (f64SignBitClear x) (f64SetSign x) (f64ClearSign x)
 
 /-- IEEE-754 binary64 equality (v1.12, issue #984) over two width-64
     bit-pattern tokens a and b: true iff neither operand is NaN and the
@@ -1026,18 +1066,8 @@ private def f64EqPredicate (a b : IRExpr) : IRExpr :=
   let ltBA := IRExpr.binOp BinOp.ltU b a
   let sameBits := IRExpr.binOp BinOp.and_
     (IRExpr.unaryOp UnaryOp.not_ ltAB) (IRExpr.unaryOp UnaryOp.not_ ltBA)
-  let aZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU a (IRExpr.lit 1))
-    (IRExpr.binOp BinOp.and_
-      (IRExpr.unaryOp UnaryOp.not_
-        (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775808)))
-      (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775809)))
-  let bZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU b (IRExpr.lit 1))
-    (IRExpr.binOp BinOp.and_
-      (IRExpr.unaryOp UnaryOp.not_
-        (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775808)))
-      (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775809)))
+  let aZero := f64IsZero a
+  let bZero := f64IsZero b
   let notNanA := IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate a)
   let notNanB := IRExpr.unaryOp UnaryOp.not_ (f64IsNanPredicate b)
   IRExpr.binOp BinOp.and_
@@ -1052,18 +1082,12 @@ private def f64EqPredicate (a b : IRExpr) : IRExpr :=
     or both are non-negative and a has the smaller unsigned pattern.
     Mirrors the Nim leg's rustF64LtPredicate byte-for-byte. -/
 private def f64LtPredicate (a b : IRExpr) : IRExpr :=
-  let ltASign := IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775808)
-  let ltBSign := IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775808)
-  let signA := IRExpr.unaryOp UnaryOp.not_ ltASign
-  let signB := IRExpr.unaryOp UnaryOp.not_ ltBSign
-  let aZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU a (IRExpr.lit 1))
-    (IRExpr.binOp BinOp.and_ signA
-      (IRExpr.binOp BinOp.ltU a (IRExpr.lit 9223372036854775809)))
-  let bZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU b (IRExpr.lit 1))
-    (IRExpr.binOp BinOp.and_ signB
-      (IRExpr.binOp BinOp.ltU b (IRExpr.lit 9223372036854775809)))
+  let ltASign := f64SignBitClear a
+  let ltBSign := f64SignBitClear b
+  let signA := f64SignBitSet a
+  let signB := f64SignBitSet b
+  let aZero := f64IsZero a
+  let bZero := f64IsZero b
   let notBothZero := IRExpr.unaryOp UnaryOp.not_
     (IRExpr.binOp BinOp.and_ aZero bZero)
   let negVsNonNeg := IRExpr.binOp BinOp.and_ signA ltBSign
@@ -1101,22 +1125,14 @@ private def f64ClampExpr (x lo hi : IRExpr) : IRExpr :=
     only: MAX - ((MAX - x) - 1)) and a negative token steps down x-1.
     Mirrors the Nim leg's rustF64NextUpExpr byte-for-byte. -/
 private def f64NextUpExpr (x : IRExpr) : IRExpr :=
-  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
-  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
   let posInfLit : IRExpr := IRExpr.lit 9218868437227405312
   let tinyLit : IRExpr := IRExpr.lit 1
   let xNan := f64IsNanPredicate x
   let xPosInf := IRExpr.binOp BinOp.eq x posInfLit
-  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
-  let xSignSet := IRExpr.unaryOp UnaryOp.not_ xSignClear
-  let xZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU x tinyLit)
-    (IRExpr.binOp BinOp.and_ xSignSet
-      (IRExpr.binOp BinOp.ltU x (IRExpr.lit 9223372036854775809)))
-  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
-  let inner := IRExpr.binOp BinOp.sub maxMinusX tinyLit
-  let xPlusOne := IRExpr.binOp BinOp.sub maxU64Lit inner
-  let xMinusOne := IRExpr.binOp BinOp.sub x tinyLit
+  let xSignClear := f64SignBitClear x
+  let xZero := f64IsZero x
+  let xPlusOne := f64StepPlusOne x
+  let xMinusOne := f64StepMinusOne x
   let stepped := IRExpr.ifThenElse xSignClear xPlusOne xMinusOne
   let zeroStep := IRExpr.ifThenElse xZero tinyLit stepped
   let keep := IRExpr.binOp BinOp.or_ xNan xPosInf
@@ -1128,23 +1144,14 @@ private def f64NextUpExpr (x : IRExpr) : IRExpr :=
     negative token steps up x+1 (subtraction only: MAX - ((MAX - x) - 1)).
     Mirrors the Nim leg's rustF64NextDownExpr byte-for-byte. -/
 private def f64NextDownExpr (x : IRExpr) : IRExpr :=
-  let maxU64Lit : IRExpr := IRExpr.lit 18446744073709551615
-  let signBitLit : IRExpr := IRExpr.lit 9223372036854775808
   let negInfLit : IRExpr := IRExpr.lit 18442240474082181120
   let negTinyLit : IRExpr := IRExpr.lit 9223372036854775809
-  let tinyLit : IRExpr := IRExpr.lit 1
   let xNan := f64IsNanPredicate x
   let xNegInf := IRExpr.binOp BinOp.eq x negInfLit
-  let xSignClear := IRExpr.binOp BinOp.ltU x signBitLit
-  let xSignSet := IRExpr.unaryOp UnaryOp.not_ xSignClear
-  let xZero := IRExpr.binOp BinOp.or_
-    (IRExpr.binOp BinOp.ltU x tinyLit)
-    (IRExpr.binOp BinOp.and_ xSignSet
-      (IRExpr.binOp BinOp.ltU x negTinyLit))
-  let maxMinusX := IRExpr.binOp BinOp.sub maxU64Lit x
-  let inner := IRExpr.binOp BinOp.sub maxMinusX tinyLit
-  let xPlusOne := IRExpr.binOp BinOp.sub maxU64Lit inner
-  let xMinusOne := IRExpr.binOp BinOp.sub x tinyLit
+  let xSignClear := f64SignBitClear x
+  let xZero := f64IsZero x
+  let xPlusOne := f64StepPlusOne x
+  let xMinusOne := f64StepMinusOne x
   let stepped := IRExpr.ifThenElse xSignClear xMinusOne xPlusOne
   let zeroStep := IRExpr.ifThenElse xZero negTinyLit stepped
   let keep := IRExpr.binOp BinOp.or_ xNan xNegInf

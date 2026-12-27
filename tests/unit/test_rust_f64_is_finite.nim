@@ -188,6 +188,8 @@
 import std/[json, os, strutils, tables, unittest, sets, options]
 import std/osproc
 import core/results
+import core/crypto/hash_kernel
+import infrastructure/ir_binary_codec
 
 import cli/rust_lane_cli
 import core/trusted/axiom_ir
@@ -202,6 +204,7 @@ import verification/rust_obligation_render
 import verification/obligation/obligation_types
 import verification/obligation/canonical_verification
 import verification/obligation/lean_kernel_boundary
+import verification/obligation/identity
 import verification/counterexample_replay
 
 ## The committed measured extraction (CI-reproducible).
@@ -22337,3 +22340,353 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not minThenAbsAccepts("!is_finite(x) || result == abs(min(x, 1.0))")
       check not minThenAbsAccepts("result == abs(min(x, x))")
       check not minThenAbsAccepts("is_finite(x) || result == abs(min(x, x))")
+
+# Issue #1579 (ADR-0125) - language-independent F64 semantic contract layer:
+# reusable semantic primitives, real-kernel positive/negative controls, and
+# evaluation-identity binding of the semantic implementations.
+# ---------------------------------------------------------------------------
+
+proc v1579Digest(e: IRExpr): string =
+  ## sha256 of the 8-byte-aligned IR wire encoding of one expression tree.
+  let bytes = serializeIRExprAligned(e)
+  var raw = newString(bytes.len)
+  for i in 0 ..< bytes.len:
+    raw[i] = char(bytes[i])
+  sha256Hex(raw)
+
+suite "issue #1579 - reusable F64 semantic primitives (Nim leg, ADR-0125)":
+
+  let bv = irTypeBitVec64()
+  let boolIR = irTypeBool()
+  let x = irVar("x", bv)
+  let y = irVar("y", bv)
+  let lo = irVar("lo", bv)
+  let hi = irVar("hi", bv)
+
+  test "SIGN_BIT_CLEAR / SIGN_BIT_SET are exact complements on the sign bit":
+    let clear = rustF64SignBitClearExpr(x)
+    let set = rustF64SignBitSetExpr(x)
+    check clear.typ.kind == irtBool
+    check clear.kind == irBinOp
+    check clear.binOp == boLtU
+    check clear.binLhs == x
+    check clear.binRhs.kind == irLit
+    check clear.binRhs.litU64 == 0x8000000000000000'u64
+    check set.kind == irUnaryOp
+    check set.unaryOp == uoNot
+    check v1579Digest(set.unaryArg) == v1579Digest(clear)
+    check v1579Digest(set) != v1579Digest(clear)
+
+  test "IS_ZERO covers exactly {+0.0, -0.0}":
+    let zero = rustF64IsZeroExpr(x)
+    check zero.typ.kind == irtBool
+    check zero.kind == irBinOp
+    check zero.binOp == boOr
+    check zero.binLhs.kind == irBinOp
+    check zero.binLhs.binOp == boLtU
+    check zero.binLhs.binRhs.litVal == 1'i64
+    check zero.binRhs.kind == irBinOp
+    check zero.binRhs.binOp == boAnd
+    check v1579Digest(zero.binRhs.binLhs) == v1579Digest(rustF64SignBitSetExpr(x))
+    check zero.binRhs.binRhs.kind == irBinOp
+    check zero.binRhs.binRhs.binOp == boLtU
+    check zero.binRhs.binRhs.binRhs.litU64 == 0x8000000000000001'u64
+
+  test "CLEAR_SIGN clears bit 63 and SET_SIGN sets it with subtraction only":
+    let clear = rustF64ClearSignExpr(x)
+    check clear.typ.kind == irtBitVec64
+    check clear.kind == irIf
+    check v1579Digest(clear.ifCond) == v1579Digest(rustF64SignBitClearExpr(x))
+    check clear.ifThen == x
+    check clear.ifElse.kind == irBinOp
+    check clear.ifElse.binOp == boSub
+    check clear.ifElse.binRhs.litU64 == 0x8000000000000000'u64
+    let set = rustF64SetSignExpr(x)
+    check set.kind == irIf
+    check v1579Digest(set.ifCond) == v1579Digest(rustF64SignBitClearExpr(x))
+    check set.ifElse == x
+    check set.ifThen.kind == irBinOp
+    check set.ifThen.binOp == boSub
+    check set.ifThen.binLhs.litU64 == 0xFFFFFFFFFFFFFFFF'u64
+    check set.ifThen.binRhs.kind == irBinOp
+    check set.ifThen.binRhs.binOp == boSub
+    check set.ifThen.binRhs.binLhs.kind == irBinOp
+    check set.ifThen.binRhs.binLhs.binOp == boSub
+    check set.ifThen.binRhs.binRhs.litU64 == 0x8000000000000000'u64
+    # no addition node is introduced by either sign manipulation primitive
+    var stack = @[set]
+    var sawAdd = false
+    while stack.len > 0:
+      let n = stack.pop()
+      if n.isNil:
+        continue
+      case n.kind
+      of irBinOp:
+        if n.binOp == boAdd:
+          sawAdd = true
+        stack.add(n.binLhs)
+        stack.add(n.binRhs)
+      of irUnaryOp:
+        stack.add(n.unaryArg)
+      of irIf:
+        stack.add(n.ifCond)
+        stack.add(n.ifThen)
+        stack.add(n.ifElse)
+      else:
+        discard
+    check not sawAdd
+
+  test "STEP_PLUS_ONE and STEP_MINUS_ONE are subtraction-only token steps":
+    let up = rustF64StepPlusOneExpr(x)
+    check up.kind == irBinOp
+    check up.binOp == boSub
+    check up.binLhs.litU64 == 0xFFFFFFFFFFFFFFFF'u64
+    check up.binRhs.kind == irBinOp
+    check up.binRhs.binOp == boSub
+    check up.binRhs.binLhs.binLhs.litU64 == 0xFFFFFFFFFFFFFFFF'u64
+    check up.binRhs.binRhs.litVal == 1'i64
+    let down = rustF64StepMinusOneExpr(x)
+    check down.kind == irBinOp
+    check down.binOp == boSub
+    check down.binLhs == x
+    check down.binRhs.litVal == 1'i64
+    check v1579Digest(up) != v1579Digest(down)
+
+  test "the 19 admitted F64 operations reuse the shared primitives (tree identity)":
+    # sign classification
+    check v1579Digest(rustF64IsSignNegativePredicate(x)) ==
+      v1579Digest(rustF64SignBitSetExpr(x))
+    check v1579Digest(rustF64IsSignPositivePredicate(x)) ==
+      v1579Digest(rustF64SignBitClearExpr(x))
+    # sign manipulation
+    check v1579Digest(rustF64AbsExpr(x)) ==
+      v1579Digest(rustF64ClearSignExpr(x))
+    check v1579Digest(rustF64NegExpr(x)) ==
+      v1579Digest(IRExpr(typ: bv, kind: irIf,
+        ifCond: rustF64SignBitClearExpr(x),
+        ifThen: rustF64SetSignExpr(x), ifElse: rustF64ClearSignExpr(x)))
+    check v1579Digest(rustF64CopySignExpr(x, y)) ==
+      v1579Digest(IRExpr(typ: bv, kind: irIf,
+        ifCond: rustF64SignBitClearExpr(y),
+        ifThen: rustF64ClearSignExpr(x), ifElse: rustF64SetSignExpr(x)))
+    # equality reuses IS_ZERO twice
+    let eq = rustF64EqPredicate(x, y)
+    check eq.kind == irBinOp and eq.binOp == boAnd
+    check eq.binRhs.kind == irBinOp and eq.binRhs.binOp == boOr
+    check v1579Digest(eq.binRhs.binRhs.binLhs) == v1579Digest(rustF64IsZeroExpr(x))
+    check v1579Digest(eq.binRhs.binRhs.binRhs) == v1579Digest(rustF64IsZeroExpr(y))
+    # ordering reuses IS_ZERO and the sign primitives
+    let lt = rustF64LtPredicate(x, y)
+    check lt.kind == irBinOp and lt.binOp == boAnd
+    let rawOrder = lt.binRhs
+    check rawOrder.kind == irBinOp and rawOrder.binOp == boAnd
+    check v1579Digest(rawOrder.binLhs) ==
+      v1579Digest(IRExpr(typ: boolIR, kind: irUnaryOp, unaryOp: uoNot,
+        unaryArg: IRExpr(typ: boolIR, kind: irBinOp, binOp: boAnd,
+          binLhs: rustF64IsZeroExpr(x), binRhs: rustF64IsZeroExpr(y))))
+    # step operations reuse the step and zero primitives
+    let up = rustF64NextUpExpr(x)
+    check up.kind == irIf
+    check up.ifCond.kind == irBinOp and up.ifCond.binOp == boOr
+    let zeroStep = up.ifElse
+    check zeroStep.kind == irIf
+    check v1579Digest(zeroStep.ifCond) == v1579Digest(rustF64IsZeroExpr(x))
+    let stepped = zeroStep.ifElse
+    check stepped.kind == irIf
+    check v1579Digest(stepped.ifCond) == v1579Digest(rustF64SignBitClearExpr(x))
+    check v1579Digest(stepped.ifThen) == v1579Digest(rustF64StepPlusOneExpr(x))
+    check v1579Digest(stepped.ifElse) == v1579Digest(rustF64StepMinusOneExpr(x))
+    let down = rustF64NextDownExpr(x)
+    let downStepped = down.ifElse.ifElse
+    check v1579Digest(downStepped.ifThen) == v1579Digest(rustF64StepMinusOneExpr(x))
+    check v1579Digest(downStepped.ifElse) == v1579Digest(rustF64StepPlusOneExpr(x))
+    check v1579Digest(down.ifElse.ifThen) ==
+      v1579Digest(IRExpr(typ: bv, kind: irLit, litU64: 0x8000000000000001'u64))
+
+  test "all 19 F64 operation IR trees keep their pre-refactor wire digests":
+    check v1579Digest(rustF64IsFinitePredicate(x)) ==
+      "e891512ecd189dc3aaa684449c36578b2a778f3b2257567b5cf332f8490e2b02"
+    check v1579Digest(rustF64IsNanPredicate(x)) ==
+      "b2c771e14d8b6d459b6b268de8398143594b1a89d3e4e39f7c21493606f3e747"
+    check v1579Digest(rustF64IsInfinitePredicate(x)) ==
+      "8a8400a178091707cf3c67aac484dd71bc125651d893f717806c5ac84ef9648a"
+    check v1579Digest(rustF64IsSignNegativePredicate(x)) ==
+      "00a822e4e3c99424b016358567a74ac001efed7b0dd5bdbb4e62614fda05d878"
+    check v1579Digest(rustF64IsSignPositivePredicate(x)) ==
+      "a398a30bbbe8ac29318e5aeb44612aefce92582cd5b3245e9b0e5b518c6c9e58"
+    check v1579Digest(rustF64IsSubnormalPredicate(x)) ==
+      "fa3495eafe36868aa987293961e5b8674ecc9aa31da5730b561d6b9d5a0dbbf5"
+    check v1579Digest(rustF64AbsExpr(x)) ==
+      "998de5ab34d6fc0aba74320fb7297bee74e624a9b926b8ecfcaa1f46907b1aa1"
+    check v1579Digest(rustF64CopySignExpr(x, y)) ==
+      "1c4b875c8ae6f119af745fb22adfd1d026791a553f7c58f720b220386730b18e"
+    check v1579Digest(rustF64SignumExpr(x)) ==
+      "c214dfb39b631fed00dbf30321aef4e633e858f33a0c7f901e4171854365e643"
+    check v1579Digest(rustF64NegExpr(x)) ==
+      "3f7454b4db144b8377c649dc75690d9e815e8b277eaeaec835b56daebc2d15bb"
+    check v1579Digest(rustF64IsNormalPredicate(x)) ==
+      "ef07396a28613fefd34a1465cc4eff53637dc9abf1700dab542d4d02797745c4"
+    check v1579Digest(rustF64EqPredicate(x, y)) ==
+      "a0366410ab4f757328df2b351a5b5be7332af7d74847b331323fc614751ec683"
+    check v1579Digest(rustF64LtPredicate(x, y)) ==
+      "6d3c281b320ec08f9d5e88a8588e6d713c3b848689bddc26af5d02e6ff4b0042"
+    check v1579Digest(rustF64LePredicate(x, y)) ==
+      "497517b921e8fe9b1d5f0d232f7bcbf5893928392f9123d40b504159451631ed"
+    check v1579Digest(rustF64MaxExpr(x, y)) ==
+      "549354acbdead088416423880d8d9258b0c4698634be735e845c0b339a2fe2d1"
+    check v1579Digest(rustF64MinExpr(x, y)) ==
+      "6f1273e675ca0d30761ec622a4fca9240b8b0cb1a3dab6b5fa71c32ab59c0908"
+    check v1579Digest(rustF64ClampExpr(x, lo, hi)) ==
+      "9665ddc2f747e5136d00a4dc3a178a31d42976aa2154189165fe3d629229f954"
+    check v1579Digest(rustF64NextUpExpr(x)) ==
+      "3cb2aa6481ee1a2475f57d682dbf6fbc096714eee290706feb2f4e45e14cffcd"
+    check v1579Digest(rustF64NextDownExpr(x)) ==
+      "ebd96a52b42d65366b3569e9a6883b5906d7f190e4f19d7ec0c5dc2a1b0a1557"
+
+  test "unsupported spec forms still fail closed (no accidental admission)":
+    let f = rustF64Type()
+    let envF = @[(name: "x", ty: f)]
+    let envFY = @[(name: "x", ty: f), (name: "y", ty: f)]
+    check not parseClosedSpecPost("result < 1", envF, f).ok
+    check not parseClosedSpecPost("result + x == x", envF, f).ok
+    check not parseClosedSpecPost("result == 0", envF, f).ok
+    check not parseClosedSpecPost("is_positive(x)", envF, rustBoolType()).ok
+    check not parseClosedSpecPost("is_normalish(x)", envF, rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(n)",
+      @[(name: "n", ty: rustU64Type())], rustBoolType()).ok
+    check not parseClosedSpecPost("is_nan(n)", envFY, rustBoolType()).ok
+    check not parseClosedSpecPost("result == max(x)", envFY, f).ok
+    check not parseClosedSpecPost("result == clamp(x, lo)", envFY, f).ok
+    check not parseClosedSpecPost("result == copysign(x, 1)", envFY, f).ok
+    check not parseClosedSpecPost("result == abs(x, y)", envFY, f).ok
+    # admitted forms remain admitted (unchanged grammar)
+    check parseClosedSpecPost("result == abs(x)", envF, f).ok
+    check parseClosedSpecPost("result == max(x, y)", envFY, f).ok
+    check parseClosedSpecPost("result == is_nan(x)", envF, rustBoolType()).ok
+    check parseClosedSpecPost("result == copysign(x, y)", envFY, f).ok
+
+suite "issue #1579 - evaluation identity binds the semantic implementations (ADR-0125)":
+
+  test "the Nim and Lean semantic implementations are measured sha256 digests":
+    let d = measureEvaluationImplementationDigests()
+    check d.rustExtractionAgreement ==
+      sha256Hex(readFile(RepoRoot / "src" / "verification" / "rust_extraction_agreement.nim"))
+    check d.rustReferenceExtractorLean ==
+      sha256Hex(readFile(RepoRoot / "proofs" / "IR" / "RustReferenceExtractor.lean"))
+    check d.rustExtractionAgreement.len == 64
+    check d.rustReferenceExtractorLean.len == 64
+    check d.pnodeToCanon.len == 64
+    check d.astToIr.len == 64
+    check d.leanRenderer.len == 64
+    check d.denotationLean.len == 64
+
+  test "a semantic implementation change moves the evaluation implementation digest":
+    let base = measureEvaluationImplementationDigests()
+    let baseDigest = evaluationImplementationDigest(base)
+    var nimEdit = base
+    nimEdit.rustExtractionAgreement = sha256Hex("f64-semantic-nim-edit")
+    var leanEdit = base
+    leanEdit.rustReferenceExtractorLean = sha256Hex("f64-semantic-lean-edit")
+    var missing = base
+    missing.rustReferenceExtractorLean = ""
+    check evaluationImplementationDigest(nimEdit) != baseDigest
+    check evaluationImplementationDigest(leanEdit) != baseDigest
+    check evaluationImplementationDigest(nimEdit) != evaluationImplementationDigest(leanEdit)
+    check evaluationImplementationDigest(base) == baseDigest
+    check evaluationImplementationDigest(missing) != baseDigest
+
+  test "a sandboxed semantic edit changes computeBundleDigest and fails closed when missing":
+    let tmpBase = getTempDir() / ("axiom_1579_identity_" & $getCurrentProcessId())
+    createDir(tmpBase / "src" / "core" / "trusted")
+    createDir(tmpBase / "src" / "verification")
+    createDir(tmpBase / "proofs" / "IR")
+    try:
+      writeFile(tmpBase / "src" / "core" / "trusted" / "pnode_to_canon.nim", "p2c-v1")
+      writeFile(tmpBase / "src" / "core" / "trusted" / "ast_to_ir.nim", "a2i-v1")
+      writeFile(tmpBase / "src" / "core" / "trusted" / "ir_to_lean.nim", "i2l-v1")
+      writeFile(tmpBase / "proofs" / "IR" / "Denotation.lean", "den-v1")
+      writeFile(tmpBase / "src" / "verification" / "rust_extraction_agreement.nim",
+        "f64-semantic-nim-v1")
+      writeFile(tmpBase / "proofs" / "IR" / "RustReferenceExtractor.lean",
+        "f64-semantic-lean-v1")
+      writeFile(tmpBase / "lean-toolchain", "leanprover/lean4:v4.33.0\n")
+      let leanBin = tmpBase / "lean_bin"
+      writeFile(leanBin, "lean-bin-bytes")
+      let origCwd = getCurrentDir()
+      try:
+        setCurrentDir(tmpBase)
+        let d0 = computeBundleDigest(leanBin, "", 120_000, "lake env lean")
+        let m0 = measureEvaluationImplementationDigests()
+        check m0.rustExtractionAgreement == sha256Hex("f64-semantic-nim-v1")
+        check m0.rustReferenceExtractorLean == sha256Hex("f64-semantic-lean-v1")
+        # edit the Nim semantic implementation (same-length content)
+        writeFile(tmpBase / "src" / "verification" / "rust_extraction_agreement.nim",
+          "f64-semantic-nim-v2")
+        let d1 = computeBundleDigest(leanBin, "", 120_000, "lake env lean")
+        check d1 != d0
+        # edit the Lean reference semantics
+        writeFile(tmpBase / "proofs" / "IR" / "RustReferenceExtractor.lean",
+          "f64-semantic-lean-v2")
+        let d2 = computeBundleDigest(leanBin, "", 120_000, "lake env lean")
+        check d2 != d1
+        # a missing semantic leg measures "" (fail-closed) and moves the digest
+        removeFile(tmpBase / "proofs" / "IR" / "RustReferenceExtractor.lean")
+        let m3 = measureEvaluationImplementationDigests()
+        check m3.rustReferenceExtractorLean == ""
+        let d3 = computeBundleDigest(leanBin, "", 120_000, "lake env lean")
+        check d3 != d2
+      finally:
+        setCurrentDir(origCwd)
+    finally:
+      removeDir(tmpBase)
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #1579 - real Lean kernel positive/negative controls for the F64 semantic slice":
+
+    proc v1579Accepts(funcName, post: string; twoArg = false): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & funcName)
+      doAssert r.ok, r.reason
+      var env = @[(name: "x", ty: r.canonical.params[0].ty)]
+      if twoArg:
+        env.add((name: "y", ty: r.canonical.params[1].ty))
+      let postE = parseClosedSpecPost(post, env, r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64), postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "abs_f positive controls accepted (clear-sign semantics)":
+      check v1579Accepts("abs_f", "is_nan(x) || result == abs(x) || result == x")
+      check v1579Accepts("abs_f", "is_nan(x) || is_sign_positive(result)")
+
+    test "abs_f negative controls refused (wrong sign / wrong value)":
+      check not v1579Accepts("abs_f", "is_sign_negative(result)")
+      check not v1579Accepts("abs_f", "result == x")
+      check not v1579Accepts("abs_f", "is_nan(x) || result == neg(x)")
+
+    test "copysign_f positive controls accepted (clear/set sign reuse)":
+      check v1579Accepts("copysign_f", "is_nan(x) || result == copysign(x, y)", twoArg = true)
+      check v1579Accepts("copysign_f", "is_nan(x) || is_sign_positive(y) && is_sign_positive(result) || is_sign_negative(y) && is_sign_negative(result)", twoArg = true)
+      check v1579Accepts("copysign_f", "is_nan(x) || is_sign_positive(result) == is_sign_positive(copysign(x, y))", twoArg = true)
+
+    test "copysign_f negative controls refused":
+      check not v1579Accepts("copysign_f", "result == x", twoArg = true)
+      check not v1579Accepts("copysign_f", "is_nan(x) || is_sign_positive(result) == is_sign_positive(x)", twoArg = true)
+
+    test "neg_float_f positive controls accepted (sign flip reuse)":
+      check v1579Accepts("neg_float_f", "(is_nan(x) && is_nan(result)) || ((is_sign_negative(result) && is_sign_positive(x)) || (is_sign_positive(result) && is_sign_negative(x)))")
+      check v1579Accepts("neg_float_f", "is_nan(x) || result == neg(x)")
+
+    test "neg_float_f negative controls refused":
+      check not v1579Accepts("neg_float_f", "is_nan(x) || result == x")
+      check not v1579Accepts("neg_float_f", "is_nan(x) || is_sign_positive(result) == is_sign_positive(x)")
+
+    test "next_up_f - a double negation is not a semantic identity (negative control)":
+      check not v1579Accepts("next_up_f", "!is_finite(x) || result == x")
+      check not v1579Accepts("next_up_f", "result == 0.0")
+
+    test "is_nan_f positive and negative controls":
+      check v1579Accepts("is_nan_f", "result == is_nan(x)")
+      check not v1579Accepts("is_nan_f", "result == is_finite(x)")
+      check not v1579Accepts("is_nan_f", "!result")
