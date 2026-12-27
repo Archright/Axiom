@@ -484,3 +484,13 @@ pub fn max_place_then_abs_f(x: f64) -> f64 {
 pub fn max_place_then_abs_then_neg_f(x: f64) -> f64 {
     if x.is_finite() { x.max(x).abs().neg() } else { x }
 }
+
+
+pub fn max_const_lhs_f(x: f64) -> f64 {
+    if x.is_finite() { 1.0_f64.max(x) } else { x }
+}
+
+
+pub fn min_const_lhs_f(x: f64) -> f64 {
+    if x.is_finite() { 1.0_f64.min(x) } else { x }
+}
