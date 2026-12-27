@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4da69b8594fd46415d4cffd691dfc06a0c60063a"
+      "sha": "732ed2cc28fb864429260d924b97cf33b726720d"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
