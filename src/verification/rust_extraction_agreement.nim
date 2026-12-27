@@ -885,6 +885,7 @@ func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].
 func collapsedF64NextUpArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1037,6 +1038,21 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   of rexF64NextUp: return collapsedF64NextUpArm(env, e)
   of rexF64NextDown: return collapsedF64NextDownArm(env, e)
   of rexF64Signum: return collapsedF64SignumArm(env, e)
+  of rexF64NegCall: return collapsedF64NegCallArm(env, e)
+
+func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.63 (issue #984): collapsed-tree `x.neg()` Neg trait-method Call
+  ## returning into the return place (`if x.is_finite() { x.neg() } else
+  ## { x }`). The operand must be f64-typed; the result is the v1.26
+  ## bit-pattern sign flip `rustF64NegExpr`, mirroring the Lean leg's
+  ## `RExpr.f64NegCall_` arm and the straight-line rrvF64Neg lowering.
+  let inner = exprToIr(env, e.negCallArg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 neg call on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  (true, rustF64NegExpr(inner.expr), rustF64Type(), false, "")
 
 func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.62 (issue #984): collapsed-tree f64::signum Call returning into the

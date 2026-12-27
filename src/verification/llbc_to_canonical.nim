@@ -4497,13 +4497,17 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## (issue #984) admits the measured f64::signum Call returning into the
   ## return place in the same branch-block shape (`if x.is_finite() {
   ## x.signum() } else { x }`) and binds the destination to
-  ## rexF64Signum(argument tree). Every other Call shape stays fail-closed.
+  ## rexF64Signum(argument tree). v1.63 (issue #984) admits the measured Neg
+  ## trait-method Call (`x.neg()`) returning into the return place in the same
+  ## branch-block shape (`if x.is_finite() { x.neg() } else { x }`) and binds
+  ## the destination to rexF64NegCall(argument tree). Every other Call shape
+  ## stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
     "is_subnormal on one f64-typed place argument with a fresh bool " &
-    "destination only, or abs / next_up / next_down / signum returning into " &
-    "the return place): "
+    "destination only, or abs / next_up / next_down / signum / neg returning " &
+    "into the return place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
     return
@@ -4561,7 +4565,7 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     return
   if intrinsic notin ["is_finite", "is_nan", "is_infinite", "is_sign_negative",
       "is_sign_positive", "is_normal", "is_subnormal", "abs", "next_up",
-      "next_down", "signum"]:
+      "next_down", "signum", "neg"]:
     err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic & "'")
     return
   let (le, argExpr) = collapseCallOneF64Arg(ctx, callPayload, env, notAdmitted,
@@ -4575,7 +4579,7 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     err = de
     return
   let returnPlaceIntrinsic = intrinsic in ["abs", "next_up", "next_down",
-    "signum"]
+    "signum", "neg"]
   if dest == ctx.returnPlace and not returnPlaceIntrinsic:
     err = unsupported(notAdmitted & "destination is the return place")
     return
@@ -4607,7 +4611,9 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
       return (dest, RustExpr(kind: rexF64NextUp, nextUpArg: argExpr))
     if intrinsic == "next_down":
       return (dest, RustExpr(kind: rexF64NextDown, nextDownArg: argExpr))
-    return (dest, RustExpr(kind: rexF64Signum, signumArg: argExpr))
+    if intrinsic == "signum":
+      return (dest, RustExpr(kind: rexF64Signum, signumArg: argExpr))
+    return (dest, RustExpr(kind: rexF64NegCall, negCallArg: argExpr))
   if destTy.kind != rtyBool:
     err = unsupported(notAdmitted & "destination type is not bool")
     return

@@ -424,3 +424,8 @@ pub fn next_down_else_id_f(x: f64) -> f64 {
 pub fn signum_else_id_f(x: f64) -> f64 {
     if x.is_finite() { x.signum() } else { x }
 }
+
+
+pub fn neg_call_else_id_f(x: f64) -> f64 {
+    if x.is_finite() { x.neg() } else { x }
+}

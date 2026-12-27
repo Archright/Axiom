@@ -153,6 +153,7 @@ inductive RExpr where
   | f64NextUp_ (e : RExpr)
   | f64NextDown_ (e : RExpr)
   | f64Signum_ (e : RExpr)
+  | f64NegCall_ (e : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -467,6 +468,12 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
     | 0x4B =>
         match readRExpr data off0 with
         | some (e, off1) => some (RExpr.f64Signum_ e, off1)
+        | none => none
+    -- 0x4C F64NegCall (v1.63, issue #984): one recursive expression (the
+    -- collapsed-tree Neg trait-method Call returning into the return place)
+    | 0x4C =>
+        match readRExpr data off0 with
+        | some (e, off1) => some (RExpr.f64NegCall_ e, off1)
         | none => none
     | _ => none
 
@@ -1316,6 +1323,17 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       | some (ie, it, _) =>
         if it == RType.f64T then
           some (f64SignumExpr ie, RType.f64T, false)
+        else none
+  | .f64NegCall_ inner =>
+      -- v1.63 (issue #984): collapsed-tree `x.neg()` Neg trait-method Call
+      -- returning into the return place. The operand must be f64-typed; the
+      -- result is the v1.26 bit-pattern sign flip `f64NegExpr`, mirroring the
+      -- Nim leg's rexF64NegCall arm.
+      match exprToIR env inner with
+      | none => none
+      | some (ie, it, _) =>
+        if it == RType.f64T then
+          some (f64NegExpr ie, RType.f64T, false)
         else none
 
 /-- Rvalue -> IR + result type.
