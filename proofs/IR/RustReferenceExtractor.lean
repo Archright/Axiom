@@ -155,6 +155,7 @@ inductive RExpr where
   | f64Signum_ (e : RExpr)
   | f64NegCall_ (e : RExpr)
   | f64CopySign_ (mag sign : RExpr)
+  | f64Max_ (lhs rhs : RExpr)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -484,6 +485,16 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
         | some (m, off1) =>
           match readRExpr data off1 with
           | some (sg, off2) => some (RExpr.f64CopySign_ m sg, off2)
+          | none => none
+        | none => none
+    -- 0x4E F64Max (v1.65, issue #984): two recursive expressions (the
+    -- collapsed-tree f64::max Call returning into the return place: left
+    -- tree then right tree)
+    | 0x4E =>
+        match readRExpr data off0 with
+        | some (l, off1) =>
+          match readRExpr data off1 with
+          | some (r, off2) => some (RExpr.f64Max_ l r, off2)
           | none => none
         | none => none
     | _ => none
@@ -1361,6 +1372,21 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           | some (se, st, _) =>
             if st != RType.f64T then none
             else some (f64CopySignExpr me se, RType.f64T, false)
+  | .f64Max_ lhs rhs =>
+      -- v1.65 (issue #984): collapsed-tree f64::max Call returning into the
+      -- return place. Both operands must be f64-typed; the result is the
+      -- v1.27 bit-pattern maximum `f64MaxExpr`, mirroring the Nim leg's
+      -- rexF64Max arm.
+      match exprToIR env lhs with
+      | none => none
+      | some (le, lt, _) =>
+        if lt != RType.f64T then none
+        else
+          match exprToIR env rhs with
+          | none => none
+          | some (re, rt, _) =>
+            if rt != RType.f64T then none
+            else some (f64MaxExpr le re, RType.f64T, false)
 
 /-- Rvalue -> IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).

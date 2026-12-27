@@ -887,6 +887,7 @@ func collapsedF64NextDownArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises
 func collapsedF64SignumArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64NegCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -1041,6 +1042,27 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   of rexF64Signum: return collapsedF64SignumArm(env, e)
   of rexF64NegCall: return collapsedF64NegCallArm(env, e)
   of rexF64CopySign: return collapsedF64CopySignArm(env, e)
+  of rexF64Max: return collapsedF64MaxArm(env, e)
+
+func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.65 (issue #984): collapsed-tree f64::max Call returning into the
+  ## return place (`if x.is_finite() { x.max(0.5) } else { x }`). Both
+  ## operands must be f64-typed; the result is the v1.27 bit-pattern maximum
+  ## `rustF64MaxExpr`, mirroring the Lean leg's `RExpr.f64Max_` arm and the
+  ## straight-line rrvF64Max lowering.
+  let lhs = exprToIr(env, e.maxLhsArg)
+  if not lhs.ok: return lhs
+  if lhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 max lhs on non-f64 operand " &
+            $lhs.ty.kind & " outside the closed grammar")
+  let rhs = exprToIr(env, e.maxRhsArg)
+  if not rhs.ok: return rhs
+  if rhs.ty.kind != rtyFloat:
+    return (false, nil, rustF64Type(), false,
+            "collapsed f64 max rhs on non-f64 operand " &
+            $rhs.ty.kind & " outside the closed grammar")
+  (true, rustF64MaxExpr(lhs.expr, rhs.expr), rustF64Type(), false, "")
 
 func collapsedF64CopySignArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.64 (issue #984): collapsed-tree f64::copysign Call returning into the

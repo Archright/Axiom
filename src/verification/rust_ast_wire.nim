@@ -421,6 +421,13 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwExprF64Max* = 0x4E'u8
+  ## v1.65 (issue #984): the opaque f64::max intrinsic Call whose destination
+  ## is the return place inside a collapsed branch block (the measured
+  ## `if x.is_finite() { x.max(0.5) } else { x }`). Payload = two recursive
+  ## expressions (the f64 left tree then the f64 right tree). Additive on wire
+  ## version 3: every existing tag encoding stays byte-identical and older
+  ## readers reject the unknown tag with rweUnsupportedKind.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -675,6 +682,11 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
     let mag = serializeExprWire(buf, e.copySignMagArg)
     if not mag.ok: return mag
     serializeExprWire(buf, e.copySignSignArg)
+  of rexF64Max:
+    writeTagAligned(buf, rwExprF64Max)
+    let ml = serializeExprWire(buf, e.maxLhsArg)
+    if not ml.ok: return ml
+    serializeExprWire(buf, e.maxRhsArg)
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -960,6 +972,18 @@ func decodeBinOpForm(code: uint64; form: out RustBinOpForm): bool =
   else: false
 
 func deserializeExprWire(r: var WireReader; outE: out RustExpr;
+                         err: out RustWireError; outKind: var string): bool
+
+func deserializeTwoExprWire(r: var WireReader; a, b: var RustExpr;
+                            err: out RustWireError; outKind: var string): bool =
+  ## v1.65 (issue #984): the shared two-expression reader for the additive
+  ## binary tree tags (copysign, max). Keeps deserializeExprWire within the
+  ## 150 effective-SLOC limit.
+  if not deserializeExprWire(r, a, err, outKind):
+    return false
+  deserializeExprWire(r, b, err, outKind)
+
+func deserializeExprWire(r: var WireReader; outE: out RustExpr;
                          err: out RustWireError; outKind: var string): bool =
   err = rweMalformed
   outKind = ""
@@ -1094,12 +1118,16 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     true
   of uint64(rwExprF64CopySign):
     var magArg, signArg: RustExpr
-    if not deserializeExprWire(r, magArg, err, outKind):
-      return false
-    if not deserializeExprWire(r, signArg, err, outKind):
+    if not deserializeTwoExprWire(r, magArg, signArg, err, outKind):
       return false
     outE = RustExpr(kind: rexF64CopySign, copySignMagArg: magArg,
                     copySignSignArg: signArg)
+    true
+  of uint64(rwExprF64Max):
+    var lhsArg, rhsArg: RustExpr
+    if not deserializeTwoExprWire(r, lhsArg, rhsArg, err, outKind):
+      return false
+    outE = RustExpr(kind: rexF64Max, maxLhsArg: lhsArg, maxRhsArg: rhsArg)
     true
   else:
     err = rweUnsupportedKind
