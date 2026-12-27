@@ -4865,13 +4865,20 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## place and an exact f64 constant, returning into the return place (`if
   ## x.is_finite() { x.copysign(1.0) } else { x }`), through the dedicated
   ## `collapseCopySignCall` adapter (rexF64CopySign tree, wire tag 0x4D).
-  ## Every other Call shape stays fail-closed.
+  ## v1.72 (issue #984) admits a nested collapsed-tree Call: the return-place
+  ## unary intrinsics (abs / next_up / next_down / signum / neg) may also bind
+  ## a FRESH non-return f64 place that a later collapsed Call consumes as an
+  ## f64 place argument (`if x.is_finite() { x.abs().max(1.0) } else { x }`
+  ## produces abs -> Local4, then max(Local4, 1.0) -> return place), so the
+  ## destination may be the return place OR a fresh f64 place. Every other
+  ## Call shape stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
     "is_subnormal on one f64-typed place argument with a fresh bool " &
     "destination only, or abs / next_up / next_down / signum / neg returning " &
-    "into the return place, or copysign / max / min with an f64 place and an " &
+    "into the return place or binding a fresh non-return f64 place, or " &
+    "copysign / max / min with an f64 place and an " &
     "exact f64 constant, clamp with an f64 place and two exact f64 " &
     "constants, or copysign / max / min with two f64 places, or clamp with " &
     "three f64 places, returning into the return place): "
@@ -4963,10 +4970,6 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
     "signum", "neg"]
   if dest == ctx.returnPlace and not returnPlaceIntrinsic:
     err = unsupported(notAdmitted & "destination is the return place")
-    return
-  if returnPlaceIntrinsic and dest != ctx.returnPlace:
-    err = unsupported(notAdmitted & "callee intrinsic '" & intrinsic &
-      "' outside the return-place shape")
     return
   if dest != ctx.returnPlace:
     var found = false
