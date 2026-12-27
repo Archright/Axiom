@@ -149,7 +149,10 @@
 ##     places consumed by the next admitted Call (`rexF64NegCall` over
 ##     `rexF64Abs` over `rexF64Max`, wire tags `0x4C` / `0x48` / `0x4E`,
 ##     unchanged) with the new measured subject `max_place_then_abs_then_neg_f`
-##     (106 specs).
+##     (106 specs), and v1.75 the collapsed-tree f64 `max` / `min` Call with
+##     an exact f64 constant lhs (`rexF64Max` / `rexF64Min`, wire tags
+##     `0x4E` / `0x4F`, unchanged) with the new measured subjects
+##     `max_const_lhs_f` and `min_const_lhs_f` (108 specs).
 ##   v1.20 adds the bit-pattern reinterpretations `to_bits` (f64 -> u64) and
 ##     `from_bits` (u64 -> f64): measured intrinsic Call -> rrvF64ToBits /
 ##     rrvF64FromBits -> wire 0x30 / 0x34 -> the operand token itself on
@@ -12306,16 +12309,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 106
+        check specs.fields.len == 108
 
-    test "every admitted fixture function has a sidecar spec (106 admitted of 107; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (108 admitted of 109; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 107
+        check names.len == 109
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12327,7 +12330,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 106
+        check admitted == 108
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -17884,7 +17887,7 @@ if fixturePresent:
       check r.error == rceMalformed
       check r.reason.contains("re-assignment of place '_2'")
 
-    test "a mutated constant lhs argument stays fail-closed":
+    test "a mutated exact f64 constant lhs argument is admitted (v1.75)":
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
@@ -17902,7 +17905,47 @@ if fixturePresent:
               let cname = fds[idx]["item_meta"]["name"]
               if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
                 var newArgs = newJArray()
-                newArgs.add(%* {"Const": {"Deduplicated": 1}})
+                newArgs.add(%* {"Const": {"Deduplicated": 8}})
+                newArgs.add(k["Call"]["call"]["args"][1])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_place_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawConstLhs = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte and
+              s.rvalue.expr.thenExpr.kind == rexF64Max:
+            let lhs = s.rvalue.expr.thenExpr.maxLhsArg
+            if lhs.kind == rexOperand and lhs.operand.kind == ropConstant and
+                lhs.operand.value == 4607182418800017408'i64 and
+                s.rvalue.expr.thenExpr.maxRhsArg.kind == rexOperand and
+                s.rvalue.expr.thenExpr.maxRhsArg.operand.place == "x":
+              sawConstLhs = true
+        check sawConstLhs
+
+    test "a mutated non-f64 integer constant lhs stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "max_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "max":
+                var newArgs = newJArray()
+                newArgs.add(%* {"Const": {"Deduplicated": 11}})
                 newArgs.add(k["Call"]["call"]["args"][1])
                 k["Call"]["call"]["args"] = newArgs
                 mutated = true
@@ -17910,8 +17953,7 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::max_else_place_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("max lhs kind 'Const'")
-      check r.reason.contains("typed f64 place only")
+      check r.reason.contains("max lhs constant type is not f64")
 
     test "a mutated non-f64 lhs place stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -18232,7 +18274,7 @@ if fixturePresent:
       check r.error == rceMalformed
       check r.reason.contains("re-assignment of place '_2'")
 
-    test "a mutated constant lhs argument stays fail-closed":
+    test "a mutated exact f64 constant lhs argument is admitted (v1.75)":
       var g = parseLlbcFile(FixturePath)
       check g.ok
       let fds = g.root["translated"]["fun_decls"]
@@ -18250,7 +18292,47 @@ if fixturePresent:
               let cname = fds[idx]["item_meta"]["name"]
               if cname.len == 4 and cname[3]["Ident"][0].getStr() == "min":
                 var newArgs = newJArray()
-                newArgs.add(%* {"Const": {"Deduplicated": 1}})
+                newArgs.add(%* {"Const": {"Deduplicated": 8}})
+                newArgs.add(k["Call"]["call"]["args"][1])
+                k["Call"]["call"]["args"] = newArgs
+                mutated = true
+      check mutated
+      let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::min_else_place_f")
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawConstLhs = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte and
+              s.rvalue.expr.thenExpr.kind == rexF64Min:
+            let lhs = s.rvalue.expr.thenExpr.minLhsArg
+            if lhs.kind == rexOperand and lhs.operand.kind == ropConstant and
+                lhs.operand.value == 4607182418800017408'i64 and
+                s.rvalue.expr.thenExpr.minRhsArg.kind == rexOperand and
+                s.rvalue.expr.thenExpr.minRhsArg.operand.place == "x":
+              sawConstLhs = true
+        check sawConstLhs
+
+    test "a mutated non-f64 integer constant lhs stays fail-closed":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var mutated = false
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == "min_else_place_f":
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let fun = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"]
+              let idx = fun.getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len == 4 and cname[3]["Ident"][0].getStr() == "min":
+                var newArgs = newJArray()
+                newArgs.add(%* {"Const": {"Deduplicated": 11}})
                 newArgs.add(k["Call"]["call"]["args"][1])
                 k["Call"]["call"]["args"] = newArgs
                 mutated = true
@@ -18258,8 +18340,7 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::min_else_place_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("min lhs kind 'Const'")
-      check r.reason.contains("typed f64 place only")
+      check r.reason.contains("min lhs constant type is not f64")
 
     test "a mutated non-f64 lhs place stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -20328,3 +20409,395 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not maxAbsNegAccepts("result == max(x, x)")
       check not maxAbsNegAccepts("result == neg(abs(max(x, x)))")
       check not maxAbsNegAccepts("is_finite(x) || result == neg(abs(max(x, x)))")
+
+# ---------------------------------------------------------------------------
+# Suite 7d2: v1.75 - measured collapsed f64::max / f64::min Call with an exact
+# f64 constant lhs returning into the return place
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.75 - collapsed f64::max / f64::min Call with an exact f64 constant lhs returning into the return place (rexF64Max / rexF64Min)":
+
+    const MAXL_POST = "!is_finite(x) || result == max(1.0, x)"
+    const MINL_POST = "!is_finite(x) || result == min(1.0, x)"
+
+    proc constLhsTree(s: RustStmt): RustExpr =
+      if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+        s.rvalue.expr
+      else:
+        nil
+
+    test "max_const_lhs_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Max(1.0, x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::max_const_lhs_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = constLhsTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Max and
+                e.thenExpr.maxLhsArg.kind == rexOperand and
+                e.thenExpr.maxLhsArg.operand.kind == ropConstant and
+                e.thenExpr.maxLhsArg.operand.ty.kind == rtyFloat and
+                e.thenExpr.maxLhsArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.thenExpr.maxRhsArg.kind == rexOperand and
+                e.thenExpr.maxRhsArg.operand.kind == ropCopy and
+                e.thenExpr.maxRhsArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "min_const_lhs_f lowers to rrvExpr with rexIte(rexIsFinite, rexF64Min(1.0, x), x)":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::min_const_lhs_f")
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawTree = false
+        for s in r.canonical.body:
+          let e = constLhsTree(s)
+          if e != nil and e.kind == rexIte:
+            if e.cond.kind == rexIsFinite and
+                e.thenExpr.kind == rexF64Min and
+                e.thenExpr.minLhsArg.kind == rexOperand and
+                e.thenExpr.minLhsArg.operand.kind == ropConstant and
+                e.thenExpr.minLhsArg.operand.ty.kind == rtyFloat and
+                e.thenExpr.minLhsArg.operand.value == cast[int64](0x3FF0000000000000'u64) and
+                e.thenExpr.minRhsArg.kind == rexOperand and
+                e.thenExpr.minRhsArg.operand.kind == ropCopy and
+                e.thenExpr.minRhsArg.operand.place == "x" and
+                e.elseExpr.kind == rexOperand and
+                e.elseExpr.operand.kind == ropCopy and
+                e.elseExpr.operand.place == "x":
+              sawTree = true
+        check sawTree
+        let d = rustCanonicalToIr(r.canonical)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          check validateRustCanonical(dec.canonical) == rceNone
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "the constant-lhs rexF64Max(1.0, x) / rexF64Min(1.0, x) reuse tags 0x4E / 0x4F and round-trip on the wire":
+      check rwExprF64Max == 0x4E'u8
+      check rwExprF64Min == 0x4F'u8
+      let lit = RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropConstant,
+          value: cast[int64](0x3FF0000000000000'u64), ty: rustF64Type()))
+      let xOp = RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropCopy, place: "x"))
+      for kind in [rexF64Max, rexF64Min]:
+        let tree = if kind == rexF64Max:
+          RustExpr(kind: rexF64Max, maxLhsArg: lit, maxRhsArg: xOp)
+        else:
+          RustExpr(kind: rexF64Min, minLhsArg: lit, minRhsArg: xOp)
+        let c = RustCanonical(
+          modulePath: "synth", sourceIdentity: "src/lib.rs:1:0-1:1",
+          funcName: "const_lhs_of_x", returnPlace: "_0",
+          failureMode: rfmNoneObserved,
+          params: @[RustParam(name: "x", ty: rustF64Type())],
+          retType: rustF64Type(),
+          body: @[RustStmt(kind: rskAssign, dest: "_0",
+                   rvalue: RustRvalue(kind: rrvExpr, expr: tree)),
+                  RustStmt(kind: rskReturn)])
+        check validateRustCanonical(c) == rceNone
+        let w = serializeCanonicalWire(c)
+        check w.ok
+        let dec = deserializeCanonicalWire(w.bytes)
+        check dec.ok
+        if dec.ok:
+          let e = dec.canonical.body[0].rvalue.expr
+          check e.kind == kind
+          if kind == rexF64Max:
+            check e.maxLhsArg.operand.kind == ropConstant
+            check e.maxLhsArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+            check e.maxRhsArg.operand.place == "x"
+          else:
+            check e.minLhsArg.operand.kind == ropConstant
+            check e.minLhsArg.operand.value == cast[int64](0x3FF0000000000000'u64)
+            check e.minRhsArg.operand.place == "x"
+          check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+
+    test "INV-4 differential: max_const_lhs_f and min_const_lhs_f agree byte-for-byte on both legs":
+      if lakePresent and leanProjectBuilt:
+        let f = parseLlbcFile(FixturePath)
+        check f.ok
+        for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let verdict = runRustExtractionAgreement(r.canonical,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the max_const_lhs_f and min_const_lhs_f posts":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey("axiom_f64_probe::max_const_lhs_f")
+        check specs["axiom_f64_probe::max_const_lhs_f"]["post"].getStr() == MAXL_POST
+        check specs.hasKey("axiom_f64_probe::min_const_lhs_f")
+        check specs["axiom_f64_probe::min_const_lhs_f"]["post"].getStr() == MINL_POST
+
+    proc fixtureConstCall(fds: JsonNode; fnName, callee: string): JsonNode =
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 2 and nm[1].hasKey("Ident") and
+            nm[1]["Ident"][0].getStr() == fnName:
+          let st = fds[i]["body"]["Structured"]["body"]["statements"]
+          for j in 0 ..< st.len:
+            let k = st[j]["kind"]
+            if k.kind == JObject and k.hasKey("Call"):
+              let idx = k["Call"]["call"]["func"]["Regular"]["kind"]["Fun"].getInt()
+              let cname = fds[idx]["item_meta"]["name"]
+              if cname.len >= 4 and cname[^1].hasKey("Ident") and
+                  cname[^1]["Ident"][0].getStr() == callee:
+                return k["Call"]["call"]
+      nil
+
+    test "a mutated non-f64 constant lhs stays fail-closed (max and min)":
+      for (fn, message) in [("max_const_lhs_f", "max lhs constant type is not f64"),
+                            ("min_const_lhs_f", "min lhs constant type is not f64")]:
+        checkpoint(fn)
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = fixtureConstCall(fds, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil:
+          var newArgs = newJArray()
+          newArgs.add(%* {"Const": {"Deduplicated": 11}})
+          newArgs.add(call["args"][1])
+          call["args"] = newArgs
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains(message)
+
+    test "a mutated non-f64 lhs place stays fail-closed (max and min)":
+      for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+        checkpoint(fn)
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = fixtureConstCall(fds, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil:
+          var newArgs = newJArray()
+          newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+          newArgs.add(call["args"][1])
+          call["args"] = newArgs
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 rhs place stays fail-closed (max and min)":
+      for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+        checkpoint(fn)
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = fixtureConstCall(fds, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil:
+          var newArgs = newJArray()
+          newArgs.add(call["args"][0])
+          newArgs.add(%* {"Move": {"kind": {"Local": 1}, "ty": {"Deduplicated": 1}}})
+          call["args"] = newArgs
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("argument type is not f64")
+
+    test "a mutated non-f64 destination stays fail-closed (max and min)":
+      for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+        checkpoint(fn)
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        var boolTy: JsonNode = nil
+        for i in 0 ..< fds.len:
+          let nm = fds[i]["item_meta"]["name"]
+          if nm.len == 2 and nm[1].hasKey("Ident") and
+              nm[1]["Ident"][0].getStr() == "not_and_param_f":
+            boolTy = fds[i]["signature"]["inputs"][0].copy()
+        check not boolTy.isNil
+        let call = fixtureConstCall(fds, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil and not boolTy.isNil:
+          call["dest"]["ty"] = boolTy.copy()
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("destination type is not f64")
+
+    test "a mutated re-assigned destination stays fail-closed (max and min)":
+      for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+        checkpoint(fn)
+        var g = parseLlbcFile(FixturePath)
+        check g.ok
+        let fds = g.root["translated"]["fun_decls"]
+        let call = fixtureConstCall(fds, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil:
+          call["dest"]["kind"]["Local"] = %* 1
+          let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceMalformed
+          check r.reason.contains("re-assignment of place 'x'")
+
+    test "a mutated non-admitted callee stays fail-closed (max and min)":
+      var g = parseLlbcFile(FixturePath)
+      check g.ok
+      let fds = g.root["translated"]["fun_decls"]
+      var toBitsIdx = -1
+      for i in 0 ..< fds.len:
+        let nm = fds[i]["item_meta"]["name"]
+        if nm.len == 4 and nm[0].hasKey("Ident") and nm[1].hasKey("Ident") and
+            nm[3].hasKey("Ident") and
+            nm[0]["Ident"][0].getStr() == "core" and
+            nm[1]["Ident"][0].getStr() == "f64" and
+            nm[3]["Ident"][0].getStr() == "to_bits":
+          toBitsIdx = i
+      check toBitsIdx >= 0
+      for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+        checkpoint(fn)
+        var g2 = parseLlbcFile(FixturePath)
+        let fds2 = g2.root["translated"]["fun_decls"]
+        let call = fixtureConstCall(fds2, fn, if fn == "max_const_lhs_f": "max" else: "min")
+        check not call.isNil
+        if not call.isNil:
+          call["func"]["Regular"]["kind"]["Fun"] = %* toBitsIdx
+          let r = llbcFunctionToCanonical(g2.root, "axiom_f64_probe::" & fn)
+          check not r.ok
+          check r.error == rceUnsupportedGrammar
+          check r.reason.contains("callee intrinsic 'to_bits'")
+
+# ---------------------------------------------------------------------------
+# Suite 7d3: v1.75 - closed-template rendering with the max_const_lhs_f /
+# min_const_lhs_f posts
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v1.75 - closed-template Lean obligation rendering (collapsed f64 constant-lhs max and min)":
+
+    test "the max_const_lhs_f and min_const_lhs_f sidecar posts render inside the closed template family":
+      let f = parseLlbcFile(FixturePath)
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        for fn in ["max_const_lhs_f", "min_const_lhs_f"]:
+          checkpoint(fn)
+          let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+          check r.ok
+          if r.ok:
+            let post = parseClosedSpecPost(
+              specs["axiom_f64_probe::" & fn]["post"].getStr(),
+              @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+            check post.ok
+            if post.ok:
+              let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+                post.expr)
+              check rend.ok
+              check rustTemplateInFamily(rend.leanSource)
+              check rend.leanSource.contains("def " & fn & " : Int \u2192 Int :=")
+              check rustPropositionFromSource(rend.leanSource) == rend.proposition
+
+# ---------------------------------------------------------------------------
+# Suite 7d4: v1.75 - real Lean kernel check of the collapsed f64 constant-lhs
+# max and min obligations
+# ---------------------------------------------------------------------------
+
+if fixturePresent and lakePresent and leanProjectBuilt:
+  suite "issue #984 v1.75 - real Lean kernel check of the collapsed f64 constant-lhs max and min obligations":
+
+    proc constLhsAccepts(fn, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      let r = llbcFunctionToCanonical(f.root, "axiom_f64_probe::" & fn)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "max_const_lhs_f honest obligation accepted":
+      check constLhsAccepts("max_const_lhs_f",
+        "!is_finite(x) || result == max(1.0, x)")
+
+    test "max_const_lhs_f commuted guarded form accepted":
+      check constLhsAccepts("max_const_lhs_f",
+        "!is_finite(x) || result == max(x, 1.0)")
+
+    test "max_const_lhs_f negative controls: wrong claims refused":
+      check not constLhsAccepts("max_const_lhs_f",
+        "!is_finite(x) || result == 1.0")
+      check not constLhsAccepts("max_const_lhs_f",
+        "!is_finite(x) || result == min(1.0, x)")
+      check not constLhsAccepts("max_const_lhs_f",
+        "!is_finite(x) || result == max(0.0, x)")
+      check not constLhsAccepts("max_const_lhs_f",
+        "is_finite(x) || result == max(1.0, x)")
+      check not constLhsAccepts("max_const_lhs_f",
+        "result == max(1.0, x)")
+
+    test "min_const_lhs_f honest obligation accepted":
+      check constLhsAccepts("min_const_lhs_f",
+        "!is_finite(x) || result == min(1.0, x)")
+
+    test "min_const_lhs_f commuted guarded form accepted":
+      check constLhsAccepts("min_const_lhs_f",
+        "!is_finite(x) || result == min(x, 1.0)")
+
+    test "min_const_lhs_f negative controls: wrong claims refused":
+      check not constLhsAccepts("min_const_lhs_f",
+        "!is_finite(x) || result == 1.0")
+      check not constLhsAccepts("min_const_lhs_f",
+        "!is_finite(x) || result == max(1.0, x)")
+      check not constLhsAccepts("min_const_lhs_f",
+        "!is_finite(x) || result == min(0.0, x)")
+      check not constLhsAccepts("min_const_lhs_f",
+        "is_finite(x) || result == min(1.0, x)")
+      check not constLhsAccepts("min_const_lhs_f",
+        "result == min(1.0, x)")

@@ -4579,7 +4579,10 @@ func collapseMaxCall(ctx: CollapseCtx; callPayload: JsonNode;
   ## TWO arguments (an f64 place bound in the collapse environment, then an
   ## EXACT f64 constant (v1.65) or an f64 place bound in the collapse
   ## environment (v1.68)), a return-place destination of type f64. Binds the
-  ## destination to rexF64Max(lhs, rhs).
+  ## destination to rexF64Max(lhs, rhs). v1.75 (issue #984) also admits the
+  ## measured `if x.is_finite() { 1.0_f64.max(x) } else { x }` lhs: the lhs
+  ## may be an EXACT f64 constant as well as an f64 place (the rhs shapes
+  ## are unchanged).
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     err = unsupported(notAdmitted & "safety '" & safety & "'")
@@ -4591,20 +4594,25 @@ func collapseMaxCall(ctx: CollapseCtx; callPayload: JsonNode;
     return
   let magNode = args.elems[0]
   let magKey = soleKey(magNode)
-  if magKey != "Copy" and magKey != "Move":
+  if magKey != "Copy" and magKey != "Move" and magKey != "Const" and
+      magKey != "Constant":
     err = unsupported(notAdmitted & "max lhs kind " &
-      shapeName(magNode) & " (typed f64 place only)")
+      shapeName(magNode) & " (exact f64 constant or typed f64 place only)")
     return
-  let magTyRef = jField(jField(magNode, magKey), "ty")
-  if magTyRef.isNil:
-    err = malformed("Call argument without a type annotation")
-    return
-  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
-    err = unsupported(notAdmitted & "argument type is not f64")
-    return
+  if magKey == "Move" or magKey == "Copy":
+    let magTyRef = jField(jField(magNode, magKey), "ty")
+    if magTyRef.isNil:
+      err = malformed("Call argument without a type annotation")
+      return
+    if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+      err = unsupported(notAdmitted & "argument type is not f64")
+      return
   let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
   if moe.err != rceNone:
     err = moe
+    return
+  if magOp.kind == ropConstant and magOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "max lhs constant type is not f64")
     return
   let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
   if mle.err != rceNone:
@@ -4669,7 +4677,10 @@ func collapseMinCall(ctx: CollapseCtx; callPayload: JsonNode;
   ## TWO arguments (an f64 place bound in the collapse environment, then an
   ## EXACT f64 constant (v1.66) or an f64 place bound in the collapse
   ## environment (v1.69)), a return-place destination of type f64. Binds the
-  ## destination to rexF64Min(lhs, rhs).
+  ## destination to rexF64Min(lhs, rhs). v1.75 (issue #984) also admits the
+  ## measured `if x.is_finite() { 1.0_f64.min(x) } else { x }` lhs: the lhs
+  ## may be an EXACT f64 constant as well as an f64 place (the rhs shapes
+  ## are unchanged).
   let safety = jStr(jField(callPayload, "safety"), "")
   if safety != "Inherit":
     err = unsupported(notAdmitted & "safety '" & safety & "'")
@@ -4681,20 +4692,25 @@ func collapseMinCall(ctx: CollapseCtx; callPayload: JsonNode;
     return
   let magNode = args.elems[0]
   let magKey = soleKey(magNode)
-  if magKey != "Copy" and magKey != "Move":
+  if magKey != "Copy" and magKey != "Move" and magKey != "Const" and
+      magKey != "Constant":
     err = unsupported(notAdmitted & "min lhs kind " &
-      shapeName(magNode) & " (typed f64 place only)")
+      shapeName(magNode) & " (exact f64 constant or typed f64 place only)")
     return
-  let magTyRef = jField(jField(magNode, magKey), "ty")
-  if magTyRef.isNil:
-    err = malformed("Call argument without a type annotation")
-    return
-  if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
-    err = unsupported(notAdmitted & "argument type is not f64")
-    return
+  if magKey == "Move" or magKey == "Copy":
+    let magTyRef = jField(jField(magNode, magKey), "ty")
+    if magTyRef.isNil:
+      err = malformed("Call argument without a type annotation")
+      return
+    if not decodeTypeIsF64(magTyRef, ctx.interns, ctx.typeDecls):
+      err = unsupported(notAdmitted & "argument type is not f64")
+      return
   let (moe, magOp) = decodeOperand(magNode, ctx.localNames, ctx.interns)
   if moe.err != rceNone:
     err = moe
+    return
+  if magOp.kind == ropConstant and magOp.ty.kind != rtyFloat:
+    err = unsupported(notAdmitted & "min lhs constant type is not f64")
     return
   let (mle, magExpr) = collapseOperandToExpr(ctx, magOp, env)
   if mle.err != rceNone:
@@ -4903,18 +4919,21 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   ## / min / clamp adapters' destination may also be the return place OR a
   ## fresh non-return f64 place, so an outer unary f64 intrinsic consumes the
   ## inner result (`if x.is_finite() { x.max(x).abs() } else { x }` binds max
-  ## -> Local4, then abs(Local4) -> return place). Every other Call shape
-  ## stays fail-closed.
+  ## -> Local4, then abs(Local4) -> return place). v1.75 (issue #984) admits
+  ## an EXACT f64 constant lhs of the measured collapsed `max` / `min` Call
+  ## (`if x.is_finite() { 1.0_f64.max(x) } else { x }`). Every other Call
+  ## shape stays fail-closed.
   let notAdmitted = "Call inside the boolean Switch collapse outside the " &
     "closed v1 grammar (core::f64::<impl f64>::is_finite, is_nan, " &
     "is_infinite, is_sign_negative, is_sign_positive, is_normal or " &
     "is_subnormal on one f64-typed place argument with a fresh bool " &
     "destination only, or abs / next_up / next_down / signum / neg returning " &
     "into the return place or binding a fresh non-return f64 place, or " &
-    "copysign / max / min with an f64 place and an " &
-    "exact f64 constant, clamp with an f64 place and two exact f64 " &
-    "constants, or copysign / max / min with two f64 places, or clamp with " &
-    "three f64 places, returning into the return place or binding a fresh " &
+    "copysign with an f64 place and an exact f64 constant, max / min with " &
+    "an exact f64 constant or f64 place lhs and an exact f64 constant or f64 " &
+    "place rhs, clamp with an f64 place and two exact f64 constants, or " &
+    "copysign / max / min with two f64 places, or clamp with three f64 " &
+    "places, returning into the return place or binding a fresh " &
     "non-return f64 place): "
   if node.isNil or node.kind != JObject:
     err = malformed("malformed Call payload")
