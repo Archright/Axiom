@@ -229,13 +229,20 @@ suite "evidence-verify distribution bundle (B2) pure contract":
     for row in RuntimeFiles:
       paths.add(row[0])
       classes[row[0]] = row[1]
-    check paths.len == 5
+    check paths.len == 12
     check paths.len == classes.len
+    check boundaryOf(".axiom_root") == "runtime"
     check boundaryOf("proofs/lean-toolchain") == "toolchain"
     check boundaryOf("data/policy/z3_binary_checksums.json") == "policy"
+    check boundaryOf("data/verification_scope.lock") == "policy"
     check boundaryOf("config/runtime/axiom.runtime-contract.json") == "runtime"
     check boundaryOf("config/policy/merge_admission.json") == "policy"
     check boundaryOf("config/policy/trust_surface_manifest.json") == "policy"
+    check boundaryOf("config/policy/epoch_manifest.json") == "policy"
+    check boundaryOf("config/policy/landing_required_gateway_tests.json") == "policy"
+    check boundaryOf("config/decision_binding.waiver.json") == "policy"
+    check boundaryOf("config/trusted_checker_closure.json") == "policy"
+    check boundaryOf("config/trusted_writer_set.json") == "policy"
     check boundaryOf("not/a/boundary.txt") == ""
     for group in ["runtime", "policy", "toolchain"]:
       var n = 0

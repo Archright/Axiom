@@ -13,15 +13,28 @@ axiomLayer "tools"
 ##
 ## Boundaries carried (unmodified bytes, sha256-bound in the manifest and
 ## classified under runtime / policy / toolchain):
-##   proofs/lean-toolchain                      -> toolchain (kernel leg pin)
-##   data/policy/z3_binary_checksums.json      -> policy    (kernel leg z3 policy)
-##   config/runtime/axiom.runtime-contract.json -> runtime  (version-bound contract)
-##   config/policy/merge_admission.json        -> policy    (capsule D5 policyScope bytes)
-##   config/policy/trust_surface_manifest.json -> policy    (trust surface policy)
+##   .axiom_root                                          -> runtime   (root anchor)
+##   proofs/lean-toolchain                                -> toolchain (kernel leg pin)
+##   data/policy/z3_binary_checksums.json                 -> policy    (kernel leg z3 policy)
+##   data/verification_scope.lock                         -> policy    (scope digest input)
+##   config/runtime/axiom.runtime-contract.json           -> runtime   (version-bound contract)
+##   config/policy/merge_admission.json                   -> policy    (capsule D5 policyScope bytes)
+##   config/policy/trust_surface_manifest.json            -> policy    (trust surface policy)
+##   config/policy/epoch_manifest.json                    -> policy    (policyDigest input)
+##   config/policy/landing_required_gateway_tests.json    -> policy    (policyDigest input)
+##   config/decision_binding.waiver.json                  -> policy    (policyDigest input)
+##   config/trusted_checker_closure.json                  -> policy    (policyDigest input)
+##   config/trusted_writer_set.json                       -> policy    (policyDigest input)
 ## Files keep their repo-relative paths inside the tar so `AXIOM_ROOT=<extract>`
-## resolves `proofs/lean-toolchain` and `data/policy/z3_binary_checksums.json`
-## exactly as a checkout does; the manifest `boundaries` object records the
-## runtime/policy/toolchain classification of every member.
+## resolves `.axiom_root`, `proofs/lean-toolchain`, `data/policy/...` and
+## `config/...` exactly as a checkout does; the manifest `boundaries` object
+## records the runtime/policy/toolchain classification of every member.
+##
+## `export` reads these roots through `resolveRepoRoot()`: the toolchain/policy
+## measurement (`buildToolchain`/`buildPolicy`) and the subject tree blob are
+## resolved from `AXIOM_ROOT` (or `.axiom_root` discovery). The kit therefore
+## carries the root anchor and the policy-digest inputs the exporter digests,
+## not only the kernel-leg files.
 ##
 ## Usage:
 ##   evidence-verify-bundle assemble --repo-root <dir> --binary <evidence-verify>
@@ -47,11 +60,18 @@ const
   ## binary. Their relative paths are preserved so `AXIOM_ROOT=<extracted>`
   ## resolves exactly as a checkout does.
   RuntimeFiles* = [
+    (".axiom_root", "runtime"),
     ("proofs/lean-toolchain", "toolchain"),
     ("data/policy/z3_binary_checksums.json", "policy"),
+    ("data/verification_scope.lock", "policy"),
     ("config/runtime/axiom.runtime-contract.json", "runtime"),
     ("config/policy/merge_admission.json", "policy"),
     ("config/policy/trust_surface_manifest.json", "policy"),
+    ("config/policy/epoch_manifest.json", "policy"),
+    ("config/policy/landing_required_gateway_tests.json", "policy"),
+    ("config/decision_binding.waiver.json", "policy"),
+    ("config/trusted_checker_closure.json", "policy"),
+    ("config/trusted_writer_set.json", "policy"),
   ]
 
 type
@@ -208,7 +228,9 @@ proc assemble(argv: seq[string]) =
       fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
     for row in RuntimeFiles:
       let rel = row[0]
-      createDir(root / rel.parentDir())
+      let parent = rel.parentDir()
+      if parent.len > 0:
+        createDir(root / parent)
       copyFile(repoRoot / rel, root / rel)
     var rfArr = newJArray()
     for e in runtime:
