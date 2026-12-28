@@ -18,7 +18,7 @@ import core/proof/source_fingerprint
 import core/results
 import infrastructure/process_utils
 import verification/canonical_json
-import verification/cert_export
+from verification/cert_export import exportToDir
 import verification/evidence_bundle/bundle_export
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
