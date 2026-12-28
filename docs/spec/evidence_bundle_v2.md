@@ -417,19 +417,39 @@ together with the ax bundle).
 
 ```
 axiom-evidence-verify-<tag>-linux-x86_64/
-  evidence-verify                              # executable binary (0755)
-  manifest.json                                # axiom.evidence-verify-bundle.manifest.v1
-  proofs/lean-toolchain                        # boundary: toolchain (kernel leg pin)
-  data/policy/z3_binary_checksums.json         # boundary: policy (kernel leg z3 policy)
-  config/runtime/axiom.runtime-contract.json   # boundary: runtime (version-bound contract)
-  config/policy/merge_admission.json           # boundary: policy (capsule D5 policyScope bytes)
-  config/policy/trust_surface_manifest.json    # boundary: policy (trust surface policy)
+  evidence-verify                                   # executable binary (0755)
+  manifest.json                                     # axiom.evidence-verify-bundle.manifest.v1
+  .axiom_root                                       # boundary: runtime (root anchor)
+  proofs/lean-toolchain                             # boundary: toolchain (kernel leg pin)
+  data/policy/z3_binary_checksums.json              # boundary: policy (kernel leg z3 policy)
+  data/verification_scope.lock                      # boundary: policy (scopeDigest input)
+  config/runtime/axiom.runtime-contract.json        # boundary: runtime (version-bound contract)
+  config/policy/merge_admission.json                # boundary: policy (capsule D5 policyScope bytes)
+  config/policy/trust_surface_manifest.json         # boundary: policy (trust surface policy)
+  config/policy/epoch_manifest.json                 # boundary: policy (policyDigest input)
+  config/policy/landing_required_gateway_tests.json # boundary: policy (policyDigest input)
+  config/decision_binding.waiver.json               # boundary: policy (policyDigest input)
+  config/trusted_checker_closure.json               # boundary: policy (policyDigest input)
+  config/trusted_writer_set.json                    # boundary: policy (policyDigest input)
 ```
 
 - Files travel under the same repo-relative paths as a checkout. With the
   bundle root as `AXIOM_ROOT` (or `.axiom_root` discovery), the kernel leg
   reads `proofs/lean-toolchain` and `data/policy/z3_binary_checksums.json`
   from exactly those paths.
+- The kit is the **self-contained consumer root for both `verify` and `export`**.
+  `evidence-verify export` measures its toolchain (`buildToolchain`) and policy
+  (`buildPolicy`: `policyDigest` over the six `PolicyDigestInputPaths`, plus
+  `scopeDigest` from `data/verification_scope.lock`) through `resolveRepoRoot()`,
+  which is `AXIOM_ROOT` or `.axiom_root` discovery. Without the anchor and the
+  policy-digest inputs an `export` run from the extracted kit fails closed
+  (`chained digest input missing: config/decision_binding.waiver.json`), so the
+  kit carries them unmodified and sha256-bound like the kernel-leg files. A
+  boundary file is a read-only input, never a verdict: editing one breaks the
+  manifest sha256 and the `runtimeDigest` recomputation.
+- The kit does not carry a subject tree. `export` takes `--subject-root` as a
+  separate argument, so the subject is the caller's explicit input and is
+  required to contain the source blob of the certificate's module.
 - `manifest.json` carries `schemaVersion`, `product`, `version`, `tag`,
   `platform`, `sourceRepository`, `sourceCommit`, `buildSha`, `binarySha256`,
   `bundlePath`, `runtimeFiles` (each with `path`, `sha256`, `boundary`),
@@ -474,7 +494,10 @@ evidence-verify-bundle verify --dir <asset-dir> --extract-to <dir> \
 - The bundle ships the verifier binary and the runtime/policy/toolchain
   **boundary files**. It does not include the Lean/Z3 executables themselves:
   the kernel leg remains `KERNEL_SKIPPED` (exit 3) when the host lacks the
-  pinned Lean/Z3.
+  pinned Lean/Z3. On a host with the pinned Lean 4.33.0 and z3 4.13.3, and
+  the same `evidence-verify` binary that produced the export, the kernel leg
+  is `PASS` from any current working directory (measured with the extracted
+  kit).
 - `verifierBundleSha256` is the executing-binary pin, so the kernel leg PASSes
   only when verifying with the same binary that produced the export (section
   9.7).

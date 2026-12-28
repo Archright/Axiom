@@ -1674,7 +1674,13 @@ changes; `config/policy/**` bytes are untouched.
   `SHA256SUMS`, and the runtime/policy/toolchain boundary files unmodified
   (`proofs/lean-toolchain`, `data/policy/z3_binary_checksums.json`,
   `config/runtime/axiom.runtime-contract.json`,
-  `config/policy/merge_admission.json`, `config/policy/trust_surface_manifest.json`).
+  `config/policy/merge_admission.json`, `config/policy/trust_surface_manifest.json`)
+  plus the exporter boundary (`.axiom_root`, `data/verification_scope.lock`,
+  `config/policy/epoch_manifest.json`,
+  `config/policy/landing_required_gateway_tests.json`,
+  `config/decision_binding.waiver.json`, `config/trusted_checker_closure.json`,
+  `config/trusted_writer_set.json`) so the extracted kit is a complete
+  `AXIOM_ROOT` for both `verify` and `export`.
   The manifest classifies each boundary file (`runtime`/`policy`/`toolchain`)
   and binds the set by `runtimeDigest`; assemble checks the two-assembly byte
   determinism self-check and the contract/release version binding (runtime
