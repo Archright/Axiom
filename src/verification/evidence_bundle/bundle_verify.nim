@@ -829,7 +829,7 @@ proc checkRuleset(path: string): Result[seq[string], string] {.raises: [Catchabl
 
 # ─── orchestration ──────────────────────────────────────────────────────────
 
-proc failedOutcome(opts: BundleVerifyOptions; legs: seq[BundleLeg]): BundleVerifyOutcome {.raises: [].} =
+func failedOutcome(opts: BundleVerifyOptions; legs: seq[BundleLeg]): BundleVerifyOutcome {.raises: [].} =
   ## Bundle unavailable: every requested required leg is a FAIL (never a
   ## silent exit-0 from NOT_CHECKED).
   var outLegs = legs
