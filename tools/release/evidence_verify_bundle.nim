@@ -199,16 +199,16 @@ proc assemble(argv: seq[string]) =
   stage(work / "stage-a")
   let tarArgs = "tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' --format=gnu"
   discard mustRun(tarArgs & " -cf '" & work / "plain-a.tar' -C '" & work / "stage-a' '" & topDir & "'", "tar")
-  discard mustRun("gzip -n -9 -c '" & work / "plain-a.tar' > '" & work / "a.tar.gz'", "gzip")
+  discard mustRun("gzip -n -9 -f '" & work / "plain-a.tar'", "gzip")
   stage(work / "stage-b")
   discard mustRun(tarArgs & " -cf '" & work / "plain-b.tar' -C '" & work / "stage-b' '" & topDir & "'", "tar")
-  discard mustRun("gzip -n -9 -c '" & work / "plain-b.tar' > '" & work / "b.tar.gz'", "gzip")
-  if readFile(work / "a.tar.gz") != readFile(work / "b.tar.gz"):
+  discard mustRun("gzip -n -9 -f '" & work / "plain-b.tar'", "gzip")
+  if readFile(work / "plain-a.tar.gz") != readFile(work / "plain-b.tar.gz"):
     fail("determinism self-check: two assemblies differ byte-wise")
 
-  let bundleSha = fileSha256(work / "a.tar.gz")
+  let bundleSha = fileSha256(work / "plain-a.tar.gz")
   createDir(outDir)
-  copyFile(work / "a.tar.gz", outDir / tarName)
+  copyFile(work / "plain-a.tar.gz", outDir / tarName)
   # manifest.json bytes inside the tar carry bundlePath but not bundleSha256;
   # stamp the bundleSha256 into the outside manifest copy for asset verification.
   var assetManifest = parseJson(readFile(work / "stage-a" / topDir / "manifest.json"))
