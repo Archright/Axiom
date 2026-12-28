@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6afc71b2d57e45e44a36f542b5c932f54e510d42"
+      "sha": "1fdb39bf87266a8dff02c54c6250aa4b3fdb40d4"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
