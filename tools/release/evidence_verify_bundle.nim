@@ -175,6 +175,14 @@ proc assemble(argv: seq[string]) =
   if not tag.startsWith("v"): tag = "v" & tag
   if not isValidVersionTag(tag): fail("--version must be vX.Y.Z")
   let ver = tag[1 .. ^1]
+  # Contract/release binding: the shipped runtime contract must carry the same
+  # version as the verifier bundle tag (fail-closed when they drift).
+  let rcDoc = parseJson(readFile(repoRoot / "config/runtime/axiom.runtime-contract.json"))
+  if rcDoc.getOrDefault("schemaVersion").getStr() != "axiom.runtime-contract.v1":
+    fail("runtime contract schemaVersion != axiom.runtime-contract.v1")
+  if rcDoc.getOrDefault("axiomVersion").getStr() != ver:
+    fail("runtime contract axiomVersion '" & rcDoc.getOrDefault("axiomVersion").getStr() &
+      "' != bundle version '" & ver & "' (contract/release binding broken)")
   let actualBin = fileSha256(binary)
   if actualBin != expectedBin:
     fail("binary sha256 '" & actualBin & "' != expected '" & expectedBin & "'")
@@ -328,6 +336,11 @@ proc verify(argv: seq[string]) =
   var innerManifest = parseJson(readFile(exTop / "manifest.json"))
   if innerManifest.getOrDefault("binarySha256").getStr() != m["binarySha256"].getStr():
     fail("in-tar manifest binarySha256 != outer manifest")
+  # Version-bound runtime contract re-checked from the extracted tar: the
+  # contract that travels with the binary is the one that names this release.
+  let rcEx = parseJson(readFile(exTop / "config/runtime/axiom.runtime-contract.json"))
+  if rcEx.getOrDefault("axiomVersion").getStr() != ver:
+    fail("extracted runtime contract axiomVersion != manifest version '" & ver & "'")
   var rt: seq[tuple[path, sha256: string]] = @[]
   var seenRuntime = initTable[string, bool]()
   for e in innerManifest.getOrDefault("runtimeFiles"):
