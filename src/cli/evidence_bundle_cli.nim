@@ -5,10 +5,13 @@ axiomLayer "presentation"
 
 ## `evidence-verify <export|verify>` — Evidence Bundle v2 CLI.
 ##
-## Export is run-scoped: the selection comes from the proof state, never from
-## a vault walk. Verify reads ONLY the bundle directory plus optional external
-## observations; it never touches the subject checkout, the journal, or the
-## vault. Exit codes for verify: 0 PASS, 1 FAIL, 2 usage/IO, 3 KERNEL_SKIPPED.
+## Export is run-scoped: the selection comes from the proof state, and the
+## certificate bodies come from the CANONICAL export set (`ax cert export` ->
+## <root>/vault, re-verified by the canonical verifier). There is no direct
+## vault walk (evidence_bundle_v2.md section 11.2). Verify reads ONLY the
+## bundle directory plus optional external observations; it never touches the
+## subject checkout, the journal, or the vault. Exit codes for verify: 0 PASS,
+## 1 FAIL, 2 usage/IO, 3 KERNEL_SKIPPED.
 
 import std/json
 import std/os
@@ -22,7 +25,7 @@ import verification/evidence_bundle/bundle_verify
 
 const UsageText = """Usage:
   evidence-verify export <proof-state.json> <owner/repo> <commit> <base-sha> <subject-root> <out-dir> [options]
-      --vault <dir>            certificate vault (default: runtime canonical)
+      --canonical-export <dir> <root>/vault of `ax cert export` (vault-manifest.json + bodies; required)
       --propositions <path>    propositionHash -> canonical proposition map (required)
       --run-id <id>            default: GITHUB_RUN_ID
       --run-attempt <n>        default: GITHUB_RUN_ATTEMPT
@@ -78,8 +81,8 @@ proc runBundleExportCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
   var positional: seq[string] = @[]
   var i = 0
   while i < args.len:
-    if args[i] == "--vault":
-      opts.vaultDir = requireValue(args, i, "--vault")
+    if args[i] == "--canonical-export":
+      opts.canonicalExportDir = requireValue(args, i, "--canonical-export")
     elif args[i] == "--propositions":
       opts.propositionsPath = requireValue(args, i, "--propositions")
     elif args[i] == "--run-id":

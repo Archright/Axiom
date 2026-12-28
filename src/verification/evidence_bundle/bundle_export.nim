@@ -14,9 +14,15 @@ axiomLayer "infrastructure"
 ##      satisfactionSource=FRESH. REUSED rows are refused unless the caller
 ##      passes `allowReused` explicitly; a row that is present but not
 ##      FRESH is a contradiction and fails closed.
-##   3. The vault is consulted only to find the ONE certificate whose
-##      identity fields equal the run-state row. Zero or multiple matches
-##      fail closed.
+##   3. The certificate bodies come from the CANONICAL certificate-set export
+##      (`ax cert export`, docs/spec/admission_evidence_export_contract.md):
+##      `<canonicalExport>/vault/vault-manifest.json` + the body files the
+##      manifest references. The run-state row is matched against the
+##      manifest entry (modulePath, functionName) and the selected body must
+##      carry the exact run evidence identity (evidenceId, propositionHash,
+##      leanSourceHash, kaaDigest, toolchainFingerprint). Zero or multiple
+##      matches fail closed. The transitional direct-vault walk is gone
+##      (evidence_bundle_v2.md section 11.2 transition).
 ##
 ## The subject bytes come from the subject commit (`git cat-file`), never the
 ## working tree. Every ship-able source entry of the commit's tree is copied
@@ -42,10 +48,10 @@ import core/types/verification_tier
 import core/utils/repo_root
 import infrastructure/process_utils
 import verification/canonical_json
-import verification/cert_vault_role
 import verification/evidence_bundle/bundle_paths
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
+import verification/evidence_bundle/bundle_verify
 import verification/evidence_bundle/strict_json
 
 const
@@ -62,7 +68,7 @@ type
     baseSha*: string
     subjectRoot*: string
     outDir*: string
-    vaultDir*: string          ## "" → resolveCertificate(cvRuntimeCanonical)
+    canonicalExportDir*: string  ## `<out>/vault` of `ax cert export` (vault-manifest.json + body files)
     propositionsPath*: string
     runId*: string
     runAttempt*: string
@@ -98,6 +104,8 @@ type
     kaaDigest: string
     toolchainFingerprint: string
     node: JsonNode
+    canonicalStatus: string     ## manifest entry `status` (projection status)
+    canonicalRecomputed: string ## manifest entry `recomputedStatus`
 
 func splitUnitKey(key: string): tuple[modulePath, functionName: string] {.raises: [].} =
   let idx = key.rfind("::")
@@ -218,42 +226,78 @@ proc parseTreeEntries(subjectRoot, commit: string): Result[tuple[treeOid: string
       sha256: sha256Hex(content))
   ok((treeOid: treeOid, blobs: blobs, totalBytes: totalBytes))
 
-proc loadVaultCerts(vaultDir: string): Result[seq[VaultCert], string] {.raises: [CatchableError].} =
+proc loadCanonicalExportCerts(exportDir: string): Result[seq[VaultCert], string] {.
+    raises: [CatchableError].} =
+  ## Consume the canonical certificate-set export written by `ax cert export`
+  ## (docs/spec/admission_evidence_export_contract.md): `<exportDir>` is the
+  ## `vault/` directory carrying `vault-manifest.json`, `vault-certificates.txt`
+  ## and the referenced body files. The canonical verifier (`verifyBundle`, the
+  ## same code `ax cert verify-export` runs) must PASS over the directory before
+  ## any body is read: closed inventory, references, projections, observation
+  ## policy and `certificateSetDigest` are all re-checked here (single
+  ## authority; the exporter does not re-implement them).
+  if not dirExists(exportDir):
+    return err("canonical export directory not found: " & exportDir)
+  let canonical = verifyBundle(exportDir)
+  if not canonical.ok:
+    return err("canonical export verify-export FAIL (" & canonical.reasonCode & "): " &
+      canonical.detail)
+  let manifestParsed = loadStrictFile(exportDir / "vault-manifest.json", MaxCertBytes)
+  if manifestParsed.isErr:
+    return err("canonical export manifest: " & manifestParsed.error)
+  let manifest = manifestParsed.get
+  if manifest.kind != JObject:
+    return err("canonical export manifest is not an object")
+  let entries = arrayOf(manifest, "entries")
+  if entries.isNil:
+    return err("canonical export manifest has no entries array")
   var certs: seq[VaultCert] = @[]
-  if not dirExists(vaultDir):
-    return err("certificate vault not found: " & vaultDir)
-  var names = listRegularFiles(vaultDir)
-  if names.isErr:
-    return err("certificate vault: " & names.error)
-  for name in names.get:
-    if not name.endsWith(".json") or name == "manifest.json":
-      continue
-    let path = vaultDir / name
-    let parsed = loadStrictFile(path, MaxCertBytes)
+  for entry in entries:
+    if entry.isNil or entry.kind != JObject: continue
+    let fileNode = entry{"certificateFile"}
+    if fileNode.isNil or fileNode.kind == JNull:
+      continue  # non-verified / body-less projection: not a certificate
+    if fileNode.kind != JString or fileNode.getStr("").len == 0:
+      return err("canonical export entry certificateFile is not a non-empty string")
+    let name = fileNode.getStr("")
+    # canonical inventory accepts flat file names in the export directory
+    if name.contains('/') or name.contains('\\') or name == "." or name == "..":
+      return err("canonical export certificateFile is not a flat basename: " & name)
+    let resolved = resolveRegularFileUnder(exportDir, name, MaxCertBytes)
+    if resolved.isErr:
+      return err("canonical export body " & name & ": " & resolved.error)
+    let bytes = readFile(resolved.get)
+    if sha256Hex(bytes) != strOf(entry, "certificateSha256"):
+      return err("canonical export body " & name & " disagrees with certificateSha256")
+    let parsed = parseStrictJson(bytes)
     if parsed.isErr:
-      return err("vault certificate " & name & ": " & parsed.error)
+      return err("canonical export body " & name & ": " & parsed.error)
     let node = parsed.get
     if node.kind != JObject:
-      return err("vault certificate is not an object: " & name)
+      return err("canonical export body is not an object: " & name)
+    # contract section 2.5-4: the file basename is the body's own CAS key
+    let casKey = strOf(node, "irHash")
+    let ownKey = if casKey.len > 0: casKey else: strOf(node, "subjectId")
+    if ownKey.len == 0 or splitFile(name).name != ownKey:
+      return err("canonical export body basename does not equal its CAS key: " & name)
     let modulePath = strOf(node, "modulePath")
     let functionName = strOf(node, "functionName")
     if modulePath.len == 0 or functionName.len == 0:
-      continue  # not a tracked per-symbol certificate
+      return err("canonical export body is not a per-symbol certificate: " & name)
     let irHash = strOf(node, "irHash")
     if not isSha256Hex(irHash):
-      return err("vault certificate has a malformed irHash: " & name)
-    if splitFile(name).name != irHash:
-      return err("vault certificate filename does not equal its irHash: " & name)
-    let bytes = readFile(path)
+      return err("canonical export body has a malformed irHash: " & name)
     certs.add(VaultCert(
-      path: path, bytes: bytes, irHash: irHash, modulePath: modulePath,
-      functionName: functionName,
+      path: exportDir / name, bytes: bytes, irHash: irHash,
+      modulePath: modulePath, functionName: functionName,
       propositionHash: strOf(node, "propositionHash"),
       evidenceId: strOf(node, "evidenceId"),
       leanSourceHash: strOf(node, "leanSourceHash"),
       kaaDigest: strOf(node, "kaaDigest"),
       toolchainFingerprint: strOf(node, "toolchainFingerprint"),
-      node: node))
+      node: node,
+      canonicalStatus: strOf(entry, "status"),
+      canonicalRecomputed: strOf(entry, "recomputedStatus")))
   ok(certs)
 
 func findVaultCert(certs: seq[VaultCert]; modulePath, functionName, propositionHash,
@@ -344,6 +388,10 @@ proc validateRunEnvelope(opts: BundleExportOptions): seq[string] {.raises: [].} 
   if opts.outDir.len == 0: result.add("outDir is required")
   if opts.proofStatePath.len == 0: result.add("proofStatePath is required")
   if opts.propositionsPath.len == 0: result.add("propositionsPath is required")
+  if opts.canonicalExportDir.len == 0:
+    result.add("canonicalExportDir is required (the vault/ directory written by `ax cert export`)")
+  elif not dirExists(opts.canonicalExportDir):
+    result.add("canonicalExportDir must be an existing directory")
 
 proc loadRunProofState(opts: BundleExportOptions): Result[tuple[
     unitEvidence: JsonNode, unitRows: Table[string, JsonNode]], string] {.
@@ -441,9 +489,10 @@ func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
     let matches = findVaultCert(vaultCerts, parts.modulePath, parts.functionName,
       propositionHash, evidenceId, leanSourceHash, kaaDigest, toolchainFingerprint)
     if matches.len == 0:
-      return err("no vault certificate matches the run evidence for " & key)
+      return err("no canonical export certificate matches the run evidence for " & key &
+        " (ax cert export must export the declared target set)")
     if matches.len > 1:
-      return err("multiple vault certificates match the run evidence for " & key)
+      return err("multiple canonical export certificates match the run evidence for " & key)
     let cert = matches[0]
     let certCheck = validateSelectedCert(cert, canonicalProposition)
     if certCheck.isErr:
@@ -465,7 +514,7 @@ func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
 
   ok((selected: selected, selectedProps: selectedProps))
 
-func buildManifest(opts: BundleExportOptions; treeDigest, subjectId, vaultDir: string;
+func buildManifest(opts: BundleExportOptions; treeDigest, subjectId, canonicalExportDir: string;
     selected: seq[VaultCert]; selectedProps: Table[string, string];
     toolchain, policy: JsonNode): JsonNode {.raises: [].} =
   var certEntries = newJArray()
@@ -499,7 +548,7 @@ func buildManifest(opts: BundleExportOptions; treeDigest, subjectId, vaultDir: s
   counts["certs"] = %selected.len
   counts["kernelSymbols"] = %kernelSymbols
   manifest["counts"] = counts
-  manifest["sourceVault"] = %vaultDir
+  manifest["sourceVault"] = %canonicalExportDir
   manifest["evidenceDigest"] = %evidenceDigestFor(manifest)
   manifest["provenanceDigest"] = %provenanceDigestFor(manifest)
   manifest["bundleDigest"] = %bundleDigestFor(manifest)
@@ -563,8 +612,8 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   let treeOid = treeEntries.get.treeOid
   let blobs = treeEntries.get.blobs
 
-  let vaultDir = if opts.vaultDir.len > 0: opts.vaultDir else: resolveCertificate(cvRuntimeCanonical)
-  let vault = loadVaultCerts(vaultDir)
+  let canonicalExportDir = opts.canonicalExportDir
+  let vault = loadCanonicalExportCerts(canonicalExportDir)
   if vault.isErr: return err(vault.error)
   let vaultCerts = vault.get
 
@@ -585,7 +634,7 @@ proc exportEvidenceBundle*(opts: BundleExportOptions): Result[BundleExportOutcom
   let treeDigest = treeDigestFor(sourceIndex)
   let subjectId = subjectIdFor(opts.subjectRepo, opts.subjectCommit, treeDigest, opts.baseSha)
 
-  let manifest = buildManifest(opts, treeDigest, subjectId, vaultDir, selected,
+  let manifest = buildManifest(opts, treeDigest, subjectId, canonicalExportDir, selected,
     selectedProps, toolchain.get, policy.get)
 
   let written = writeBundleOutputs(opts, selected, blobs, sourceIndex, treeOid,

@@ -18,6 +18,7 @@ import core/proof/source_fingerprint
 import core/results
 import infrastructure/process_utils
 import verification/canonical_json
+import verification/cert_export
 import verification/evidence_bundle/bundle_export
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
@@ -36,6 +37,7 @@ type
     root: string
     subject: string
     vault: string
+    canonicalExport: string
     proofStatePath: string
     propositionsPath: string
     emptyPropositionsPath: string
@@ -132,6 +134,25 @@ proc buildFixture(): Fixture =
     "solverMeta": {"leanCompilerVerified": true}
   }
   writeText(result.vault / (irHash & ".json"), canonicalJsonString(cert) & "\n")
+  # Runtime vault manifest (the canonical exporter's input): one entry matching
+  # the certificate's (modulePath, functionName) with the recomputed verified
+  # status. `irHash` here may differ from the body CAS key (contract 2.2a).
+  var vaultManifest = %*{"version": 2, "entries": newJArray()}
+  vaultManifest["entries"].add(%*{
+    "modulePath": "src/demo.nim",
+    "functionName": "f",
+    "status": "certGreen",
+    "solverMethod": "z3+lean",
+    "lastVerifiedAt": "2026-11-20T00:00:00Z",
+    "irHash": irHash
+  })
+  writeText(result.vault / "manifest.json", canonicalJsonString(vaultManifest) & "\n")
+  # Canonical certificate-set export: the only certificate source the bundle
+  # exporter consumes (ax cert export -> <root>/vault/vault-manifest.json).
+  let canonicalRoot = result.root / "canonical-export"
+  let exp = exportToDir(result.vault, canonicalRoot, @["src/demo.nim::f"])
+  doAssert exp.ok, "canonical fixture export failed: " & exp.detail
+  result.canonicalExport = canonicalRoot / "vault"
 
   let proofState = %*{
     "executionIdentity": {"verifierBuildId": measuredVerifierBuildId()},
@@ -177,7 +198,7 @@ proc exportWith(f: Fixture; proofStatePath, propositionsPath,
     baseSha: f.commit,
     subjectRoot: f.subject,
     outDir: outDir,
-    vaultDir: f.vault,
+    canonicalExportDir: f.canonicalExport,
     propositionsPath: propositionsPath,
     runId: "12345",
     runAttempt: "1",
@@ -359,6 +380,35 @@ suite "evidence bundle v2 — real product run":
           certDoc = doc
       check not certDoc.isNil
       doAssert not certDoc.isNil, "no normalizeMaxWorkers certificate found"
+
+      # Canonical export in-run: `ax cert export` over the runtime vault is the
+      # ONLY certificate source the bundle exporter consumes (round-1).
+      let canonicalRoot = root / "canonical-export"
+      let (exportOut, exportCode) = execCmdWithTimeout(
+        "AXIOM_ROOT=" & quoteShell(repo) & " " & quoteShell(ax) &
+        " cert export --vault " & quoteShell(vaultDir) & " --out " &
+        quoteShell(canonicalRoot) & " --target src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers --json",
+        timeoutMs = 120_000)
+      check exportCode == 0
+      if exportCode != 0:
+        echo exportOut
+      let canonicalExportDir = canonicalRoot / "vault"
+      var certExportDoc: JsonNode = nil
+      try:
+        certExportDoc = parseJson(exportOut)
+      except CatchableError as e:
+        echo "cert export JSON parse failed: ", e.msg, "\n", exportOut
+      check not certExportDoc.isNil
+      if not certExportDoc.isNil:
+        check strOf(certExportDoc, "verdict") == "PASS"
+        check strOf(certExportDoc, "schema") == "axiom.cert-export.v1"
+      let (verifyExportOut, verifyExportCode) = execCmdWithTimeout(
+        "AXIOM_ROOT=" & quoteShell(repo) & " " & quoteShell(ax) &
+        " cert verify-export --bundle " & quoteShell(canonicalExportDir) & " --json",
+        timeoutMs = 120_000)
+      check verifyExportCode == 0
+      if verifyExportCode != 0:
+        echo verifyExportOut
       check ce{"evidenceId"}.getStr() == strOf(certDoc, "evidenceId")
       check ce{"propositionHash"}.getStr() == strOf(certDoc, "propositionHash")
       check ce{"leanSourceHash"}.getStr() == strOf(certDoc, "leanSourceHash")
@@ -385,7 +435,7 @@ suite "evidence bundle v2 — real product run":
       writeText(emptyProps, "{}\n")
       let outDir = root / "bundle"
 
-      proc exportReal(proofStatePath, vault: string; outPath: string):
+      proc exportReal(proofStatePath, canonicalExport: string; outPath: string):
           Result[BundleExportOutcome, string] =
         exportEvidenceBundle(BundleExportOptions(
           proofStatePath: proofStatePath,
@@ -394,7 +444,7 @@ suite "evidence bundle v2 — real product run":
           baseSha: commit,
           subjectRoot: subject,
           outDir: outPath,
-          vaultDir: vault,
+          canonicalExportDir: canonicalExport,
           propositionsPath: emptyProps,
           runId: "12345",
           runAttempt: "1",
@@ -403,7 +453,7 @@ suite "evidence bundle v2 — real product run":
           event: "push",
           headSha: commit))
 
-      let exported = exportReal(statePath, vaultDir, outDir)
+      let exported = exportReal(statePath, canonicalExportDir, outDir)
       check exported.isOk
       doAssert exported.isOk, "real export failed: " & exported.error
       check exported.get.certCount == 1
@@ -429,20 +479,22 @@ suite "evidence bundle v2 — real product run":
       missingField["unitEvidenceRefs"][unitKey]["canonicalEvidence"].delete("evidenceId")
       let missingFieldPath = root / "state-missing-evidence-id.json"
       writeText(missingFieldPath, $missingField & "\n")
-      let missingFieldExport = exportReal(missingFieldPath, vaultDir,
+      let missingFieldExport = exportReal(missingFieldPath, canonicalExportDir,
         root / "bundle-missing-evidence-id")
       check missingFieldExport.isErr
       if missingFieldExport.isErr:
         check missingFieldExport.error.contains("evidenceId")
 
-      # Negative: a missing vault certificate reference for the run evidence.
-      let emptyVault = root / "empty-vault"
-      createDir(emptyVault)
-      let missingVaultExport = exportReal(statePath, emptyVault,
+      # Negative: a canonical export set without the run's certificate is refused
+      # (0 matches = fail-closed; the bundle exporter never walks a vault).
+      let emptyExport = root / "empty-canonical-export"
+      createDir(emptyExport)
+      # an empty canonical export dir is not a valid export set (verify-export fails)
+      let missingVaultExport = exportReal(statePath, emptyExport,
         root / "bundle-missing-vault-cert")
       check missingVaultExport.isErr
       if missingVaultExport.isErr:
-        check missingVaultExport.error.contains("no vault certificate matches")
+        check missingVaultExport.error.contains("canonical export")
 
 # ── fixture setup + positive paths ──────────────────────────────────────────
 
