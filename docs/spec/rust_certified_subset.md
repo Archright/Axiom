@@ -3772,7 +3772,7 @@ runtime witness records `error` (default) and `ok_number_none`
 (`arbitrary_precision`). The runtime witness harness
 (`experiments/serde-json-feature-pair-2026-12-28/witness/run.sh`) reproduces
 every line three times byte-identically, and the Cargo cfg readback record
-(`runs/cargo-cfg-2026-12-28.txt`) lists `default`, `std` for the default
+(`runs/cargo-cfg-2026-12-28.json`) lists `default`, `std` for the default
 invocation, plus `arbitrary_precision` or `float_roundtrip` for the other two.
 Honest limits: these are feature-pair comparison outcome records, not product
 certificates and not formal proofs of the C3 / C4 / C8 predicates; C4

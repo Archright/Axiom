@@ -14,13 +14,13 @@
     "identityField": "claim.cargoFeatures (sorted token array; empty = default invocation)",
     "certificateField": "cargoFeatures plus featureScopeContract = cargofeatures-v1",
     "comparator": "axiom.skreport-comparison.v3 (compareSkReports)",
-    "cargoCfgRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/cargo-cfg-2026-12-28.txt",
+    "cargoCfgRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/cargo-cfg-2026-12-28.json",
     "note": "claim.cargoFeatures records the explicitly declared feature tokens, not every feature Cargo resolves (for example default/std)."
   },
   "witness": {
     "harness": "experiments/serde-json-feature-pair-2026-12-28/witness/main.rs",
     "script": "experiments/serde-json-feature-pair-2026-12-28/witness/run.sh",
-    "record": "experiments/serde-json-feature-pair-2026-12-28/runs/witness-2026-12-28.txt",
+    "record": "experiments/serde-json-feature-pair-2026-12-28/runs/witness-2026-12-28.json",
     "repeats": 3,
     "deterministic": true
   },

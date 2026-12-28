@@ -42,11 +42,11 @@ All three records agree: verdict `not_equal`; axes `identity: not_equal`, `struc
 
 ## Runtime witness and Cargo cfg readback
 
-- `witness/run.sh` (`witness/main.rs`, throwaway locked offline Cargo harness, three identical executions per feature set) produced `runs/witness-2026-12-28.txt`:
+- `witness/run.sh` (`witness/main.rs`, throwaway locked offline Cargo harness, three identical executions per feature set) produced `runs/witness-2026-12-28.json`:
   - C3 `is_f64` on `18446744073709551616`: `true` under default and `float_roundtrip`, `false` under `arbitrary_precision`.
   - C4 round-trip of `51.248178375505404`: input bits `40499fc44f1b2f60`; default and `arbitrary_precision` return `40499fc44f1b2f61`; `float_roundtrip` returns `40499fc44f1b2f60`.
   - C8 `1e1000`: `error` under default and `float_roundtrip`; `ok_number_none` under `arbitrary_precision`.
-- `runs/cargo-cfg-2026-12-28.txt` (`cargo rustc --lib --locked --offline [--features X] -- --print cfg`): default enables `default`, `std`; `arbitrary_precision` adds `arbitrary_precision`; `float_roundtrip` adds `float_roundtrip`. The declared `claim.cargoFeatures` records the explicit tokens, not the resolved feature set.
+- `runs/cargo-cfg-2026-12-28.json` (`cargo rustc --lib --locked --offline [--features X] -- --print cfg`): default enables `default`, `std`; `arbitrary_precision` adds `arbitrary_precision`; `float_roundtrip` adds `float_roundtrip`. The declared `claim.cargoFeatures` records the explicit tokens, not the resolved feature set.
 
 ## Judgment
 

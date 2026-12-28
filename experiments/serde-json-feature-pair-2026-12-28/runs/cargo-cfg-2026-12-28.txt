@@ -1,6 +1,0 @@
-### features=default
-feature="default",feature="std",
-### features=arbitrary_precision
-feature="arbitrary_precision",feature="default",feature="std",
-### features=float_roundtrip
-feature="default",feature="float_roundtrip",feature="std",
