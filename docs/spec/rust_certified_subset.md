@@ -4424,8 +4424,8 @@ classifies the failed-on-confirmed-counterexample projection as SEMANTIC (`Clean
   external-subject precedent: honest `verified=0/41` (§4 status principle)
 - `docs/spec/change_governance_contract.md:32,:43-51` — `CleanupSemantics` axis (§4
   escalation path)
-- `tests/fixtures/rust/axiom_loop_probe/` - the measured charon 0.1.281 loop/recursion fixture (v1.91, issue #985): five admitted subjects and three negative controls
-- `experiments/serde-json-c2-recursion-limit-2026-12-28/` - the serde_json C2 recursion-limit concrete target declaration and machine outcome record (v1.91, issue #985)
+- `tests/fixtures/rust/axiom_loop_probe/` holds the measured charon 0.1.281 fixture for bounded loops and structural recursion (v1.91, issue #985) with five admitted subjects and three negative controls
+- `experiments/serde-json-c2-recursion-limit-2026-12-28/` records the serde_json C2 recursion-limit concrete target declaration together with the machine outcome (v1.91, issue #985)
 - `docs/spec/replay_evidence_policy.md` — G1/G2 replay-evidence admission contract
   (three-question separation; G1 conditions + attribution rule + marker-as-signal rule;
   G2 wording rule; `pinnedChannel` decision; INV-10 determinism-vs-validity separation;

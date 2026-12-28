@@ -16,43 +16,46 @@ flow rows of the certified subset (issue #985). This tree is a MEASURED Charon
 
 ## Admitted subjects (5)
 
-- `scan_byte(limit: u8, needle: u8) -> u8`: `while i < limit && i != needle { i = i + 1 }`
-  returns the first `i` that equals `limit` or `needle`. Canonical root
-  `rexLoop` (guard `i < limit && !(i == needle)`, state `[i]`, init `[0]`,
-  next `[i + 1]`, result `i`). Sidecar loop contract:
-  invariant `0 <= i && i <= limit`, fuel `limit - i`.
-- `count_zeros(limit: u8, byte: u8) -> u8`: two-state loop (`i`, `acc`) with a
-  nested conditional state update `if byte == 0 { acc = acc + 1 }`. Canonical
-  root `rexLoop` (state `[i, acc]`, inits `[0, 0]`, nexts `[i + 1, if byte == 0
-  then acc + 1 else acc]`, result `acc`). Sidecar loop contract: invariant
-  `(byte == 0 && acc == i) || (byte != 0 && acc == 0)`, fuel `limit - i`.
-- `remaining_depth(n: u32) -> u32`: the serde_json C2 recursion-limit shape
-  (`if n == 0 { 128 } else { let r = remaining_depth(n - 1); if r == 0 { 0 }
-  else { r - 1 } }`). Canonical root `rexRecCall` (one arg `n - 1`, measure
-  parameter 0).
-- `count_down(n: u32) -> u32`: `if n == 0 { 0 } else { count_down(n - 1) + 1 }`.
-  Canonical root `rexRecCall` (arg `n - 1`, measure parameter 0).
-- `error_at_zero(n: u32) -> u32`: `if n == 0 { 1 } else { error_at_zero(n - 1) }`.
-  Canonical root is the collapsed `ite` tree carrying `rexRecCall` (arg `n - 1`,
-  measure parameter 0).
+- `scan_byte(limit: u8, needle: u8) -> u8` is a bounded while loop whose body
+  increments the counter `i`; it returns the first `i` that equals `limit` or
+  `needle`. The canonical root is `rexLoop` with guard
+  `i < limit && !(i == needle)`, state `[i]`, init `[0]`, next `[i + 1]`, and
+  result `i`. The sidecar loop contract declares invariant
+  `0 <= i && i <= limit` and fuel `limit - i`.
+- `count_zeros(limit: u8, byte: u8) -> u8` is a two-state loop over `i` and
+  `acc` with a nested conditional state update. The canonical root is
+  `rexLoop` with state `[i, acc]`, inits `[0, 0]`, nexts
+  `[i + 1, if byte == 0 then acc + 1 else acc]`, and result `acc`. The sidecar
+  loop contract declares invariant
+  `(byte == 0 && acc == i) || (byte != 0 && acc == 0)` and fuel `limit - i`.
+- `remaining_depth(n: u32) -> u32` is the serde_json C2 recursion-limit shape:
+  it returns 128 at zero and otherwise recurses on `n - 1`, then returns the
+  recursive result minus one when that result is not zero. The canonical root
+  is `rexRecCall` with one argument `n - 1` and measure parameter 0.
+- `count_down(n: u32) -> u32` returns zero at zero and otherwise returns one
+  plus the recursive call on `n - 1`. The canonical root is `rexRecCall` with
+  one argument `n - 1` and measure parameter 0.
+- `error_at_zero(n: u32) -> u32` returns one at zero and otherwise returns the
+  recursive call on `n - 1`. The canonical root is the collapsed `ite` tree
+  that carries `rexRecCall` with argument `n - 1` and measure parameter 0.
 
 ## Negative-control subjects (3, fail closed with named reasons)
 
-- `unbounded_loop(x: u8) -> u8`: `loop { i = i + 1 }` - a Loop with no boolean
-  guard Switch. Producer rejects with
+- `unbounded_loop(x: u8) -> u8` contains a Loop with no boolean guard Switch.
+  The producer rejects it with
   `Loop without a boolean guard Switch (unbounded loop) outside the admitted bounded while shape`.
-- `loop_forever(mut x: u8) -> u8`: a Loop that re-assigns its own parameter.
-  Producer rejects with
+- `loop_forever(mut x: u8) -> u8` contains a Loop that re-assigns its own
+  declaration parameter inside the body. The producer rejects this shape with
   `re-assignment of parameter 'x' inside a Loop outside the admitted loop-carried local shape`.
-- `always_recurses(n: u32) -> u32`: `always_recurses(n)` - a self-recursive
-  call whose argument is not structurally decreasing. Producer rejects with
+- `always_recurses(n: u32) -> u32` is a self-recursive call whose argument is
+  not structurally decreasing. The producer rejects it with
   `self-recursive Call outside the closed structural-recursion shape (expected exactly one parameter decremented by a constant: p - k)`.
 
 ## Provenance
 
 - **Measured**: 2026-12-28 on the pinned charon (`0.1.281`, commit
   `798016509139eb51f0d764645f76d068d34ba5f6`).
-- **Fingerprints**:
+- **Fingerprints** (the recorded SHA-256 digests of the committed files are listed below):
   - `src/lib.rs` sha256:
     0a2463b7e67d197f82bbff99ed6bb5d96061f695f4de3b1517ab279e71a77719
   - `axiom_loop_probe.llbc` sha256:
