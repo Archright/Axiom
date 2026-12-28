@@ -28,10 +28,18 @@ X.Y.Z carries the verified bundle (x + catalog + grounds, Linux x86_64 tarball)
 ## §1b. Binary Distribution Contract (Phase 6)
 
 > Status: Ratified 2026-11-08 (Phase 6). Updated 2026-12-09 for Axiom-only distribution.
+> Amendment (2026-12-28, v0.8.1 patch, capsule D5 bundle payload): the bundle tar.gz now also
+> carries `config/policy/merge_admission.json` unmodified. `ax cert capsule-export` binds the
+> actual policy bytes as `policyScope.policySha256` (evidence capsule contract D5); the
+> official v0.8.0 bundle omitted the file, so capsule export failed closed on the immutable
+> release assets. Adding the public policy bytes to the bundle is a distribution defect
+> repair: no CLI, JSON schema, verdict, or evaluation semantics change. `bundle_tool
+> verify` requires the file and validates it as JSON, and the `--repo-root` tree-equality
+> leg includes it as a tracked input.
 
 **Distribution assets** (public Archright/Axiom release, immutable releases enabled):
 
-- Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
+- Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + config/policy/merge_admission.json + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
 - SHA256SUMS + ttestation-bundle.jsonl (offline --bundle verification with --signer-repo Archright/Axiom) + manifest.json (version, source commit, build SHA, binary sha256).
 - Bundle proofs/: the minimal Rust Lean reference extractor workspace (sources lakefile.lean, lean-toolchain, IR.lean, IR/*.lean; build outputs .lake/build/lib/lean/IR/*.olean[+.ilean]). The proofs/build/ C shim and ircheck binaries are not carried. The manifest proofsPayloadSha256 binds the payload path+sha256 set, and verify recomputes it from the tar and compares.
 - data/verification_scope.lock is derived at assembly time from a topic-neutral template (

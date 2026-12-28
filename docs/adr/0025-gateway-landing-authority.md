@@ -2093,3 +2093,24 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A44 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A43 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A45 (2026-12-28)
+
+**Scope**: finite amendment of A2 (i) for the P4 capsule policy payload in the release bundle (v0.8.1 patch: the official bundle carries `config/policy/merge_admission.json` unmodified so `ax cert capsule-export` D5 `policyScope` works offline from the immutable release assets). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits trusted-closure member `src/cli/merge_cli.nim` (this registration), re-anchors `config/trusted_checker_closure.json`, and otherwise touches only already-allowed paths: `tools/release/bundle_tool.nim` and `tests/unit/test_bundle_tool_scope_lock.nim` (A13), `docs/spec/productization_contract.md` (A7), `docs/spec/cert_lifecycle_contracts.md` (A43), `axiom.nimble` and `lakefile.toml` (A13), `config/runtime/axiom.runtime-contract.json` (A42), `Makefile` (A5), and `docs/adr/**` (RotationAdrGlob). The four paths below are the exact remaining companions: the closed `axiom.cert-capsule-export.v1` schema, its contract test, and the two export envelope fixtures.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following four paths:
+
+   - `docs/spec/schemas/axiom.cert-capsule-export.v1.schema.json`: the closed export-result schema (contract section 3.4 inline shape made machine-readable; no semantic change)
+   - `tests/cli/test_cert_capsule_export_contract.nim`: export-result schema and fixture contract test
+   - `tests/specs/cert_capsule_export_pass.json`: export PASS envelope fixture
+   - `tests/specs/cert_capsule_export_fail.json`: export FAIL envelope fixture
+
+2. **Scope bound**: this authorizes four exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: `tools/ci/pre_pr_preflight.nim` (closure-anchor) and the re-anchored `config/trusted_checker_closure.json` bind the resulting tree; `tests/cli/test_cert_capsule_export_contract.nim` exercises the closed envelope (PASS/FAIL detail coupling, no claim-status fields) and `tests/unit/test_bundle_tool_scope_lock.nim` binds the bundle policy input contract.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A45 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A44 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's explicit authorization of the P4 capsule/bundle plan continuation through implementation, verification, PR, merge, release, and acceptance in this session. This approval covers this finite registration only and is not manual-merge authorization.

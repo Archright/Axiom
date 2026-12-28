@@ -1257,7 +1257,25 @@ const
     "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json",
     "tests/fixtures/rust/axiom_heap_probe/axiom_heap_probe.llbc",
     "tests/fixtures/rust/axiom_heap_probe/src/lib.rs",
-    "tests/unit/test_rust_string_vec_map.nim"]
+    "tests/unit/test_rust_string_vec_map.nim",
+    # Amendment A45 (2026-12-28, P4 capsule policy payload in the release bundle,
+    # v0.8.1 patch): the rotation subject edits trusted-closure member
+    # src/cli/merge_cli.nim (this registration) and re-anchors the closure pin;
+    # the bundle payload change itself touches tools/release/bundle_tool.nim and
+    # tests/unit/test_bundle_tool_scope_lock.nim (already allowed, A13), the
+    # §1b/§12 text in docs/spec/productization_contract.md and
+    # docs/spec/cert_lifecycle_contracts.md (already allowed, A7/A43), the
+    # version fields axiom.nimble / lakefile.toml /
+    # config/runtime/axiom.runtime-contract.json (already allowed, A13/A42), the
+    # Makefile unit-test line (A5) and docs/adr/** (RotationAdrGlob). The four
+    # paths below are the exact remaining companions: the closed export-result
+    # schema, its contract test, and the two export envelope fixtures.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A45.
+    "docs/spec/schemas/axiom.cert-capsule-export.v1.schema.json",
+    "tests/cli/test_cert_capsule_export_contract.nim",
+    "tests/specs/cert_capsule_export_pass.json",
+    "tests/specs/cert_capsule_export_fail.json"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

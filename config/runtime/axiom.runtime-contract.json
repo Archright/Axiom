@@ -1,6 +1,6 @@
 {
   "schemaVersion": "axiom.runtime-contract.v1",
-  "axiomVersion": "0.8.0",
+  "axiomVersion": "0.8.1",
   "product": "axiom",
   "supportedPlatforms": ["linux-x86_64"],
   "contractDocument": "docs/spec/runtime_contract.md",

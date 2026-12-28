@@ -1,0 +1,6 @@
+{
+  "schema": "axiom.cert-capsule-export.v1",
+  "verdict": "FAIL",
+  "detail": "policy file unreadable (config/policy/merge_admission.json): cannot open",
+  "out": "/tmp/capsule-out"
+}

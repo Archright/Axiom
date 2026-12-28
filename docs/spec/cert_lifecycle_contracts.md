@@ -1629,6 +1629,23 @@ DC4/DC5/DC6 and the D2/D6/D8 amendments. The product version is bumped to
 `config/runtime/axiom.runtime-contract.json`, and
 `config/trusted_checker_closure.json` is re-anchored to the resulting tree.
 
+### 12.32 v0.8.1 patch release (capsule policy bytes in the §1b bundle)
+
+v0.8.0 shipped `ax cert capsule-export`, whose D5 `policyScope.policySha256`
+binds the actual `config/policy/merge_admission.json` bytes read from the
+bundle/repo root. The v0.8.0 release bundle did not carry that file, so on the
+official immutable release assets export failed closed (`policy file
+unreadable (config/policy/merge_admission.json)`) and a capsule could not be
+produced from the published distribution. v0.8.1 is a patch release: no CLI,
+JSON schema, verdict, or evaluation semantics change. It adds
+`config/policy/merge_admission.json` (unmodified) to the §1b bundle inputs
+(`tools/release/bundle_tool.nim`: `BundleInputPaths`, `BundleRequiredFiles`,
+verify-time presence + JSON check; the `--repo-root` tree-equality leg covers
+it as a tracked input) and records the package-surface amendment in
+productization contract §1b. `axiom.nimble`, `lakefile.toml`, and
+`config/runtime/axiom.runtime-contract.json` carry `0.8.1`; the trusted
+checker closure is re-anchored to the resulting tree.
+
 ### 12.23 Claim-bound certificate binding on the sequential batch UAP path
 
 The batch UAP sequential loop now carries the IR pipeline's `VerifiedClaim`
