@@ -894,6 +894,27 @@ jobs:
           nim c --hints:off --skipParentCfg --skipProjCfg \
             --path:src --path:tools --path:"$CH" \
             -o:/tmp/bundle_tool tools/release/bundle_tool.nim
+      - name: Build standalone Evidence Bundle v2 verifier (B2; same frozen tree)
+        # The verifier is NOT part of the Tier C ax closure; it is built from
+        # the frozen tree. A separate nimcache keeps the bundle_tool build and
+        # this build from sharing objects. AXIOM_CI_PRESERVE_CACHE marks the
+        # test-domain guard sandbox (config/integrity.nims) only; it changes no
+        # build input. The embedded build_env.nim (VerifierBuildId, Z3 pin) is
+        # the frozen tree's generated identity.
+        run: |
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "${{ needs.verify-metadata.outputs.frozen_sha }}" ] \
+            || { echo "::error::assemble-bundle: checkout SHA mismatch"; exit 1; }
+          export AXIOM_CI_PRESERVE_CACHE=1
+          nim c --hints:off -d:allowMissingZ3 --nimcache:build/nimcache/release/evidence-verify \
+            -o:bin/evidence-verify src/cli/evidence_verify.nim
+          [ -x bin/evidence-verify ] \
+            || { echo "::error::assemble-bundle: bin/evidence-verify missing after build"; exit 1; }
+          CH="$(nimble path checksums | head -1)"
+          [ -n "$CH" ] || { echo "::error::assemble-bundle: checksums dependency path missing"; exit 1; }
+          nim c --hints:off --skipParentCfg --skipProjCfg \
+            --path:src --path:tools --path:"$CH" \
+            -o:/tmp/evidence_verify_bundle tools/release/evidence_verify_bundle.nim
       - name: Assemble §1b distribution bundle (fail-closed chain from L2 build)
         env:
           TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
@@ -941,6 +962,19 @@ jobs:
             --build-sha "$BUILD_SHA" \
             --out-dir /tmp/release-bundle-assets \
             --proofs-dir /tmp/ci-bootstrap-artifacts/proofs
+          # B2: standalone Evidence Bundle v2 verifier distribution bundle
+          # (binary + manifest + SHA256SUMS + runtime/policy/toolchain boundary).
+          EV_BIN_SHA="$(sha256sum "$GITHUB_WORKSPACE/bin/evidence-verify" | cut -d' ' -f1)"
+          echo "$EV_BIN_SHA" > /tmp/evidence-verify-binary.sha256
+          rm -rf /tmp/release-bundle-assets/verifier-bundle
+          /tmp/evidence_verify_bundle assemble \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --binary "$GITHUB_WORKSPACE/bin/evidence-verify" \
+            --expected-binary-sha256 "$EV_BIN_SHA" \
+            --version "$VERSION_NORM" \
+            --source-commit "$TARGET_SHA" \
+            --build-sha "$BUILD_SHA" \
+            --out-dir /tmp/release-bundle-assets/verifier-bundle
       - name: Verify bundle (layout · hashes · manifest · tree equality · runtime)
         env:
           TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
@@ -955,7 +989,20 @@ jobs:
             --expect-source-commit "$TARGET_SHA" \
             --expect-build-sha "$TARGET_SHA" \
             --run-binary
-      - name: Upload distribution assets (bundle · sums · manifest)
+          # the verifier bundle is verified twice: with the source tree
+          # (boundary byte equality) and standalone (no --repo-root: the
+          # customer-side shape, manifest + SHA256SUMS + tar only)
+          /tmp/evidence_verify_bundle verify \
+            --dir /tmp/release-bundle-assets/verifier-bundle \
+            --extract-to /tmp/verifier-bundle-verify-extract \
+            --repo-root "$GITHUB_WORKSPACE" \
+            --expect-version "$VERSION_NORM" \
+            --expect-source-commit "$TARGET_SHA" \
+            --expect-build-sha "$TARGET_SHA"
+          /tmp/evidence_verify_bundle verify \
+            --dir /tmp/release-bundle-assets/verifier-bundle \
+            --extract-to /tmp/verifier-bundle-verify-extract-standalone
+      - name: Upload distribution assets (bundle · sums · manifest · verifier bundle)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-bundle-assets
@@ -1019,7 +1066,9 @@ jobs:
       - name: Attest bundle tar.gz (build provenance)
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: /tmp/release-bundle-assets/axiom-bundle-*.tar.gz
+          subject-path: |
+            /tmp/release-bundle-assets/axiom-bundle-*.tar.gz
+            /tmp/release-bundle-assets/verifier-bundle/axiom-evidence-verify-*.tar.gz
       - name: Download attestation bundle + offline verify (customer-side contract)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -1041,6 +1090,28 @@ jobs:
           ATTEST_FILE="$(find . -maxdepth 1 -type f \( -name 'sha256:*.jsonl' -o -name 'sha256-*.jsonl' \) -print -quit 2>/dev/null || true)"
           [ -n "$ATTEST_FILE" ] || fail "attestation bundle file not produced by download"
           mv "$ATTEST_FILE" attestation-bundle.jsonl
+          # B2: the verifier bundle tarball is attested in the same job; its
+          # attestation is appended to the single offline bundle file (gh
+          # attestation verify filters by subject digest, measured: two
+          # subjects in one --bundle file verify independently).
+          EV_DIR="/tmp/release-bundle-assets/verifier-bundle"
+          EV_TAR="$(ls "$EV_DIR"/axiom-evidence-verify-*.tar.gz | head -1)"
+          [ -n "$EV_TAR" ] || fail "no verifier bundle tarball in artifact"
+          EV_DL="$(mktemp -d)"
+          ( cd "$EV_DL" && gh attestation download "$(basename "$EV_TAR")" -R "$GITHUB_REPOSITORY" ) \
+            || fail "gh attestation download failed for verifier bundle"
+          EV_ATTEST="$(find "$EV_DL" -maxdepth 1 -type f \( -name 'sha256:*.jsonl' -o -name 'sha256-*.jsonl' \) -print -quit 2>/dev/null || true)"
+          [ -n "$EV_ATTEST" ] || fail "verifier bundle attestation file not produced"
+          [ -s "$EV_ATTEST" ] || fail "verifier bundle attestation file is empty"
+          cat "$EV_ATTEST" >> attestation-bundle.jsonl
+          rm -rf "$EV_DL"
+          # post-append: the single file must verify BOTH subjects offline
+          gh attestation verify "$EV_TAR" --bundle attestation-bundle.jsonl \
+            --repo "$GITHUB_REPOSITORY" --signer-repo "$GITHUB_REPOSITORY" \
+            || fail "offline attestation verification failed for verifier bundle"
+          gh attestation verify "$BUNDLE_TAR" --bundle attestation-bundle.jsonl \
+            --repo "$GITHUB_REPOSITORY" --signer-repo "$GITHUB_REPOSITORY" \
+            || fail "offline attestation verification failed for ax bundle after append"
           # re-run the customer-side verification path (offline --bundle + --signer-repo pin) —
           # bundle_tool verify also re-verifies asset consistency.
           /tmp/bundle_tool verify \
@@ -1127,12 +1198,19 @@ jobs:
           TARBALL="$(ls "$ASSETS"/axiom-bundle-*.tar.gz | head -1)"
           [ -n "$TARBALL" ] || fail "bundle tarball missing in release-bundle-final artifact"
           TARBALL_NAME="$(basename "$TARBALL")"
-          for asset in SHA256SUMS manifest.json attestation-bundle.jsonl; do
+          EV_TARBALL="$(ls "$ASSETS"/verifier-bundle/axiom-evidence-verify-*.tar.gz 2>/dev/null | head -1)"
+          [ -n "$EV_TARBALL" ] || fail "verifier bundle tarball missing in release-bundle-final artifact"
+          EV_TARBALL_NAME="$(basename "$EV_TARBALL")"
+          cp "$EV_TARBALL" "$ASSETS/$EV_TARBALL_NAME"
+          for asset in SHA256SUMS manifest.json attestation-bundle.jsonl "$EV_TARBALL_NAME"; do
             [ -f "$ASSETS/$asset" ] || fail "distribution asset '$asset' missing in release-bundle-final artifact"
           done
           BUNDLE_SHA="$(sha256sum "$TARBALL" | cut -d' ' -f1)"
+          EV_BUNDLE_SHA="$(sha256sum "$EV_TARBALL" | cut -d' ' -f1)"
           BIN_SHA="$(jq -r '.binarySha256' "$ASSETS/manifest.json")"
           printf '%s' "$BIN_SHA" | grep -qE '^[0-9a-f]{64}$' || fail "manifest.binarySha256 malformed"
+          EV_BIN_SHA="$(jq -r '.binarySha256' "$ASSETS/verifier-bundle/manifest.json")"
+          printf '%s' "$EV_BIN_SHA" | grep -qE '^[0-9a-f]{64}$' || fail "verifier manifest.binarySha256 malformed"
           # Preflight: published release, git tag, and pending draft must all be absent.
           set +e
           REL_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION_NORM" 2>&1)"; REL_RC=$?
@@ -1168,13 +1246,16 @@ jobs:
           - $TARBALL_NAME (sha256 $BUNDLE_SHA)
           - SHA256SUMS - asset integrity (sha256sum -c SHA256SUMS)
           - manifest.json - version / sourceCommit / buildSha / binarySha256
-          - attestation-bundle.jsonl - offline verification input
+          - attestation-bundle.jsonl - offline verification input (ax bundle + verifier bundle)
+          - $EV_TARBALL_NAME (sha256 $EV_BUNDLE_SHA) - standalone Evidence Bundle v2 verifier bundle (binary + manifest + SHA256SUMS + runtime/policy/toolchain boundary)
 
           Customer-side verification:
             sha256sum -c SHA256SUMS
             gh attestation verify $TARBALL_NAME --bundle attestation-bundle.jsonl --repo Archright/Axiom --signer-repo Archright/Axiom
+            gh attestation verify $EV_TARBALL_NAME --bundle attestation-bundle.jsonl --repo Archright/Axiom --signer-repo Archright/Axiom
 
-          Binary ax sha256: $BIN_SHA"
+          Binary ax sha256: $BIN_SHA
+          Standalone verifier sha256: $EV_BIN_SHA"
           set +e
           DRAFT_RESP="$(gh api "repos/$GITHUB_REPOSITORY/releases" -X POST \
             -f tag_name="$VERSION_NORM" \
@@ -1200,15 +1281,16 @@ jobs:
             "$ASSETS/SHA256SUMS" \
             "$ASSETS/manifest.json" \
             "$ASSETS/attestation-bundle.jsonl" \
+            "$ASSETS/$EV_TARBALL_NAME" \
             --repo "$GITHUB_REPOSITORY" \
             || fail "asset upload failed (draft release exists - cleanup guard will attempt draft deletion)"
-          echo "RELEASE_PUBLISH: 4 assets uploaded"
+          echo "RELEASE_PUBLISH: 5 assets uploaded"
 
           REL_JSON="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")" \
             || fail "readback: GET draft release failed"
           ASSET_COUNT="$(printf '%s' "$REL_JSON" | jq '.assets | length')"
-          [ "$ASSET_COUNT" = "4" ] || fail "readback: asset count $ASSET_COUNT != 4"
-          for f in "$TARBALL_NAME" SHA256SUMS manifest.json attestation-bundle.jsonl; do
+          [ "$ASSET_COUNT" = "5" ] || fail "readback: asset count $ASSET_COUNT != 5"
+          for f in "$TARBALL_NAME" SHA256SUMS manifest.json attestation-bundle.jsonl "$EV_TARBALL_NAME"; do
             ASSET_ID="$(printf '%s' "$REL_JSON" | jq -r --arg n "$f" '.assets[] | select(.name == $n) | .id' | head -1)"
             [ -n "$ASSET_ID" ] || fail "readback: asset '$f' not found"
             LOCAL_SHA="$(sha256sum "$ASSETS/$f" | cut -d' ' -f1)"
@@ -1217,7 +1299,7 @@ jobs:
             [ "$REMOTE_SHA" = "$LOCAL_SHA" ] \
               || fail "readback: asset '$f' remote sha256 != local"
           done
-          echo "RELEASE_PUBLISH: 4 assets byte-verified in draft state"
+          echo "RELEASE_PUBLISH: 5 assets byte-verified in draft state"
 
           set +e
           gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" -X PATCH -F draft=false >/dev/null 2>&1
@@ -1232,8 +1314,8 @@ jobs:
             || fail "publish assert: immutable != true (enable immutable releases)"
           [ "$(printf '%s' "$PUB_JSON" | jq -r '.name // ""')" = "$VERSION_NORM" ] \
             || fail "publish assert: release title != $VERSION_NORM"
-          [ "$(printf '%s' "$PUB_JSON" | jq '.assets | length')" = "4" ] \
-            || fail "publish assert: asset count != 4"
+          [ "$(printf '%s' "$PUB_JSON" | jq '.assets | length')" = "5" ] \
+            || fail "publish assert: asset count != 5"
           echo "PUBLISH_RESULT=success" >> "$GITHUB_ENV"
           printf '%s' "$PUB_JSON" | jq -r '"RELEASE_PUBLISH: OK - " + (.html_url // .url)'
 
