@@ -1334,7 +1334,35 @@ const
     "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/exit_code.txt",
     "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stderr.txt",
     "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stdout.txt",
-    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/vault_files.txt"]
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/vault_files.txt",
+    # Amendment A48 (2026-12-29, #983 v1.95 trait impl / monomorphization /
+    # interprocedural call slice): the rotation subject edits the trusted-closure
+    # members rust_canonical.nim (rrvCall + call validation), rust_ast_wire.nim
+    # (wire tag 0x53), rust_extraction_agreement.nim (Nim leg rrvCall -> irCall),
+    # llbc_to_canonical.nim (Instantiated name-path element + interprocedural
+    # Call admission), rust_obligation_render.nim (the sixth compositional
+    # template family), rust_rust_pipeline.nim (callee contract plumbing),
+    # axiom_pragmas_procs.nim (the run-level rustMonomorphize scope member),
+    # charon_runner.nim (opt-in --monomorphize), rust_lane_cli.nim (callee
+    # contract resolution) and src/cli/merge_cli.nim (this registration),
+    # regenerates the A6 type registry, and re-anchors the closure pin. Already
+    # admitted: docs/spec/rust_certified_subset.md, docs/adr/** (RotationAdrGlob),
+    # the A6 generated type registry, Makefile (A5), proofs/IR/RustReferenceExtractor.lean
+    # (A5-era proofs companion), tests/cli/test_merge_cli.nim (A2 companion),
+    # tests/unit/test_rust_obligation_render.nim and
+    # tests/unit/test_rust_string_vec_map.nim (A38). The paths below are the
+    # exact remaining companions: the new measured charon 0.1.281 generic probe
+    # fixture (seven files) and the new native contract suite. Enumeration only --
+    # no globs (A4 rule); non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A48.
+    "tests/fixtures/rust/axiom_generic_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_generic_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_generic_probe/README.md",
+    "tests/fixtures/rust/axiom_generic_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe.llbc",
+    "tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe_mono.llbc",
+    "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+    "tests/unit/test_rust_generics_calls.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

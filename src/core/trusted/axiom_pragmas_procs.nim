@@ -150,6 +150,12 @@ type
       ## rust_targets entry (absent = @[] = the default invocation). One
       ## `charon cargo` extraction serves the whole crate, so a lock with
       ## differing feature sets is rejected rather than silently collapsed.
+    monomorphize*: bool
+      ## v1.95 (issue #983): the run-level `rustMonomorphize` boolean scope
+      ## member (absent = false = the default extraction). When true the
+      ## lane passes `--monomorphize` to charon cargo so generic functions
+      ## are emitted instantiated (`Instantiated` name-path elements, admitted
+      ## by the monomorphized slice). Must be a JSON boolean when present.
 
   RustSignatureBinding* = object
     ## Result of binding the declared `rust_targets[].signatureHash` values to
@@ -395,8 +401,15 @@ func validateRustScopeSection*(lockData: JsonNode): RustScopeCheck {.raises: [].
     return RustScopeCheck(checked: true, ok: false, computedVksRust: computed,
       reason: "vksRust mismatch: declared " & $declared.getInt() &
               " vs computed " & $computed & " from rust_targets")
+  var monomorphize = false
+  let monoNode = lockData.getOrDefault("rustMonomorphize")
+  if not monoNode.isNil:
+    if monoNode.kind != JBool:
+      return RustScopeCheck(checked: true, ok: false, computedVksRust: computed,
+        reason: "rustMonomorphize must be a boolean (fail-closed)")
+    monomorphize = monoNode.getBool()
   RustScopeCheck(checked: true, ok: true, computedVksRust: computed,
-                 cargoFeatures: cargoFeatures)
+                 cargoFeatures: cargoFeatures, monomorphize: monomorphize)
 
 func buildRustScopeJson*(targets: JsonNode; vksRust: int): string {.raises: [].} =
   ## Canonical lock members for a VALIDATED rust_targets array: fields are

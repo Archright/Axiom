@@ -195,7 +195,31 @@ inductive RRvalue where
   | boolNot (op : ROperand)
   | heapLen (op : ROperand)
   | heapIsEmpty (op : ROperand)
+  | call (callee : String) (args : List ROperand) (retTy : RType)
   deriving BEq, Repr, Inhabited
+
+/-- v1.95 (issue #983): the closed structured callee-key grammar an
+    interprocedural straight-line call may name: at least two `::`-separated
+    segments over ASCII identifier characters plus `:` `<` `>` `,` `&` and
+    single interior spaces (the monomorphized spelling `<module>::<fn>::<T>`),
+    length at most 256 and arity at most 8. Mirrors
+    rust_canonical.isSupportedRustCallCallee / rustCallMaxArity. -/
+def rustCallCalleeSupported (key : String) : Bool :=
+  let okChars := key.toList.all fun c =>
+    c.isAlphanum || c == '_' || c == ':' || c == '<' || c == '>' || c == ',' ||
+      c == '&' || c == ' '
+  if key.isEmpty || key.length > 256 || !okChars then false
+  else
+    let cs := key.toList
+    let firstOk := match cs with
+      | c :: _ => c.isAlpha || c == '_'
+      | [] => false
+    let lastOk := key.utf8ByteSize > 0 && key.toList.getLast! != ' '
+    let chars := key.toList
+    let pairs := List.zip chars (chars.drop 1)
+    let hasColonColon := pairs.any fun (a, b) => a == ':' && b == ':'
+    let noDoubleSpace := !(pairs.any fun (a, b) => a == ' ' && b == ' ')
+    firstOk && lastOk && noDoubleSpace && hasColonColon
 
 inductive RStmt where
   | storageLive (place : String)
@@ -814,6 +838,35 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
         match readROperand data off0 with
         | some (op, off1) => some (RRvalue.heapIsEmpty op, off1)
         | none => none
+    -- 0x53 Call (v1.95, issue #983): String callee + UInt64 arity + operand* +
+    -- return type. The callee key must satisfy the closed structured grammar
+    -- and the arity is capped; anything else fails closed.
+    | 0x53 =>
+        match readString data off0 with
+        | none => none
+        | some (callee, off1) =>
+          if !rustCallCalleeSupported callee then none
+          else
+            match readU64 data off1 with
+            | none => none
+            | some (arityRaw, off2) =>
+              if arityRaw > 8 then none
+              else
+                let arity := arityRaw.toNat
+                let rec readCallArgs (n : Nat) (off : Nat) (acc : List ROperand) :
+                    Option (List ROperand × Nat) :=
+                  match n with
+                  | 0 => some (acc.reverse, off)
+                  | n + 1 =>
+                    match readROperand data off with
+                    | none => none
+                    | some (a, off1) => readCallArgs n off1 (a :: acc)
+                match readCallArgs arity off2 [] with
+                | none => none
+                | some (args, off3) =>
+                  match readRType data off3 with
+                  | some (rt, off4) => some (RRvalue.call callee args rt, off4)
+                  | none => none
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -1915,6 +1968,28 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
                       (IRExpr.lit 1), RType.boolT)
             else none
         | _ => none
+  | .call callee args retTy =>
+      -- v1.95 (issue #983): interprocedural straight-line call. The callee
+      -- key must be in the closed structured grammar, the arity capped, and
+      -- every argument a place operand (constants stay fail-closed). The
+      -- IR image is the uninterpreted application `callee(args)` typed by
+      -- the carried return sort, mirroring the Nim leg's irCall.
+      if !rustCallCalleeSupported callee || args.length > 8 then none
+      else
+        let rec go (xs : List ROperand) (acc : List IRExpr) :
+            Option (List IRExpr) :=
+          match xs with
+          | [] => some acc.reverse
+          | a :: rest =>
+              match a with
+              | .constant _ _ => none
+              | _ =>
+                  match operandExpr env a with
+                  | none => none
+                  | some (e, _) => go rest (e :: acc)
+        match go args [] with
+        | none => none
+        | some argEs => some (IRExpr.call callee argEs, retTy)
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -2118,15 +2193,17 @@ private partial def encodeIR : IRExpr → Option ByteArray
       match encodeIR a with
       | none => none
       | some ab => some (putTag 0x09 ((putU64 0 emptyBA) ++ ab))
-  -- irCall (v1.83, issue #986): the ONLY admitted call names are the two
-  -- uninterpreted heap-handle symbols heapLen / heapIsEmpty, each with
-  -- exactly one argument; the wire payload is String(name) + UInt64(count) +
-  -- IRExpr[count], byte-identical to ir_binary_codec.serializeIRExprAligned
-  -- (0x07 = irCall). Any other call name or arity fails closed.
+  -- irCall (v1.83, issue #986): the two uninterpreted heap-handle symbols
+  -- heapLen / heapIsEmpty (each with exactly one argument);
+  -- v1.95 (issue #983): additionally the interprocedural call application
+  -- whose name is a closed structured callee key with at most 8 arguments;
+  -- the wire payload is String(name) + UInt64(count) + IRExpr[count],
+  -- byte-identical to ir_binary_codec.serializeIRExprAligned (0x07 = irCall).
+  -- Any other call name or arity fails closed.
   | .call name args =>
-      let arityOk := args.length == 1
-      let nameOk := name == "heapLen" || name == "heapIsEmpty"
-      if !arityOk || !nameOk then none
+      let heapOk := (name == "heapLen" || name == "heapIsEmpty") && args.length == 1
+      let rustCallOk := rustCallCalleeSupported name && args.length <= 8
+      if !heapOk && !rustCallOk then none
       else
         match encodeIRList encodeIR args with
         | none => none

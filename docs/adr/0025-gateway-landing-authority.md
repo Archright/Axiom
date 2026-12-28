@@ -2173,3 +2173,28 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A47 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A46 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A48 (2026-12-29)
+
+**Scope**: finite amendment of A2 (i) for the trait impl / monomorphization / interprocedural call slice (issue #983, v1.95). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits the trusted-closure members `src/core/trusted/rust_canonical.nim` (`rrvCall` rvalue and call validation), `src/verification/rust_ast_wire.nim` (wire tag `0x53`), `src/verification/rust_extraction_agreement.nim` (Nim leg `rrvCall` -> `irCall`), `src/verification/llbc_to_canonical.nim` (the `Instantiated` name-path element and interprocedural `Call` admission), `src/verification/rust_obligation_render.nim` (the sixth compositional template family), `src/verification/rust_rust_pipeline.nim` (callee contract plumbing), `src/core/trusted/axiom_pragmas_procs.nim` (the run-level `rustMonomorphize` scope member), `src/verification/charon_runner.nim` (opt-in `--monomorphize`), `src/cli/rust_lane_cli.nim` (callee contract resolution) and `src/cli/merge_cli.nim` (this registration); it re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry, and updates `docs/spec/rust_certified_subset.md`, `docs/adr/**` (RotationAdrGlob), `tests/cli/test_merge_cli.nim` (A2 companion), `tests/unit/test_rust_obligation_render.nim` and `tests/unit/test_rust_string_vec_map.nim` (A38), `Makefile` (A5), and `proofs/IR/RustReferenceExtractor.lean` (A5-era proofs companion). The paths below are the exact remaining companions: the measured generic probe fixture (seven files) and the native contract suite.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `tests/fixtures/rust/axiom_generic_probe/Cargo.lock`
+   - `tests/fixtures/rust/axiom_generic_probe/Cargo.toml`
+   - `tests/fixtures/rust/axiom_generic_probe/README.md`
+   - `tests/fixtures/rust/axiom_generic_probe/axiom.specs.json`
+   - `tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe.llbc`
+   - `tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe_mono.llbc`
+   - `tests/fixtures/rust/axiom_generic_probe/src/lib.rs`
+   - `tests/unit/test_rust_generics_calls.nim`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A48 suite in `tests/cli/test_merge_cli.nim` exercises the measured trait/generic/call delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_rust_generics_calls.nim` pins the trait impl method admission, the monomorphized generic admission and its named rejection reasons, the `rrvCall` wire round trip, the INV-4 differential agreement, the compositional Lean kernel acceptance and the wrong-contract refusals, and the named negative controls.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A48 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A47 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-29. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

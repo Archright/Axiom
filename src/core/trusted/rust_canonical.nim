@@ -395,6 +395,19 @@ type
                      ## rtyRef place of that set; result bool. Semantics: the
                      ## uninterpreted `heapIsEmpty : Int -> Int` predicate
                      ## over the opaque handle token.
+    rrvCall          ## v1.95 (issue #983) interprocedural straight-line call
+                     ## to a certified free function: the measured
+                     ## `Call { func: Regular{kind: Fun i}, args, dest }` to a
+                     ## monomorphic (or monomorphized) free function whose
+                     ## structured name is the closed callee key
+                     ## (`<module>::<fn>` or `<module>::<fn>::<T>`).
+                     ## `callCallee` is that structured name, `callArgs` the
+                     ## place operands (one per callee parameter, same closed
+                     ## sort), `callRetType` the callee return type (= the
+                     ## destination sort). Semantics: the uninterpreted
+                     ## application `callCallee(args)`; the compositional
+                     ## renderer discharges it with the callee's certified
+                     ## contract theorem.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -632,6 +645,10 @@ type
       heapLenOperand*: RustOperand
     of rrvHeapIsEmpty:
       heapIsEmptyOperand*: RustOperand
+    of rrvCall:
+      callCallee*: string
+      callArgs*: seq[RustOperand]
+      callRetType*: RustType
 
   RustStmtKind* = enum
     rskStorageLive
@@ -791,6 +808,19 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
 
 func rustU8Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 8, signedness: rsgUnsigned)
+
+func rustTypeSpelling*(t: RustType): string {.raises: [].} =
+  ## v1.95 (issue #983): the documented spelling of a closed canonical type
+  ## used inside a monomorphized callee key (`<module>::<fn>::<T1, T2>`):
+  ## `u8`/`u32`/`u64`, `bool`, `f64`, and the opaque handle tag verbatim
+  ## (`&T` / `&mut T` / nominal ADT tag). "" for an unsupported type.
+  if not isSupportedRustType(t):
+    return ""
+  case t.kind
+  of rtyInt: "u" & $t.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef, rtyAdt: t.typeTag
 
 func rustU32Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 32, signedness: rsgUnsigned)
@@ -1022,6 +1052,39 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
       if ae != rceNone: return ae
     rceNone
 
+const
+  rustCallMaxArity* = 8
+    ## v1.95 (issue #983): maximum callee arity admitted for an interprocedural
+    ## straight-line call (the compositional template family binds one arg per
+    ## callee parameter).
+  rustCallKeyMaxLen* = 256
+    ## v1.95 (issue #983): maximum structured callee key length
+    ## (`<module>::<fn>` or `<module>::<fn>::<T>`).
+
+func isSupportedRustCallCallee*(key: string): bool {.raises: [].} =
+  ## v1.95 (issue #983): the closed structured callee-key grammar: a non-empty
+  ## path of at least two `::`-separated segments over ASCII identifier
+  ## characters, `:` `<` `>` `,` `&` and single interior spaces (the
+  ## monomorphized instantiation spelling `<module>::<fn>::<T>`), capped in
+  ## length. Anything else fails closed.
+  if key.len == 0 or key.len > rustCallKeyMaxLen:
+    return false
+  if key.find("::") < 0:
+    return false
+  if key[0] notin {'A'..'Z', 'a'..'z', '_'} or key[key.len - 1] == ' ':
+    return false
+  var prevSpace = false
+  for c in key:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_', ':', '<', '>', ',', '&',
+        ' '}:
+      return false
+    if c == ' ':
+      if prevSpace: return false
+      prevSpace = true
+    else:
+      prevSpace = false
+  true
+
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
   ## EXACT f64 constant; a non-f64 constant is refused here.
@@ -1152,6 +1215,19 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvHeapIsEmpty:
     if rv.heapIsEmptyOperand.kind == ropConstant: rceUnsupportedGrammar
     else: validateRustOperand(rv.heapIsEmptyOperand)
+  of rrvCall:
+    ## v1.95 (issue #983): an interprocedural straight-line call: a closed
+    ## structured callee key, one place operand per callee parameter (no
+    ## constants; the callee's own contract types are re-checked by the
+    ## renderer against its canonical), and a closed return sort.
+    if not isSupportedRustCallCallee(rv.callCallee): return rceUnsupportedGrammar
+    if rv.callArgs.len > rustCallMaxArity: return rceUnsupportedGrammar
+    if not isSupportedRustType(rv.callRetType): return rceUnsupportedGrammar
+    for a in rv.callArgs:
+      if a.kind == ropConstant: return rceUnsupportedGrammar
+      let ae = validateRustOperand(a)
+      if ae != rceNone: return ae
+    rceNone
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

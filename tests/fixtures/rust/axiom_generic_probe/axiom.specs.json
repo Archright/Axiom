@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "axiom_generic_probe::add_one": {
+      "post": "result == x + 1",
+      "conditions": [
+        "0 <= x",
+        "x <= 255"
+      ]
+    },
+    "axiom_generic_probe::wrap_add_one": {
+      "post": "result == x + 1",
+      "conditions": [
+        "0 <= x",
+        "x <= 255"
+      ]
+    },
+    "axiom_generic_probe::id::<u8>": {
+      "post": "result == x",
+      "conditions": [
+        "0 <= x",
+        "x <= 255"
+      ]
+    },
+    "axiom_generic_probe::use_id": {
+      "post": "result == x",
+      "conditions": [
+        "0 <= x",
+        "x <= 255"
+      ]
+    },
+    "axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag": {
+      "post": "result == 7",
+      "conditions": [
+        "0 <= self",
+        "self <= 18446744073709551615"
+      ]
+    }
+  }
+}

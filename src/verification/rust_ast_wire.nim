@@ -155,6 +155,9 @@ axiomLayer "infrastructure"
 ##               additive)
 ##   boolNot    := 0x3D + operand (v1.34, issue #984 - the measured
 ##               straight-line UnaryOp Not on a bool operand; additive)
+##   call       := 0x53 + str callee + uint64 arity + operand* + type ret
+##               (v1.95, issue #983 - interprocedural straight-line call to a
+##               certified free function; additive)
 
 import core/trusted/rust_canonical
 
@@ -312,6 +315,12 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwCall* = 0x53'u8
+  ## v1.95 (issue #983): interprocedural straight-line call to a certified
+  ## free function. Payload = str callee key + uint64 arity + operand* +
+  ## type (return sort). Additive on wire version 3: every existing tag
+  ## encoding stays byte-identical and older readers reject the unknown tag
+  ## with rweUnsupportedKind.
   rwHeapLen* = 0x51'u8
   ## v1.83 (issue #986): the measured inherent heap-handle `len(&self)` call
   ## lowered to ONE operand (the parent heap handle place; payload = operand,
@@ -869,6 +878,14 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   of rrvHeapIsEmpty:
     writeTagAligned(buf, rwHeapIsEmpty)
     serializeOperandWire(buf, rv.heapIsEmptyOperand)
+  of rrvCall:
+    writeTagAligned(buf, rwCall)
+    writeStrAligned(buf, rv.callCallee)
+    writeU64Aligned(buf, uint64(rv.callArgs.len))
+    for a in rv.callArgs:
+      let ao = serializeOperandWire(buf, a)
+      if not ao.ok: return ao
+    serializeTypeWire(buf, rv.callRetType)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -1503,6 +1520,28 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     deserializeOneOperandRvalue(r, rrvHeapLen, outRv, err, outKind)
   of uint64(rwHeapIsEmpty):
     deserializeOneOperandRvalue(r, rrvHeapIsEmpty, outRv, err, outKind)
+  of uint64(rwCall):
+    var callee: string
+    if not r.tryReadStr(callee) or callee.len == 0 or
+        callee.len > rustCallKeyMaxLen:
+      outKind = "call-callee"
+      return false
+    var arity: uint64
+    if not r.tryReadU64(arity) or arity > uint64(rustCallMaxArity):
+      outKind = "call-arity"
+      return false
+    var callArgs: seq[RustOperand] = @[]
+    for i in 0 ..< int(arity):
+      var a: RustOperand
+      if not deserializeOperandWire(r, a, err, outKind):
+        return false
+      callArgs.add(a)
+    var retTy: RustType
+    if not deserializeTypeWire(r, retTy, err, outKind):
+      return false
+    outRv = RustRvalue(kind: rrvCall, callCallee: callee, callArgs: callArgs,
+      callRetType: retTy)
+    true
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag

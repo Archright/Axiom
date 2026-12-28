@@ -177,6 +177,7 @@ TESTS_FAST_UNIT := tests/unit/axiom_ir_test.nim tests/unit/test_axiom_impl_void.
                   tests/unit/test_rust_f64_is_finite.nim \
                   tests/unit/test_rust_string_vec_map.nim \
                   tests/unit/test_rust_loop_recursion.nim \
+                  tests/unit/test_rust_generics_calls.nim \
                   tests/unit/test_rust_lane_coverage_line.nim \
                   tests/unit/test_binop_unsigned.nim \
                   tests/unit/test_language_ban_gate.nim \

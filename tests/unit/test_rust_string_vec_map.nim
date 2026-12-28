@@ -254,7 +254,7 @@ suite "issue #986 v1.83 - wire round trip (0x51 / 0x52)":
     check rwHeapIsEmpty == 0x52'u8
     check rwHeapLen != rwHeapIsEmpty
 
-  test "an unknown rvalue tag (0x53) fails closed in the wire decoder":
+  test "an unknown rvalue tag (0x53 was the pre-v1.95 sentinel; 0xFE is unassigned) fails closed in the wire decoder":
     if not fixturePresent: skip()
     let f = parseLlbcFile(FixturePath)
     let r = llbcFunctionToCanonical(f.root, "axiom_heap_probe::str_len")
@@ -265,7 +265,7 @@ suite "issue #986 v1.83 - wire round trip (0x51 / 0x52)":
     var flipped = false
     for i in 0 ..< buf.len:
       if buf[i] == rwHeapLen and (i mod 8) == 0:
-        buf[i] = 0x53'u8
+        buf[i] = 0xFE'u8
         flipped = true
         break
     check flipped
@@ -274,7 +274,7 @@ suite "issue #986 v1.83 - wire round trip (0x51 / 0x52)":
     check dec.error == rweUnsupportedKind
 
   test "the rvalue decoder rejects a bogus trailing rvalue tag":
-    var rd = WireReader(data: @[byte 0x53, 0, 0, 0, 0, 0, 0, 0], pos: 0)
+    var rd = WireReader(data: @[byte 0xFE, 0, 0, 0, 0, 0, 0, 0], pos: 0)
     var rv: RustRvalue
     var err: RustWireError
     var kind = ""
@@ -377,7 +377,7 @@ suite "issue #986 v1.83 - INV-4 dual derivation and obligation rendering":
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64), post.expr)
       check rend.ok
       check rustTemplateInFamily(rend.leanSource)
-      check rustBoundedTemplateFamilyHashes().len == 5
+      check rustBoundedTemplateFamilyHashes().len == 6
 
   test "the rendered heap obligations are accepted by the real Lean kernel":
     if not fixturePresent: skip()
