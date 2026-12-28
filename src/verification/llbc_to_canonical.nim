@@ -240,6 +240,17 @@ type
     canonical*: RustCanonical
     error*: RustCanonicalError
     reason*: string
+    sigAdmitted*: bool
+      ## v1.93 (issue #977): the declaration preamble was admitted (signature
+      ## shape, monomorphic generics, Structured body, locals, signature
+      ## types). True even when the body walk later rejects the function, so
+      ## `sigParams` / `sigRetType` carry the admitted signature for a
+      ## signature-stage spec-decode attempt. False when identity, signature
+      ## shape, generics, body form, locals, or signature types failed.
+    sigParams*: seq[RustParam]
+      ## the admitted signature parameters (populated iff `sigAdmitted`)
+    sigRetType*: RustType
+      ## the admitted signature return type (populated iff `sigAdmitted`)
 
   Err = tuple[err: RustCanonicalError, reason: string]
 
@@ -6345,6 +6356,11 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode;
     result.error = pe.err
     result.reason = pe.reason
     return
+  ## v1.93 (issue #977): the declaration preamble is admitted; keep the
+  ## admitted signature on the result so a body rejection still names it.
+  result.sigAdmitted = true
+  result.sigParams = params
+  result.sigRetType = retTy
   var c = RustCanonical(
     modulePath: modulePath,
     sourceIdentity: sourceIdentity,

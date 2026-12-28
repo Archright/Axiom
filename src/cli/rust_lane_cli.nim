@@ -856,6 +856,70 @@ proc resolveSpecsFile(specRefPath: string; projectAbs: string;
   err("specRef path '" & specRefPath &
       "' does not resolve against the repo root or the subject root (fail-closed)")
 
+## ---------------------------------------------------------------------------
+## v1.93 (issue #977): signature-stage declared-spec decode attempt
+## ---------------------------------------------------------------------------
+## When a declared target's LLBC signature is admitted but its BODY fails
+## closed, the lane still runs the closed spec-post decoder against the
+## admitted signature (parameters + return type). The result is recorded as
+## the named spec-decode outcome; it NEVER changes the status, never mints a
+## certificate, and never claims a proof (fail-closed UNKNOWN stays).
+## Pure: no IO, no engine state.
+
+type SignatureStageDecode* = object
+  ok*: bool
+  sort*: RustType
+  isProp*: bool
+  reason*: string
+
+func signatureTypeLabel*(ty: RustType): string {.raises: [].} =
+  ## Diagnostic-only readable label of an admitted signature type.
+  case ty.kind
+  of rtyInt: "u" & $ty.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef: "ref " & ty.typeTag
+  of rtyAdt: "adt " & ty.typeTag
+
+proc signatureStageDecode*(postText: string; params: seq[RustParam];
+    retType: RustType): SignatureStageDecode {.raises: [].} =
+  ## Decode the sidecar `post` in the closed spec grammar against the admitted
+  ## signature environment (parameter names/types + `result` of the return
+  ## type). Reports whether the closed spec decoder accepted it, the term sort,
+  ## and the exact decoder reason when it refused. A type the closed spec
+  ## grammar cannot express stays a refusal with the decoder's own reason.
+  var env: seq[SpecTypeEnvEntry] = @[]
+  for p in params:
+    env.add((name: p.name, ty: p.ty))
+  let parsed = parseClosedSpecPost(postText, env, retType)
+  if not parsed.ok:
+    return SignatureStageDecode(ok: false, sort: parsed.sort,
+      isProp: parsed.isProp, reason: parsed.reason)
+  if parsed.sort.kind != rtyBool or not parsed.isProp:
+    let lbl = signatureTypeLabel(parsed.sort)
+    return SignatureStageDecode(ok: false, sort: parsed.sort,
+      isProp: parsed.isProp,
+      reason: "spec 'post' decoded to sort " & lbl &
+        " (not a boolean proposition - fail-closed)")
+  SignatureStageDecode(ok: true, sort: parsed.sort, isProp: parsed.isProp,
+    reason: "")
+
+proc signatureStageReason*(bodyReason: string;
+    postText: string; params: seq[RustParam]; retType: RustType): string {.raises: [].} =
+  ## Compose the lane reason for a declared target whose signature was admitted
+  ## and whose body failed closed: the unchanged body rejection plus the exact
+  ## spec-decode outcome against the admitted signature. The prefix is the
+  ## historical lane prefix; the status stays `unknown` (never verified).
+  let decoded = signatureStageDecode(postText, params, retType)
+  var parts = "signature-stage spec-decode attempt: signature admitted (" & $params.len &
+    " param[s], return " & signatureTypeLabel(retType) & ")"
+  if decoded.ok:
+    parts.add("; spec 'post' decoded (sort bool, prop)")
+  else:
+    parts.add("; spec 'post' NOT expressible in the closed grammar: " & decoded.reason)
+  parts.add("; body: " & bodyReason)
+  "out-of-subset grammar (fail-closed): " & parts
+
 proc specEntryFor(specRef: string; symbol: string; projectAbs: string;
     repoRoot: string): Result[JsonNode, string] {.
     raises: [CatchableError], axiomEffect: IOEffect,
@@ -2018,8 +2082,30 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
   let outcome = prepared.outcome
   let batchIdentity = prepared.batchIdentity
   if outcomeOutOfScopeUnknown(outcome):
-    st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown",
-      "out-of-subset grammar (fail-closed): " & outcome.agreement.reason))
+    if outcome.producer.sigAdmitted and cfg.declared.hasKey(name):
+      ## v1.93 (issue #977): the declared target's signature was admitted and
+      ## only the body failed closed. Run the closed spec-post decoder against
+      ## the admitted signature (a spec-decode attempt); the status stays
+      ## `unknown` and the reason carries the exact decode outcome.
+      let specRefTxt = cfg.declared[name]{"specRef"}.getStr()
+      let specRes = if specRefTxt.len > 0:
+                      specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot)
+                    else:
+                      Result[JsonNode, string](ok: false,
+                        err: "scope-lock entry has an empty specRef")
+      if specRes.isOk:
+        let stageReason = signatureStageReason(outcome.agreement.reason,
+          specRes.get(){"post"}.getStr(), outcome.producer.sigParams,
+          outcome.producer.sigRetType)
+        let stageEntry = rustLaneDeclaredEntryFor(st, name, "unknown",
+          stageReason)
+        st.entries.add(stageEntry)
+      else:
+        st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown",
+          "out-of-subset grammar (fail-closed): " & outcome.agreement.reason))
+    else:
+      st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown",
+        "out-of-subset grammar (fail-closed): " & outcome.agreement.reason))
     inc st.unknownCount
     logRustLaneProgress(st, idx, candLen, name)
     return

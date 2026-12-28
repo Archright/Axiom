@@ -2147,3 +2147,29 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A46 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A45 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A47 (2026-12-28)
+
+**Scope**: finite amendment of A2 (i) for the signature-stage declared-spec decode attempt slice (issue #977, v1.93). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits the trusted-closure members `src/verification/llbc_to_canonical.nim` (`sigAdmitted` / `sigParams` / `sigRetType` on the producer result) and `src/cli/rust_lane_cli.nim` (`signatureStageDecode` / `signatureStageReason` and the declared-target unknown branch), and `src/cli/merge_cli.nim` (this registration); it re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry, and updates `docs/spec/rust_certified_subset.md`, `docs/adr/**` (RotationAdrGlob), `tests/cli/test_merge_cli.nim` (A2 companion) and `tests/unit/test_llbc_to_canonical.nim` (A5). The paths below are the exact remaining companions: the synthetic parse_line_col fixture pair and the serde_json parse_line_col signature-stage spec-decode experiment record.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `tests/fixtures/rust/synth_parse_line_col.README.md`
+   - `tests/fixtures/rust/synth_parse_line_col.synthetic.json`
+   - `experiments/serde-json-parse-line-col-2026-12-28/ACCEPTANCE.md`
+   - `experiments/serde-json-parse-line-col-2026-12-28/inputs/verification_scope.plc.lock`
+   - `experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/ax_prove_trajectory.jsonl`
+   - `experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/exit_code.txt`
+   - `experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stderr.txt`
+   - `experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stdout.txt`
+   - `experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/vault_files.txt`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A47 suite in `tests/cli/test_merge_cli.nim` exercises the measured signature-stage spec-decode delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_llbc_to_canonical.nim` pins the admitted signature fields, the named body and decoder refusals, the decoder acceptance controls, and the composed reason; `experiments/serde-json-parse-line-col-2026-12-28/` records the measured serde_json target outcome.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A47 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A46 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

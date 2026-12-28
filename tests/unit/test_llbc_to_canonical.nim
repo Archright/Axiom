@@ -2922,3 +2922,76 @@ suite "issue #977 - relational spec operators":
     check rendered.ok
     check rustTemplateInFamily(rendered.leanSource)
     check rendered.proposition.contains("synth_add")
+
+# --- issue #977: signature-stage declared-spec decode attempt -----------------
+
+proc signatureStageFixture(): JsonNode =
+  let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+    "synth_parse_line_col.synthetic.json"
+  parseJson(readFile(path))
+
+suite "issue #977 - signature-stage declared-spec decode attempt (v1.93)":
+
+  test "synthetic parse_line_col shape: signature admitted, body Ref fails closed":
+    let doc = signatureStageFixture()
+    let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.sigAdmitted
+    check r.sigParams.len == 1
+    check r.sigParams[0].name == "msg"
+    check r.sigParams[0].ty.kind == rtyRef
+    check r.sigParams[0].ty.typeTag == "&mut alloc::string::String"
+    check r.sigRetType.kind == rtyAdt
+    check r.sigRetType.typeTag == "core::option::Option<(usize, usize)>"
+    check r.reason.contains("rvalue kind 'Ref'")
+
+  test "admitted signature names its labels; signature-gate refusal leaves sigAdmitted false":
+    let doc = signatureStageFixture()
+    let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
+    check signatureTypeLabel(r.sigParams[0].ty) == "ref &mut alloc::string::String"
+    check signatureTypeLabel(r.sigRetType) == "adt core::option::Option<(usize, usize)>"
+    var named = signatureStageFixture()
+    named["translated"]["fun_decls"][0]["generics"]["regions"][0]["name"] = %"'a"
+    let n = llbcFunctionToCanonical(named, "synth::parse_line_col")
+    check not n.ok
+    check not n.sigAdmitted
+    check n.sigParams.len == 0
+    check n.reason.contains("named lifetime parameter")
+
+  test "closed spec decoder refuses the prose parse_line_col post with its named reason":
+    let r = llbcFunctionToCanonical(signatureStageFixture(), "synth::parse_line_col")
+    let prose = "parse_line_col(msg) == Some((line, column)) implies " &
+      "line >= 1 and column >= 1"
+    let stage = signatureStageDecode(prose, r.sigParams, r.sigRetType)
+    check not stage.ok
+    check stage.reason.contains("unknown identifier 'parse_line_col'")
+    let stage2 = signatureStageDecode("result == msg", r.sigParams, r.sigRetType)
+    check not stage2.ok
+    check stage2.reason.contains("incompatible sorts")
+
+  test "closed spec decoder accepts an expressible post over the admitted signature":
+    let r = llbcFunctionToCanonical(signatureStageFixture(), "synth::parse_line_col")
+    let okMsg = signatureStageDecode("msg == msg", r.sigParams, r.sigRetType)
+    check okMsg.ok
+    check okMsg.isProp
+    check okMsg.sort.kind == rtyBool
+    let okRes = signatureStageDecode("result == result", r.sigParams, r.sigRetType)
+    check okRes.ok
+    check okRes.isProp
+
+  test "signatureStageReason composes the unchanged body reason and decode outcome":
+    let r = llbcFunctionToCanonical(signatureStageFixture(), "synth::parse_line_col")
+    let bodyReason = "out-of-scope subject grammar -- fail-closed UNKNOWN " &
+      "(not verified, not an internal error): " & r.reason
+    let composed = signatureStageReason(bodyReason, "result == msg",
+      r.sigParams, r.sigRetType)
+    check composed.startsWith("out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: ")
+    check composed.contains("signature admitted (1 param[s], return adt core::option::Option<(usize, usize)>)")
+    check composed.contains("spec 'post' NOT expressible in the closed grammar: ")
+    check composed.contains("incompatible sorts")
+    check composed.contains("body: " & bodyReason)
+    let okComposed = signatureStageReason(bodyReason, "msg == msg",
+      r.sigParams, r.sigRetType)
+    check okComposed.contains("spec 'post' decoded (sort bool, prop)")
+

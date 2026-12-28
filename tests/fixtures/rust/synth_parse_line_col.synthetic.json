@@ -1,0 +1,583 @@
+{
+ "charon_version": "0.1.281",
+ "has_errors": false,
+ "translated": {
+  "crate_name": "synth",
+  "files": [
+   {
+    "id": 0,
+    "name": {
+     "Local": "src/synth.rs"
+    },
+    "crate_name": "synth",
+    "contents": "fn parse_line_col(msg: &mut String) -> Option<(usize, usize)> { let _r: &String = &*msg; if _r.len() == 0 { None } else { Some((1, 1)) } }\n"
+   }
+  ],
+  "item_names": [],
+  "type_decls": [
+   {
+    "def_id": 0,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "core",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "option",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "Option",
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "def_id": 1,
+    "item_meta": {
+     "name": [
+      {
+       "Builtin": [
+        {
+         "Tuple": 2
+        },
+        0
+       ]
+      }
+     ]
+    }
+   },
+   {
+    "def_id": 2,
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "alloc",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "string",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "String",
+        0
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "fun_decls": [
+   {
+    "item_meta": {
+     "name": [
+      {
+       "Ident": [
+        "synth",
+        0
+       ]
+      },
+      {
+       "Ident": [
+        "parse_line_col",
+        0
+       ]
+      }
+     ],
+     "span": {
+      "Untagged": {
+       "data": {
+        "file_id": 0,
+        "beg": {
+         "line": 1,
+         "col": 0
+        },
+        "end": {
+         "line": 1,
+         "col": 1
+        }
+       },
+       "generated_from_span": null
+      }
+     },
+     "has_errors": false
+    },
+    "signature": {
+     "is_unsafe": false,
+     "abi": "Rust",
+     "is_variadic": false,
+     "inputs": [
+      {
+       "Value": [
+        111,
+        {
+         "Ref": [
+          null,
+          {
+           "Value": [
+            112,
+            {
+             "Adt": {
+              "id": 2,
+              "generics": {
+               "regions": [],
+               "types": [],
+               "const_generics": [],
+               "trait_refs": []
+              },
+              "builtin": null
+             }
+            }
+           ]
+          },
+          "Mut"
+         ]
+        }
+       ]
+      }
+     ],
+     "output": {
+      "Value": [
+       0,
+       {
+        "Adt": {
+         "id": 0,
+         "generics": {
+          "regions": [],
+          "types": [
+           {
+            "Value": [
+             122,
+             {
+              "Adt": {
+               "id": 1,
+               "generics": {
+                "regions": [],
+                "types": [
+                 {
+                  "Value": [
+                   120,
+                   {
+                    "Scalar": {
+                     "Integer": {
+                      "Unsigned": "Usize"
+                     }
+                    }
+                   }
+                  ]
+                 },
+                 {
+                  "Value": [
+                   121,
+                   {
+                    "Scalar": {
+                     "Integer": {
+                      "Unsigned": "Usize"
+                     }
+                    }
+                   }
+                  ]
+                 }
+                ],
+                "const_generics": [],
+                "trait_refs": []
+               },
+               "builtin": "Tuple"
+              }
+             }
+            ]
+           }
+          ],
+          "const_generics": [],
+          "trait_refs": []
+         },
+         "builtin": null
+        }
+       }
+      ]
+     },
+     "generics": {
+      "regions": [],
+      "types": [],
+      "const_generics": [],
+      "trait_clauses": []
+     }
+    },
+    "generics": {
+     "regions": [
+      {
+       "index": 0,
+       "name": null,
+       "variance": "Covariant",
+       "mutability": "Unknown"
+      }
+     ],
+     "types": [],
+     "const_generics": [],
+     "trait_clauses": []
+    },
+    "body": {
+     "Structured": {
+      "locals": {
+       "arg_count": 1,
+       "locals": [
+        {
+         "index": 0,
+         "name": null,
+         "ty": {
+          "Value": [
+           0,
+           {
+            "Adt": {
+             "id": 0,
+             "generics": {
+              "regions": [],
+              "types": [
+               {
+                "Value": [
+                 122,
+                 {
+                  "Adt": {
+                   "id": 1,
+                   "generics": {
+                    "regions": [],
+                    "types": [
+                     {
+                      "Value": [
+                       120,
+                       {
+                        "Scalar": {
+                         "Integer": {
+                          "Unsigned": "Usize"
+                         }
+                        }
+                       }
+                      ]
+                     },
+                     {
+                      "Value": [
+                       121,
+                       {
+                        "Scalar": {
+                         "Integer": {
+                          "Unsigned": "Usize"
+                         }
+                        }
+                       }
+                      ]
+                     }
+                    ],
+                    "const_generics": [],
+                    "trait_refs": []
+                   },
+                   "builtin": "Tuple"
+                  }
+                 }
+                ]
+               }
+              ],
+              "const_generics": [],
+              "trait_refs": []
+             },
+             "builtin": null
+            }
+           }
+          ]
+         }
+        },
+        {
+         "index": 1,
+         "name": "msg",
+         "ty": {
+          "Value": [
+           111,
+           {
+            "Ref": [
+             null,
+             {
+              "Value": [
+               112,
+               {
+                "Adt": {
+                 "id": 2,
+                 "generics": {
+                  "regions": [],
+                  "types": [],
+                  "const_generics": [],
+                  "trait_refs": []
+                 },
+                 "builtin": null
+                }
+               }
+              ]
+             },
+             "Mut"
+            ]
+           }
+          ]
+         }
+        },
+        {
+         "index": 2,
+         "name": null,
+         "ty": {
+          "Value": [
+           114,
+           {
+            "Ref": [
+             null,
+             {
+              "Value": [
+               112,
+               {
+                "Adt": {
+                 "id": 2,
+                 "generics": {
+                  "regions": [],
+                  "types": [],
+                  "const_generics": [],
+                  "trait_refs": []
+                 },
+                 "builtin": null
+                }
+               }
+              ]
+             },
+             "Shared"
+            ]
+           }
+          ]
+         }
+        }
+       ]
+      },
+      "body": {
+       "statements": [
+        {
+         "kind": {
+          "StorageLive": 2
+         }
+        },
+        {
+         "kind": {
+          "Assign": [
+           {
+            "kind": {
+             "Local": 2
+            },
+            "ty": {
+             "Value": [
+              114,
+              {
+               "Ref": [
+                null,
+                {
+                 "Value": [
+                  112,
+                  {
+                   "Adt": {
+                    "id": 2,
+                    "generics": {
+                     "regions": [],
+                     "types": [],
+                     "const_generics": [],
+                     "trait_refs": []
+                    },
+                    "builtin": null
+                   }
+                  }
+                 ]
+                },
+                "Shared"
+               ]
+              }
+             ]
+            }
+           },
+           {
+            "Ref": {
+             "place": {
+              "kind": {
+               "Projection": [
+                {
+                 "kind": {
+                  "Local": 1
+                 },
+                 "ty": {
+                  "Value": [
+                   111,
+                   {
+                    "Ref": [
+                     null,
+                     {
+                      "Value": [
+                       112,
+                       {
+                        "Adt": {
+                         "id": 2,
+                         "generics": {
+                          "regions": [],
+                          "types": [],
+                          "const_generics": [],
+                          "trait_refs": []
+                         },
+                         "builtin": null
+                        }
+                       }
+                      ]
+                     },
+                     "Mut"
+                    ]
+                   }
+                  ]
+                 }
+                },
+                "Deref"
+               ]
+              },
+              "ty": {
+               "Value": [
+                115,
+                {
+                 "Adt": {
+                  "id": 2,
+                  "generics": {
+                   "regions": [],
+                   "types": [],
+                   "const_generics": [],
+                   "trait_refs": []
+                  },
+                  "builtin": null
+                 }
+                }
+               ]
+              }
+             },
+             "kind": "Shared",
+             "ptr_metadata": {
+              "Const": {
+               "Deduplicated": 2
+              }
+             }
+            }
+           }
+          ]
+         }
+        },
+        {
+         "kind": {
+          "Switch": {
+           "data": {
+            "scrutinee": {
+             "Value": {
+              "Move": {
+               "kind": {
+                "Local": 2
+               },
+               "ty": {
+                "Value": [
+                 114,
+                 {
+                  "Ref": [
+                   null,
+                   {
+                    "Value": [
+                     112,
+                     {
+                      "Adt": {
+                       "id": 2,
+                       "generics": {
+                        "regions": [],
+                        "types": [],
+                        "const_generics": [],
+                        "trait_refs": []
+                       },
+                       "builtin": null
+                      }
+                     }
+                    ]
+                   },
+                   "Shared"
+                  ]
+                 }
+                ]
+               }
+              }
+             }
+            },
+            "branches": [],
+            "fallback": 0
+           },
+           "branches": [
+            {
+             "statements": [
+              {
+               "kind": {
+                "Assign": [
+                 {
+                  "kind": {
+                   "Local": 0
+                  }
+                 },
+                 {
+                  "Use": [
+                   {
+                    "Const": {
+                     "Value": [
+                      20,
+                      [
+                       {
+                        "Bool": true
+                       },
+                       {
+                        "Value": [
+                         2,
+                         {
+                          "Scalar": "Bool"
+                         }
+                        ]
+                       }
+                      ]
+                     ]
+                    }
+                   },
+                   "Yes"
+                  ]
+                 }
+                ]
+               }
+              },
+              {
+               "kind": "Return"
+              }
+             ]
+            }
+           ]
+          }
+         }
+        },
+        {
+         "kind": "Return"
+        }
+       ]
+      }
+     }
+    }
+   }
+  ]
+ }
+}
