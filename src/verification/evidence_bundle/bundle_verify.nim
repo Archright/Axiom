@@ -34,10 +34,20 @@ axiomLayer "infrastructure"
 ##
 ## Exit codes: 0 = every requested leg PASS; 1 = FAIL; 2 = usage/IO;
 ## 3 = KERNEL_SKIPPED (requested kernel re-execution could not run).
+##
+## Required-leg profile (`--profile structure|kernel|admission`, contract
+## section 7): a profile names the legs whose evidence must be established
+## for the verification to count as complete. A required leg that is
+## NOT_CHECKED or SKIPPED makes the profile INCOMPLETE: the process never
+## exits 0 on it (kernel requested-and-skipped keeps exit 3; any other
+## required-but-not-checked leg exits 1). Unrequested optional legs staying
+## NOT_CHECKED is NOT a failure - the profile only judges its own required
+## set. A leg status is never relabeled: NOT_CHECKED stays NOT_CHECKED.
 
 import std/json
 import std/os
 import std/algorithm
+import std/sequtils
 import std/sets
 import std/strutils
 import std/tables
@@ -61,6 +71,14 @@ else:
   const BuildEnvZ3Version = ""
 
 const
+  ProfileNames* = ["structure", "kernel", "admission"]
+  ## required-leg profile names (contract section 7 table).
+  ProfileRequiredLegs* = [
+    ("structure", @["bundleContent", "certEvidence", "subjectBinding"]),
+    ("kernel", @["bundleContent", "certEvidence", "subjectBinding", "kernel"]),
+    ("admission", @["bundleContent", "certEvidence", "subjectBinding", "kernel",
+                    "provenance", "mergeAuthority"]),
+  ]
   BundleManifestName = "manifest.json"
   BundleSourceIndexName = "source-index.json"
   BundleCertDir = "certs"
@@ -84,6 +102,13 @@ type
     checkRunsPath*: string
     rulesetPath*: string
     runKernel*: bool
+    profile*: string            ## "" = no profile (legacy exit semantics)
+
+  ProfileOutcome* = object
+    name*: string
+    required*: seq[string]
+    missing*: seq[string]       ## required legs that are NOT_CHECKED or SKIPPED
+    complete*: bool
 
   BundleLegStatus* = enum
     blsPass, blsFail, blsNotChecked, blsSkipped
@@ -100,6 +125,7 @@ type
     provenanceDigest*: string
     bundleDigest*: string
     certCount*: int
+    profile*: ProfileOutcome
 
   BundleContents = object
     manifest: JsonNode
@@ -809,6 +835,35 @@ proc checkRuleset(path: string): Result[seq[string], string] {.raises: [Catchabl
       $AdmissionAppId)
   if problems.len > 0: err(problems.join("; ")) else: ok(problems)
 
+# ─── required-leg profile ────────────────────────────────────────────────────
+
+func profileLegsFor*(name: string): seq[string] {.raises: [].} =
+  ## Required legs of the named profile; unknown name yields an empty set
+  ## (callers validate the name against ProfileNames first, fail-closed).
+  for row in ProfileRequiredLegs:
+    if row[0] == name:
+      return row[1]
+  @[]
+
+func evaluateProfile*(name: string; legs: seq[BundleLeg]): ProfileOutcome {.raises: [].} =
+  ## Required legs must be established (PASS). A required leg that is
+  ## NOT_CHECKED or SKIPPED is incomplete evidence, never success; a FAIL is
+  ## already the FAIL exit path (also incomplete). Leg statuses are reported
+  ## as-is.
+  result.name = name
+  result.required = profileLegsFor(name)
+  for req in result.required:
+    var status = blsNotChecked
+    var found = false
+    for leg in legs:
+      if leg.name == req:
+        status = leg.status
+        found = true
+        break
+    if not found or status != blsPass:
+      result.missing.add(req)
+  result.complete = result.missing.len == 0
+
 # ─── orchestration ──────────────────────────────────────────────────────────
 
 proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.raises: [CatchableError].} =
@@ -898,7 +953,18 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
   for leg in legs:
     if leg.status == blsFail: hasFail = true
     if leg.name == "kernel" and leg.status == blsSkipped: kernelSkipped = true
-  let exitCode = if hasFail: 1 elif kernelSkipped: 3 else: 0
+  let baseExit = if hasFail: 1 elif kernelSkipped: 3 else: 0
+  var exitCode = baseExit
+  var profileOutcome = ProfileOutcome(name: "", complete: true)
+  if opts.profile.len > 0:
+    profileOutcome = evaluateProfile(opts.profile, legs)
+    # Required-leg profile (contract section 7): a required leg that is not
+    # established (NOT_CHECKED / SKIPPED / FAIL) never exits 0. The documented
+    # KERNEL_SKIPPED exit 3 is preserved exactly when `--kernel` was requested
+    # and its prerequisites were absent; a required leg that was merely
+    # NOT_CHECKED (not requested) is an incomplete profile, exit 1.
+    if not profileOutcome.complete and exitCode == 0:
+      exitCode = 1
 
   result = BundleVerifyOutcome(
     exitCode: exitCode,
@@ -906,7 +972,8 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
     evidenceDigest: strOf(manifest, "evidenceDigest"),
     provenanceDigest: strOf(manifest, "provenanceDigest"),
     bundleDigest: strOf(manifest, "bundleDigest"),
-    certCount: arrayOf(manifest, "certs").len)
+    certCount: arrayOf(manifest, "certs").len,
+    profile: profileOutcome)
 
 func verifyOutcomeJson*(outcome: BundleVerifyOutcome): JsonNode {.raises: [].} =
   var legs = newJArray()
@@ -921,5 +988,17 @@ func verifyOutcomeJson*(outcome: BundleVerifyOutcome): JsonNode {.raises: [].} =
   result["provenanceDigest"] = %outcome.provenanceDigest
   result["bundleDigest"] = %outcome.bundleDigest
   result["certCount"] = %outcome.certCount
+  if outcome.profile.name.len > 0:
+    var prof = newJObject()
+    prof["name"] = %outcome.profile.name
+    var req = newJArray()
+    for r in outcome.profile.required: req.add(%r)
+    var miss = newJArray()
+    for m in outcome.profile.missing: miss.add(%m)
+    prof["required"] = req
+    prof["missing"] = miss
+    prof["complete"] = %outcome.profile.complete
+    prof["verdict"] = %(if outcome.profile.complete: "COMPLETE" else: "INCOMPLETE")
+    result["profile"] = prof
 
 {.pop.}

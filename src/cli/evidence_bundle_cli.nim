@@ -41,6 +41,9 @@ const UsageText = """Usage:
       --check-runs <path>      raw GitHub check-runs API response
       --ruleset <path>         raw GitHub ruleset API response
       --kernel                 re-execute leanSource + smtlib2 on the pinned toolchain
+      --profile <name>         required-leg profile: structure | kernel | admission
+                               (a required leg that is NOT_CHECKED/SKIPPED is INCOMPLETE,
+                                never PASS; exit 3 KERNEL_SKIPPED is preserved)
       --json                   emit one canonical JSON verdict object"""
 
 func hasHelpFlag(args: seq[string]): bool {.raises: [].} =
@@ -150,6 +153,8 @@ proc runBundleVerifyCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
       opts.rulesetPath = requireValue(args, i, "--ruleset")
     elif args[i] == "--kernel":
       opts.runKernel = true
+    elif args[i] == "--profile":
+      opts.profile = requireValue(args, i, "--profile")
     elif args[i] == "--json":
       jsonOut = true
     else:
@@ -163,6 +168,11 @@ proc runBundleVerifyCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
     logError("evidence_bundle_cli", "verify: expected one bundle directory, got " & $positional.len)
     echo UsageText
     return 2
+  if opts.profile.len > 0 and opts.profile notin ProfileNames:
+    logError("evidence_bundle_cli", "verify: unknown profile: " & opts.profile &
+      " (expected one of: " & ProfileNames.join(", ") & ")")
+    echo UsageText
+    return 2
   opts.bundleDir = positional[0]
   if not dirExists(opts.bundleDir):
     logError("evidence_bundle_cli", "verify: bundle directory does not exist: " & opts.bundleDir)
@@ -174,6 +184,10 @@ proc runBundleVerifyCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
   else:
     for leg in outcome.legs:
       echo "[bundle-verify] " & leg.name & " " & legStatusText(leg.status) & " — " & leg.detail
+    if outcome.profile.name.len > 0:
+      echo "[bundle-verify] profile=" & outcome.profile.name & " verdict=" &
+        (if outcome.profile.complete: "COMPLETE" else: "INCOMPLETE") &
+        " missing=" & outcome.profile.missing.join(",")
     echo "[bundle-verify] exit=" & $outcome.exitCode & " certs=" & $outcome.certCount
   outcome.exitCode
 

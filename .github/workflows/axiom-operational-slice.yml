@@ -487,11 +487,84 @@ jobs:
           else
             echo "no $CERT_PATH (E2E did not reach certificate emission) — honest absence (collector measures null, fail-closed)"
           fi
+      - name: "Canonical certificate-set export of this run's certificate (R1: ax cert export -> verify-export)"
+        # B1 (evidence_bundle_v2.md section 11.2 transition): the canonical
+        # certificate-set producer runs in the REAL run. `ax cert export` over
+        # the runtime vault exports exactly the admission-declared target set
+        # of the G7-full run (`normalizeMaxWorkers`), then `ax cert verify-export`
+        # re-checks the export set (inventory/reference/projection/digest).
+        # The evidence_bundle exporter consumes THIS canonical export set (no
+        # direct vault walk). Absence stays honest: no certificate -> no
+        # export, no fabricated artifact; the upload then has no export files.
+        if: always()
+        run: |
+          set -euo pipefail
+          CERT_PATH=logs/verify_contract_e2e_cert_path.txt
+          EXPORT_ROOT=logs/cert-export
+          VERIFY_JSON="$EXPORT_ROOT/cert-export-verification.json"
+          rm -rf "$EXPORT_ROOT"
+          if [ ! -s "$CERT_PATH" ]; then
+            echo "no $CERT_PATH (E2E did not reach certificate emission) - canonical export not attempted (honest absence)"
+            exit 0
+          fi
+          CERT="$(cat "$CERT_PATH")"
+          if [ -z "$CERT" ] || [ ! -f "$CERT" ]; then
+            echo "declared certificate '$CERT' not on disk - canonical export not attempted (honest absence)"
+            exit 0
+          fi
+          mkdir -p "$EXPORT_ROOT"
+          VAULT_DIR="$(dirname "$CERT")"
+          set +e
+          ./bin/ax cert export --vault "$VAULT_DIR" --out "$EXPORT_ROOT" \
+            --target "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers" --json \
+            > "$EXPORT_ROOT/cert-export-result.json" 2> "$EXPORT_ROOT/cert-export.err"
+          EXPORT_RC=$?
+          set -e
+          echo "canonical export exit=$EXPORT_RC"
+          cat "$EXPORT_ROOT/cert-export-result.json" || true
+          OFFLINE=""
+          if [ "$EXPORT_RC" -eq 0 ] && [ -d "$EXPORT_ROOT/vault" ]; then
+            set +e
+            ./bin/ax cert verify-export --bundle "$EXPORT_ROOT/vault" --json \
+              > "$EXPORT_ROOT/cert-verify-export-result.json" 2> "$EXPORT_ROOT/cert-verify-export.err"
+            VERIFY_RC=$?
+            set -e
+            echo "canonical verify-export exit=$VERIFY_RC"
+            cat "$EXPORT_ROOT/cert-verify-export-result.json" || true
+            jq -n --arg exportResult "$(cat "$EXPORT_ROOT/cert-export-result.json")" \
+              --arg verifyResult "$(cat "$EXPORT_ROOT/cert-verify-export-result.json")" \
+              --argjson exportExit "$EXPORT_RC" --argjson verifyExit "$VERIFY_RC" \
+              '{schema: "axiom.cert-export-verification.v1",
+                recordedBy: "axiom-operational-slice producer (non-canonical run record)",
+                exportExit: $exportExit, verifyExit: $verifyExit,
+                export: ($exportResult | fromjson), verify: ($verifyResult | fromjson)}' \
+              > logs/cert-export-verification.json
+            # Fail the producer when the canonical export or its verification
+            # did not PASS: the run's evidence seam is not established.
+            jq -e '.export.verdict == "PASS" and .verify.verdict == "PASS"' logs/cert-export-verification.json >/dev/null \
+              || { echo "::error::canonical certificate export/verify-export did not PASS (fail-closed)"; exit 1; }
+          else
+            jq -n --arg exportResult "$(cat "$EXPORT_ROOT/cert-export-result.json" 2>/dev/null || echo '{}')" \
+              --argjson exportExit "$EXPORT_RC" \
+              '{schema: "axiom.cert-export-verification.v1",
+                recordedBy: "axiom-operational-slice producer (non-canonical run record)",
+                exportExit: $exportExit, verifyExit: null,
+                export: ($exportResult | fromjson? // {}), verify: null}' \
+              > logs/cert-export-verification.json
+            echo "::error::canonical certificate export did not produce a PASS export set (fail-closed)"
+            exit 1
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: axiom-operational-slice-evidence
           path: |
+            logs/cert-export/vault/vault-manifest.json
+            logs/cert-export/vault/vault-certificates.txt
+            logs/cert-export/vault/*.json
+            logs/cert-export/cert-export-result.json
+            logs/cert-export/cert-verify-export-result.json
+            logs/cert-export-verification.json
             logs/verify_contract_e2e_report.json
             logs/verify_contract_e2e_report_exit.txt
             logs/verify_contract_e2e_cert_path.txt
