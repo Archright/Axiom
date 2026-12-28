@@ -33,11 +33,19 @@ claimed for the single-run phase breakdown below.
 
 ## 2. Venue timeline of the landing PR
 
-| venue | run | wall | oracle job | oracle step | result |
-|---|---:|---:|---:|---:|---|
-| pull_request (old B judge) | `52314152744` | 1021 s | 1003 s | 973 s | success, full-fallback (workflow file changed) |
-| merge_group (old B judge) | `52317247697` | 785 s | 775 s | 724 s | success, full-fallback |
-| push main (new B judge) | `52319619410` | 636 s | 624 s | 584 s | success, full-fallback (empty diff) |
+The three venue runs of PR 1684 and their measured spans are listed below;
+each entry gives the venue, the run id, the full workflow wall time, the
+`func-first-oracle` job span, the judge step span inside that job, and the
+outcome.
+
+- pull_request venue (old B judge): run `52314152744`, workflow wall 1021 s,
+  oracle job 1003 s, judge step 973 s, outcome success with full-fallback
+  because the workflow file changed.
+- merge_group venue (old B judge): run `52317247697`, workflow wall 785 s,
+  oracle job 775 s, judge step 724 s, outcome success with full-fallback.
+- push to main venue (new B judge): run `52319619410`, workflow wall 636 s,
+  oracle job 624 s, judge step 584 s, outcome success with full-fallback
+  because the diff is empty.
 
 - PR created 14:21:38Z, auto-merge armed 14:22:04Z, merge queue entry
   14:38:46Z, merge_group run created 14:39:04Z, merge_group run completed
@@ -68,19 +76,12 @@ Run-level values from the timing line:
   `fragments` 0, `zero_candidate_roots` 213, `jobs_max` 4, `total_ms`
   561263.
 
-Phase breakdown (milliseconds, `phases_ms`):
-
-| phase | ms |
-|---|---:|
-| compiler_version | 1 |
-| collect_modules | 2 |
-| load_baseline | 0 |
-| diff_and_claim | 998 |
-| scope_decision | 0 |
-| read_sources_and_digest | 67 |
-| plan_probes | 171 |
-| run_probes | 559870 |
-| total_before_emit | 561263 |
+Phase breakdown in milliseconds from `phases_ms`: the compiler version
+lookup took 1 ms, module collection took 2 ms, baseline loading took 0 ms,
+the diff and claim check took 998 ms, the scope decision took 0 ms, reading
+sources and digesting took 67 ms, planning the probes took 171 ms, running
+all probes took 559870 ms, and the total measured just before emission was
+561263 ms.
 
 The phase marks excluding `total_before_emit` sum to 561109 ms, 154 ms
 below `total_ms`; that difference is unmeasured inter-phase time (between
