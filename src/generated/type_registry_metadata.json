@@ -129442,6 +129442,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[seq[VaultCert], string]",
+      "module": "src/verification/evidence_bundle/bundle_export.nim",
+      "name": "loadCanonicalExportCerts",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[seq[VaultCert], string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[JsonNode, string]",
       "module": "src/verification/evidence_bundle/bundle_export.nim",
       "name": "loadProofState",
@@ -129496,21 +129511,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[JsonNode, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[seq[VaultCert], string]",
-      "module": "src/verification/evidence_bundle/bundle_export.nim",
-      "name": "loadVaultCerts",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[seq[VaultCert], string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
