@@ -19,9 +19,10 @@ axiomLayer "infrastructure"
 ##       [--expect-version <vX.Y.Z>] [--expect-source-commit <40hex>]
 ##       [--expect-build-sha <40hex>] [--repo-root <dir>]
 
-import std/[algorithm, json, os, osproc, strutils, tables, hashes]
+import std/[algorithm, json, os, sequtils, strutils, tables]
 import core/axiom_pragmas
 import core/crypto/hash_kernel
+import infrastructure/process_utils
 
 const
   SchemaVersion = "axiom.evidence-verify-bundle.manifest.v1"
@@ -116,7 +117,7 @@ proc parseArgs(argv: seq[string]): tuple[sub: string; flags: Table[string, strin
     inc i, 2
 
 proc runCmd(cmd: string): tuple[output: string; exitCode: int] {.raises: [CatchableError].} =
-  let (outp, code) = execShellCmdWithTimeout(cmd, timeoutMs = 300_000)
+  let (outp, code) = execCmdWithTimeout(cmd, timeoutMs = 300_000)
   (output: outp, exitCode: code)
 
 proc mustRun(cmd, what: string): string {.raises: [CatchableError].} =
