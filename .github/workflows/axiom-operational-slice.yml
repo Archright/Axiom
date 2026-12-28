@@ -501,7 +501,6 @@ jobs:
           set -euo pipefail
           CERT_PATH=logs/verify_contract_e2e_cert_path.txt
           EXPORT_ROOT=logs/cert-export
-          VERIFY_JSON="$EXPORT_ROOT/cert-export-verification.json"
           rm -rf "$EXPORT_ROOT"
           if [ ! -s "$CERT_PATH" ]; then
             echo "no $CERT_PATH (E2E did not reach certificate emission) - canonical export not attempted (honest absence)"
@@ -522,7 +521,6 @@ jobs:
           set -e
           echo "canonical export exit=$EXPORT_RC"
           cat "$EXPORT_ROOT/cert-export-result.json" || true
-          OFFLINE=""
           if [ "$EXPORT_RC" -eq 0 ] && [ -d "$EXPORT_ROOT/vault" ]; then
             set +e
             ./bin/ax cert verify-export --bundle "$EXPORT_ROOT/vault" --json \
