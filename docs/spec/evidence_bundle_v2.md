@@ -75,27 +75,30 @@ Tier C가 아니다. 따라서 독립 바이너리 `bin/evidence-verify`로 배�
 빌드, (c) 릴리스 digest pin에서 온다. 검증기가 판정 TCB와 같은 바이너리에
 들어가지 않는다는 점은 "검증자 독립성"에도 부합한다.
 
-## 3. 선택 계약 (run-scoped selection)
+## 3. Selection contract (run-scoped selection)
 
-번들에 들어가는 certificate는 **vault 스캔으로 고르지 않는다**. 후보 집합은
-run이 생산한 **canonical export set**(`--canonical-export <dir>`, `ax cert
-export` 산출물)이며, exporter는 그 export set을 소비한다.
+The certificates placed in a bundle are **not chosen by a vault scan**. The
+candidate set is the **canonical export set** the run produced
+(`--canonical-export <dir>`, the `ax cert export` output); the exporter
+consumes that export set.
 
-1. proof state의 `unitEvidenceRefs[<module>::<function>].canonicalEvidence`가
-   run이 선택한 증거 집합이다. 필수 필드:
-   `propositionHash`, `evidenceId`, `leanSourceHash`, `kaaDigest`,
-   `toolchainFingerprint` (모두 64-hex).
-2. `runAccounting.units[<unitId>]`가 존재하고
-   `verificationOutcome == "SATISFIED"`여야 한다.
-   `satisfactionSource`는 기본적으로 `FRESH`만 허용하며, `REUSED`는
-   `--allow-reused`를 명시했을 때만 허용된다. 그 외 값은 fail-closed.
-3. canonical export set은 먼저 `verifyBundle`(=`ax cert verify-export`와 같은
-   검증기)로 PASS여야 한다. FAIL export set은 본문을 읽기 전에 거부된다.
-4. export set의 certificate 중 위 5개 필드 + `modulePath` + `functionName`이
-   **정확히 하나** 일치하는 certificate만 채택한다. 0개 또는 2개 이상이면
-   fail-closed. export set은 `--target`으로 선언된 target 집합만 담으므로
-   선언 누락은 0-match로 거부된다.
-5. `unitEvidenceRefs`가 비어 있거나 선택 결과가 0개면 export는 거부된다.
+1. The proof state's `unitEvidenceRefs[<module>::<function>].canonicalEvidence`
+   is the evidence set the run selected. Required fields: `propositionHash`,
+   `evidenceId`, `leanSourceHash`, `kaaDigest`, `toolchainFingerprint` (all
+   64-hex).
+2. `runAccounting.units[<unitId>]` must exist with
+   `verificationOutcome == "SATISFIED"`. `satisfactionSource` allows `FRESH`
+   by default; `REUSED` is accepted only with `--allow-reused`. Any other
+   value is fail-closed.
+3. The canonical export set must first PASS the canonical verifier
+   (`verifyBundle`, the same code `ax cert verify-export` runs). A FAIL export
+   set is refused before any body is read.
+4. Of the certificates in the export set, only the one matching the five
+   fields above plus `modulePath` and `functionName` is adopted; 0 or 2+
+   matches is fail-closed. The export set carries only the target set declared
+   with `--target`, so a missing declaration is a 0-match refusal.
+5. If `unitEvidenceRefs` is empty or the selection yields 0 certificates, the
+   export is refused.
 
 runId는 **semantic identity에 들어가지 않는다** (§5의 D6 분리).
 
@@ -261,25 +264,27 @@ proof state의 `canonicalEvidence.canonicalProposition`이 있으면 fallback으
 
 의존 leg가 실패하면 후속 leg는 `SKIPPED`로 표시한다 (SUCCESS로 읽히지 않게).
 
-### required-leg profile (`--profile structure|kernel|admission`)
+### Required-leg profile (`--profile structure|kernel|admission`)
 
-`--profile`은 이 검증이 **완결**로 인정되기 위해 확립되어야 하는 leg 집합을
-선언한다. leg의 상태 표기는 절대 바꾸지 않는다 (`NOT_CHECKED`는
-`NOT_CHECKED`로 남는다). profile은 그 상태를 판정할 뿐이다.
+`--profile` declares the set of legs that must be established for this
+verification to count as **complete**. A leg's reported status is never
+relabeled (`NOT_CHECKED` stays `NOT_CHECKED`); the profile only adjudicates
+that status.
 
-| profile | required legs | 완결 조건 |
+| profile | required legs | complete when |
 |---|---|---|
-| `structure` | `bundleContent`, `certEvidence`, `subjectBinding` | 세 leg 모두 `PASS` |
-| `kernel` | `structure` + `kernel` | `kernel`이 `PASS` (요청 후 전제조건 부재로 `SKIPPED`면 exit 3 유지) |
-| `admission` | `structure` + `kernel` + `provenance` + `mergeAuthority` | 여섯 leg 모두 `PASS` |
+| `structure` | `bundleContent`, `certEvidence`, `subjectBinding` | all three legs `PASS` |
+| `kernel` | `structure` + `kernel` | `kernel` is `PASS` (requested but prerequisites absent keeps `SKIPPED` / exit 3) |
+| `admission` | `structure` + `kernel` + `provenance` + `mergeAuthority` | all six legs `PASS` |
 
-- required leg가 `NOT_CHECKED`/`SKIPPED`/`FAIL`이면 profile은 `INCOMPLETE`이며
-  exit 0이 될 수 없다. `NOT_CHECKED`(미요청)는 exit 1, `--kernel` 요청 후
-  전제조건 부재의 `KERNEL_SKIPPED`는 문서화된 exit 3을 그대로 보존한다.
-- `--profile`이 없으면 기존 exit 의미(0/1/2/3)가 그대로다.
-- `--json` 출력의 `profile` 객체는 `name`, `required`, `missing`,
-  `requiredLegStatus`(leg별 as-reported 상태), `complete`, `verdict`
-  (`COMPLETE`/`INCOMPLETE`)를 담는다.
+- A required leg that is `NOT_CHECKED`, `SKIPPED`, or `FAIL` makes the
+  profile `INCOMPLETE` and the process can never exit 0: a merely
+  `NOT_CHECKED` (unrequested) required leg exits 1, and a requested kernel leg
+  whose prerequisites are absent keeps the documented `KERNEL_SKIPPED` exit 3.
+- Without `--profile` the documented exit semantics (0/1/2/3) are unchanged.
+- The `--json` output's `profile` object carries `name`, `required`,
+  `missing`, `requiredLegStatus` (the as-reported status per leg), `complete`,
+  and `verdict` (`COMPLETE`/`INCOMPLETE`).
 
 ### kernel leg
 
@@ -388,14 +393,14 @@ GitHub `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` 응답 형태:
 
 번들 leg(`bundleContent`/`certEvidence`/`subjectBinding`/`kernel`/`provenance`/`mergeAuthority`)는 **소비자 측 평가**다. admission verdict·gate·App 판정을 대체하지 않는다. `PASS`는 "요청된 leg가 통과했다"만 뜻하며, capsule의 `proofValidity`/`provenanceAuthenticity` `PASS`를 함의하지 않는다.
 
-### 11.2 이행 규칙 (binding) — 이행 완료 (B1, v0.9.0)
+### 11.2 Transition rule (binding) - transition completed (B1, v0.9.0)
 
-engine 구현은 main `f8b3561`(`src/verification/cert_export.nim`, `ax cert export`/`ax cert verify-export`, PR #237)에 착지했다. 이 계약의 이행 trigger였던 **canonical export artifact가 run에서 생산되는 시점**이 B1(v0.9.0)에서 도달했다: `axiom-operational-slice.yml` producer가 `ax cert export --vault <runtime vault> --out logs/cert-export --target <G7 target> --json` → `ax cert verify-export --bundle logs/cert-export/vault --json`을 실행하고 `logs/cert-export-verification.json`과 export set을 `axiom-operational-slice-evidence` artifact로 업로드한다 (export/verify-export PASS가 아니면 producer는 fail-closed).
+The engine implementation landed on main `f8b3561` (`src/verification/cert_export.nim`, `ax cert export`/`ax cert verify-export`, PR #237). The transition trigger of this contract - **the moment a canonical export artifact is produced in a run** - is reached in B1 (v0.9.0): the `axiom-operational-slice.yml` producer runs `ax cert export --vault <runtime vault> --out logs/cert-export --target <G7 target> --json` then `ax cert verify-export --bundle logs/cert-export/vault --json`, and uploads `logs/cert-export-verification.json` together with the export set inside the `axiom-operational-slice-evidence` artifact (the producer fails closed unless both verdicts are PASS).
 
-1. `evidence-verify export`는 vault를 직접 읽지 않고 **canonical export의 certificate set을 소비**한다 (`--canonical-export <root>/vault` 필수). §3의 vault 직접 스캔 절차는 제거되었다.
-2. bundle manifest의 cert identity(`identityDigest`, `propositionHash`, `leanSourceHash`, `kaaDigest`, `toolchainFingerprint`)는 canonical export의 필드와 동일 의미를 유지한다.
-3. 이 exporter는 더 이상 transitional이 아니다. certificate-set producer는 `ax cert export` 하나이며, exporter는 그 산출물의 소비자다.
-4. 검증자 역할은 겹치지 않는다: `ax cert verify-export`는 canonical export set의 검증자이고, `evidence-verify`는 run-scoped evidence seam의 검증자다. 어느 쪽도 다른 쪽의 `PASS`를 대체하거나 함의하지 않는다.
+1. `evidence-verify export` does not read a vault directly; it **consumes the certificates of the canonical export** (`--canonical-export <root>/vault`, required). The vault scan procedure of section 3 is removed.
+2. The bundle manifest cert identity (`identityDigest`, `propositionHash`, `leanSourceHash`, `kaaDigest`, `toolchainFingerprint`) keeps the same meaning as the canonical export fields.
+3. This exporter is no longer transitional. `ax cert export` is the sole certificate-set producer; the exporter is a consumer of its output.
+4. The verifier roles do not overlap: `ax cert verify-export` verifies the canonical export set and `evidence-verify` verifies the run-scoped evidence seam. Neither replaces nor implies the other's `PASS`.
 
 ### 11.3 형식 통합은 계약 개정이다
 
@@ -403,15 +408,16 @@ bundle v2와 capsule v1의 형식 통합·분리는 구현 변경이 아니라 �
 
 ## 12. Verifier distribution bundle (B2, v0.9.0)
 
-`evidence-verify`는 `ax` 번들과 별도의 공식 릴리스 자산으로 배포된다:
-`axiom-evidence-verify-<tag>-linux-x86_64.tar.gz` (release-ship 5번째 자산,
-`attestation-bundle.jsonl`이 ax 번들과 함께 이 자산도 오프라인 검증한다).
+`evidence-verify` ships as its own official release asset, separate from the
+`ax` bundle: `axiom-evidence-verify-<tag>-linux-x86_64.tar.gz` (the fifth
+release-ship asset; `attestation-bundle.jsonl` verifies this asset offline
+together with the ax bundle).
 
-### 12.1 구성 (closed set)
+### 12.1 Composition (closed set)
 
 ```
 axiom-evidence-verify-<tag>-linux-x86_64/
-  evidence-verify                              # 실행 바이너리 (0755)
+  evidence-verify                              # executable binary (0755)
   manifest.json                                # axiom.evidence-verify-bundle.manifest.v1
   proofs/lean-toolchain                        # boundary: toolchain (kernel leg pin)
   data/policy/z3_binary_checksums.json         # boundary: policy (kernel leg z3 policy)
@@ -420,21 +426,21 @@ axiom-evidence-verify-<tag>-linux-x86_64/
   config/policy/trust_surface_manifest.json    # boundary: policy (trust surface policy)
 ```
 
-- 파일은 checkout과 같은 repo-relative 경로로 실린다. 번들 루트를
-  `AXIOM_ROOT`(또는 `.axiom_root` 탐색)로 지정하면 kernel leg가 읽는
-  `proofs/lean-toolchain`, `data/policy/z3_binary_checksums.json`이 정확히
-  같은 경로로 해석된다.
-- `manifest.json`은 `schemaVersion`, `product`, `version`, `tag`, `platform`,
-  `sourceRepository`, `sourceCommit`, `buildSha`, `binarySha256`, `bundlePath`,
-  `runtimeFiles`(각 `path`, `sha256`, `boundary`), `boundaries`
-  (`runtime`/`policy`/`toolchain` 경로 목록), `runtimeDigest`를 담는다.
-  자산 디렉터리의 `manifest.json`은 `bundleSha256`을 추가로 담고,
-  `SHA256SUMS`가 tarball과 `manifest.json`을 커버한다.
+- Files travel under the same repo-relative paths as a checkout. With the
+  bundle root as `AXIOM_ROOT` (or `.axiom_root` discovery), the kernel leg
+  reads `proofs/lean-toolchain` and `data/policy/z3_binary_checksums.json`
+  from exactly those paths.
+- `manifest.json` carries `schemaVersion`, `product`, `version`, `tag`,
+  `platform`, `sourceRepository`, `sourceCommit`, `buildSha`, `binarySha256`,
+  `bundlePath`, `runtimeFiles` (each with `path`, `sha256`, `boundary`),
+  `boundaries` (the `runtime`/`policy`/`toolchain` path lists), and
+  `runtimeDigest`. The asset-directory `manifest.json` adds `bundleSha256`;
+  `SHA256SUMS` covers the tarball and `manifest.json`.
 - `runtimeDigest = sha256(sorted("path:sha256" lines))`.
-- runtime contract의 `axiomVersion`은 번들 tag의 version과 같아야 한다
-  (assemble·verify 모두 fail-closed).
+- The runtime contract's `axiomVersion` must equal the bundle tag version
+  (fail-closed in both assemble and verify).
 
-### 12.2 조립·검증 (`tools/release/evidence_verify_bundle.nim`)
+### 12.2 Assembly and verification (`tools/release/evidence_verify_bundle.nim`)
 
 ```
 evidence-verify-bundle assemble --repo-root <dir> --binary <evidence-verify> \
@@ -445,29 +451,32 @@ evidence-verify-bundle verify --dir <asset-dir> --extract-to <dir> \
     [--expect-build-sha <40hex>] [--repo-root <dir>]
 ```
 
-- assemble은 2회 조립 바이트 동일성을 스스로 검증한다 (tar
+- assemble internally checks two-assembly byte determinism (tar
   `--sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' --format=gnu`,
   gzip `-n -9`).
-- verify는 manifest 스키마/필드, `SHA256SUMS`, `bundleSha256` 결속, tar 목록
-  (바이너리·manifest·boundary 파일 존재), 해제 후 `binarySha256`·실행 비트,
-  in-tar manifest와의 일치, boundary 파일 sha256·`boundary` 분류·집합 완전성,
-  `runtimeDigest` 재계산, 추출된 runtime contract의 version 결속을 검사한다.
-  `--repo-root`가 주어지면 boundary 파일이 repo의 추적 바이트와 동일한지도
-  검사한다.
-- release-ship `assemble-bundle`은 frozen tree에서 `evidence-verify`를 빌드해
-  이 번들을 조립·검증하고, `attest-bundle`은 두 tarball 모두에 provenance
-  attestation을 생성해 하나의 `attestation-bundle.jsonl`에 담아 오프라인
-  `gh attestation verify --bundle`로 둘 다 검증한다. `publish`는 5개 자산
-  (ax bundle, SHA256SUMS, manifest.json, attestation-bundle.jsonl,
-  verifier bundle)을 업로드·바이트 대조한다.
+- verify checks the manifest schema/fields, `SHA256SUMS`, the `bundleSha256`
+  binding, the tar listing (binary, manifest, boundary files present), the
+  extracted `binarySha256` and execute bit, agreement with the in-tar
+  manifest, boundary file sha256 and `boundary` class and set completeness,
+  the `runtimeDigest` recomputation, and the version binding of the extracted
+  runtime contract. With `--repo-root` it also checks that the boundary files
+  equal the repo's tracked bytes.
+- Release-ship `assemble-bundle` builds `evidence-verify` from the frozen tree,
+  assembles and verifies this bundle; `attest-bundle` attests both tarballs and
+  appends the verifier attestation to the single `attestation-bundle.jsonl`,
+  verifying both offline with `gh attestation verify --bundle`; `publish`
+  uploads, byte-compares, and asserts five assets (ax bundle, SHA256SUMS,
+  manifest.json, attestation-bundle.jsonl, verifier bundle).
 
-### 12.3 정직한 한계
+### 12.3 Honest limits
 
-- 번들은 verifier 바이너리와 runtime/policy/toolchain **경계 파일**을
-  배포한다. Lean/Z3 실행 바이너리 자체는 포함하지 않는다 — kernel leg는
-  호스트에 pinned Lean/Z3가 없으면 `KERNEL_SKIPPED`(exit 3)로 남는다.
-- `verifierBundleSha256`은 실행 바이너리 pin이므로 kernel leg는 export에
-  사용한 것과 같은 바이너리로 검증할 때만 PASS한다 (§9.7).
-- attestation은 GitHub OIDC/Sigstore가 서명하며, 오프라인 검증은 호출자의
-  `gh attestation verify --bundle`이 수행한다. `evidence-verify`는 Sigstore를
-  재검증하지 않는다 (§8, §9.3).
+- The bundle ships the verifier binary and the runtime/policy/toolchain
+  **boundary files**. It does not include the Lean/Z3 executables themselves:
+  the kernel leg remains `KERNEL_SKIPPED` (exit 3) when the host lacks the
+  pinned Lean/Z3.
+- `verifierBundleSha256` is the executing-binary pin, so the kernel leg PASSes
+  only when verifying with the same binary that produced the export (section
+  9.7).
+- The attestation is signed by GitHub OIDC/Sigstore; offline verification is
+  performed by the caller's `gh attestation verify --bundle`. `evidence-verify`
+  does not re-verify Sigstore (section 8, section 9.3).
