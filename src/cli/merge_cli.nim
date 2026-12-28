@@ -1311,7 +1311,30 @@ const
     "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stdout.txt",
     "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/ax_prove_trajectory.jsonl",
     "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/vault_files.txt",
-    "experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md"]
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md",
+    # Amendment A47 (2026-12-28, #977 v1.93 signature-stage declared-spec
+    # decode attempt): the rotation subject edits the trusted-closure members
+    # llbc_to_canonical.nim (sigAdmitted / sigParams / sigRetType on the
+    # producer result) and rust_lane_cli.nim (signatureStageDecode /
+    # signatureStageReason and the declared-target unknown branch), and
+    # src/cli/merge_cli.nim (this registration); docs/spec/rust_certified_subset.md,
+    # docs/adr/** (RotationAdrGlob), the A6 generated type registry,
+    # tests/cli/test_merge_cli.nim (A2 companion) and
+    # tests/unit/test_llbc_to_canonical.nim (A5) are already admitted. The
+    # paths below are the exact remaining companions: the synthetic
+    # parse_line_col fixture pair and the serde_json parse_line_col
+    # signature-stage spec-decode experiment record. Enumeration only -- no
+    # globs (A4 rule); non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A47.
+    "tests/fixtures/rust/synth_parse_line_col.README.md",
+    "tests/fixtures/rust/synth_parse_line_col.synthetic.json",
+    "experiments/serde-json-parse-line-col-2026-12-28/ACCEPTANCE.md",
+    "experiments/serde-json-parse-line-col-2026-12-28/inputs/verification_scope.plc.lock",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/ax_prove_trajectory.jsonl",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/exit_code.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stderr.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stdout.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/vault_files.txt"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

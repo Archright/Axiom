@@ -5399,3 +5399,85 @@ suite "adjudicateRotation -- Amendment A46 rotation companions (#985 v1.91 loop 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+
+suite "adjudicateRotation -- Amendment A47 rotation companions (#977 v1.93 signature-stage spec-decode attempt)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob b02\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob a02\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob a03\tsrc/cli/merge_cli.nim")
+  let a47Companions = @[
+    "tests/fixtures/rust/synth_parse_line_col.README.md",
+    "tests/fixtures/rust/synth_parse_line_col.synthetic.json",
+    "experiments/serde-json-parse-line-col-2026-12-28/ACCEPTANCE.md",
+    "experiments/serde-json-parse-line-col-2026-12-28/inputs/verification_scope.plc.lock",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/ax_prove_trajectory.jsonl",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/exit_code.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stderr.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/stdout.txt",
+    "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/vault_files.txt"]
+  let a47Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/rust_certified_subset.md",
+    "src/cli/merge_cli.nim",
+    "src/cli/rust_lane_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/llbc_to_canonical.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_llbc_to_canonical.nim"] & a47Companions
+
+  test "the measured A47 signature-stage spec-decode delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a47Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A47 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/fixtures/rust/synth_parse_line_col.synthetic.json.bak",
+      "tests/fixtures/rust/synth_parse_line_col_v2.synthetic.json",
+      "tests/fixtures/rust/synth_parse_line_col.README.md.bak",
+      "experiments/serde-json-parse-line-col-2026-12-28/run.sh.bak",
+      "experiments/serde-json-parse-line-col-2026-12-28_v2/run.sh",
+      "experiments/serde-json-parse-line-col-2026-12-28/inputs/verification_scope.plc.lock.bak",
+      "experiments/serde-json-parse-line-col-2026-12-28/runs/parse_line_col/exit_code.txt.bak",
+      "experiments/serde-json-parse-line-col-2026-12-28/ACCEPTANCE.md.bak"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a47Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A47 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a47Companions & @["tests/fixtures/rust/synth_parse_line_col_v2.synthetic.json"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A47 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a47Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
