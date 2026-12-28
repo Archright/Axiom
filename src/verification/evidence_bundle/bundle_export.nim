@@ -51,7 +51,7 @@ import verification/canonical_json
 import verification/evidence_bundle/bundle_paths
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
-import verification/evidence_bundle/bundle_verify
+import verification/cert_export
 import verification/evidence_bundle/strict_json
 
 const
