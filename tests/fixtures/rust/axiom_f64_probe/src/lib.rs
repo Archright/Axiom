@@ -574,3 +574,8 @@ pub fn neg_then_neg_then_abs_f(x: f64) -> f64 {
 pub fn neg_then_neg_then_neg_f(x: f64) -> f64 {
     if x.is_finite() { x.neg().neg().neg() } else { x }
 }
+
+
+pub fn abs_then_neg_then_neg_f(x: f64) -> f64 {
+    if x.is_finite() { x.abs().neg().neg() } else { x }
+}
