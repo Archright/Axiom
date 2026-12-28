@@ -22,7 +22,7 @@ import verification/evidence_bundle/bundle_verify
 
 const UsageText = """Usage:
   evidence-verify export <proof-state.json> <owner/repo> <commit> <base-sha> <subject-root> <out-dir> [options]
-      --vault <dir>            certificate vault (default: runtime canonical)
+      --canonical-export <dir> canonical admission export set from `ax cert export` (required)
       --propositions <path>    propositionHash -> canonical proposition map (required)
       --run-id <id>            default: GITHUB_RUN_ID
       --run-attempt <n>        default: GITHUB_RUN_ATTEMPT
@@ -38,6 +38,8 @@ const UsageText = """Usage:
       --check-runs <path>      raw GitHub check-runs API response
       --ruleset <path>         raw GitHub ruleset API response
       --kernel                 re-execute leanSource + smtlib2 on the pinned toolchain
+      --require-leg <name>     a leg that must PASS (NOT_CHECKED/SKIPPED becomes FAIL); repeatable
+      --profile <core|full>    required-leg profile shorthand (core = bundle legs; full = all legs)
       --json                   emit one canonical JSON verdict object"""
 
 func hasHelpFlag(args: seq[string]): bool {.raises: [].} =
@@ -78,8 +80,8 @@ proc runBundleExportCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
   var positional: seq[string] = @[]
   var i = 0
   while i < args.len:
-    if args[i] == "--vault":
-      opts.vaultDir = requireValue(args, i, "--vault")
+    if args[i] == "--canonical-export":
+      opts.canonicalExportDir = requireValue(args, i, "--canonical-export")
     elif args[i] == "--propositions":
       opts.propositionsPath = requireValue(args, i, "--propositions")
     elif args[i] == "--run-id":
@@ -147,6 +149,22 @@ proc runBundleVerifyCli(args: seq[string]): int {.axiomEffect: IOEffect, tags: [
       opts.rulesetPath = requireValue(args, i, "--ruleset")
     elif args[i] == "--kernel":
       opts.runKernel = true
+    elif args[i] == "--require-leg":
+      let name = requireValue(args, i, "--require-leg")
+      if name notin AllLegNames:
+        logError("evidence_bundle_cli", "verify: unknown leg for --require-leg: " & name)
+        echo UsageText
+        return 2
+      if name notin opts.requireLegs: opts.requireLegs.add name
+    elif args[i] == "--profile":
+      let profile = requireValue(args, i, "--profile")
+      let legs = profileLegs(profile)
+      if legs.len == 0:
+        logError("evidence_bundle_cli", "verify: unknown --profile (core|full): " & profile)
+        echo UsageText
+        return 2
+      for name in legs:
+        if name notin opts.requireLegs: opts.requireLegs.add name
     elif args[i] == "--json":
       jsonOut = true
     else:

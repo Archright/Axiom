@@ -12,7 +12,7 @@
 ## Run: nim c -r --hints:off --path:src --path:tools \
 ##        --path:<checksums> tests/unit/test_bundle_tool_scope_lock.nim
 
-import std/[unittest, json, strutils, os, algorithm]
+import std/[unittest, json, strutils, os, algorithm, sequtils]
 import ../../tools/release/bundle_tool
 
 const FixtureLock = """{
@@ -216,3 +216,31 @@ suite "bundle_tool capsule policy payload (D5)":
     for p in BundleRequiredFiles:
       check p notin seen
       seen.add p
+
+suite "bundle_tool evidence-verify distribution boundary (v0.9.0)":
+  ## docs/spec/productization_contract.md section 1b: the bundle also carries
+  ## the standalone evidence verifier at the bundle root, its manifest digest
+  ## (evidenceVerifierSha256), and the z3 checksum policy the kernel leg reads.
+
+  test "z3 checksum policy is a tracked bundle input and required file":
+    const Z3Policy = "data/policy/z3_binary_checksums.json"
+    check Z3Policy in BundleInputPaths
+    check Z3Policy in BundleRequiredFiles
+
+  test "evidence-verify is a root binary, not under bin/":
+    check "bin" notin BundleInputPaths
+    check "evidence-verify" notin BundleInputPaths
+    check "ax" notin BundleInputPaths
+
+  test "verify outcome schema is present and declares the required-leg field":
+    let schemaPath = "docs/spec/schemas/axiom.evidence-bundle.verify.v1.schema.json"
+    check fileExists(schemaPath)
+    let schema = parseJson(readFile(schemaPath))
+    check schema["properties"]["schema"]["const"].getStr() ==
+      "axiom.evidence-bundle.verify.v1"
+    check "requiredLegs" in schema["required"].getElems().mapIt(it.getStr())
+    check "NOT_CHECKED" in schema["properties"]["legs"]["items"]["properties"]["status"]["enum"].getElems().mapIt(it.getStr())
+
+  test "z3 checksum policy is valid JSON with a sha256 entry list":
+    let parsed = parseJson(readFile("data/policy/z3_binary_checksums.json"))
+    check parsed.kind == JObject

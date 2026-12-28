@@ -1,6 +1,7 @@
 # Admission Evidence Export Contract — Certificate Body · Inventory · Tier Binding
 
 > **Status**: Proposed (2026-11-20) — docs-first 계약. 본 문서는 #188의 artifact 실측을 근거로 admission/verify evidence bundle이 **검증 상태를 주장하는 entry의 certificate 본문과 그 결속 정보를 export**하도록 요구한다. 구현(engine exporter·소비자 워크플로)은 별도 변경이며, 본 문서는 그 acceptance criteria와 fail-closed 경계를 정의한다.
+> **Update (v0.9.0)**: Engine implemented; run artifact wiring landed (`fresh-prove-observation.yml`); `evidence-verify export` now consumes the canonical export set (`--canonical-export`).
 > **Created**: 2026-11-20
 > **AGENTS.md reference**: §0.5 (문서 우선), §0.9 (극장 금지 — status 문자열을 증거로 대체하지 않는다), §0.12 (제품 계약 선행 — 구현 전 terminal outcome 정의), §2.2 (범위는 닫힌다 — 소비자 저장소 수정은 별도), §2.6 (변경 불변조건 — authority·state transition·failure semantics·proof)
 > **Related**: [verification_density.md](verification_density.md) (Green/tier 계약), [cert_lifecycle_contracts.md](cert_lifecycle_contracts.md) (vault lifecycle), [external_verification_campaign_contract.md](external_verification_campaign_contract.md) (§5 evidence artifact·§7 내구성), [proof_required_admission_contract.md](proof_required_admission_contract.md) (vault certificate binding), [direct_proof_boundary.md](direct_proof_boundary.md), [adopted_model_observation_contract.md](adopted_model_observation_contract.md) (#119), [issue #188](https://github.com/Archright/Axiom/issues/188)

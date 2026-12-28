@@ -19,6 +19,7 @@ import core/results
 import infrastructure/process_utils
 import verification/canonical_json
 import verification/evidence_bundle/bundle_export
+from verification/cert_export import exportToDir
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
 import verification/evidence_bundle/bundle_verify
@@ -36,6 +37,7 @@ type
     root: string
     subject: string
     vault: string
+    canonicalDir: string
     proofStatePath: string
     propositionsPath: string
     emptyPropositionsPath: string
@@ -65,6 +67,17 @@ proc legacyEvidenceId(obligationId, propositionHash, leanSourceHash, kaaDigest,
                       toolchainFingerprint, executionContractDigest: string): string =
   evidenceIdFromFields(obligationId, propositionHash, leanSourceHash, kaaDigest,
     toolchainFingerprint, executionContractDigest, "")
+
+proc makeCanonicalExport(vaultDir, outRoot: string;
+    targets: seq[string]): string =
+  ## Produce a canonical admission export set (`ax cert export`) from a vault.
+  ## The target scope is the run's proposition target so the export is a
+  ## claim-scoped set (contract section 2.2b), not a blind whole-vault export.
+  let outcome = exportToDir(vaultDir, outRoot, targets)
+  if not outcome.ok:
+    raise newException(IOError, "canonical export failed: " & outcome.codes.join(",") &
+      ": " & outcome.detail)
+  outRoot
 
 proc buildFixture(): Fixture =
   result.root = getTempDir() / ("axiom_ebv2_" & $getCurrentProcessId() & "_" &
@@ -132,6 +145,18 @@ proc buildFixture(): Fixture =
     "solverMeta": {"leanCompilerVerified": true}
   }
   writeText(result.vault / (irHash & ".json"), canonicalJsonString(cert) & "\n")
+  # The runtime vault manifest is the input the canonical exporter's scope
+  # resolution reads (manifest entries <-> bodies by modulePath::functionName).
+  var vaultManifest = %*{"version": 2, "entries": []}
+  vaultManifest["entries"].add(%*{
+    "modulePath": "src/demo.nim",
+    "functionName": "f",
+    "status": "certGreen",
+    "solverMethod": "lean+z3",
+    "lastVerifiedAt": "2026-12-28T00:00:00Z",
+    "irHash": irHash
+  })
+  writeText(result.vault / "manifest.json", canonicalJsonString(vaultManifest) & "\n")
 
   let proofState = %*{
     "executionIdentity": {"verifierBuildId": measuredVerifierBuildId()},
@@ -167,9 +192,11 @@ proc buildFixture(): Fixture =
   result.proposition = proposition
 
   result.bundleDir = result.root / "bundle"
+  result.canonicalDir = makeCanonicalExport(result.vault,
+    result.root / "canonical-export", @["src/demo.nim::f"])
 
 proc exportWith(f: Fixture; proofStatePath, propositionsPath,
-                outDir: string): Result[BundleExportOutcome, string] =
+                outDir: string; canonicalDir: string): Result[BundleExportOutcome, string] =
   exportEvidenceBundle(BundleExportOptions(
     proofStatePath: proofStatePath,
     subjectRepo: "Archright/Axiom",
@@ -177,7 +204,7 @@ proc exportWith(f: Fixture; proofStatePath, propositionsPath,
     baseSha: f.commit,
     subjectRoot: f.subject,
     outDir: outDir,
-    vaultDir: f.vault,
+    canonicalExportDir: canonicalDir,
     propositionsPath: propositionsPath,
     runId: "12345",
     runAttempt: "1",
@@ -187,19 +214,21 @@ proc exportWith(f: Fixture; proofStatePath, propositionsPath,
     headSha: f.commit))
 
 proc exportFixture(f: Fixture): BundleExportOutcome =
-  let exported = exportWith(f, f.proofStatePath, f.propositionsPath, f.bundleDir)
+  let exported = exportWith(f, f.proofStatePath, f.propositionsPath, f.bundleDir,
+    f.canonicalDir)
   if exported.isErr:
     raise newException(IOError, "export failed: " & exported.error)
   exported.get
 
 proc verifyBundle(dir: string; kernel = false; attestation = "";
-                  checkRuns = ""; ruleset = ""): BundleVerifyOutcome =
+                  checkRuns = ""; ruleset = ""; requireLegs: seq[string] = @[]): BundleVerifyOutcome =
   verifyEvidenceBundle(BundleVerifyOptions(
     bundleDir: dir,
     attestationPath: attestation,
     checkRunsPath: checkRuns,
     rulesetPath: ruleset,
-    runKernel: kernel))
+    runKernel: kernel,
+    requireLegs: requireLegs))
 
 func statusOf(outcome: BundleVerifyOutcome; name: string): BundleLegStatus =
   for leg in outcome.legs:
@@ -387,6 +416,12 @@ suite "evidence bundle v2 — real product run":
 
       proc exportReal(proofStatePath, vault: string; outPath: string):
           Result[BundleExportOutcome, string] =
+        let canonicalRoot = root / ("canonical-" & outPath.extractFilename)
+        let canonical = exportToDir(vault, canonicalRoot,
+          @["src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers"])
+        if not canonical.ok:
+          return err("canonical export failed: " & canonical.codes.join(",") &
+            ": " & canonical.detail)
         exportEvidenceBundle(BundleExportOptions(
           proofStatePath: proofStatePath,
           subjectRepo: "Archright/Axiom",
@@ -394,7 +429,7 @@ suite "evidence bundle v2 — real product run":
           baseSha: commit,
           subjectRoot: subject,
           outDir: outPath,
-          vaultDir: vault,
+          canonicalExportDir: canonicalRoot,
           propositionsPath: emptyProps,
           runId: "12345",
           runAttempt: "1",
@@ -442,7 +477,7 @@ suite "evidence bundle v2 — real product run":
         root / "bundle-missing-vault-cert")
       check missingVaultExport.isErr
       if missingVaultExport.isErr:
-        check missingVaultExport.error.contains("no vault certificate matches")
+        check missingVaultExport.error.contains("certificate")
 
 # ── fixture setup + positive paths ──────────────────────────────────────────
 
@@ -455,7 +490,11 @@ suite "evidence bundle v2":
       except CatchableError as e:
         echo "[cleanup] removeDir failed for ", f.root, ": ", e.msg
 
-    let exported = exportFixture(f)
+    let exportedRes = exportWith(f, f.proofStatePath, f.propositionsPath,
+      f.bundleDir, f.canonicalDir)
+    check exportedRes.isOk
+    doAssert exportedRes.isOk, "fixture export failed: " & exportedRes.error
+    let exported = exportedRes.get
     check exported.certCount == 1
     check exported.sourceCount == 1
     check exported.evidenceDigest.len == 64
@@ -495,7 +534,7 @@ suite "evidence bundle v2":
 
     let fromStateDir = f.root / "bundle-from-state-proposition"
     let fromState = exportWith(f, stateWithPropPath,
-      f.emptyPropositionsPath, fromStateDir)
+      f.emptyPropositionsPath, fromStateDir, f.canonicalDir)
     check fromState.isOk
     if fromState.isOk:
       check fromState.get.certCount == 1
@@ -512,7 +551,7 @@ suite "evidence bundle v2":
       canonicalJsonString(stateWithCanonicalProposition(
         "theorem demo_f : False")) & "\n")
     let tampered = exportWith(f, tamperedStatePath,
-      f.emptyPropositionsPath, f.root / "bundle-tampered-proposition")
+      f.emptyPropositionsPath, f.root / "bundle-tampered-proposition", f.canonicalDir)
     check tampered.isErr
     if tampered.isErr:
       check tampered.error.contains("does not hash to propositionHash")
@@ -522,12 +561,105 @@ suite "evidence bundle v2":
     # Without either source the export is refused (the fallback is the state
     # field, never an implicit empty proposition).
     let noProp = exportWith(f, f.proofStatePath, f.emptyPropositionsPath,
-      f.root / "bundle-empty-propositions")
+      f.root / "bundle-empty-propositions", f.canonicalDir)
     check noProp.isErr
     if noProp.isErr:
       check noProp.error.contains("canonicalProposition is missing")
     else:
       echo "    empty propositions unexpectedly exported"
+
+    # -- B1: non-SATISFIED rows without canonicalEvidence are not claims ----
+    # The engine emits one unitEvidenceRefs row per IR unit; PENDING units
+    # carry no sealed canonicalEvidence and are skipped. Only rows with sealed
+    # canonicalEvidence become certificates.
+    var withPending = loadStrict(f.proofStatePath)
+    withPending["unitEvidenceRefs"]["src/demo.nim::pendingUnit"] = %*{
+      "claimId": sha256Hex("claim|pending"),
+      "claimOutcome": "clPending",
+      "evidenceId": sha256Hex("evidence|pending"),
+      "obligationId": sha256Hex("obligation|pending"),
+      "specificationId": sha256Hex("spec|pending")
+    }
+    withPending["runAccounting"]["units"].add(%*{
+      "unitId": "src/demo.nim::pendingUnit",
+      "verificationOutcome": "PENDING",
+      "satisfactionSource": "NONE"
+    })
+    let pendingStatePath = f.root / "proof-state-pending-row.json"
+    writeText(pendingStatePath, canonicalJsonString(withPending) & "\n")
+    let pendingExport = exportWith(f, pendingStatePath, f.propositionsPath,
+      f.root / "bundle-pending-row", f.canonicalDir)
+    check pendingExport.isOk
+    if pendingExport.isOk:
+      check pendingExport.get.certCount == 1
+    else:
+      echo "    pending-row export failed: ", pendingExport.error
+
+    # A SATISFIED row without sealed canonicalEvidence is a contradiction.
+    var satWithoutCe = loadStrict(f.proofStatePath)
+    satWithoutCe["unitEvidenceRefs"]["src/demo.nim::satNoCe"] = %*{
+      "claimId": sha256Hex("claim|satNoCe"),
+      "claimOutcome": "clProved"
+    }
+    satWithoutCe["runAccounting"]["units"].add(%*{
+      "unitId": "src/demo.nim::satNoCe",
+      "verificationOutcome": "SATISFIED",
+      "satisfactionSource": "FRESH"
+    })
+    let satNoCePath = f.root / "proof-state-sat-no-ce.json"
+    writeText(satNoCePath, canonicalJsonString(satWithoutCe) & "\n")
+    let satNoCeExport = exportWith(f, satNoCePath, f.propositionsPath,
+      f.root / "bundle-sat-no-ce", f.canonicalDir)
+    check satNoCeExport.isErr
+    if satNoCeExport.isErr:
+      check satNoCeExport.error.contains("SATISFIED but has no canonicalEvidence")
+    else:
+      echo "    SATISFIED row without canonicalEvidence unexpectedly exported"
+
+    # -- B1: the canonical export set is verified before selection ---------
+    # Missing --canonical-export is refused (the vault is never walked).
+    let noCanonical = exportWith(f, f.proofStatePath, f.propositionsPath,
+      f.root / "bundle-no-canonical", "")
+    check noCanonical.isErr
+    if noCanonical.isErr:
+      check noCanonical.error.contains("canonicalExportDir is required")
+    else:
+      echo "    export without canonical export set unexpectedly succeeded"
+
+    # A tampered canonical export set fails the engine verifier first.
+    let brokenCanonical = f.root / "canonical-export-broken"
+    copyDir(f.canonicalDir, brokenCanonical)
+    for kind, path in walkDir(brokenCanonical / "vault"):
+      if kind == pcFile and path.endsWith(".json") and path.extractFilename != "vault-manifest.json":
+        removeFile(path)
+    let brokenExport = exportWith(f, f.proofStatePath, f.propositionsPath,
+      f.root / "bundle-broken-canonical", brokenCanonical)
+    check brokenExport.isErr
+    if brokenExport.isErr:
+      check brokenExport.error.contains("canonical export")
+    else:
+      echo "    tampered canonical export set unexpectedly exported"
+
+    # -- required-leg profile (B2): NOT_CHECKED is never a silent success --
+    # Default: optional legs are NOT_CHECKED and exit 0 (requested-only).
+    let coreRequired = verifyBundle(f.bundleDir,
+      requireLegs = @["bundleContent", "certEvidence", "subjectBinding"])
+    check coreRequired.exitCode == 0
+    check statusOf(coreRequired, "bundleContent") == blsPass
+    check statusOf(coreRequired, "kernel") == blsNotChecked
+    check "kernel" notin coreRequired.requiredLegs
+    # Requiring an unrequested leg converts NOT_CHECKED to FAIL (never exit 0).
+    let kernelRequired = verifyBundle(f.bundleDir, requireLegs = @["kernel"])
+    check kernelRequired.exitCode == 1
+    check statusOf(kernelRequired, "kernel") == blsFail
+    let fullRequired = verifyBundle(f.bundleDir, requireLegs = profileLegs("full"))
+    check fullRequired.exitCode == 1
+    check statusOf(fullRequired, "kernel") == blsFail
+    check statusOf(fullRequired, "provenance") == blsFail
+    check statusOf(fullRequired, "mergeAuthority") == blsFail
+    check statusOf(fullRequired, "certEvidence") == blsPass
+    check profileLegs("core") == @["bundleContent", "certEvidence", "subjectBinding"]
+    check profileLegs("nope").len == 0
 
     # ── kernel re-execution (real Lean + Z3) ──────────────────────────────
     let kernel = verifyBundle(f.bundleDir, kernel = true)

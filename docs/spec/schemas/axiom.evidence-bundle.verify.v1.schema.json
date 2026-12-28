@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.dev/schemas/axiom.evidence-bundle.verify.v1.schema.json",
+  "title": "Axiom Evidence Bundle Verify Outcome (axiom.evidence-bundle.verify.v1)",
+  "description": "Machine-readable outcome emitted by `evidence-verify verify <bundle-dir> --json`. Contract: docs/spec/evidence_bundle_v2.md. exitCode 0 means every requested leg passed and no required leg was non-PASS; 1 means at least one leg FAIL (including a required leg that was NOT_CHECKED or SKIPPED); 3 means KERNEL_SKIPPED. NOT_CHECKED is never SUCCESS.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "exitCode",
+    "legs",
+    "requiredLegs",
+    "evidenceDigest",
+    "provenanceDigest",
+    "bundleDigest",
+    "certCount"
+  ],
+  "properties": {
+    "schema": {
+      "const": "axiom.evidence-bundle.verify.v1"
+    },
+    "exitCode": {
+      "enum": [0, 1, 3]
+    },
+    "legs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "status", "detail"],
+        "properties": {
+          "name": {
+            "enum": ["bundleContent", "certEvidence", "subjectBinding", "kernel", "provenance", "mergeAuthority"]
+          },
+          "status": {
+            "enum": ["PASS", "FAIL", "NOT_CHECKED", "SKIPPED"]
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "requiredLegs": {
+      "type": "array",
+      "items": {
+        "enum": ["bundleContent", "certEvidence", "subjectBinding", "kernel", "provenance", "mergeAuthority"]
+      }
+    },
+    "evidenceDigest": { "type": "string" },
+    "provenanceDigest": { "type": "string" },
+    "bundleDigest": { "type": "string" },
+    "certCount": { "type": "integer", "minimum": 0 }
+  }
+}

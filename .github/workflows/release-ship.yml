@@ -847,6 +847,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.verify-metadata.outputs.frozen_sha }}
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ci-bootstrap-artifacts
@@ -894,6 +895,31 @@ jobs:
           nim c --hints:off --skipParentCfg --skipProjCfg \
             --path:src --path:tools --path:"$CH" \
             -o:/tmp/bundle_tool tools/release/bundle_tool.nim
+      - name: Materialize build identity and compile the standalone evidence verifier
+        # The evidence verifier is shipped in the bundle at the root next to ax
+        # (section 1b v0.9.0 distribution boundary). It must be built from the
+        # frozen tree with a measured VerifierBuildId so a bundle exported by
+        # this release verifier pins the same verifier identity it was built
+        # with (manifest verifierBuildId + evidenceVerifierSha256).
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::assemble-bundle: $1" >&2; exit 1; }
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off -o:bin/hermetic_build tools/hermetic_build.nim
+          ./bin/hermetic_build --generate-build-env
+          grep -q 'VerifierBuildId\* = "[0-9a-f]\{64\}"' src/generated/build_env.nim \
+            || fail "build_env.nim carries no measured VerifierBuildId"
+          VERIFIER_BUILD_ID="$(sed -n 's/^  VerifierBuildId\* = "\([0-9a-f]*\)"/\1/p' src/generated/build_env.nim | head -1)"
+          [ -n "$VERIFIER_BUILD_ID" ] || fail "VerifierBuildId extraction failed"
+          CH="$(nimble path checksums | head -1)"
+          [ -n "$CH" ] || fail "checksums dependency path missing"
+          AXIOM_HERMETIC_BUILDING=1 nim c --hints:off -d:allowMissingZ3 \
+            --path:src --path:tools --path:"$CH" \
+            -o:/tmp/evidence-verify src/cli/evidence_verify.nim
+          chmod +x /tmp/evidence-verify
+          EV_SHA="$(sha256sum /tmp/evidence-verify | cut -d' ' -f1)"
+          echo "VERIFIER_BUILD_ID=$VERIFIER_BUILD_ID" >> "$GITHUB_ENV"
+          echo "EXPECTED_EV_SHA=$EV_SHA" >> "$GITHUB_ENV"
+          echo "evidence-verify sha256=$EV_SHA verifierBuildId=$VERIFIER_BUILD_ID"
       - name: Assemble §1b distribution bundle (fail-closed chain from L2 build)
         env:
           TARGET_SHA: ${{ needs.verify-metadata.outputs.frozen_sha }}
@@ -936,6 +962,9 @@ jobs:
             --repo-root "$GITHUB_WORKSPACE" \
             --binary "$GITHUB_WORKSPACE/bin/ax" \
             --expected-binary-sha256 "$EXPECTED_BIN_SHA" \
+            --evidence-verify /tmp/evidence-verify \
+            --expected-evidence-verify-sha256 "$EXPECTED_EV_SHA" \
+            --verifier-build-id "$VERIFIER_BUILD_ID" \
             --version "$VERSION_NORM" \
             --source-commit "$TARGET_SHA" \
             --build-sha "$BUILD_SHA" \

@@ -36,6 +36,17 @@ X.Y.Z carries the verified bundle (x + catalog + grounds, Linux x86_64 tarball)
 > repair: no CLI, JSON schema, verdict, or evaluation semantics change. `bundle_tool
 > verify` requires the file and validates it as JSON, and the `--repo-root` tree-equality
 > leg includes it as a tracked input.
+>
+> Amendment (2026-12-28, v0.9.0 minor, standalone evidence verifier distribution):
+> the bundle tar.gz now also carries the standalone `evidence-verify` binary at the
+> archive root (next to `ax`; `bin/` remains forbidden) and the z3 binary checksum
+> policy `data/policy/z3_binary_checksums.json` as a required section 1b input. This
+> is a new official distribution surface: manifest gains `evidenceVerifierSha256`
+> (required; extracted binary sha256 must match) and optional `verifierBuildId`, and
+> `bundle_tool verify` verifies presence, execution bit, digest binding, and tree
+> equality for both root binaries. The release workflow compiles the verifier from
+> the frozen tree with a measured VerifierBuildId. No existing `ax` CLI, JSON schema,
+> or verdict semantics change.
 
 **Distribution assets** (public Archright/Axiom release, immutable releases enabled):
 

@@ -24,14 +24,24 @@ digest이고, commit↔tree 결속은 provenance 축(§8)의 몫이다.
 
 ```
 evidence-verify export <proof-state.json> <owner/repo> <commit> <base-sha> \
-    <subject-root> <out-dir> [--vault <dir>] [--propositions <path>] \
+    <subject-root> <out-dir> --canonical-export <dir> [--propositions <path>] \
     [--run-id <id>] [--run-attempt <n>] [--workflow-path <path>] \
     [--workflow-ref <ref>] [--event <name>] [--head-sha <sha>] [--allow-reused]
 
 evidence-verify verify <bundle-dir> [--expect-commit <sha>] \
     [--attestation <path>] [--check-runs <path>] [--ruleset <path>] \
-    [--kernel] [--json]
+    [--kernel] [--require-leg <name> ...] [--profile <core|full>] [--json]
 ```
+
+- `--canonical-export <dir>` (required) is the canonical admission export set
+  produced by `ax cert export` (`<dir>/vault/vault-manifest.json`,
+  `certificateSetDigest`, byte-identical certificate bodies). The exporter
+  validates it with the engine verifier before selecting run-scoped
+  certificates; it never walks a certificate vault directly (section 11.2).
+- `--require-leg <name>` marks a leg as required: a required leg that is not
+  `PASS` (`NOT_CHECKED` or `SKIPPED` included) is reported as `FAIL` and the
+  exit code is 1. `--profile core` requires `bundleContent`, `certEvidence`,
+  and `subjectBinding`; `--profile full` requires all six legs.
 
 - export의 run envelope는 플래그가 없으면 `GITHUB_RUN_ID`,
   `GITHUB_RUN_ATTEMPT`, `GITHUB_WORKFLOW`, `GITHUB_WORKFLOW_REF`,
@@ -52,6 +62,10 @@ evidence-verify verify <bundle-dir> [--expect-commit <sha>] \
 
 `NOT_CHECKED`는 SUCCESS가 아니다. 선택 입력이 없으면 해당 leg는
 `NOT_CHECKED`로 보고되며 exit 0은 "요청된 leg만 통과"를 뜻한다.
+A consumer declares required legs with `--require-leg <name>` (repeatable) or
+`--profile core|full`: a required leg that is not `PASS` (`NOT_CHECKED` or
+`SKIPPED` included) is converted to `FAIL` (exit 1). The `verify --json` output
+carries `requiredLegs` (`docs/spec/schemas/axiom.evidence-bundle.verify.v1.schema.json`).
 
 ### Venue — 왜 `ax` 서브커맨드가 아니라 독립 바이너리인가
 
@@ -78,9 +92,18 @@ Tier C가 아니다. 따라서 독립 바이너리 `bin/evidence-verify`로 배�
    `verificationOutcome == "SATISFIED"`여야 한다.
    `satisfactionSource`는 기본적으로 `FRESH`만 허용하며, `REUSED`는
    `--allow-reused`를 명시했을 때만 허용된다. 그 외 값은 fail-closed.
-3. vault에서는 위 5개 필드 + `modulePath` + `functionName`이 **정확히 하나**
-   일치하는 certificate만 채택한다. 0개 또는 2개 이상이면 fail-closed.
+3. The canonical export set (`--canonical-export`, produced by `ax cert export`)
+   is first validated by the engine verifier (`verifyBundle`: schema v3,
+   inventory exact match, raw body hash, status projection, observation
+   policy, `certificateSetDigest`). Then exactly ONE certificate matching the
+   five fields above plus `modulePath` and `functionName` is adopted. Zero or
+   two or more matches fails closed. The vault is never walked directly.
 4. `unitEvidenceRefs`가 비어 있거나 선택 결과가 0개면 export는 거부된다.
+   The engine records one `unitEvidenceRefs` row per IR unit; only rows that
+   carry sealed `canonicalEvidence` are evidence claims. A row without
+   `canonicalEvidence` whose `runAccounting` outcome is not `SATISFIED` (for
+   example `PENDING`) is skipped. A `SATISFIED` row without
+   `canonicalEvidence` is a contradiction and fails closed.
 
 runId는 **semantic identity에 들어가지 않는다** (§5의 D6 분리).
 
@@ -345,7 +368,7 @@ GitHub `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` 응답 형태:
 
 | 문서 | 역할 | 상태 |
 |---|---|---|
-| `docs/spec/admission_evidence_export_contract.md` | canonical certificate-set producer(`ax cert export`, `vault-manifest.v3`, `certificateSetDigest`) 계약 | **Proposed** — engine 구현 착지(`src/verification/cert_export.nim`, `ax cert export`/`ax cert verify-export`); run artifact 배선 미착지 |
+| `docs/spec/admission_evidence_export_contract.md` | canonical certificate-set producer (`ax cert export`, `vault-manifest.v3`, `certificateSetDigest`) contract | engine implementation + run artifact wiring landed (v0.9.0, `fresh-prove-observation.yml`) |
 | `docs/spec/evidence_capsule_contract.md` | portable replay tier. 축: `proofValidity` / `reproducibility` / `provenanceAuthenticity`. canonical export를 소비 | Normative v1 |
 | 이 문서 | run-scoped **envelope**: 한 실행이 선택한 cert body + subject tree + run 봉투 + 외부 authority 관측 | 구현됨 (`evidence-verify`) |
 
@@ -355,12 +378,21 @@ GitHub `GET /repos/{owner}/{repo}/commits/{ref}/check-runs` 응답 형태:
 
 ### 11.2 이행 규칙 (binding)
 
-engine 구현은 main `f8b3561`(`src/verification/cert_export.nim`, `ax cert export`/`ax cert verify-export`, PR #237)에 착지했다. 그러나 그 export set을 admission run artifact로 업로드하는 workflow 배선은 아직 없다 — 이 계약의 이행 trigger는 **canonical export artifact가 run에서 생산되는 시점**이다.
+The engine implementation landed on main `f8b3561` (`src/verification/cert_export.nim`, `ax cert export`/`ax cert verify-export`, PR #237). The contract's transition trigger, a canonical export artifact produced in a run, took effect at v0.9.0: `fresh-prove-observation.yml` runs `ax cert export --vault ... --out ... --target ... --json` with the run's proof-state `unitEvidenceRefs` keys as the declared scope (`--target`), verifies it with `ax cert verify-export`, and uploads `canonical-export/vault/` plus the result documents (`canonical-export.json`, `cert-export-verification.json`) in the artifact. An export failure never alters the prove exit or the observation verdict.
 
-1. 그 시점에 `evidence-verify export`는 vault를 직접 읽지 않고 **canonical export의 certificate set을 소비**해야 한다. §3의 vault 선택 절차는 그때 제거된다.
-2. bundle manifest의 cert identity(`identityDigest`, `propositionHash`, `leanSourceHash`, `kaaDigest`, `toolchainFingerprint`)는 canonical export의 필드와 동일 의미를 유지한다.
-3. 이행 전까지 이 exporter는 **유일하게 구현된 run-scoped cert-body exporter**이며, 그 지위는 transitional이다. 새 certificate-set producer를 영구히 두 번째로 유지하지 않는다.
+1. **Transition complete (v0.9.0)**: `evidence-verify export` does not read a vault directly; it consumes `--canonical-export <dir>` (the canonical export certificate set). The section 3 vault selection procedure is removed. Before selecting, the exporter validates the canonical export set itself with the engine `verifyBundle`.
+2. The bundle manifest cert identity fields (`propositionHash`, `leanSourceHash`, `kaaDigest`, `toolchainFingerprint`, `evidenceId`) keep the same meaning as the canonical export fields. (`identityDigest` is not a field of the v2 manifest; the earlier sentence was a typo.)
+3. The canonical producer is now `ax cert export` alone. `evidence-verify export` is a run-scoped selector/binder over the canonical export set, not a second certificate-set producer.
 4. 검증자 역할은 겹치지 않는다: `ax cert verify-export`는 canonical export set의 검증자이고, `evidence-verify`는 run-scoped evidence seam의 검증자다. 어느 쪽도 다른 쪽의 `PASS`를 대체하거나 함의하지 않는다.
+
+### 11.2a standalone verifier distribution (v0.9.0, section 1b amendment)
+
+`evidence-verify` is included in the official release bundle from v0.9.0.
+
+- Location: bundle root `evidence-verify` (next to `ax`; the `bin/` prohibition is unchanged).
+- Binding: `manifest.evidenceVerifierSha256` (must equal the extracted binary sha256), `manifest.verifierBuildId` (optional, 64-hex), `SHA256SUMS` (tarball + manifest), and the tarball attestation cover the binary delivery.
+- Verifier runtime/policy boundary: the bundle ships `data/policy/z3_binary_checksums.json` (the kernel leg's z3 checksum policy) and `proofs/lean-toolchain` (proofs payload). `data/policy/z3_binary_checksums.json` is a required section 1b input. Lean/Z3/leanchecker binaries and the verifier's `VerifierBuildId` (measured into `build_env.nim` and pinned with `NimVersion`/Z3 in the manifest `toolchain`) remain external; the kernel leg still accepts only the pinned toolchain and the same verifier build (section 9.7).
+- Required-leg profile: `--profile core` / `--profile full` / `--require-leg` (section 2). A required `NOT_CHECKED` leg is FAIL.
 
 ### 11.3 형식 통합은 계약 개정이다
 

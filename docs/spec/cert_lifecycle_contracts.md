@@ -1906,3 +1906,15 @@ replay is never silent. A future adapter that observes a replay supplies
 unavailable replay stays `replay-unsupported`. Non-disproved outputs omit the
 field. The record is deterministic (no timing or path fields) and leaves the
 existing `claimCertificate`, verdict display, and lane replay wires unchanged.
+
+### 12.33 v0.9.0 minor release (standalone evidence verifier + canonical export consumption)
+
+v0.9.0 ships the standalone `evidence-verify` binary in the section 1b release bundle
+(root `evidence-verify` + `manifest.evidenceVerifierSha256` + `manifest.verifierBuildId`)
+and the z3 checksum policy `data/policy/z3_binary_checksums.json` as a required bundle
+input; it also lands the section 11.2 transition: `evidence-verify export` consumes the
+canonical admission export set (`ax cert export`, `--canonical-export`) instead of
+walking a vault, and `fresh-prove-observation.yml` produces and uploads that canonical
+export artifact. `evidence-verify verify` gains required-leg enforcement
+(`--require-leg`, `--profile core|full`) so `NOT_CHECKED`/`SKIPPED` legs are FAIL when
+required. No existing `ax` CLI, JSON schema, or verdict semantics change.

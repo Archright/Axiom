@@ -129441,6 +129441,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/evidence_bundle/bundle_export.nim",
+      "name": "loadCanonicalExportCerts",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Result[JsonNode, string]",
       "module": "src/verification/evidence_bundle/bundle_export.nim",
@@ -129496,21 +129512,6 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[JsonNode, string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[seq[VaultCert], string]",
-      "module": "src/verification/evidence_bundle/bundle_export.nim",
-      "name": "loadVaultCerts",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
-      ],
-      "resultConstraintTemplate": "",
-      "returnType": "Result[seq[VaultCert], string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -130403,6 +130404,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "BundleVerifyOutcome",
+      "module": "src/verification/evidence_bundle/bundle_verify.nim",
+      "name": "failedOutcome",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "BundleVerifyOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "BundleLeg",
       "module": "src/verification/evidence_bundle/bundle_verify.nim",
       "name": "kernelLegSkipped",
@@ -130457,6 +130472,20 @@
       "returnType": "Result[JsonNode, string]",
       "smtSort": "Int",
       "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/verification/evidence_bundle/bundle_verify.nim",
+      "name": "profileLegs",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,
