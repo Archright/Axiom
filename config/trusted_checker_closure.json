@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "50786cd8c316f8daa87c7a78d87347cf1d0ff49f"
+      "sha": "f26c561fd279a56e1b7f8320a80378e1ae4f05a3"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "04a6a0252dbeaa4b3e36bbfa9e05380f84648fcc"
+      "sha": "98c80b891d6e4f3fc4c2a3fc028d172e664e5024"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fe2a8f6a070d755dc32debffd887bfe3b48a927d"
+      "sha": "5568fa51cfa4d41b9f6160c93bf82999a31b0ff4"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
