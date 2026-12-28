@@ -377,7 +377,7 @@ suite "issue #986 v1.83 - INV-4 dual derivation and obligation rendering":
       let rend = renderRustObligationLean(r.canonical, "0".repeat(64), post.expr)
       check rend.ok
       check rustTemplateInFamily(rend.leanSource)
-      check rustBoundedTemplateFamilyHashes().len == 4
+      check rustBoundedTemplateFamilyHashes().len == 5
 
   test "the rendered heap obligations are accepted by the real Lean kernel":
     if not fixturePresent: skip()

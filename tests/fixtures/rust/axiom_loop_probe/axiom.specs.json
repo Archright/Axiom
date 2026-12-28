@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "axiom_loop_probe::scan_byte": {
+      "post": "result <= limit && (result == limit || result == needle)",
+      "conditions": [
+        "0 <= limit",
+        "limit <= 255",
+        "0 <= needle",
+        "needle <= 255"
+      ],
+      "loop": {
+        "invariant": "0 <= i && i <= limit",
+        "fuel": "limit - i"
+      }
+    },
+    "axiom_loop_probe::count_zeros": {
+      "post": "(byte == 0 && result == limit) || (byte != 0 && result == 0)",
+      "conditions": [
+        "0 <= limit",
+        "limit <= 255",
+        "0 <= byte",
+        "byte <= 255"
+      ],
+      "loop": {
+        "invariant": "(byte == 0 && acc == i) || (byte != 0 && acc == 0)",
+        "fuel": "limit - i"
+      }
+    },
+    "axiom_loop_probe::remaining_depth": {
+      "post": "(128 <= n && result == 0) || (n < 128 && result + n == 128)",
+      "conditions": [
+        "0 <= n",
+        "n <= 4294967295"
+      ]
+    },
+    "axiom_loop_probe::count_down": {
+      "post": "result == n",
+      "conditions": [
+        "0 <= n",
+        "n <= 4294967295"
+      ]
+    },
+    "axiom_loop_probe::error_at_zero": {
+      "post": "result == 1",
+      "conditions": [
+        "0 <= n",
+        "n <= 4294967295"
+      ]
+    }
+  }
+}

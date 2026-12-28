@@ -454,6 +454,19 @@ const
   ## the f64 hi tree). Additive on wire version 3: every existing tag encoding
   ## stays byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwExprLoop* = 0x60'u8
+  ## v1.87 (issue #985): bounded counted loop inside a collapsed expression
+  ## tree (the measured `while i < limit { ... }` shape, charon 0.1.281).
+  ## Payload = guard expr, UInt64 var count, per var (name string + type),
+  ## UInt64 init count + init exprs, UInt64 next count + next exprs,
+  ## Int64 result index. Additive on wire version 3: every existing tag
+  ## encoding stays byte-identical and older readers reject the unknown tag
+  ## with rweUnsupportedKind.
+  rwExprRecCall* = 0x61'u8
+  ## v1.87 (issue #985): structural self-recursive call inside a collapsed
+  ## expression tree (the measured `remaining_depth(n - 1)` shape). Payload =
+  ## UInt64 arg count + arg exprs, Int64 measure parameter index. Additive on
+  ## wire version 3.
   # operand tags
   rwCopy* = 0x31'u8
   rwMove* = 0x32'u8
@@ -482,6 +495,15 @@ const
   rwcBinOpNe* = 8'u64
     ## v1.32 (issue #984): measured f64 body `!=`; additive on wire version 3
     ## (older readers fail closed on the unknown form code).
+  rwcBinOpAdd* = 9'u64
+    ## v1.87 (issue #985): checked-add result value inside a collapsed
+    ## expression tree (the measured loop-body `i = i + 1` AddChecked
+    ## Field-0 extraction); additive on wire version 3 (older readers fail
+    ## closed on the unknown form code).
+  rwcBinOpSub* = 10'u64
+    ## v1.87 (issue #985): checked-sub result value inside a collapsed
+    ## expression tree (the measured `n - 1` SubChecked Field-0 extraction);
+    ## additive on wire version 3.
   rwcFailureNoneObserved* = 0'u64
   rwcFailurePanicOnOverflowObserved* = 1'u64
   # Constant literal domain codes (v2): the payload's 8-byte reading
@@ -638,6 +660,8 @@ func binOpFormCode(form: RustBinOpForm): uint64 =
   of rboAnd: rwcBinOpAnd
   of rboOr: rwcBinOpOr
   of rboNe: rwcBinOpNe
+  of rboAdd: rwcBinOpAdd
+  of rboSub: rwcBinOpSub
 
 func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
   ## Recursive expression tree (payload of rwExpr). A nil node is malformed —
@@ -725,6 +749,33 @@ func serializeExprWire(buf: var seq[byte]; e: RustExpr): RustWireOutcome =
     let clo = serializeExprWire(buf, e.clampLoArg)
     if not clo.ok: return clo
     serializeExprWire(buf, e.clampHiArg)
+  of rexLoop:
+    writeTagAligned(buf, rwExprLoop)
+    let lg = serializeExprWire(buf, e.loopGuard)
+    if not lg.ok: return lg
+    writeU64Aligned(buf, uint64(e.loopVars.len))
+    for i in 0 ..< e.loopVars.len:
+      writeStrAligned(buf, e.loopVars[i])
+      let lt = serializeTypeWire(buf, e.loopVarTys[i])
+      if not lt.ok: return lt
+    writeU64Aligned(buf, uint64(e.loopInits.len))
+    for x in e.loopInits:
+      let li = serializeExprWire(buf, x)
+      if not li.ok: return li
+    writeU64Aligned(buf, uint64(e.loopNext.len))
+    for x in e.loopNext:
+      let ln = serializeExprWire(buf, x)
+      if not ln.ok: return ln
+    writeI64Aligned(buf, int64(e.loopResultIdx))
+    okOutcome()
+  of rexRecCall:
+    writeTagAligned(buf, rwExprRecCall)
+    writeU64Aligned(buf, uint64(e.recArgExprs.len))
+    for x in e.recArgExprs:
+      let ra = serializeExprWire(buf, x)
+      if not ra.ok: return ra
+    writeI64Aligned(buf, int64(e.recMeasureParam))
+    okOutcome()
 
 func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
   case rv.kind
@@ -1013,6 +1064,8 @@ func decodeBinOpForm(code: uint64; form: out RustBinOpForm): bool =
   of rwcBinOpAnd: form = rboAnd; true
   of rwcBinOpOr: form = rboOr; true
   of rwcBinOpNe: form = rboNe; true
+  of rwcBinOpAdd: form = rboAdd; true
+  of rwcBinOpSub: form = rboSub; true
   else: false
 
 func deserializeExprWire(r: var WireReader; outE: out RustExpr;
@@ -1055,6 +1108,114 @@ func deserializeMinMaxExprWire(r: var WireReader; tag: uint64;
     outE = RustExpr(kind: rexF64Max, maxLhsArg: lhsArg, maxRhsArg: rhsArg)
   else:
     outE = RustExpr(kind: rexF64Min, minLhsArg: lhsArg, minRhsArg: rhsArg)
+  true
+
+func deserializeLoopExprWire(r: var WireReader; outE: out RustExpr;
+                              err: out RustWireError;
+                              outKind: var string): bool =
+  ## v1.87 (issue #985): the rexLoop branch of deserializeExprWire. Keeps
+  ## deserializeExprWire within the 150 effective-SLOC limit.
+  err = rweMalformed
+  var guard: RustExpr
+  if not deserializeExprWire(r, guard, err, outKind):
+    return false
+  var vc: uint64
+  if not r.tryReadU64(vc) or vc == 0'u64 or vc > 64'u64:
+    outKind = "expr-loop-varcount"
+    return false
+  var vars: seq[string] = @[]
+  var tys: seq[RustType] = @[]
+  for i in 0 ..< int(vc):
+    var nm: string
+    if not r.tryReadStr(nm) or nm.len == 0:
+      outKind = "expr-loop-varname"
+      return false
+    var ty: RustType
+    if not deserializeTypeWire(r, ty, err, outKind):
+      return false
+    vars.add(nm)
+    tys.add(ty)
+  var inits: seq[RustExpr] = @[]
+  var c1: uint64
+  if not r.tryReadU64(c1) or c1 != vc:
+    outKind = "expr-loop-inits"
+    return false
+  for i in 0 ..< int(c1):
+    var x: RustExpr
+    if not deserializeExprWire(r, x, err, outKind):
+      return false
+    inits.add(x)
+  var nexts: seq[RustExpr] = @[]
+  var c2: uint64
+  if not r.tryReadU64(c2) or c2 != vc:
+    outKind = "expr-loop-nexts"
+    return false
+  for i in 0 ..< int(c2):
+    var x: RustExpr
+    if not deserializeExprWire(r, x, err, outKind):
+      return false
+    nexts.add(x)
+  var ridx: int64 = 0
+  if not r.tryReadI64(ridx) or ridx < 0 or ridx >= int64(vc):
+    outKind = "expr-loop-resultidx"
+    return false
+  outE = RustExpr(kind: rexLoop, loopGuard: guard, loopVars: vars,
+                  loopVarTys: tys, loopInits: inits, loopNext: nexts,
+                  loopResultIdx: int(ridx))
+  true
+
+func deserializeRecCallExprWire(r: var WireReader; outE: out RustExpr;
+                                err: out RustWireError;
+                                outKind: var string): bool =
+  ## v1.87 (issue #985): the rexRecCall branch of deserializeExprWire.
+  err = rweMalformed
+  var c: uint64
+  if not r.tryReadU64(c) or c == 0'u64 or c > 64'u64:
+    outKind = "expr-reccall-argcount"
+    return false
+  var args: seq[RustExpr] = @[]
+  for i in 0 ..< int(c):
+    var x: RustExpr
+    if not deserializeExprWire(r, x, err, outKind):
+      return false
+    args.add(x)
+  var mp: int64
+  if not r.tryReadI64(mp) or mp < 0 or mp >= int64(c):
+    outKind = "expr-reccall-measure"
+    return false
+  outE = RustExpr(kind: rexRecCall, recArgExprs: args,
+                  recMeasureParam: int(mp))
+  true
+
+func deserializeUnaryExprWire(r: var WireReader; outE: out RustExpr;
+                                err: out RustWireError; outKind: var string;
+                                kind: RustExprKind): bool =
+  ## v1.91 (issue #985): the shared one-expression reader for the additive
+  ## unary expression tags (not + the predicate and f64-unary forms). Keeps
+  ## deserializeExprWire within the 150 effective-SLOC limit.
+  var arg: RustExpr
+  if not deserializeExprWire(r, arg, err, outKind):
+    return false
+  case kind
+  of rexNot: outE = RustExpr(kind: rexNot, notArg: arg)
+  of rexIsFinite: outE = RustExpr(kind: rexIsFinite, isFiniteArg: arg)
+  of rexIsNan: outE = RustExpr(kind: rexIsNan, isNanArg: arg)
+  of rexIsInfinite:
+    outE = RustExpr(kind: rexIsInfinite, isInfiniteArg: arg)
+  of rexIsSignNegative:
+    outE = RustExpr(kind: rexIsSignNegative, isSignNegativeArg: arg)
+  of rexIsSignPositive:
+    outE = RustExpr(kind: rexIsSignPositive, isSignPositiveArg: arg)
+  of rexIsNormal: outE = RustExpr(kind: rexIsNormal, isNormalArg: arg)
+  of rexIsSubnormal:
+    outE = RustExpr(kind: rexIsSubnormal, isSubnormalArg: arg)
+  of rexF64Neg: outE = RustExpr(kind: rexF64Neg, negArg: arg)
+  of rexF64Abs: outE = RustExpr(kind: rexF64Abs, absArg: arg)
+  of rexF64NextUp: outE = RustExpr(kind: rexF64NextUp, nextUpArg: arg)
+  of rexF64NextDown: outE = RustExpr(kind: rexF64NextDown, nextDownArg: arg)
+  of rexF64Signum: outE = RustExpr(kind: rexF64Signum, signumArg: arg)
+  of rexF64NegCall: outE = RustExpr(kind: rexF64NegCall, negCallArg: arg)
+  else: return false
   true
 
 func deserializeExprWire(r: var WireReader; outE: out RustExpr;
@@ -1105,91 +1266,33 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
                     elseExpr: elseExpr)
     true
   of uint64(rwExprNot):
-    var notArg: RustExpr
-    if not deserializeExprWire(r, notArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexNot, notArg: notArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexNot)
   of uint64(rwExprIsFinite):
-    var isFiniteArg: RustExpr
-    if not deserializeExprWire(r, isFiniteArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsFinite, isFiniteArg: isFiniteArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsFinite)
   of uint64(rwExprIsNan):
-    var isNanArg: RustExpr
-    if not deserializeExprWire(r, isNanArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsNan, isNanArg: isNanArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsNan)
   of uint64(rwExprIsInfinite):
-    var isInfiniteArg: RustExpr
-    if not deserializeExprWire(r, isInfiniteArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsInfinite, isInfiniteArg: isInfiniteArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsInfinite)
   of uint64(rwExprIsSignNegative):
-    var isSignNegativeArg: RustExpr
-    if not deserializeExprWire(r, isSignNegativeArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsSignNegative,
-                    isSignNegativeArg: isSignNegativeArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsSignNegative)
   of uint64(rwExprIsSignPositive):
-    var isSignPositiveArg: RustExpr
-    if not deserializeExprWire(r, isSignPositiveArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsSignPositive,
-                    isSignPositiveArg: isSignPositiveArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsSignPositive)
   of uint64(rwExprIsNormal):
-    var isNormalArg: RustExpr
-    if not deserializeExprWire(r, isNormalArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsNormal, isNormalArg: isNormalArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsNormal)
   of uint64(rwExprIsSubnormal):
-    var isSubnormalArg: RustExpr
-    if not deserializeExprWire(r, isSubnormalArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexIsSubnormal, isSubnormalArg: isSubnormalArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexIsSubnormal)
   of uint64(rwExprF64Neg):
-    var negArg: RustExpr
-    if not deserializeExprWire(r, negArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64Neg, negArg: negArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64Neg)
   of uint64(rwExprF64Abs):
-    var absArg: RustExpr
-    if not deserializeExprWire(r, absArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64Abs, absArg: absArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64Abs)
   of uint64(rwExprF64NextUp):
-    var nextUpArg: RustExpr
-    if not deserializeExprWire(r, nextUpArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64NextUp, nextUpArg: nextUpArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64NextUp)
   of uint64(rwExprF64NextDown):
-    var nextDownArg: RustExpr
-    if not deserializeExprWire(r, nextDownArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64NextDown, nextDownArg: nextDownArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64NextDown)
   of uint64(rwExprF64Signum):
-    var signumArg: RustExpr
-    if not deserializeExprWire(r, signumArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64Signum, signumArg: signumArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64Signum)
   of uint64(rwExprF64NegCall):
-    var negCallArg: RustExpr
-    if not deserializeExprWire(r, negCallArg, err, outKind):
-      return false
-    outE = RustExpr(kind: rexF64NegCall, negCallArg: negCallArg)
-    true
+    return deserializeUnaryExprWire(r, outE, err, outKind, rexF64NegCall)
   of uint64(rwExprF64CopySign):
     var magArg, signArg: RustExpr
     if not deserializeTwoExprWire(r, magArg, signArg, err, outKind):
@@ -1201,6 +1304,10 @@ func deserializeExprWire(r: var WireReader; outE: out RustExpr;
     return deserializeMinMaxExprWire(r, tag, outE, err, outKind)
   of uint64(rwExprF64Clamp):
     return deserializeClampExprWire(r, outE, err, outKind)
+  of uint64(rwExprLoop):
+    return deserializeLoopExprWire(r, outE, err, outKind)
+  of uint64(rwExprRecCall):
+    return deserializeRecCallExprWire(r, outE, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "expr-tag/" & $tag

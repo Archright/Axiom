@@ -161,14 +161,14 @@ type RustLaneCliReport* = object
   logLines*: seq[string]
   exitCode*: int
 
-type SpecParseResult = object
+type SpecParseResult* = object
   ok*: bool
   expr*: IRExpr
   sort*: RustType          ## the term's type (int kind vs bool kind)
   isProp*: bool            ## bool PROP (comparison/combinator) vs VALUE (0/1)
   reason*: string
 
-type SpecTypeEnvEntry = tuple[name: string, ty: RustType]
+type SpecTypeEnvEntry* = tuple[name: string, ty: RustType]
 
 type LaneClaimIdentity = object
   ## The §6c v3 production-time claim identity of the SINGLE certified-scope
@@ -228,6 +228,32 @@ proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
              resultTy: RustType): SpecParseResult {.raises: [].}
 proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
             resultTy: RustType): SpecParseResult {.raises: [].}
+proc specSub(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
+             resultTy: RustType): SpecParseResult {.raises: [].} =
+  ## v1.91 (issue #985): subtraction at the additive precedence level.
+  ## Integer operands only, lowered to irBinOp(boSub, lhs, rhs) (Int `-`);
+  ## the measured loop / recursion fixture specs use subtraction
+  ## (`result == limit - i`, `n - 1`). Left-associative with `+`.
+  var lhs = specPrimary(s, pos, env, resultTy)
+  if not lhs.ok:
+    return lhs
+  while true:
+    while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+    if pos < s.len and (s[pos] == '+' or s[pos] == '-'):
+      let op = s[pos]
+      inc pos
+      let rhs = specPrimary(s, pos, env, resultTy)
+      if not rhs.ok:
+        return rhs
+      if lhs.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
+        return SpecParseResult(ok: false, reason:
+          "spec 'post' '" & $op & "' requires integer operands - outside the closed grammar")
+      let e = if op == '+': irAdd(lhs.expr, rhs.expr)
+              else: irBinOp(boSub, lhs.expr, rhs.expr)
+      lhs = SpecParseResult(ok: true, expr: e, sort: lhs.sort, isProp: false,
+                            reason: "")
+    else:
+      return lhs
 
 func specIntLiteral(s: string; pos: var int): SpecParseResult {.raises: [].} =
   let start = pos
@@ -539,26 +565,10 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   resultTy: RustType): SpecParseResult {.raises: [].} =
-  ## additive := primary ("+" primary)* — integer operands only.
-  let first = specPrimary(s, pos, env, resultTy)
-  if not first.ok:
-    return first
-  result = first
-  while true:
-    while pos < s.len and s[pos] in {' ', '\t'}: inc pos
-    if pos < s.len and s[pos] == '+':
-      inc pos
-      let rhs = specPrimary(s, pos, env, resultTy)
-      if not rhs.ok:
-        return rhs
-      if result.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
-        return SpecParseResult(ok: false, reason:
-          "spec 'post' '+' requires integer operands — outside the closed grammar")
-      result = SpecParseResult(ok: true,
-        expr: irAdd(result.expr, rhs.expr), sort: result.sort,
-        isProp: false, reason: "")
-    else:
-      return
+  ## additive := primary (("+" | "-") primary)* - integer operands only.
+  ## v1.91 (issue #985) extends the closed spec grammar with subtraction on
+  ## integer terms; delegates to specSub.
+  specSub(s, pos, env, resultTy)
 
 func specRefDiscriminantLiteral(handle, lit: SpecParseResult): bool {.
     raises: [].} =
@@ -1747,9 +1757,71 @@ proc handleUndeclaredRustCandidate(cfg: RustLaneSweepConfig;
             " extraction=" & pinnedCharonIdentity())
   logRustLaneProgress(st, idx, candLen, name)
 
+proc parseSidecarLoopContract(entry: JsonNode; canonical: RustCanonical;
+    name: string): tuple[ok: bool, lc: Option[RustLoopContract],
+                         err: string] {.raises: [].} =
+  ## v1.91 (issue #985): the optional sidecar loop contract for a loop
+  ## function: `"loop": {"invariant": "<closed spec expr>", "fuel": "<closed
+  ## spec expr>"}`. The expressions may reference the function parameters and
+  ## the loop-carried state variables. A function whose canonical carries a
+  ## bounded loop REQUIRES the contract (the renderer refuses without it).
+  ## A malformed contract fails closed with a named reason.
+  result = (true, none(RustLoopContract), "")
+  let loopNode = entry{"loop"}
+  if loopNode.isNil:
+    return
+  if loopNode.kind != JObject:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop' contract is not an object (fail-closed)")
+  var loopExpr: RustExpr = nil
+  for s in canonical.body:
+    if s.kind == rskAssign and s.rvalue.kind == rrvExpr:
+      loopExpr = s.rvalue.expr
+  if loopExpr == nil or loopExpr.kind != rexLoop:
+    return (false, none(RustLoopContract),
+            "spec sidecar declares a 'loop' contract but the canonical " &
+            "carries no bounded loop (fail-closed)")
+  var env: seq[SpecTypeEnvEntry] = @[]
+  for p in canonical.params:
+    env.add((name: p.name, ty: p.ty))
+  for i, v in loopExpr.loopVars:
+    env.add((name: v, ty: loopExpr.loopVarTys[i]))
+  let invNode = loopNode{"invariant"}
+  let fuelNode = loopNode{"fuel"}
+  if invNode.isNil or invNode.kind != JString or invNode.getStr().len == 0:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.invariant' is missing or empty (fail-closed)")
+  if fuelNode.isNil or fuelNode.kind != JString or fuelNode.getStr().len == 0:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.fuel' is missing or empty (fail-closed)")
+  let invParsed = parseClosedSpecPost(invNode.getStr(), env, rustBoolType())
+  if not invParsed.ok:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.invariant' decode failed (fail-closed): " &
+            invParsed.reason)
+  if invParsed.sort.kind != rtyBool:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.invariant' is not a boolean proposition " &
+            "(fail-closed)")
+  let fuelParsed = parseClosedSpecPost(fuelNode.getStr(), env,
+                                       canonical.retType)
+  if not fuelParsed.ok:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.fuel' decode failed (fail-closed): " &
+            fuelParsed.reason)
+  if fuelParsed.sort.kind != rtyInt:
+    return (false, none(RustLoopContract),
+            "spec sidecar 'loop.fuel' is not an integer expression " &
+            "(fail-closed)")
+  result.ok = true
+  result.lc = some(RustLoopContract(invariant: invParsed.expr,
+                                    fuel: fuelParsed.expr))
+  result.err = ""
+
 proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st: var RustLaneRunState; name: string; outcome: RustSubjectOutcome):
-    tuple[ok: bool, parsed: SpecParseResult, modulePath, sourceCode: string] {.
+    tuple[ok: bool, parsed: SpecParseResult, modulePath, sourceCode: string,
+          loopContract: Option[RustLoopContract]] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   var specEnv: seq[SpecTypeEnvEntry] = @[]
@@ -1760,7 +1832,7 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
   if specRes.isErr:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", specRes.error))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "")
+    return (false, SpecParseResult(), "", "", none(RustLoopContract))
   let postText = specRes.get(){"post"}.getStr()
   let parsed = parseClosedSpecPost(postText, specEnv,
                                    outcome.producer.canonical.retType)
@@ -1768,14 +1840,20 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "spec 'post' decode failed (fail-closed): " & parsed.reason))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "")
+    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+  let loopCtr = parseSidecarLoopContract(specRes.get(),
+                                         outcome.producer.canonical, name)
+  if not loopCtr.ok:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", loopCtr.err))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "", none(RustLoopContract))
   let lockModule = cfg.declared[name]{"module"}.getStr()
   let modulePath = resolveLaneModule(lockModule, cfg.projectAbs, cfg.repoRoot)
   if modulePath.len == 0:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "subject module not found (fail-closed): declared '" & lockModule & "'"))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "")
+    return (false, SpecParseResult(), "", "", none(RustLoopContract))
   var sourceCode = ""
   try:
     sourceCode = readFile(modulePath)
@@ -1783,12 +1861,13 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "subject module unreadable (fail-closed): " & modulePath & ": " & e.msg))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "")
-  (true, parsed, modulePath, sourceCode)
+    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+  (true, parsed, modulePath, sourceCode, loopCtr.lc)
 proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
     st: RustLaneRunState; name, modulePath: string;
     outcome: RustSubjectOutcome; parsed: SpecParseResult;
-    batchIdentity: LaneIdentityMeasurement; targetIrHash: string):
+    batchIdentity: LaneIdentityMeasurement; targetIrHash: string;
+    loopContract: Option[RustLoopContract]):
     tuple[reuse: bool, failClosedReason: string, targetCertPath: string] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
@@ -1804,7 +1883,8 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
           cert{"schemaVersion"}.getStr() & "'"
       else:
         let rendered = renderRustObligationLean(
-          outcome.producer.canonical, targetIrHash, parsed.expr)
+          outcome.producer.canonical, targetIrHash, parsed.expr,
+          loopContract)
         if not rendered.ok:
           result.reuse = false
         elif cert{"functionName"}.getStr() != name or
@@ -1847,7 +1927,8 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
 
 proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     st: var RustLaneRunState; name, modulePath, sourceCode: string;
-    outcome: RustSubjectOutcome; parsed: SpecParseResult) {.
+    outcome: RustSubjectOutcome; parsed: SpecParseResult;
+    loopContract: Option[RustLoopContract] = none(RustLoopContract)) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   let rec = rustSubjectIssuance(
@@ -1864,7 +1945,8 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     extractionLedgerRepo = cfg.ledgerRepo,
     precomputedOutcome = some(outcome),
     precomputedLlbcRoot = cfg.llbcRoot,
-    cargoFeatures = some(cfg.features))
+    cargoFeatures = some(cfg.features),
+    loopContract = loopContract)
   if rec.issued:
     # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
     # removed: a certificate whose inventory row cannot be recorded is exactly
@@ -1960,7 +2042,8 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
   if st.batchMode:
     let targetIrHash = outcome.agreement.nimDigest
     let reuseRes = tryReuseBatchRustCertificate(cfg, st, name,
-      declPrep.modulePath, outcome, declPrep.parsed, batchIdentity, targetIrHash)
+      declPrep.modulePath, outcome, declPrep.parsed, batchIdentity,
+      targetIrHash, declPrep.loopContract)
     if reuseRes.failClosedReason.len > 0:
       st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
         reuseRes.failClosedReason))
@@ -1977,7 +2060,7 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
         reuseRes.targetCertPath)
       return
   recordRustLaneIssuance(cfg, st, name, declPrep.modulePath,
-    declPrep.sourceCode, outcome, declPrep.parsed)
+    declPrep.sourceCode, outcome, declPrep.parsed, declPrep.loopContract)
 proc runRustLaneSweep(cfg: RustLaneSweepConfig; st: var RustLaneRunState;
     candidates: seq[string]) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,

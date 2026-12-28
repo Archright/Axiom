@@ -3979,6 +3979,22 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
 type
   CollapseEnvEntry = tuple[name: string, expr: RustExpr]
 
+  CollapsePendingChecked = object
+    ### v1.91 (issue #985): the measured checked add/sub tuple inside the
+    ### collapse expression tree: `Assign T = BinaryOp(AddChecked/SubChecked,
+    ### l, r)`, then `Assert(T.Field1 == false, Overflow(Add/Sub, ...))`,
+    ### then `Assign D = Use(Move Projection(T, Field 0))`.
+    active: bool
+    isSub: bool
+    tupleLocal: int
+    lhs, rhs: RustExpr
+    assertSeen: bool
+
+  CollapseState = ref object
+    checked: CollapsePendingChecked
+    sawOverflow: bool
+    varTys: Table[string, RustType]
+
   CollapseCtx = object
     localNames: Table[int, string]
     interns: LlbcInternTables
@@ -3987,6 +4003,17 @@ type
     traitDecls: JsonNode
     traitImpls: JsonNode
     returnPlace: string
+    selfFunIdx: int
+      ## v1.91 (issue #985): fun_decls index of the function being collapsed
+      ## (-1 unknown); a `Call` whose `Regular.kind.Fun` equals it is the
+      ## admitted structural self-recursive call (`rexRecCall`).
+    paramNames: seq[string]
+      ## v1.91 (issue #985): parameter names in signature order (the
+      ## recursive call argument order and the measure-parameter lookup).
+    paramTys: seq[RustType]
+    state: CollapseState
+      ## v1.91 (issue #985): mutable per-collapse state (pending checked
+      ## tuple, overflow-assert observation, loop-carried variable types).
 
 func cloneCollapseEnv(env: seq[CollapseEnvEntry]): seq[CollapseEnvEntry] =
   ## Fresh buffer — never share the seq storage between branch evaluations.
@@ -4049,6 +4076,155 @@ func collapseOperandToExpr(ctx: CollapseCtx; op: RustOperand;
     (okErr(), bound)
   of ropConstant:
     (okErr(), RustExpr(kind: rexOperand, operand: op))
+
+func collapseEnvSet(env: var seq[CollapseEnvEntry]; name: string;
+                    expr: RustExpr) =
+  ## Functional state update: replace the FIRST binding of `name` in place, or
+  ## append a fresh binding. Used only by the loop state-threading evaluator.
+  for i in 0 ..< env.len:
+    if env[i].name == name:
+      env[i].expr = expr
+      return
+  env.add((name: name, expr: expr))
+
+func collapseCheckedEvalAssert(ctx: CollapseCtx; node: JsonNode): Err =
+  ## v1.91 (issue #985): validate the overflow Assert that belongs to the
+  ## pending checked add/sub tuple. Mirrors the straight-line StmtWalker
+  ## decodeAssert pattern (Field-1 flag, expected false, Overflow(Add/Sub,
+  ## Wrap, ...), on_failure Panic null, on_unwind UnwindResume only).
+  if ctx.state == nil or not ctx.state.checked.active or
+      ctx.state.checked.assertSeen:
+    return unsupported("Assert outside the checked-add pattern " &
+      "(boolean Switch collapse)")
+  let inner = jField(node, "assert")
+  if inner.isNil or inner.kind != JObject:
+    return malformed("Assert without assert payload")
+  if not matchMoveProjField(jField(inner, "cond"),
+                            ctx.state.checked.tupleLocal, 1):
+    return unsupported("Assert condition " & shapeName(jField(inner, "cond")) &
+      " is not the checked add/sub overflow flag (Move Projection Field 1)")
+  if not isBool(jField(inner, "expected"), false):
+    return unsupported("Assert expected=" & shapeName(jField(inner, "expected")) &
+      " outside the measured checked-add shape (== false)")
+  let checkKind = jField(inner, "check_kind")
+  let overflowOps = jField(checkKind, "Overflow")
+  let firstOp = jAt(overflowOps, 0)
+  if checkKind.isNil or overflowOps.isNil or overflowOps.kind != JArray or
+      firstOp.isNil or firstOp.kind != JObject:
+    return unsupported("Assert check_kind " & shapeName(checkKind) &
+      " outside the measured checked-add shape (Overflow(Add, ...))")
+  let wantKey = if ctx.state.checked.isSub: "Sub" else: "Add"
+  if not firstOp.fields.hasKey(wantKey):
+    return unsupported("Assert check_kind Overflow operator outside the " &
+      "measured checked-add shape (expected " & wantKey & ")")
+  let opForm = jStr(jField(firstOp, wantKey), "")
+  if opForm != "Wrap":
+    return unsupported("Assert check_kind Overflow form '" & opForm &
+      "' outside the measured checked-add shape (Wrap)")
+  let onFailure = jField(node, "on_failure")
+  let panicPayload = jField(onFailure, "Panic")
+  if onFailure.isNil or onFailure.kind != JObject or
+      onFailure.fields.len != 1 or panicPayload.isNil or
+      panicPayload.kind != JNull:
+    return unsupported("on_failure " & shapeName(onFailure) &
+      " outside the measured checked-add shape ({\"Panic\": null})")
+  let onUnwind = jField(node, "on_unwind")
+  if not onUnwind.isNil:
+    let unwindSts = jField(onUnwind, "statements")
+    if onUnwind.kind != JObject or unwindSts.isNil or unwindSts.kind != JArray:
+      return malformed("malformed on_unwind block")
+    for i in 0 ..< unwindSts.elems.len:
+      let stKindNode = jField(unwindSts.elems[i], "kind")
+      if stKindNode.isNil or stKindNode.kind != JString or
+          stKindNode.str != "UnwindResume":
+        return unsupported("unwind handler statement " &
+          shapeName(stKindNode) &
+          " outside the measured shape (UnwindResume only)")
+  ctx.state.checked.assertSeen = true
+  ctx.state.sawOverflow = true
+  okErr()
+
+func collapseCheckedStart(ctx: CollapseCtx; destNode, rvNode: JsonNode;
+                          env: seq[CollapseEnvEntry]): tuple[started: bool, e: Err] =
+  ## v1.91 (issue #985): intercept `Assign T = BinaryOp(AddChecked/SubChecked,
+  ## l, r)` inside the collapse expression tree. The tuple local is never a
+  ## canonical place: it stays pending until the overflow Assert and the
+  ## Field-0 extraction close the pattern. Returns started=true when the
+  ## rvalue was the checked tuple form (e.e is then the malformed/unsupported
+  ## verdict for bad operand shapes).
+  if rvNode.isNil or rvNode.kind != JObject or rvNode.fields.len != 1 or
+      soleKey(rvNode) != "BinaryOp":
+    return (false, okErr())
+  let payload = jField(rvNode, "BinaryOp")
+  if payload.kind != JArray or payload.elems.len != 3:
+    return (false, okErr())
+  let form = jStr(payload.elems[0], "")
+  if form != "AddChecked" and form != "SubChecked":
+    return (false, okErr())
+  if ctx.state == nil:
+    return (true, malformed("checked tuple with no collapse state"))
+  if ctx.state.checked.active:
+    return (true, malformed("checked add/sub tuple nested inside another " &
+      "checked tuple"))
+  let (e1, op1) = decodeOperand(payload.elems[1], ctx.localNames, ctx.interns)
+  if e1.err != rceNone:
+    return (true, e1)
+  let (e2, op2) = decodeOperand(payload.elems[2], ctx.localNames, ctx.interns)
+  if e2.err != rceNone:
+    return (true, e2)
+  let (l1, lx) = collapseOperandToExpr(ctx, op1, env)
+  if l1.err != rceNone:
+    return (true, l1)
+  let (l2, rx) = collapseOperandToExpr(ctx, op2, env)
+  if l2.err != rceNone:
+    return (true, l2)
+  let dk = jField(destNode, "kind")
+  let tupleIdx = jIdx(jField(dk, "Local"))
+  if tupleIdx < 0:
+    return (true, unsupported("checked add/sub tuple destination is not a " &
+      "plain local"))
+  ctx.state.checked = CollapsePendingChecked(active: true,
+    isSub: form == "SubChecked", tupleLocal: tupleIdx, lhs: lx, rhs: rx,
+    assertSeen: false)
+  (true, okErr())
+
+func collapseCheckedTake(ctx: CollapseCtx; rvNode: JsonNode;
+                         expr: var RustExpr): tuple[took: bool, e: Err] =
+  ## v1.91 (issue #985): close the pending checked add/sub pattern on
+  ## `Assign D = Use(Move Projection(T, Field 0))`. Produces the value
+  ## expression rexBinaryOp(rboAdd/rboSub, l, r).
+  if ctx.state == nil or not ctx.state.checked.active:
+    return (false, okErr())
+  if not ctx.state.checked.assertSeen:
+    return (true, malformed("checked add/sub tuple used before its overflow " &
+      "assert"))
+  if rvNode.isNil or rvNode.kind != JObject or rvNode.fields.len != 1 or
+      soleKey(rvNode) != "Use":
+    return (true, malformed("checked add/sub tuple not followed by the " &
+      "Field-0 value extraction"))
+  let payload = jField(rvNode, "Use")
+  if payload.kind != JArray or payload.elems.len != 2:
+    return (true, malformed("malformed Use rvalue payload"))
+  if not matchMoveProjField(payload.elems[0], ctx.state.checked.tupleLocal, 0):
+    return (true, malformed("checked add/sub tuple not followed by the " &
+      "Field-0 value extraction"))
+  let chk = ctx.state.checked
+  let form = if chk.isSub: rboSub else: rboAdd
+  expr = mkBinaryExpr(form, chk.lhs, chk.rhs)
+  ctx.state.checked = CollapsePendingChecked()
+  (true, okErr())
+
+type
+  CollapseLoopResult = object
+    node: RustExpr
+    loopVars: seq[string]
+
+  CollapseLoopFlow = enum clfBody, clfBreak, clfContinue
+
+  CollapseLoopEval = object
+    flow: CollapseLoopFlow
+    env: seq[CollapseEnvEntry]
+    conds: seq[RustExpr]
 
 func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
                           env: seq[CollapseEnvEntry]):
@@ -4238,6 +4414,9 @@ func decodeSwitchPattern(pat: JsonNode; interns: LlbcInternTables):
 func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
                        env: seq[CollapseEnvEntry]; cont: RustExpr;
                        err: var Err): RustExpr
+
+func evalCollapseLoopStmt(ctx: CollapseCtx; loopNode: JsonNode;
+    env: seq[CollapseEnvEntry]; err: var Err): CollapseLoopResult
 
 func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
                       env: seq[CollapseEnvEntry]; err: var Err):
@@ -4447,21 +4626,59 @@ func evalCollapseTagStmt(ctx: CollapseCtx; kindNode: JsonNode; key: string;
     true
   of "PlaceMention":
     let mention = jField(kindNode, "PlaceMention")
-    let (de, _) = decodeTagPlace(mention, ctx.localNames)
-    if de.err != rceNone:
-      err = de
-    true
+    let mkind = jField(mention, "kind")
+    if not mkind.isNil and mkind.kind == JObject and
+        mkind.fields.hasKey("Local"):
+      ## v1.91 (issue #985): the measured reborrow/loop placeholder read of a
+      ## plain local (charon 0.1.281) validates the local and has no image.
+      let idx = jIdx(jField(mkind, "Local"))
+      if idx < 0 or ctx.localNames.getOrDefault(idx, "").len == 0:
+        err = malformed("PlaceMention on unknown local index " & $idx)
+      true
+    else:
+      let (de, _) = decodeTagPlace(mention, ctx.localNames)
+      if de.err != rceNone:
+        err = de
+      true
   of "Borrowck":
     let borrowck = jField(kindNode, "Borrowck")
     let fakeRead = jField(borrowck, "FakeRead")
     if fakeRead.isNil:
       err = unsupported("Borrowck without FakeRead outside the measured " &
         "tag-read shape")
+      true
     else:
-      let (de, _) = decodeTagPlace(fakeRead, ctx.localNames)
-      if de.err != rceNone:
-        err = de
-    true
+      let rkind = jField(fakeRead, "kind")
+      if not rkind.isNil and rkind.kind == JObject and
+          rkind.fields.hasKey("Local"):
+        ## v1.91 (issue #985): the measured plain-local FakeRead placeholder
+        ## inside a collapsed body (the checked add/sub value temp, the
+        ## recursive call result temp): validate the local and its type,
+        ## emit no image (mirrors the straight-line decodeBorrowckFakeRead).
+        let idx = jIdx(jField(rkind, "Local"))
+        if idx < 0 or ctx.localNames.getOrDefault(idx, "").len == 0:
+          err = malformed("Borrowck FakeRead on unknown local index " & $idx)
+          true
+        else:
+          let tyRef = jField(fakeRead, "ty")
+          if tyRef.isNil or tyRef.kind != JObject:
+            err = unsupported("statement kind 'Borrowck' outside the closed " &
+              "v1 grammar (measured FakeRead of a typed local place only): " &
+              "place without a type annotation")
+          else:
+            let (te, ty) = decodeTypeRef(tyRef, ctx.interns, ctx.typeDecls)
+            if te.err != rceNone:
+              err = malformed("Borrowck FakeRead place type: " & te.reason)
+            elif not isSupportedRustType(ty):
+              err = unsupported("statement kind 'Borrowck' outside the closed " &
+                "v1 grammar (measured FakeRead of a typed local place only): " &
+                "place type is not in the closed v1 set")
+          true
+      else:
+        let (de, _) = decodeTagPlace(fakeRead, ctx.localNames)
+        if de.err != rceNone:
+          err = de
+        true
   else:
     false
 
@@ -4473,9 +4690,31 @@ func evalCollapseAssign(ctx: CollapseCtx; payload: JsonNode;
   let (de, dest) = plainPlace(payload.elems[0], ctx.localNames)
   if de.err != rceNone:
     return de
-  let (re, expr) = decodeCollapseRvalue(ctx, payload.elems[1], e)
-  if re.err != rceNone:
-    return re
+  # v1.91 (issue #985): the checked add/sub tuple pattern inside the collapse
+  # expression tree. The tuple local is never bound; only the Field-0 value
+  # extraction binds the destination to rexBinaryOp(rboAdd/rboSub, l, r).
+  let (cstarted, ce) = collapseCheckedStart(ctx, payload.elems[0],
+                                            payload.elems[1], e)
+  if cstarted:
+    return ce
+  var expr: RustExpr = nil
+  let (ctook, cte) = collapseCheckedTake(ctx, payload.elems[1], expr)
+  if ctook:
+    if cte.err != rceNone:
+      return cte
+  else:
+    let (re, ex) = decodeCollapseRvalue(ctx, payload.elems[1], e)
+    if re.err != rceNone:
+      return re
+    expr = ex
+  # v1.91 (issue #985): remember the destination type (loop-carried variable
+  # types come from the pre-loop binding assignment's annotation).
+  if ctx.state != nil:
+    let tyRef = jField(payload.elems[0], "ty")
+    if not tyRef.isNil and tyRef.kind == JObject:
+      let (dte, dty) = decodeTypeRef(tyRef, ctx.interns, ctx.typeDecls)
+      if dte.err == rceNone:
+        ctx.state.varTys[dest] = dty
   if expr != nil and expr.kind == rexNot:
     let destTyRef = jField(payload.elems[0], "ty")
     if destTyRef.isNil or destTyRef.kind != JObject:
@@ -4638,6 +4877,477 @@ func collapseBlockTail(retSeen: bool; ret, cont: RustExpr;
     return ret
   cont
 
+
+# ---------------------------------------------------------------------------
+# v1.91 (issue #985): bounded loop admission inside the collapse path
+# ---------------------------------------------------------------------------
+# MEASURED SHAPE (charon 0.1.281, axiom_loop_probe scan_byte / count_zeros):
+#   pre-loop:  Assign i = 0; ... (loop-carried locals are plain SSA bindings)
+#   Loop {
+#     StorageLive ...;
+#     Assign tmp = Copy i; Assign tmp2 = Copy limit;
+#     Assign c = BinaryOp(Lt, tmp, tmp2);          # guard precomputation
+#     Switch(c) [Bool false -> B_exit, fallback -> B_body]   # guard switch
+#     B_exit: StorageDead ...; Break 0
+#     B_body: ... body statements ...
+#             [optional nested guard Switch whose one side is Break 0]
+#             Assign x = AddChecked(x, 1); Assert; Assign x = Field0
+#             Continue 0
+#   }
+#   Assign returnPlace = Copy v; Return             # single result copy
+#
+# CLOSED RULES (fail-closed, never widened):
+#   - a Loop is admitted only when every value read inside it is bound before
+#     the loop, a parameter, or a fresh single-assignment temporary of the
+#     same iteration; the loop-carried variables are the pre-loop locals that
+#     are assigned inside the Loop (parameters are never reassigned inside a
+#     Loop -- a mutable parameter loop is refused with a named reason);
+#   - at least one boolean guard Switch must peel a Break exit branch; the
+#     guard is the conjunction of the continue-side conditions;
+#   - a nested Switch whose branches both fall through is a conditional state
+#     update, merged as ite(scrutinee, then-state, else-state);
+#   - Switch branches that end with Continue/Break besides the peeled guard
+#     exit, nested Loops, Calls and Returns inside a Loop stay fail-closed;
+#   - the suffix after the Loop must be the measured single result copy
+#     `returnPlace = Copy v` (v a loop state variable) + Return.
+#   - termination / the induction invariant are NOT derived here: the rexLoop
+#     node carries the state transition only; the renderer requires the
+#     sidecar loop contract (invariant + decreasing fuel ranking).
+
+func collapseBranchExitKind(stmts: JsonNode): int =
+  ## 0 = falls through (or carries statements), 1 = pure Break branch,
+  ## 2 = pure Continue branch (storage tags ignored).
+  if stmts.isNil or stmts.kind != JArray:
+    return 0
+  var terminal = ""
+  for st in stmts.elems:
+    let kn = jField(st, "kind")
+    if kn.isNil or kn.kind != JObject or kn.fields.len != 1:
+      return 0
+    let k = soleKey(kn)
+    if k in ["StorageLive", "StorageDead", "Borrowck", "PlaceMention"]:
+      continue
+    if k == "Break" or k == "Continue":
+      if terminal.len != 0:
+        return 0
+      terminal = k
+      continue
+    return 0
+  if terminal == "Break":
+    return 1
+  if terminal == "Continue":
+    return 2
+  0
+
+func collectLoopAssignDests(stmts: JsonNode; dests: var seq[int];
+                            hasNested: var bool) =
+  ## Collect every Assign destination local index inside the Loop statements,
+  ## including nested Switch branch blocks.
+  if stmts.isNil or stmts.kind != JArray:
+    return
+  for st in stmts.elems:
+    let kn = jField(st, "kind")
+    if kn.isNil or kn.kind != JObject or kn.fields.len != 1:
+      continue
+    let k = soleKey(kn)
+    if k == "Assign":
+      let ap = jField(kn, "Assign")
+      if ap.kind == JArray and ap.elems.len == 2:
+        let dk = jField(ap.elems[0], "kind")
+        if not dk.isNil and dk.kind == JObject and dk.fields.hasKey("Local"):
+          dests.add(jIdx(jField(dk, "Local")))
+    elif k == "Switch":
+      let br = jField(jField(kn, "Switch"), "branches")
+      if not br.isNil and br.kind == JArray:
+        for b in br.elems:
+          collectLoopAssignDests(jField(b, "statements"), dests, hasNested)
+    elif k == "Loop":
+      hasNested = true
+
+func evalCollapseLoopAssign(ctx: CollapseCtx; payload: JsonNode;
+    state: var seq[CollapseEnvEntry]; carried: seq[string]): Err =
+  if payload.kind != JArray or payload.elems.len != 2:
+    return malformed("malformed Assign payload")
+  let (de, dest) = plainPlace(payload.elems[0], ctx.localNames)
+  if de.err != rceNone:
+    return de
+  let (cstarted, ce) = collapseCheckedStart(ctx, payload.elems[0],
+                                            payload.elems[1], state)
+  if cstarted:
+    return ce
+  var expr: RustExpr = nil
+  let (ctook, cte) = collapseCheckedTake(ctx, payload.elems[1], expr)
+  if ctook:
+    if cte.err != rceNone:
+      return cte
+  else:
+    let (re, ex) = decodeCollapseRvalue(ctx, payload.elems[1], state)
+    if re.err != rceNone:
+      return re
+    expr = ex
+  if dest == ctx.returnPlace:
+    return unsupported("return place assigned inside a Loop outside the " &
+      "admitted loop shape")
+  if dest in carried:
+    collapseEnvSet(state, dest, expr)
+    return okErr()
+  var found = false
+  discard collapseEnvFind(state, dest, found)
+  if found:
+    return malformed("re-assignment of place '" & dest & "' inside a Loop " &
+      "(only pre-loop loop-carried variables may be reassigned)")
+  state.add((name: dest, expr: expr))
+  okErr()
+
+func evalCollapseLoopBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
+    state: seq[CollapseEnvEntry]; carried: seq[string]; conds: seq[RustExpr];
+    depth: int; err: var Err): CollapseLoopEval
+
+func loopMergeBranches(ctx: CollapseCtx; scrExpr: RustExpr;
+    base, teEnv, eeEnv: seq[CollapseEnvEntry]; err: var Err):
+    seq[CollapseEnvEntry] =
+  ## v1.91 (issue #985): merge the two fall-through branch states of a
+  ## conditional Switch inside a Loop into one state: equal values are kept,
+  ## a value changed on one side only becomes `ite(scrutinee, then, else)`,
+  ## and a fresh single-assignment temporary bound on one branch only is
+  ## dropped from the merged state.
+  result = cloneCollapseEnv(base)
+  var names: seq[string] = @[]
+  for x in teEnv:
+    if x.name notin names:
+      names.add(x.name)
+  for x in eeEnv:
+    if x.name notin names:
+      names.add(x.name)
+  for nm in names:
+    var tf = false
+    let tv = collapseEnvFind(teEnv, nm, tf)
+    var ef = false
+    let ev = collapseEnvFind(eeEnv, nm, ef)
+    var of0 = false
+    let ov = collapseEnvFind(base, nm, of0)
+    let thenV = if tf: tv else: (if of0: ov else: nil)
+    let elseV = if ef: ev else: (if of0: ov else: nil)
+    if thenV == elseV:
+      continue
+    if not of0 and (tf != ef or thenV == nil or elseV == nil):
+      if tf and not ef:
+        collapseEnvSet(result, nm, tv)
+      elif ef and not tf:
+        collapseEnvSet(result, nm, ev)
+      continue
+    if thenV == nil or elseV == nil:
+      err = malformed("conditional branch inside a Loop loses place '" & nm & "'")
+      return
+    collapseEnvSet(result, nm,
+      RustExpr(kind: rexIte, cond: scrExpr, thenExpr: thenV, elseExpr: elseV))
+
+func evalCollapseLoopSwitch(ctx: CollapseCtx; kindNode: JsonNode;
+    state: seq[CollapseEnvEntry]; carried: seq[string];
+    conds: seq[RustExpr]; depth: int; err: var Err): CollapseLoopEval =
+  ## v1.91 (issue #985): evaluate a Switch statement inside a Loop: a guard
+  ## switch (one side pure Break) extends the guard conjunction, a
+  ## conditional switch merges the two fall-through branch states.
+  result = CollapseLoopEval(flow: clfBody, env: cloneCollapseEnv(state),
+                            conds: conds)
+  let sw = jField(kindNode, "Switch")
+  let data = jField(sw, "data")
+  let branchBlocks = jField(sw, "branches")
+  if data.isNil or data.kind != JObject or branchBlocks.isNil or
+      branchBlocks.kind != JArray or branchBlocks.elems.len == 0:
+    err = malformed("Switch without data/branches")
+    return
+  let (se, scrExpr) = collapseSwitchScrutinee(ctx, data, result.env)
+  if se.err != rceNone:
+    err = se
+    return
+  let pairSeq = jField(data, "branches")
+  if pairSeq.isNil or pairSeq.kind != JArray or pairSeq.elems.len != 1:
+    err = unsupported("Switch inside a Loop with more than one branch " &
+      "pattern (outside the admitted boolean shape)")
+    return
+  let pair = pairSeq.elems[0]
+  if pair.kind != JArray or pair.elems.len != 2:
+    err = malformed("malformed Switch branch pair")
+    return
+  let (pe, patOp) = decodeSwitchPattern(pair.elems[0], ctx.interns)
+  if pe.err != rceNone:
+    err = pe
+    return
+  if patOp.ty.kind != rtyBool:
+    err = unsupported("Switch inside a Loop on a non-bool scrutinee " &
+      "(outside the admitted boolean shape)")
+    return
+  let targetIdx = jIdx(pair.elems[1])
+  let fallbackIdx = jIdx(jField(data, "fallback"))
+  if targetIdx < 0 or fallbackIdx < 0 or
+      targetIdx >= branchBlocks.elems.len or
+      fallbackIdx >= branchBlocks.elems.len:
+    err = malformed("Switch target/fallback index out of range")
+    return
+  let targetStmts = jField(branchBlocks.elems[targetIdx], "statements")
+  let fallbackStmts = jField(branchBlocks.elems[fallbackIdx], "statements")
+  if targetStmts.isNil or targetStmts.kind != JArray or
+      fallbackStmts.isNil or fallbackStmts.kind != JArray:
+    err = malformed("Switch branch block without statements array")
+    return
+  let tk = collapseBranchExitKind(targetStmts)
+  let fk = collapseBranchExitKind(fallbackStmts)
+  let patTrue = patOp.value != 0
+  if (tk == 1) != (fk == 1):
+    # Guard switch: exactly one side is the pure Break exit branch. The
+    # other side continues the iteration; the guard conjunct is the
+    # condition under which that side is taken.
+    var continueStmts: JsonNode
+    var guardCond: RustExpr
+    if tk == 1:
+      continueStmts = fallbackStmts
+      guardCond = if patTrue: RustExpr(kind: rexNot, notArg: scrExpr)
+                  else: scrExpr
+    else:
+      continueStmts = targetStmts
+      guardCond = if patTrue: scrExpr
+                  else: RustExpr(kind: rexNot, notArg: scrExpr)
+    var conds2: seq[RustExpr] = @[]
+    for c0 in result.conds:
+      conds2.add(c0)
+    conds2.add(guardCond)
+    let sub = evalCollapseLoopBlock(ctx, continueStmts, 0, result.env,
+                                    carried, conds2, depth + 1, err)
+    if err.err != rceNone:
+      return
+    if sub.flow == clfBody:
+      result.env = sub.env
+      result.conds = conds2
+      result.flow = clfBody
+      return
+    result = sub
+    return
+  if tk != 0 or fk != 0:
+    err = unsupported("Switch inside a Loop with a Continue/Break branch " &
+      "outside the admitted guard shape")
+    return
+  let thenStmts = if patTrue: targetStmts else: fallbackStmts
+  let elseStmts = if patTrue: fallbackStmts else: targetStmts
+  let te = evalCollapseLoopBlock(ctx, thenStmts, 0, result.env, carried,
+                                 result.conds, depth + 1, err)
+  if err.err != rceNone:
+    return
+  if te.flow != clfBody:
+    err = unsupported("Switch branch inside a Loop with Continue/Break " &
+      "outside the admitted guard shape")
+    return
+  let ee = evalCollapseLoopBlock(ctx, elseStmts, 0, result.env, carried,
+                                 result.conds, depth + 1, err)
+  if err.err != rceNone:
+    return
+  if ee.flow != clfBody:
+    err = unsupported("Switch branch inside a Loop with Continue/Break " &
+      "outside the admitted guard shape")
+    return
+  result.env = loopMergeBranches(ctx, scrExpr, result.env, te.env, ee.env, err)
+
+func evalCollapseLoopBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
+    state: seq[CollapseEnvEntry]; carried: seq[string]; conds: seq[RustExpr];
+    depth: int; err: var Err): CollapseLoopEval =
+  ## State-threading evaluation of loop statements (see the block comment
+  ## above). `state` maps every visible place to its current-iteration value
+  ## expression; loop-carried variables are replaced functionally on assign.
+  result.flow = clfBody
+  result.env = cloneCollapseEnv(state)
+  result.conds = conds
+  if depth > 16:
+    err = unsupported("Loop body nesting deeper than 16 switches (outside " &
+      "the admitted loop shape)")
+    return
+  var i = start
+  while i < stmts.len:
+    let st = stmts.elems[i]
+    let kindNode = jField(st, "kind")
+    if kindNode.isNil:
+      err = malformed("statement without 'kind'")
+      return
+    if kindNode.kind == JString:
+      if kindNode.str == "Continue" or kindNode.str == "Break":
+        result.flow = if kindNode.str == "Break": clfBreak else: clfContinue
+        return
+      err = unsupported("statement kind '" & kindNode.str &
+        "' inside a Loop outside the admitted loop shape")
+      return
+    if kindNode.kind != JObject or kindNode.fields.len != 1:
+      err = malformed("malformed statement kind " & shapeName(kindNode))
+      return
+    let key = soleKey(kindNode)
+    if key == "Break" or key == "Continue":
+      result.flow = if key == "Break": clfBreak else: clfContinue
+      return
+    if evalCollapseTagStmt(ctx, kindNode, key, err):
+      if err.err != rceNone:
+        return
+      inc i
+      continue
+    if key == "Loop":
+      err = unsupported("nested Loop inside a Loop outside the admitted shape")
+      return
+    if key == "Call":
+      err = unsupported("Call inside a Loop outside the admitted loop shape")
+      return
+    if key == "Assert":
+      let ar = collapseCheckedEvalAssert(ctx, jField(kindNode, "Assert"))
+      if ar.err != rceNone:
+        err = ar
+        return
+      inc i
+      continue
+    if key == "Assign":
+      let er = evalCollapseLoopAssign(ctx, jField(kindNode, "Assign"),
+                                      result.env, carried)
+      if er.err != rceNone:
+        err = er
+        return
+      inc i
+      continue
+    if key != "Switch":
+      err = unsupported("statement kind '" & key &
+        "' inside a Loop outside the admitted loop shape")
+      return
+    let sub = evalCollapseLoopSwitch(ctx, kindNode, result.env, carried,
+                                     result.conds, depth, err)
+    if err.err != rceNone:
+      return
+    if sub.flow != clfBody:
+      result = sub
+      return
+    result.env = sub.env
+    result.conds = sub.conds
+    inc i
+    continue
+  result.flow = clfBody
+
+func evalCollapseLoopStmt(ctx: CollapseCtx; loopNode: JsonNode;
+    env: seq[CollapseEnvEntry]; err: var Err): CollapseLoopResult =
+  ## Admit the measured bounded while-loop shape into a rexLoop node (see
+  ## the block comment above). `env` is the pre-loop collapse environment.
+  if loopNode.isNil or loopNode.kind != JObject:
+    err = malformed("malformed Loop payload")
+    return
+  let stmts = jField(loopNode, "statements")
+  if stmts.isNil or stmts.kind != JArray:
+    err = malformed("Loop without a statements array")
+    return
+  var destIdxs: seq[int] = @[]
+  var hasNested = false
+  collectLoopAssignDests(stmts, destIdxs, hasNested)
+  if hasNested:
+    err = unsupported("nested Loop inside a Loop outside the admitted shape")
+    return
+  var assignedNames: seq[string] = @[]
+  for idx in destIdxs:
+    let nm = ctx.localNames.getOrDefault(idx, "")
+    if nm.len > 0 and nm notin assignedNames:
+      assignedNames.add(nm)
+  for pn in ctx.paramNames:
+    if pn in assignedNames:
+      err = unsupported("re-assignment of parameter '" & pn &
+        "' inside a Loop outside the admitted loop-carried local shape")
+      return
+  if ctx.returnPlace in assignedNames:
+    err = unsupported("return place assigned inside a Loop outside the " &
+      "admitted loop shape")
+    return
+  var carried: seq[string] = @[]
+  for e in env:
+    if e.name in assignedNames and e.name notin carried:
+      carried.add(e.name)
+  if carried.len == 0:
+    err = unsupported("Loop without a loop-carried local state variable " &
+      "(outside the admitted while shape)")
+    return
+  var varTys: seq[RustType] = @[]
+  for v in carried:
+    if ctx.state == nil or not ctx.state.varTys.hasKey(v):
+      err = unsupported("loop-carried variable '" & v & "' has no recorded " &
+        "pre-loop type (outside the admitted loop shape)")
+      return
+    let vt = ctx.state.varTys.getOrDefault(v)
+    if vt.kind != rtyInt or vt.widthBits notin {8, 32, 64}:
+      err = unsupported("loop-carried variable '" & v & "' type outside the " &
+        "closed width-uniform integer set (u8/u32/u64)")
+      return
+    varTys.add(vt)
+  var inits: seq[RustExpr] = @[]
+  for v in carried:
+    var found = false
+    let iv = collapseEnvFind(env, v, found)
+    if not found or iv == nil:
+      err = malformed("loop-carried variable '" & v & "' has no pre-loop value")
+      return
+    inits.add(iv)
+  # Build the per-iteration identity state: drop the pre-loop bindings of the
+  # carried variables, add the identity operand for each.
+  var state: seq[CollapseEnvEntry] = @[]
+  for e in env:
+    if e.name in carried:
+      continue
+    state.add(e)
+  for q, v in carried:
+    state.add((name: v, expr: RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropMove, place: v))))
+  var evErr = okErr()
+  let ev = evalCollapseLoopBlock(ctx, stmts, 0, state, carried, @[], 0, evErr)
+  if evErr.err != rceNone:
+    err = evErr
+    return
+  if ctx.state != nil and ctx.state.checked.active:
+    err = malformed("checked add/sub tuple at end of Loop without its " &
+      "overflow assert / value extraction")
+    return
+  if ev.flow == clfBreak:
+    err = unsupported("Loop body unconditionally breaks (outside the admitted " &
+      "guarded-loop shape)")
+    return
+  if ev.conds.len == 0:
+    err = unsupported("Loop without a boolean guard Switch (unbounded loop) " &
+      "outside the admitted bounded while shape")
+    return
+  var guard = ev.conds[0]
+  for q in 1 ..< ev.conds.len:
+    guard = mkBinaryExpr(rboAnd, guard, ev.conds[q])
+  var nexts: seq[RustExpr] = @[]
+  for v in carried:
+    var nf = false
+    let nv = collapseEnvFind(ev.env, v, nf)
+    if not nf or nv == nil:
+      err = malformed("loop-carried variable '" & v & "' lost its transition")
+      return
+    nexts.add(nv)
+  let node = RustExpr(kind: rexLoop, loopGuard: guard, loopVars: carried,
+                      loopVarTys: varTys, loopInits: inits, loopNext: nexts,
+                      loopResultIdx: 0)
+  result.node = node
+  result.loopVars = carried
+
+func bodyNeedsCollapse(stmts: JsonNode; selfFunIdx: int): bool =
+  ## Top-level discriminator between the straight-line and collapse paths: a
+  ## top-level Switch, a top-level Loop (v1.91, issue #985), or a top-level
+  ## Call to the function itself (v1.91 structural self-recursion; a call to
+  ## any other callee still fails closed in the straight-line path).
+  if stmts.isNil or stmts.kind != JArray: return false
+  for st in stmts.elems:
+    let kindNode = jField(st, "kind")
+    if kindNode.isNil or kindNode.kind != JObject: continue
+    let k = soleKey(kindNode)
+    if k == "Switch" or k == "Loop":
+      return true
+    if k == "Call" and selfFunIdx >= 0:
+      let call = jField(jField(kindNode, "Call"), "call")
+      let regular = jField(jField(call, "func"), "Regular")
+      let ck = jField(regular, "kind")
+      if not ck.isNil and ck.kind == JObject and ck.fields.hasKey("Fun") and
+          jIdx(jField(ck, "Fun")) == selfFunIdx:
+        return true
+  false
+
 func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
                        env: seq[CollapseEnvEntry]; cont: RustExpr;
                        err: var Err): RustExpr =
@@ -4697,8 +5407,89 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
       else:
         e.add((name: cr.dest, expr: cr.expr))
     elif key == "Assert":
-      err = unsupported("Assert outside the checked-add pattern " &
-        "(boolean Switch collapse)")
+      let ar = collapseCheckedEvalAssert(ctx, jField(kindNode, "Assert"))
+      if ar.err != rceNone:
+        err = ar
+        return nil
+    elif key == "Loop":
+      if retSeen:
+        err = unsupported("Loop after a return-place assignment in the same " &
+          "block (outside the measured shape)")
+        return nil
+      let lr = evalCollapseLoopStmt(ctx, jField(kindNode, "Loop"), e, err)
+      if err.err != rceNone:
+        return nil
+      # v1.91 (issue #985): the suffix after the Loop must be the measured
+      # single loop-result copy into the return place plus the Return.
+      var j = i + 1
+      var resultVar = ""
+      while j < stmts.len:
+        let sj = stmts.elems[j]
+        let kj = jField(sj, "kind")
+        if kj.isNil:
+          err = malformed("statement without 'kind'")
+          return nil
+        if kj.kind == JObject and kj.fields.len == 1 and
+            soleKey(kj) == "Assign":
+          if resultVar.len != 0:
+            err = unsupported("more than one assignment after a Loop " &
+              "(outside the single result-copy shape)")
+            return nil
+          let ap = jField(kj, "Assign")
+          if ap.kind != JArray or ap.elems.len != 2:
+            err = malformed("malformed Assign payload")
+            return nil
+          let (dpe, dname) = plainPlace(ap.elems[0], ctx.localNames)
+          if dpe.err != rceNone:
+            err = dpe
+            return nil
+          if dname != ctx.returnPlace:
+            err = unsupported("statement after a Loop that does not assign " &
+              "the return place (outside the single result-copy shape)")
+            return nil
+          let rvj = ap.elems[1]
+          if rvj.kind != JObject or rvj.fields.len != 1 or
+              soleKey(rvj) != "Use":
+            err = unsupported("return-place value after a Loop is not a Use " &
+              "rvalue (outside the single result-copy shape)")
+            return nil
+          let up = jField(rvj, "Use")
+          if up.kind != JArray or up.elems.len != 2:
+            err = malformed("malformed Use rvalue payload")
+            return nil
+          let (oe, op) = decodeOperand(up.elems[0], ctx.localNames,
+                                       ctx.interns)
+          if oe.err != rceNone:
+            err = oe
+            return nil
+          if op.kind notin {ropCopy, ropMove} or op.place notin lr.loopVars:
+            err = unsupported("return-place value after a Loop is not a copy " &
+              "of a loop state variable (outside the single result-copy shape)")
+            return nil
+          resultVar = op.place
+        elif kj.kind == JObject and kj.fields.len == 1 and
+            evalCollapseTagStmt(ctx, kj, soleKey(kj), err):
+          if err.err != rceNone:
+            return nil
+        elif kj.kind == JString and kj.str == "Return":
+          if resultVar.len == 0:
+            err = malformed("Return after a Loop without the loop-result copy")
+            return nil
+          var ridx = -1
+          for q in 0 ..< lr.loopVars.len:
+            if lr.loopVars[q] == resultVar:
+              ridx = q
+          if ridx < 0:
+            err = malformed("loop result variable not found in loop state")
+            return nil
+          lr.node.loopResultIdx = ridx
+          return lr.node
+        else:
+          err = unsupported("statement after a Loop outside the measured " &
+            "single-return shape")
+          return nil
+        inc j
+      err = malformed("Loop without a trailing Return in its block")
       return nil
     else:
       err = unsupported("statement kind '" & key &
@@ -4706,18 +5497,6 @@ func evalCollapseBlock(ctx: CollapseCtx; stmts: JsonNode; start: int;
       return nil
     inc i
   collapseBlockTail(retSeen, ret, cont, err)
-
-func bodyHasSwitch(stmts: JsonNode): bool =
-  ## Top-level scan: a Switch can only appear as a statement, and a nested
-  ## Switch lives inside a Switch branch block — so a top-level hit is the
-  ## complete discriminator between the straight-line and collapse paths.
-  if stmts.isNil or stmts.kind != JArray: return false
-  for st in stmts.elems:
-    let kindNode = jField(st, "kind")
-    if kindNode.isNil or kindNode.kind != JObject: continue
-    if soleKey(kindNode) == "Switch":
-      return true
-  false
 
 func collapseBody(ctx: CollapseCtx; stmts: JsonNode; params: seq[RustParam];
                   c: var RustCanonical): Err =
@@ -4733,6 +5512,11 @@ func collapseBody(ctx: CollapseCtx; stmts: JsonNode; params: seq[RustParam];
   let expr = evalCollapseBlock(ctx, stmts, 0, env, nil, err)
   if err.err != rceNone:
     return err
+  if ctx.state != nil and ctx.state.checked.active:
+    return malformed("checked add/sub tuple at end of body without its " &
+      "overflow assert / value extraction")
+  if ctx.state != nil and ctx.state.sawOverflow:
+    c.failureMode = rfmPanicOnOverflowObserved
   if expr == nil:
     return malformed("boolean Switch collapse produced no return value")
   c.body.add(RustStmt(kind: rskAssign, dest: ctx.returnPlace,
@@ -5155,6 +5939,135 @@ func collapseClampCall(ctx: CollapseCtx; callPayload: JsonNode;
   (dest, RustExpr(kind: rexF64Clamp, clampXArg: xExpr, clampLoArg: boundExpr[0],
                   clampHiArg: boundExpr[1]))
 
+func evalCollapseSelfCall(ctx: CollapseCtx; callPayload: JsonNode;
+    env: seq[CollapseEnvEntry]; err: var Err):
+    tuple[dest: string, expr: RustExpr] =
+  ## v1.91 (issue #985): the measured structural self-recursive call inside the
+  ## collapse expression tree. One argument per declared parameter in
+  ## parameter order, each evaluated in the collapse environment; the measure
+  ## parameter is the unique parameter decremented by a constant (`p - k`).
+  let argSeq = jField(callPayload, "args")
+  if argSeq.isNil or argSeq.kind != JArray:
+    err = malformed("Call without args array")
+    return
+  if argSeq.elems.len != ctx.paramNames.len or argSeq.elems.len == 0:
+    err = unsupported("self-recursive Call argument count " &
+      $argSeq.elems.len & " != parameter count " & $ctx.paramNames.len &
+      " (outside the closed structural-recursion shape)")
+    return
+  var recArgs: seq[RustExpr] = @[]
+  for ae in argSeq.elems:
+    let (oe, ao) = decodeOperand(ae, ctx.localNames, ctx.interns)
+    if oe.err != rceNone:
+      err = oe
+      return
+    let (le, ax) = collapseOperandToExpr(ctx, ao, env)
+    if le.err != rceNone:
+      err = le
+      return
+    recArgs.add(ax)
+  var measureIdx = -1
+  for p in 0 ..< recArgs.len:
+    let a = recArgs[p]
+    if a == nil or a.kind != rexBinaryOp or a.form != rboSub:
+      continue
+    let lhs = a.lhs
+    if lhs == nil or lhs.kind != rexOperand:
+      continue
+    let lop = lhs.operand
+    if lop.kind notin {ropCopy, ropMove} or lop.place != ctx.paramNames[p]:
+      continue
+    let rhs = a.rhs
+    if rhs == nil or rhs.kind != rexOperand or
+        rhs.operand.kind != ropConstant:
+      continue
+    if measureIdx >= 0:
+      measureIdx = -2  # more than one structural candidate -> ambiguous
+      break
+    measureIdx = p
+  if measureIdx < 0:
+    err = unsupported("self-recursive Call outside the closed " &
+      "structural-recursion shape (expected exactly one parameter " &
+      "decremented by a constant: `p - k`)")
+    return
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  if dest != ctx.returnPlace:
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
+  return (dest, RustExpr(kind: rexRecCall, recArgExprs: recArgs,
+                         recMeasureParam: measureIdx))
+
+func collapseCallBindDest(ctx: CollapseCtx; callPayload: JsonNode;
+    env: seq[CollapseEnvEntry]; intrinsic: string; argExpr: RustExpr;
+    notAdmitted: string; err: var Err):
+    tuple[dest: string, expr: RustExpr] =
+  ## v1.91 (issue #985) refactor: the destination-binding half of the
+  ## collapsed-tree Call adapter (kept separate so evalCollapseCall stays
+  ## within the 150 effective-SLOC limit).
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, ctx.localNames)
+  if de.err != rceNone:
+    err = de
+    return
+  let returnPlaceIntrinsic = intrinsic in ["abs", "next_up", "next_down",
+    "signum", "neg"]
+  if dest == ctx.returnPlace and not returnPlaceIntrinsic:
+    err = unsupported(notAdmitted & "destination is the return place")
+    return
+  if dest != ctx.returnPlace:
+    var found = false
+    discard collapseEnvFind(env, dest, found)
+    if found:
+      err = malformed("re-assignment of place '" & dest & "'")
+      return
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    err = malformed("Call destination without a type annotation")
+    return
+  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
+  if dte.err != rceNone:
+    err = malformed("Call destination type: " & dte.reason)
+    return
+  if returnPlaceIntrinsic:
+    if destTy.kind != rtyFloat:
+      err = unsupported(notAdmitted & intrinsic & " destination type is not f64")
+      return
+    if intrinsic == "abs":
+      return (dest, RustExpr(kind: rexF64Abs, absArg: argExpr))
+    if intrinsic == "next_up":
+      return (dest, RustExpr(kind: rexF64NextUp, nextUpArg: argExpr))
+    if intrinsic == "next_down":
+      return (dest, RustExpr(kind: rexF64NextDown, nextDownArg: argExpr))
+    if intrinsic == "signum":
+      return (dest, RustExpr(kind: rexF64Signum, signumArg: argExpr))
+    return (dest, RustExpr(kind: rexF64NegCall, negCallArg: argExpr))
+  if destTy.kind != rtyBool:
+    err = unsupported(notAdmitted & "destination type is not bool")
+    return
+  if intrinsic == "is_nan":
+    return (dest, RustExpr(kind: rexIsNan, isNanArg: argExpr))
+  if intrinsic == "is_infinite":
+    return (dest, RustExpr(kind: rexIsInfinite, isInfiniteArg: argExpr))
+  if intrinsic == "is_sign_negative":
+    return (dest, RustExpr(kind: rexIsSignNegative,
+                           isSignNegativeArg: argExpr))
+  if intrinsic == "is_sign_positive":
+    return (dest, RustExpr(kind: rexIsSignPositive,
+                           isSignPositiveArg: argExpr))
+  if intrinsic == "is_normal":
+    return (dest, RustExpr(kind: rexIsNormal, isNormalArg: argExpr))
+  if intrinsic == "is_subnormal":
+    return (dest, RustExpr(kind: rexIsSubnormal, isSubnormalArg: argExpr))
+  (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
+
+
 func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
                       env: seq[CollapseEnvEntry]; err: var Err):
     tuple[dest: string, expr: RustExpr] =
@@ -5274,6 +6187,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
       idx >= ctx.funDecls.elems.len:
     err = malformed("Call callee Fun index " & $idx & " outside fun_decls")
     return
+  if ctx.selfFunIdx >= 0 and idx == ctx.selfFunIdx:
+    return evalCollapseSelfCall(ctx, callPayload, env, err)
   let w = StmtWalker(localNames: ctx.localNames, interns: ctx.interns,
                       funDecls: ctx.funDecls, typeDecls: ctx.typeDecls,
                       traitDecls: ctx.traitDecls, traitImpls: ctx.traitImpls)
@@ -5306,61 +6221,8 @@ func evalCollapseCall(ctx: CollapseCtx; node: JsonNode;
   if le.err != rceNone:
     err = le
     return
-  let destNode = jField(callPayload, "dest")
-  let (de, dest) = plainPlace(destNode, ctx.localNames)
-  if de.err != rceNone:
-    err = de
-    return
-  let returnPlaceIntrinsic = intrinsic in ["abs", "next_up", "next_down",
-    "signum", "neg"]
-  if dest == ctx.returnPlace and not returnPlaceIntrinsic:
-    err = unsupported(notAdmitted & "destination is the return place")
-    return
-  if dest != ctx.returnPlace:
-    var found = false
-    discard collapseEnvFind(env, dest, found)
-    if found:
-      err = malformed("re-assignment of place '" & dest & "'")
-      return
-  let destTyRef = jField(destNode, "ty")
-  if destTyRef.isNil:
-    err = malformed("Call destination without a type annotation")
-    return
-  let (dte, destTy) = decodeTypeRef(destTyRef, ctx.interns, ctx.typeDecls)
-  if dte.err != rceNone:
-    err = malformed("Call destination type: " & dte.reason)
-    return
-  if returnPlaceIntrinsic:
-    if destTy.kind != rtyFloat:
-      err = unsupported(notAdmitted & intrinsic & " destination type is not f64")
-      return
-    if intrinsic == "abs":
-      return (dest, RustExpr(kind: rexF64Abs, absArg: argExpr))
-    if intrinsic == "next_up":
-      return (dest, RustExpr(kind: rexF64NextUp, nextUpArg: argExpr))
-    if intrinsic == "next_down":
-      return (dest, RustExpr(kind: rexF64NextDown, nextDownArg: argExpr))
-    if intrinsic == "signum":
-      return (dest, RustExpr(kind: rexF64Signum, signumArg: argExpr))
-    return (dest, RustExpr(kind: rexF64NegCall, negCallArg: argExpr))
-  if destTy.kind != rtyBool:
-    err = unsupported(notAdmitted & "destination type is not bool")
-    return
-  if intrinsic == "is_nan":
-    return (dest, RustExpr(kind: rexIsNan, isNanArg: argExpr))
-  if intrinsic == "is_infinite":
-    return (dest, RustExpr(kind: rexIsInfinite, isInfiniteArg: argExpr))
-  if intrinsic == "is_sign_negative":
-    return (dest, RustExpr(kind: rexIsSignNegative,
-                           isSignNegativeArg: argExpr))
-  if intrinsic == "is_sign_positive":
-    return (dest, RustExpr(kind: rexIsSignPositive,
-                           isSignPositiveArg: argExpr))
-  if intrinsic == "is_normal":
-    return (dest, RustExpr(kind: rexIsNormal, isNormalArg: argExpr))
-  if intrinsic == "is_subnormal":
-    return (dest, RustExpr(kind: rexIsSubnormal, isSubnormalArg: argExpr))
-  (dest, RustExpr(kind: rexIsFinite, isFiniteArg: argExpr))
+  collapseCallBindDest(ctx, callPayload, env, intrinsic, argExpr, notAdmitted,
+                       err)
 
 # ---------------------------------------------------------------------------
 # declaration-level entry points
@@ -5460,7 +6322,8 @@ func decodeDeclPreamble(ctx: LlbcDeclCtx; fd: JsonNode):
   let bodyStmts = jField(jField(structured, "body"), "statements")
   (okErr(), params, retTy, returnPlaceName, localNames, bodyStmts)
 
-func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
+func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode;
+                    selfFunIdx: int = -1): LlbcToCanonicalResult =
   ## ONE fun_decl -> RustCanonical (or an explicit fail-closed rejection).
   ## The five preserved properties are constructed explicitly:
   ##   1. funcName + params(ident, ty) + retType - item_meta.name +
@@ -5491,12 +6354,19 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode): LlbcToCanonicalResult =
     params: params,
     retType: retTy,
     body: @[])
-  if bodyHasSwitch(bodyStmts):
+  if bodyNeedsCollapse(bodyStmts, selfFunIdx):
+    var pnames: seq[string] = @[]
+    var ptys: seq[RustType] = @[]
+    for p in params:
+      pnames.add(p.name)
+      ptys.add(p.ty)
     let cctx = CollapseCtx(localNames: localNames, interns: ctx.interns,
                            typeDecls: ctx.typeDecls, funDecls: ctx.funDecls,
                            traitDecls: ctx.traitDecls,
                            traitImpls: ctx.traitImpls,
-                           returnPlace: returnPlaceName)
+                           returnPlace: returnPlaceName,
+                           selfFunIdx: selfFunIdx, paramNames: pnames,
+                           paramTys: ptys, state: CollapseState())
     let collapseErr = collapseBody(cctx, bodyStmts, params, c)
     if collapseErr.err != rceNone:
       result.error = collapseErr.err
@@ -6012,7 +6882,7 @@ proc llbcFunctionToCanonicalIn*(doc: LlbcDeclDocument; funcName: string):
     result.reason = "function '" & funcName &
       "' has no Structured body (extern prototype — not extractable)"
     return
-  return extractFunDecl(doc.ctx, fd)
+  return extractFunDecl(doc.ctx, fd, match.index)
 
 proc llbcFunctionToCanonical*(root: JsonNode; funcName: string):
     LlbcToCanonicalResult =
@@ -6077,7 +6947,7 @@ proc llbcAllToCanonical*(root: JsonNode): seq[LlbcToCanonicalResult] =
         reason: "declaration '" & hint &
         "' has no Structured body (extern prototype — not extractable)"))
       continue
-    result.add(extractFunDecl(ctx, fd))
+    result.add(extractFunDecl(ctx, fd, i))
 
 proc parseLlbcFile*(path: string): LlbcFile {.
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
