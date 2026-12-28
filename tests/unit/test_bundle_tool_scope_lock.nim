@@ -12,8 +12,9 @@
 ## Run: nim c -r --hints:off --path:src --path:tools \
 ##        --path:<checksums> tests/unit/test_bundle_tool_scope_lock.nim
 
-import std/[unittest, json, strutils, os, algorithm]
+import std/[unittest, json, strutils, os, algorithm, tables]
 import ../../tools/release/bundle_tool
+import ../../tools/release/evidence_verify_bundle
 
 const FixtureLock = """{
   "schema_version": 3,
@@ -216,3 +217,67 @@ suite "bundle_tool capsule policy payload (D5)":
     for p in BundleRequiredFiles:
       check p notin seen
       seen.add p
+
+suite "evidence-verify distribution bundle (B2) pure contract":
+
+  test "runtime/policy/toolchain boundary set is exact and classified":
+    # The verifier distribution bundle carries the kernel-leg boundary files
+    # unmodified under their checkout-relative paths. The set is closed and
+    # each member has exactly one boundary class.
+    var paths: seq[string] = @[]
+    var classes = initTable[string, string]()
+    for row in RuntimeFiles:
+      paths.add(row[0])
+      classes[row[0]] = row[1]
+    check paths.len == 5
+    check paths.len == classes.len
+    check boundaryOf("proofs/lean-toolchain") == "toolchain"
+    check boundaryOf("data/policy/z3_binary_checksums.json") == "policy"
+    check boundaryOf("config/runtime/axiom.runtime-contract.json") == "runtime"
+    check boundaryOf("config/policy/merge_admission.json") == "policy"
+    check boundaryOf("config/policy/trust_surface_manifest.json") == "policy"
+    check boundaryOf("not/a/boundary.txt") == ""
+    for group in ["runtime", "policy", "toolchain"]:
+      var n = 0
+      for row in RuntimeFiles:
+        if row[1] == group: inc n
+      check n >= 1
+
+  test "boundary paths are relative, traversal-free and unique":
+    var seen = initTable[string, bool]()
+    for row in RuntimeFiles:
+      let p = row[0]
+      check p.len > 0
+      check not p.startsWith("/")
+      check not p.contains("..")
+      check not p.contains("\\")
+      check not seen.hasKey(p)
+      seen[p] = true
+
+  test "version tag grammar: only bare vX.Y.Z is accepted":
+    check isValidVersionTag("v0.9.0")
+    check isValidVersionTag("v10.20.30")
+    check not isValidVersionTag("0.9.0")
+    check not isValidVersionTag("v0.9")
+    check not isValidVersionTag("v0.9.0-rc1")
+    check not isValidVersionTag("v.9.0")
+    check not isValidVersionTag("v0.9.")
+
+  test "hex digest grammar":
+    check isHexLower(repeat('a', 64), 64)
+    check isHexLower(repeat('0', 40), 40)
+    check not isHexLower(repeat('A', 64), 64)
+    check not isHexLower(repeat('a', 63), 64)
+    check not isHexLower("g" & repeat('a', 63), 64)
+
+  test "tar/top-dir naming is derived from the tag":
+    check topDirFor("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64"
+    check tarNameFor("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64.tar.gz"
+
+  test "runtimeDigest is order-independent and content-bound":
+    let a = @[("proofs/lean-toolchain", "11"), ("data/policy/z3_binary_checksums.json", "22")]
+    let b = @[("data/policy/z3_binary_checksums.json", "22"), ("proofs/lean-toolchain", "11")]
+    check runtimeDigest(a) == runtimeDigest(b)
+    check runtimeDigest(a).len == 64
+    let c = @[("proofs/lean-toolchain", "33"), ("data/policy/z3_binary_checksums.json", "22")]
+    check runtimeDigest(a) != runtimeDigest(c)
