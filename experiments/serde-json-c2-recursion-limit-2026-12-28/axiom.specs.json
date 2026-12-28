@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::de::Deserializer::new": {
+      "post": "result.remaining_depth == 128 (C2 recursion limit initial value, src/de.rs:63; check_recursion! decrements at src/de.rs:1375 and returns Err(RecursionLimitExceeded) at src/de.rs:1376-1378, restores at src/de.rs:1384)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::new (serde_json 1.0.154, default features; remaining_depth init 128 at src/de.rs:63, the RecursionLimitExceeded path at src/de.rs:1372-1386)",
+        "spec is the C2 recursion-limit contract stated in prose: the closed spec grammar has no Result / variant / error-code sort and the target carries a named lifetime parameter, so the contract is not a closed-grammar predicate; the machine outcome of the declared target run is the lane fail-closed refusal",
+        "the admitted closed-grammar mirror of the same recursion-limit shape is the fixture remaining_depth (tests/fixtures/rust/axiom_loop_probe, v1.91, contract (128 <= n && result == 0) || (n < 128 && result + n == 128))"
+      ]
+    },
+    "serde_json::de::Deserializer::deserialize_seq": {
+      "post": "remaining_depth == 1 implies return Err(RecursionLimitExceeded) (C2 recursion limit, src/de.rs:1434 check_recursion! site; pre-registered C2 contract)",
+      "conditions": [
+        "trait impl method (unaddressable by the lane's full-name rule: <impl> is not penultimate)",
+        "recorded as the declaration-site mirror only; the addressable C2 target is serde_json::de::Deserializer::new"
+      ]
+    }
+  }
+}

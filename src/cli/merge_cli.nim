@@ -1275,7 +1275,43 @@ const
     "docs/spec/schemas/axiom.cert-capsule-export.v1.schema.json",
     "tests/cli/test_cert_capsule_export_contract.nim",
     "tests/specs/cert_capsule_export_pass.json",
-    "tests/specs/cert_capsule_export_fail.json"]
+    "tests/specs/cert_capsule_export_fail.json",
+    # Amendment A46 (2026-12-28, #985 v1.91 bounded loop / structural
+    # recursion slice): the rotation subject edits the trusted-closure members
+    # rust_canonical.nim (rexLoop / rexRecCall + rboAdd/rboSub), rust_ast_wire.nim
+    # (wire tags 0x60/0x61, form codes 9/10), rust_extraction_agreement.nim (Nim
+    # leg), llbc_to_canonical.nim (loop / self-call admission), rust_obligation_render.nim
+    # (the fifth induction template family), rust_rust_pipeline.nim (loop
+    # contract plumbing), rust_lane_cli.nim (sidecar loop contract parse) and
+    # src/cli/merge_cli.nim (this registration), regenerates the A6 type
+    # registry, and re-anchors the closure pin. Already admitted: those closure
+    # keys, the closure pin and this closure document, docs/adr/** (RotationAdrGlob),
+    # the A6 generated type registry, Makefile (A5), docs/spec/rust_certified_subset.md
+    # and src/cli/rust_lane_cli.nim (A5), proofs/IR/RustReferenceExtractor.lean
+    # (A5-era proofs companion), tests/cli/test_merge_cli.nim (A2 companion),
+    # tests/unit/test_llbc_to_canonical.nim (A5), and
+    # tests/unit/test_rust_obligation_render.nim / tests/unit/test_rust_string_vec_map.nim
+    # (A38). The paths below are the exact remaining companions: the new measured
+    # charon 0.1.281 loop/recursion fixture (six files), the new native contract
+    # suite, and the serde_json C2 recursion-limit experiment record. Enumeration
+    # only -- no globs (A4 rule); non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A46.
+    "tests/fixtures/rust/axiom_loop_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_loop_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_loop_probe/README.md",
+    "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_loop_probe/axiom_loop_probe.llbc",
+    "tests/fixtures/rust/axiom_loop_probe/src/lib.rs",
+    "tests/unit/test_rust_loop_recursion.nim",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/axiom.specs.json",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/inputs/verification_scope.c2.lock",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/run.sh",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/exit_code.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stderr.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stdout.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/ax_prove_trajectory.jsonl",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/vault_files.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

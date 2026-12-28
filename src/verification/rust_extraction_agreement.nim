@@ -787,7 +787,7 @@ func f64BinaryOpFormExpr(form: RustBinOpForm; a, b: IRExpr):
   of rboLe: (true, rustF64LePredicate(a, b))
   of rboGt: (true, rustF64LtPredicate(b, a))
   of rboGe: (true, rustF64LePredicate(b, a))
-  of rboAnd, rboOr: (false, nil)
+  of rboAnd, rboOr, rboAdd, rboSub: (false, nil)
 
 func rustDiscriminantHandleEq(form: RustBinOpForm; l, r: RustExprIr): bool {.
     raises: [].} =
@@ -844,12 +844,32 @@ func combineBinaryOp(form: RustBinOpForm; l, r: RustExprIr): RustExprIr {.
     let lp = asBoolProp(l.expr, l.ty, l.isProp)
     let rp = asBoolProp(r.expr, r.ty, r.isProp)
     (true, irBinOpRust(op, lp, rp), rustBoolType(), true, "")
+  of rboAdd, rboSub:
+    ## v1.87 (issue #985): the checked-add / checked-sub RESULT VALUE inside
+    ## the collapsed expression tree (the measured loop-body `i = i + 1`
+    ## AddChecked Field-0 extraction and the structural-recursion `n - 1`
+    ## SubChecked Field-0 extraction). Two scalar integer operands only
+    ## (f64 arithmetic stays fail-closed on both INV-4 legs); the overflow
+    ## edge is the tool-layer failureMode fact, exactly like the straight-line
+    ## rrvAddChecked path, and the value path is plain boAdd / boSub.
+    if l.ty.kind != rtyInt or r.ty.kind != rtyInt:
+      return (false, nil, l.ty, false,
+              "checked add/sub result value on non-integer operands " &
+              $l.ty.kind & "/" & $r.ty.kind & " outside the closed grammar")
+    let op = if form == rboAdd: boAdd else: boSub
+    (true, irBinOpRust(op, l.expr, r.expr), l.ty, false, "")
   of rboLe, rboGt, rboGe, rboNe:
     ## v1.47 (issue #984): f64 pairs admit the collapsed-tree ordering and
     ## inequality forms Le/Gt/Ge/Ne, lowered to the SAME IEEE-754 predicates
     ## the v1.15/v1.17/v1.32 straight-line forms use (Gt/Ge swap operands;
-    ## Ne is the negated IEEE equality predicate). Non-f64 operands stay
-    ## fail-closed on both INV-4 legs.
+    ## Ne is the negated IEEE equality predicate).
+    ## v1.91 (issue #985): scalar INTEGER pairs admit the collapsed-tree
+    ## inequality `Ne` (the measured loop guard `i != needle`), lowered to
+    ## the negated integer equality `not (l = r)`. Ordering on integers
+    ## stays fail-closed on both INV-4 legs.
+    if l.ty.kind == rtyInt and r.ty.kind == rtyInt and form == rboNe:
+      return (true, irNot(irBinOpRust(boEq, l.expr, r.expr)), rustBoolType(),
+              true, "")
     if l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
       case form
       of rboLe:
@@ -879,6 +899,10 @@ func collapsedF64MaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].
 func collapsedF64MinMaxArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64ClampArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedF64PredArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedLoopArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedRecCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
+func collapsedLoopOrRecArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].}
 
 func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## Collapsed expression tree → IR. `isProp` distinguishes a Prop-valued
@@ -940,92 +964,9 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
       return (true, irNot(inner.expr), rustBoolType(), true, "")
     (true, irBinOpRust(boSub, irLitRust(1), inner.expr), rustBoolType(), false,
      "")
-  of rexIsFinite:
-    ## v1.49 (issue #984): collapsed-tree f64::is_finite predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsFinitePredicate`), mirroring the Lean leg's
-    ## `RExpr.isFinite_` arm and the straight-line rrvIsFinite lowering.
-    let inner = exprToIr(env, e.isFiniteArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_finite on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsFinitePredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsNan:
-    ## v1.52 (issue #984): collapsed-tree f64::is_nan predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsNanPredicate`), mirroring the Lean leg's
-    ## `RExpr.isNan_` arm and the straight-line rrvIsNan lowering.
-    let inner = exprToIr(env, e.isNanArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_nan on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsNanPredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsInfinite:
-    ## v1.53 (issue #984): collapsed-tree f64::is_infinite predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsInfinitePredicate`), mirroring the Lean leg's
-    ## `RExpr.isInfinite_` arm and the straight-line rrvIsInfinite lowering.
-    let inner = exprToIr(env, e.isInfiniteArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_infinite on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsInfinitePredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsSignNegative:
-    ## v1.54 (issue #984): collapsed-tree f64::is_sign_negative predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsSignNegativePredicate`), mirroring the Lean leg's
-    ## `RExpr.isSignNegative_` arm and the straight-line rrvIsSignNegative
-    ## lowering.
-    let inner = exprToIr(env, e.isSignNegativeArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_sign_negative on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsSignNegativePredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsSignPositive:
-    ## v1.55 (issue #984): collapsed-tree f64::is_sign_positive predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsSignPositivePredicate`), mirroring the Lean leg's
-    ## `RExpr.isSignPositive_` arm and the straight-line rrvIsSignPositive
-    ## lowering.
-    let inner = exprToIr(env, e.isSignPositiveArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_sign_positive on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsSignPositivePredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsNormal:
-    ## v1.56 (issue #984): collapsed-tree f64::is_normal predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsNormalPredicate`), mirroring the Lean leg's
-    ## `RExpr.isNormal_` arm and the straight-line rrvIsNormal lowering.
-    let inner = exprToIr(env, e.isNormalArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_normal on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsNormalPredicate(inner.expr), rustBoolType(), true, "")
-  of rexIsSubnormal:
-    ## v1.57 (issue #984): collapsed-tree f64::is_subnormal predicate. The
-    ## operand must be f64-typed; the result is a Prop-valued bool
-    ## (`rustF64IsSubnormalPredicate`), mirroring the Lean leg's
-    ## `RExpr.isSubnormal_` arm and the straight-line rrvIsSubnormal lowering.
-    let inner = exprToIr(env, e.isSubnormalArg)
-    if not inner.ok: return inner
-    if inner.ty.kind != rtyFloat:
-      return (false, nil, rustBoolType(), false,
-              "collapsed f64 is_subnormal on non-f64 operand " &
-              $inner.ty.kind & " outside the closed grammar")
-    (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsFinite, rexIsNan, rexIsInfinite, rexIsSignNegative,
+     rexIsSignPositive, rexIsNormal, rexIsSubnormal:
+    return collapsedF64PredArm(env, e)
   of rexF64Neg: return collapsedF64NegArm(env, e)
   of rexF64Abs: return collapsedF64AbsArm(env, e)
   of rexF64NextUp: return collapsedF64NextUpArm(env, e)
@@ -1034,6 +975,90 @@ func exprToIr(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   of rexF64NegCall: return collapsedF64NegCallArm(env, e)
   of rexF64CopySign: return collapsedF64CopySignArm(env, e)
   of rexF64Max, rexF64Min, rexF64Clamp: return collapsedF64CallArm(env, e)
+  of rexLoop, rexRecCall: return collapsedLoopOrRecArm(env, e)
+
+func collapsedLoopOrRecArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.
+    raises: [].} =
+  ## v1.91 (issue #985): shared dispatch for the two collapsed control-flow
+  ## arms (bounded loop and structural self-call) so exprToIr keeps one arm.
+  if e.kind == rexLoop:
+    return collapsedLoopArm(env, e)
+  collapsedRecCallArm(env, e)
+
+func collapsedLoopArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.87 (issue #985): collapsed-tree bounded loop. The loop state variables
+  ## are Int-sorted (width-uniform lifting), every init / next / guard must
+  ## evaluate in the enclosing environment, the guard must be bool, and the
+  ## loop lowers to the EXISTING irLoop node (lkWhile, loopCond = guard,
+  ## loopStep = nil, loopInvariants = @[], loopVariant = nil, loopBody = the
+  ## per-variable transition results as an irLet chain ending in the LAST
+  ## variable's next expression). The result is the state variable at
+  ## loopResultIdx (the last variable in the measured shape). Limits: the
+  ## fuel ranking and the loop invariant are NOT carried by the rvalue; the
+  ## renderer requires the sidecar loop contract. Mirrors the Lean leg's
+  ## RExpr.loop_ arm (same IR shape, same field order, same result variable).
+  if e.loopVars.len == 0 or e.loopVars.len != e.loopInits.len or
+      e.loopVars.len != e.loopNext.len or
+      e.loopResultIdx < 0 or e.loopResultIdx >= e.loopVars.len:
+    return (false, nil, rustU8Type(), false,
+            "collapsed loop state shape is inconsistent")
+  var nextEnv = env
+  for i, v in e.loopVars:
+    nextEnv.add((name: v, ty: e.loopVarTys[i]))
+  let g = exprToIr(nextEnv, e.loopGuard)
+  if not g.ok: return g
+  if g.ty.kind != rtyBool:
+    return (false, nil, rustU8Type(), false,
+            "collapsed loop guard is not bool-typed")
+  var inits: seq[IRExpr] = @[]
+  for x in e.loopInits:
+    let v = exprToIr(env, x)
+    if not v.ok: return v
+    if v.ty.kind != rtyInt:
+      return (false, nil, rustU8Type(), false,
+              "collapsed loop init is not integer-typed")
+    inits.add(v.expr)
+  var nexts: seq[IRExpr] = @[]
+  for x in e.loopNext:
+    let v = exprToIr(nextEnv, x)
+    if not v.ok: return v
+    if v.ty.kind != rtyInt:
+      return (false, nil, rustU8Type(), false,
+              "collapsed loop transition is not integer-typed")
+    nexts.add(v.expr)
+  let stateTy = e.loopVarTys[e.loopResultIdx]
+  var body = nexts[nexts.len - 1]
+  for i in countdown(nexts.len - 2, 0):
+    body = IRExpr(kind: irLet, letName: e.loopVars[i], letVal: nexts[i],
+                  letBody: body, isCompileTime: false, typ: body.typ)
+  let loopNode = IRExpr(kind: irLoop, typ: rustIrType(stateTy),
+                        loopKind: lkWhile, loopVars: e.loopVars,
+                        loopInits: inits, loopCond: g.expr, loopStep: nil,
+                        loopBody: body, loopInvariants: @[],
+                        loopVariant: nil)
+  (true, loopNode, stateTy, false, "")
+
+func collapsedRecCallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
+  ## v1.87 (issue #985): collapsed-tree structural self-recursive call. Each
+  ## argument must evaluate to an integer-typed expression; the result is the
+  ## EXISTING irRecCall node (recArgs in parameter order). Mirrors the Lean
+  ## leg's RExpr.recCall_ arm byte-for-byte (same argument order, same node).
+  if e.recArgExprs.len == 0 or e.recMeasureParam < 0 or
+      e.recMeasureParam >= e.recArgExprs.len:
+    return (false, nil, rustU8Type(), false,
+            "collapsed recursive call measure index is out of range")
+  var args: seq[IRExpr] = @[]
+  var ty = rustU8Type()
+  for a in e.recArgExprs:
+    let v = exprToIr(env, a)
+    if not v.ok: return v
+    if v.ty.kind != rtyInt:
+      return (false, nil, v.ty, false,
+              "collapsed recursive call argument is not integer-typed")
+    args.add(v.expr)
+    ty = v.ty
+  (true, IRExpr(kind: irRecCall, recArgs: args, typ: rustIrType(ty)), ty,
+   false, "")
 
 func collapsedF64CallArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.65-v1.67 (issue #984): the shared dispatch for the collapsed-tree
@@ -1207,6 +1232,58 @@ func collapsedF64AbsArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].
             "collapsed f64 abs on non-f64 operand " &
             $inner.ty.kind & " outside the closed grammar")
   (true, rustF64AbsExpr(inner.expr), rustF64Type(), false, "")
+
+func collapsedF64PredArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.
+    raises: [].} =
+  ## v1.49 .. v1.57 (issue #984): collapsed-tree f64 predicate calls
+  ## (is_finite / is_nan / is_infinite / is_sign_negative / is_sign_positive /
+  ## is_normal / is_subnormal). The operand must be f64-typed; each result is
+  ## the matching Prop-valued bool predicate, mirroring the Lean leg and the
+  ## straight-line rrv* lowering.
+  var arg: RustExpr
+  var predName: string
+  case e.kind
+  of rexIsFinite:
+    arg = e.isFiniteArg; predName = "is_finite"
+  of rexIsNan:
+    arg = e.isNanArg; predName = "is_nan"
+  of rexIsInfinite:
+    arg = e.isInfiniteArg; predName = "is_infinite"
+  of rexIsSignNegative:
+    arg = e.isSignNegativeArg; predName = "is_sign_negative"
+  of rexIsSignPositive:
+    arg = e.isSignPositiveArg; predName = "is_sign_positive"
+  of rexIsNormal:
+    arg = e.isNormalArg; predName = "is_normal"
+  of rexIsSubnormal:
+    arg = e.isSubnormalArg; predName = "is_subnormal"
+  else:
+    return (false, nil, rustBoolType(), false,
+            "collapsed f64 predicate dispatch: unexpected expression kind")
+  let inner = exprToIr(env, arg)
+  if not inner.ok: return inner
+  if inner.ty.kind != rtyFloat:
+    return (false, nil, rustBoolType(), false,
+            "collapsed f64 " & predName & " on non-f64 operand " &
+            $inner.ty.kind & " outside the closed grammar")
+  case e.kind
+  of rexIsFinite:
+    return (true, rustF64IsFinitePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsNan:
+    return (true, rustF64IsNanPredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsInfinite:
+    return (true, rustF64IsInfinitePredicate(inner.expr), rustBoolType(), true, "")
+  of rexIsSignNegative:
+    return (true, rustF64IsSignNegativePredicate(inner.expr), rustBoolType(),
+            true, "")
+  of rexIsSignPositive:
+    return (true, rustF64IsSignPositivePredicate(inner.expr), rustBoolType(),
+            true, "")
+  of rexIsNormal:
+    return (true, rustF64IsNormalPredicate(inner.expr), rustBoolType(), true, "")
+  else:
+    return (true, rustF64IsSubnormalPredicate(inner.expr), rustBoolType(),
+            true, "")
 
 func collapsedF64NegArm(env: RustTypeEnv; e: RustExpr): RustExprIr {.raises: [].} =
   ## v1.58 (issue #984): collapsed-tree f64 negation (UnaryOp Neg(Wrap) on one

@@ -135,6 +135,8 @@ inductive RBinOpForm where
   | and_
   | or_
   | ne
+  | add
+  | sub
   deriving BEq, Repr, Inhabited
 
 /-- Recursive expression tree (wire tag 0x24 payload) — the Switch collapse's
@@ -162,6 +164,9 @@ inductive RExpr where
   | f64Max_ (lhs rhs : RExpr)
   | f64Min_ (lhs rhs : RExpr)
   | f64Clamp_ (x lo hi : RExpr)
+  | loop_ (guard : RExpr) (vars : List String) (varTys : List RType)
+      (inits : List RExpr) (nexts : List RExpr) (resultIdx : Nat)
+  | recCall_ (args : List RExpr) (measureParam : Nat)
   deriving BEq, Repr, Inhabited
 
 inductive RRvalue where
@@ -404,6 +409,8 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
             | 6 => some RBinOpForm.gt
             | 7 => some RBinOpForm.ge
             | 8 => some RBinOpForm.ne
+            | 9 => some RBinOpForm.add
+            | 10 => some RBinOpForm.sub
             | _ => none
           match form with
           | none => none
@@ -552,6 +559,90 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
             | none => none
           | none => none
         | none => none
+    -- 0x60 Loop (v1.91, issue #985): guard expr + UInt64 var count +
+    -- per var (String name + RType) + UInt64 init count + inits + UInt64
+    -- next count + nexts + Int64 result index.
+    | 0x60 =>
+        match readRExpr data off0 with
+        | none => none
+        | some (guard, off1) =>
+          match readU64 data off1 with
+          | none => none
+          | some (vc, off2) =>
+            if vc == 0 || vc > 64 then none
+            else
+              let rec readVars (n : Nat) (off : Nat)
+                  (acc : List (String × RType)) : Option (List (String × RType) × Nat) :=
+                match n with
+                | 0 => some (acc.reverse, off)
+                | n + 1 =>
+                    match readString data off with
+                    | none => none
+                    | some (nm, off3) =>
+                      if nm.isEmpty then none
+                      else
+                        match readRType data off3 with
+                        | none => none
+                        | some (ty, off4) => readVars n off4 ((nm, ty) :: acc)
+              match readVars vc.toNat off2 [] with
+              | none => none
+              | some (vars, off3) =>
+                match readU64 data off3 with
+                | none => none
+                | some (c1, off4) =>
+                  if c1 != vc then none
+                  else
+                    let rec readExprs (n : Nat) (off : Nat) (acc : List RExpr) :
+                        Option (List RExpr × Nat) :=
+                      match n with
+                      | 0 => some (acc.reverse, off)
+                      | n + 1 =>
+                          match readRExpr data off with
+                          | none => none
+                          | some (e, off5) => readExprs n off5 (e :: acc)
+                    match readExprs c1.toNat off4 [] with
+                    | none => none
+                    | some (inits, off5) =>
+                      match readU64 data off5 with
+                      | none => none
+                      | some (c2, off6) =>
+                        if c2 != vc then none
+                        else
+                          match readExprs c2.toNat off6 [] with
+                          | none => none
+                          | some (nexts, off7) =>
+                            match readU64 data off7 with
+                            | none => none
+                            | some (rraw, off8) =>
+                              let ridx := (Int64.ofUInt64 rraw).toInt
+                              if ridx < 0 || ridx ≥ vc.toNat then none
+                              else some (RExpr.loop_ guard (vars.map (·.1))
+                                  (vars.map (·.2)) inits nexts ridx.toNat, off8)
+    -- 0x61 RecCall (v1.91, issue #985): UInt64 arg count + arg exprs +
+    -- Int64 measure parameter index.
+    | 0x61 =>
+        match readU64 data off0 with
+        | none => none
+        | some (c, off1) =>
+          if c == 0 || c > 64 then none
+          else
+            let rec readArgs (n : Nat) (off : Nat) (acc : List RExpr) :
+                Option (List RExpr × Nat) :=
+              match n with
+              | 0 => some (acc.reverse, off)
+              | n + 1 =>
+                  match readRExpr data off with
+                  | none => none
+                  | some (e, off2) => readArgs n off2 (e :: acc)
+            match readArgs c.toNat off1 [] with
+            | none => none
+            | some (args, off2) =>
+              match readU64 data off2 with
+              | none => none
+              | some (mraw, off3) =>
+                let mp := (Int64.ofUInt64 mraw).toInt
+                if mp < 0 || mp ≥ c.toNat then none
+                else some (RExpr.recCall_ args mp.toNat, off3)
     | _ => none
 
 private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × Nat) :=
@@ -1259,6 +1350,12 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
               if lt == RType.f64T && rt == RType.f64T then
                 some (IRExpr.unaryOp UnaryOp.not_ (f64EqPredicate le re),
                       RType.boolT, true)
+              else if isScalarRType lt && isScalarRType rt &&
+                  lt != RType.f64T && rt != RType.f64T then
+                -- v1.91 (issue #985): scalar INTEGER inequality (the measured
+                -- loop guard `i != needle`), mirrored on the Nim leg.
+                some (IRExpr.unaryOp UnaryOp.not_ (IRExpr.binOp BinOp.eq le re),
+                      RType.boolT, true)
               else none
           | .and_ =>
               some (IRExpr.binOp BinOp.and_ (asBoolProp le lt lp)
@@ -1266,6 +1363,14 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
           | .or_ =>
               some (IRExpr.binOp BinOp.or_ (asBoolProp le lt lp)
                       (asBoolProp re rt rp), RType.boolT, true)
+          | .add =>
+              if lt == RType.f64T || rt == RType.f64T ||
+                  !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.add le re, lt, false)
+          | .sub =>
+              if lt == RType.f64T || rt == RType.f64T ||
+                  !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.sub le re, lt, false)
   | .ite c t e =>
       match exprToIR env c with
       | none => none
@@ -1503,6 +1608,80 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
               | some (he, ht, _) =>
                 if ht != RType.f64T then none
                 else some (f64ClampExpr xe le he, RType.f64T, false)
+  | .loop_ guard vars varTys inits nexts resultIdx =>
+      -- v1.91 (issue #985): collapsed-tree bounded loop. The loop state
+      -- variables are Int-sorted (width-uniform lifting); the guard evaluates
+      -- under the nextEnv (state variables shadowed by the loop state); the
+      -- result is irLoop lkWhile with loopBody = the per-variable transitions
+      -- as an irLet chain ending in the LAST next expression, mirroring the
+      -- Nim leg's collapsedLoopArm byte-for-byte.
+      if vars.isEmpty || vars.length != varTys.length ||
+          vars.length != inits.length || vars.length != nexts.length ||
+          resultIdx >= vars.length then none
+      else
+        let nextEnv : REnv := (vars.zip varTys) ++ env
+        match exprToIR nextEnv guard with
+        | none => none
+        | some (ge, gt, _) =>
+          if gt != RType.boolT then none
+          else
+            let rec evalInts (e : RExpr) (isNext : Bool) : Option (IRExpr × RType) :=
+              match exprToIR (if isNext then nextEnv else env) e with
+              | none => none
+              | some (ve, vt, _) =>
+                  match vt with
+                  | RType.int _ _ => some (ve, vt)
+                  | _ => none
+            let rec loopList (es : List RExpr) (isNext : Bool) (acc : List IRExpr) :
+                Option (List IRExpr) :=
+              match es with
+              | [] => some acc.reverse
+              | e :: rest =>
+                  match exprToIR (if isNext then nextEnv else env) e with
+                  | none => none
+                  | some (ve, vt, _) =>
+                      match vt with
+                      | RType.int _ _ => loopList rest isNext (ve :: acc)
+                      | _ => none
+            match loopList inits false [] with
+            | none => none
+            | some initsIR =>
+              match loopList nexts true [] with
+              | none => none
+              | some nextsIR =>
+                let body :=
+                  match nextsIR.reverse with
+                  | [] => IRExpr.lit 0
+                  | last :: restN =>
+                      let pairs := (vars.reverse.tail).zip restN
+                      pairs.foldl (fun acc (p : String × IRExpr) =>
+                        IRExpr.letIn p.1 p.2 acc false) last
+                match varTys[resultIdx]? with
+                | none => none
+                | some stateTy =>
+                    some (IRExpr.loop LoopKind.while_ vars initsIR ge none body
+                      [] none, stateTy, false)
+  | .recCall_ args measureParam =>
+      -- v1.91 (issue #985): collapsed-tree structural self-recursive call.
+      -- Every argument must be integer-sorted; the result is irRecCall with
+      -- the lowered arguments in parameter order, mirroring the Nim leg's
+      -- collapsedRecCallArm.
+      if args.isEmpty || measureParam >= args.length then none
+      else
+        let rec evalArgs (es : List RExpr) (acc : List IRExpr × RType) :
+            Option (List IRExpr × RType) :=
+          match es with
+          | [] => some acc
+          | e :: rest =>
+              match exprToIR env e with
+              | none => none
+              | some (ve, vt, _) =>
+                  match vt with
+                  | RType.int _ _ => evalArgs rest (ve :: acc.1, vt)
+                  | _ => none
+        match evalArgs args ([], RType.boolT) with
+        | none => none
+        | some (argIR, ty) => some (IRExpr.recCall argIR.reverse, ty, false)
 
 /-- Rvalue -> IR + result type.
     BinaryOp(Eq/Lt) → binOp, result bool (a Prop).
@@ -1555,6 +1734,14 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
           | .or_ =>
               some (IRExpr.binOp BinOp.or_ (asBoolProp le lt false)
                       (asBoolProp re rt false), RType.boolT)
+          | .add =>
+              if lt == RType.f64T || rt == RType.f64T ||
+                  !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.add le re, lt)
+          | .sub =>
+              if lt == RType.f64T || rt == RType.f64T ||
+                  !isScalarRType lt || !isScalarRType rt then none
+              else some (IRExpr.binOp BinOp.sub le re, lt)
   | .addChecked l r =>
       match operandExpr env l with
       | none => none
@@ -1945,8 +2132,71 @@ private partial def encodeIR : IRExpr → Option ByteArray
         | none => none
         | some argBytes =>
             some (putTag 0x07 ((putString name emptyBA) ++ (putU64 (UInt64.ofNat args.length) emptyBA) ++ argBytes))
-  -- floatLit, compile-time let, case, call, other unary ops, recCall, loop,
-  -- stringLit, cast: outside the Rust certified subset (fail-closed)
+  | .recCall args =>
+      -- v1.91 (issue #985): irRecCall wire 0x0A: UInt64(count) + IRExpr[count]
+      match encodeIRList encodeIR args with
+      | none => none
+      | some argBytes =>
+          some (putTag 0x0A ((putU64 (UInt64.ofNat args.length) emptyBA) ++ argBytes))
+  | .loop kind vars inits cond step body invariants variant_ =>
+      -- v1.91 (issue #985): irLoop wire 0x0B: UInt64(loopKind) + StringSeq(vars)
+      -- + IRExprSeq(inits) + IRExpr(cond) + IRExpr?(step) + IRExpr(body)
+      -- + IRExprSeq(invariants) + IRExpr?(variant), byte-identical to
+      -- ir_binary_codec.serializeIRExprAligned.
+      let kindNum : Option UInt64 :=
+        match kind with
+        | LoopKind.for_ => some 0
+        | LoopKind.while_ => some 1
+      match kindNum with
+      | none => none
+      | some kn =>
+        match encodeIR cond with
+        | none => none
+        | some cb =>
+          match encodeIR body with
+          | none => none
+          | some bb =>
+            match encodeIRList encodeIR inits with
+            | none => none
+            | some ib =>
+              match encodeIRList encodeIR invariants with
+              | none => none
+              | some invb =>
+                let stepB : Option ByteArray :=
+                  match step with
+                  | none => some (putTag 0x00 emptyBA)
+                  | some e => match encodeIR e with
+                              | none => none
+                              | some sb => some sb
+                let varB : Option ByteArray :=
+                  match variant_ with
+                  | none => some (putTag 0x00 emptyBA)
+                  | some e => match encodeIR e with
+                              | none => none
+                              | some vb => some vb
+                match stepB, varB with
+                | none, _ => none
+                | _, none => none
+                | some sb, some vb =>
+                  let varsB := putU64 (UInt64.ofNat vars.length) emptyBA
+                  -- string list body: count + per string
+                  let rec encStrs (ss : List String) : Option ByteArray :=
+                    match ss with
+                    | [] => some emptyBA
+                    | x :: rest =>
+                        match encStrs rest with
+                        | none => none
+                        | some rb => some ((putString x emptyBA) ++ rb)
+                  match encStrs vars with
+                  | none => none
+                  | some vbytes =>
+                    some (putTag 0x0B ((putU64 kn emptyBA) ++ varsB ++ vbytes ++
+                      (putU64 (UInt64.ofNat inits.length) emptyBA) ++ ib ++
+                      cb ++ sb ++ bb ++
+                      (putU64 (UInt64.ofNat invariants.length) emptyBA) ++ invb ++
+                      vb))
+  -- floatLit, compile-time let, case, call, other unary ops, stringLit, cast:
+  -- outside the Rust certified subset (fail-closed)
   | _ => none
 
 end RefEncoder

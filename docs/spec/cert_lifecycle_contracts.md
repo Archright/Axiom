@@ -1918,3 +1918,24 @@ walking a vault, and `fresh-prove-observation.yml` produces and uploads that can
 export artifact. `evidence-verify verify` gains required-leg enforcement
 (`--require-leg`, `--profile core|full`) so `NOT_CHECKED`/`SKIPPED` legs are FAIL when
 required. No existing `ax` CLI, JSON schema, or verdict semantics change.
+
+### 12.34 v0.9.1 patch release (evidence-verify policy digest inputs in the section 1b bundle)
+
+`evidence-verify export` measures `manifest.policy.policyDigest` through
+`buildPolicy` -> `collectPolicyDigest(repoRoot)` over the fixed six-file
+`PolicyDigestInputPaths` set (`config/decision_binding.waiver.json`,
+`config/policy/epoch_manifest.json`,
+`config/policy/landing_required_gateway_tests.json`,
+`config/policy/merge_admission.json`,
+`config/trusted_checker_closure.json`, `config/trusted_writer_set.json`).
+The v0.9.0 official bundle carried only `config/policy/merge_admission.json`,
+so export failed closed on the immutable release assets. v0.9.1 is a patch
+release: no CLI, JSON schema, verdict, or evaluation semantics change. It adds
+the five missing policy inputs (unmodified) to the section 1b bundle inputs
+(`tools/release/bundle_tool.nim`: `BundlePolicyDigestInputPaths`,
+`BundleInputPaths`, `BundleRequiredFiles`, verify-time presence check; the
+`--repo-root` tree-equality leg covers them as tracked inputs) and records the
+package-surface amendment in productization contract section 1b.
+`axiom.nimble`, `lakefile.toml`, and
+`config/runtime/axiom.runtime-contract.json` carry `0.9.1`; all changed files
+are outside the trusted checker closure (no closure reanchor).

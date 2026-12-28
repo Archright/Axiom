@@ -1,5 +1,5 @@
 name = "axiom_enterprise"
-version = "0.9.0"
+version = "0.9.1"
 defaultTargets = ["AxiomVerification", "AxiomSemanticProofs"]
 
 [[lean_lib]]
