@@ -244,3 +244,33 @@ suite "bundle_tool evidence-verify distribution boundary (v0.9.0)":
   test "z3 checksum policy is valid JSON with a sha256 entry list":
     let parsed = parseJson(readFile("data/policy/z3_binary_checksums.json"))
     check parsed.kind == JObject
+
+suite "bundle_tool evidence-verify policy digest inputs (v0.9.1)":
+  ## docs/spec/productization_contract.md section 1b / evidence bundle v2
+  ## section 11.2a: evidence-verify export hashes the six PolicyDigestInputPaths
+  ## files into manifest.policy.policyDigest. The bundle must carry every one.
+
+  test "policy digest input set matches evidence_cas.PolicyDigestInputPaths":
+    const Expected = [
+      "config/decision_binding.waiver.json",
+      "config/policy/epoch_manifest.json",
+      "config/policy/landing_required_gateway_tests.json",
+      "config/policy/merge_admission.json",
+      "config/trusted_checker_closure.json",
+      "config/trusted_writer_set.json",
+    ]
+    check BundlePolicyDigestInputPaths.len == Expected.len
+    for i in 0 ..< Expected.len:
+      check BundlePolicyDigestInputPaths[i] == Expected[i]
+
+  test "every policy digest input is a tracked bundle input and required file":
+    for p in BundlePolicyDigestInputPaths:
+      check p in BundleInputPaths
+      check p in BundleRequiredFiles
+      check fileExists(p)
+
+  test "policy digest inputs are exact files, not directory grabs":
+    check "config" notin BundleInputPaths
+    check "config/policy" notin BundleInputPaths
+    for p in BundlePolicyDigestInputPaths:
+      check '/' in p

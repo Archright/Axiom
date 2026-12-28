@@ -10,6 +10,10 @@
 ##     `ax cert capsule-export` binds the actual policy file bytes and fails closed when
 ##     the file is absent from the bundle root. The official release bundle is
 ##     capsule-export capable offline; the policy bytes ship unmodified.
+##   * evidence-verify export policy digest inputs (v0.9.1 patch, section 11.2a):
+##     `evidence-verify export` hashes the six runtime-read files in
+##     evidence_cas.PolicyDigestInputPaths into manifest.policy.policyDigest. All six
+##     exact files ship unmodified so export works from the extracted release assets.
 ##   * data/verification_scope.lock is derived at assembly time from a topic-neutral template:
 ##     preserve kernel_*/vksTotal from the original lock and set rust_targets=[] , vksRust=0
 ##     when re-serializing (canonical key order). verify compares the derived bytes, not the
@@ -76,12 +80,28 @@ const
   ## D5 capsule policyScope byte source shipped in the official bundle
   ## (`ax cert capsule-export` reads `<repoRoot>/config/policy/merge_admission.json`).
   BundlePolicyRelPath* = "config/policy/merge_admission.json"
+  ## evidence-verify export policy digest input set (v0.9.1 patch, section 11.2a).
+  ## Ordered exactly like evidence_cas.PolicyDigestInputPaths; the bundle must
+  ## carry every member because collectPolicyDigest() is fail-closed per member.
+  BundlePolicyDigestInputPaths*: array[6, string] = [
+    "config/decision_binding.waiver.json",
+    "config/policy/epoch_manifest.json",
+    "config/policy/landing_required_gateway_tests.json",
+    BundlePolicyRelPath,
+    "config/trusted_checker_closure.json",
+    "config/trusted_writer_set.json",
+  ]
   ## §1b 번들이 반드시 운반하는 tracked 입력 경로.
   BundleInputPaths* = [
     ".axiom_root",
     "config/spec",
     "config/runtime",
+    "config/decision_binding.waiver.json",
+    "config/policy/epoch_manifest.json",
+    "config/policy/landing_required_gateway_tests.json",
     BundlePolicyRelPath,
+    "config/trusted_checker_closure.json",
+    "config/trusted_writer_set.json",
     "data/verification_scope.lock",
     "data/baseline.json",
     "data/bug_attribution",
@@ -100,7 +120,12 @@ const
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     RuntimeContractRelPath,
+    "config/decision_binding.waiver.json",
+    "config/policy/epoch_manifest.json",
+    "config/policy/landing_required_gateway_tests.json",
     BundlePolicyRelPath,
+    "config/trusted_checker_closure.json",
+    "config/trusted_writer_set.json",
     "data/policy/z3_binary_checksums.json",
   ]
   ## Lean libraries that the bundled `proofs/lakefile.lean` declares as
@@ -718,6 +743,9 @@ proc runVerify*(argv: seq[string]) =
   if specEntries < 1: fail("§1b: config/spec/ has no documents in the bundle")
   if not hasExact(BundlePolicyRelPath):
     fail("§1b: " & BundlePolicyRelPath & " missing (capsule policyScope byte source)")
+  for policyRel in BundlePolicyDigestInputPaths:
+    if not hasExact(policyRel):
+      fail("section 1b: " & policyRel & " missing (evidence-verify policy digest input)")
   if not hasExact("data/verification_scope.lock"): fail("§1b: data/verification_scope.lock missing")
   if not hasExact("data/baseline.json"): fail("§1b: data/baseline.json missing")
   var hasBugAttr = false
@@ -771,6 +799,9 @@ proc runVerify*(argv: seq[string]) =
     discard parseJson(readFile(exTop / BundlePolicyRelPath))
   except CatchableError as e:
     fail(BundlePolicyRelPath & " is not valid JSON: " & e.msg)
+  for policyRel in BundlePolicyDigestInputPaths:
+    if not fileExists(exTop / policyRel):
+      fail("extracted evidence-verify policy digest input missing: '" & policyRel & "'")
   # Recompute the proofs payload digest and bind it to the extracted tar bytes.
   if mProofsSha.len > 0:
     let measuredProofs = proofsPayloadDigestUnder(exTop)
