@@ -43,6 +43,13 @@ axiomLayer "infrastructure"
 ## required-but-not-checked leg exits 1). Unrequested optional legs staying
 ## NOT_CHECKED is NOT a failure - the profile only judges its own required
 ## set. A leg status is never relabeled: NOT_CHECKED stays NOT_CHECKED.
+##
+## The verifier trust input is the verified bundle itself (manifest/toolchain
+## pins + signature/attestation verified by gh attestation verify, never
+## re-verified here). The runtime boundary files the kernel leg reads
+## (proofs/lean-toolchain, data/policy/z3_binary_checksums.json,
+## config/runtime/axiom.runtime-contract.json, config/policy/merge_admission.json)
+## ship unmodified inside the verifier distribution bundle (section 12).
 
 import std/json
 import std/os
@@ -107,8 +114,9 @@ type
   ProfileOutcome* = object
     name*: string
     required*: seq[string]
-    missing*: seq[string]       ## required legs that are NOT_CHECKED or SKIPPED
+    missing*: seq[string]       ## required legs that were NOT_CHECKED/SKIPPED/absent
     complete*: bool
+    requiredStatus*: seq[tuple[name, status: string]]  ## as-reported, never relabeled
 
   BundleLegStatus* = enum
     blsPass, blsFail, blsNotChecked, blsSkipped
@@ -860,6 +868,8 @@ func evaluateProfile*(name: string; legs: seq[BundleLeg]): ProfileOutcome {.rais
         status = leg.status
         found = true
         break
+    let label = if found: legStatusText(status) else: "NOT_CHECKED"
+    result.requiredStatus.add((req, label))
     if not found or status != blsPass:
       result.missing.add(req)
   result.complete = result.missing.len == 0
@@ -997,6 +1007,10 @@ func verifyOutcomeJson*(outcome: BundleVerifyOutcome): JsonNode {.raises: [].} =
     for m in outcome.profile.missing: miss.add(%m)
     prof["required"] = req
     prof["missing"] = miss
+    var statuses = newJArray()
+    for st in outcome.profile.requiredStatus:
+      statuses.add(%*{"leg": st.name, "status": st.status})
+    prof["requiredLegStatus"] = statuses
     prof["complete"] = %outcome.profile.complete
     prof["verdict"] = %(if outcome.profile.complete: "COMPLETE" else: "INCOMPLETE")
     result["profile"] = prof
