@@ -153,9 +153,11 @@ reads, which together account for 0.25 percent of the judge's measured time.
 
 ## 5. Caveats
 
-- One canonical-main observation exists at the time of writing. The phase
-  breakdown is a single measurement; no p50 or p95 claim is made for any
-  phase.
+- At the time of the section 3 measurement (push run `52319619410`) one
+  canonical-main observation existed. Two further canonical-main push runs
+  are recorded in section 7; the phase breakdown in section 3 is a single
+  measurement, and three observations still do not justify a p50 or p95
+  claim for any phase.
 - `samples` covers 1323 probe jobs on this run and was not truncated
   (`samples_truncated` false; the cap is 4096 per probe call).
 - The timing line is non-authoritative: it is not read by the verdict, the
@@ -169,9 +171,8 @@ reads, which together account for 0.25 percent of the judge's measured time.
   changed the oracle workflow file, which is pinned in `ScopedFallbackExact`.
   That is the expected fail-closed behavior, not a measurement artifact.
 - The next evidence commit (this document) is a docs-only change, so its
-  pull_request and merge_group oracle runs exercise the scoped path and
-  should emit a `mode` scoped timing line; that observation is not part of
-  this document and is recorded in the slice plan when observed.
+  pull_request and merge_group oracle runs exercise the scoped path and emit
+  a `mode` scoped timing line; those observations are recorded in section 7.
 
 ## 6. What is not changed
 
@@ -183,3 +184,44 @@ reads, which together account for 0.25 percent of the judge's measured time.
   verdict semantics are untouched. Slice 8B (execution optimization), 8C
   (FF-CAS/rerun forensics), 8D (ARM64 B-layer pre-seed), and 8E
   (dependency-closure refinement) remain out of scope for this evidence.
+
+## 7. Follow-up observations (same day, after the evidence PR merged)
+
+Two more canonical-main push runs executed the new judge in full-fallback
+after `52319619410`:
+
+- push run `52325131283` on main `41f906eca2`: `total_ms` 558612,
+  `run_probes` 557254 ms (99.76 percent), 1323 probes, `wall_ms` 557231,
+  `workers_busy_ms` 2224162, efficiency 99.79 percent, probe p50 1102 ms,
+  p95 6168 ms, max 15189 ms; oracle job 620 s of a 632 s push run.
+- push run `52326309448` on main `90628b248e` (the evidence PR merge
+  commit): `total_ms` 599103, `run_probes` 597588 ms (99.75 percent), 1323
+  probes, `wall_ms` 597569, `workers_busy_ms` 2383127, efficiency 99.70
+  percent, probe p50 1210 ms, p95 6545 ms, max 16775 ms; oracle job 656 s
+  of a 667 s push run.
+
+Across the three full-fallback observations the judge total ranges 558612 to
+599103 ms, the `run_probes` share stays in 99.75 to 99.76 percent, worker
+efficiency stays in 99.70 to 99.80 percent of the four-worker capacity, and
+the probe count is 1323 on every run. The landing observation for merge
+commit `90628b248eafbc2cbb7aa3dc6638a95e35de93b6` returned `VERDICT:
+OBSERVED_SUCCESS` (bound push run `52326309448`, attempt 1).
+
+Scoped-path observations from the evidence PR itself (docs-only change, B
+judge from new main, `mode` scoped, `fallback_reason` empty, affected
+modules 0, launches 0):
+
+- pull_request venue run `52324087430` (head `4f44c2dd`): timing line
+  `total_ms` 2516, with diff_and_claim 1003 ms, scope_decision 407 ms,
+  scoped_post_probe_verify 1013 ms and the remaining phases under 100 ms;
+  oracle job 61 s, step 27 s, whole PR run 362 s whose pole was
+  readiness-tests (269 s).
+- merge_group venue run `52325248932` (queue head `90628b248e`): timing
+  line `total_ms` 2981, with diff_and_claim 1151 ms, scope_decision 535 ms,
+  scoped_post_probe_verify 1150 ms and the remaining phases under 50 ms;
+  oracle job 70 s, merge_group wall 328 s whose pole was readiness-tests
+  (279 s).
+
+These scoped runs confirm that the timing line is emitted in both venue
+types, that a docs-only change narrows to zero probes, and that the oracle
+job ceases to be the cycle pole when the scope is narrowed.
