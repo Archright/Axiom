@@ -20,7 +20,7 @@ axiomLayer "tools"
 ##       [--expect-version <vX.Y.Z>] [--expect-source-commit <40hex>]
 ##       [--expect-build-sha <40hex>] [--repo-root <dir>]
 
-import std/[algorithm, json, os, osproc, strutils, tables]
+import std/[algorithm, json, os, osproc, sequtils, strutils, tables]
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/results as results
