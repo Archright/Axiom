@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.dev/schemas/axiom.cert-capsule-export.v1.schema.json",
+  "title": "Axiom Evidence Capsule Export Result (axiom.cert-capsule-export.v1)",
+  "description": "Machine-readable result emitted by `ax cert capsule-export --state-file <state> --out <dir> [--proposals <path>] [--json]`. Normative contract: docs/spec/evidence_capsule_contract.md sections 3.4 and 4.4 (D1/D5/D7) and docs/spec/cert_lifecycle_contracts.md section 12.30. CLI exit coupling: exit 0 requires verdict PASS with empty detail and an emitted capsule directory; exit 1 (refusal) emits verdict FAIL with a non-empty detail; exit 2 is usage. Consumers MUST check schema before reading verdict fields; an export verdict is a capsule-directory emission outcome, never a subject claim verdict.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "verdict",
+    "detail",
+    "out"
+  ],
+  "properties": {
+    "schema": {
+      "const": "axiom.cert-capsule-export.v1",
+      "description": "Closed schema identity; any other value is rejected fail-closed."
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "FAIL"
+      ],
+      "description": "Capsule emission outcome: PASS only when the single replay_observation capsule was emitted and its fresh replay pair reproduced; FAIL for every fail-closed refusal (missing state, no replay-confirmed disproof, missing replay material, unreadable policy/scope bytes, ...)."
+    },
+    "detail": {
+      "type": "string",
+      "description": "Empty on PASS; the first fail-closed refusal reason on FAIL."
+    },
+    "out": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Capsule output directory argument as given to --out. On FAIL the directory is not a valid capsule and must not be consumed."
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "PASS"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "detail": {
+            "const": ""
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "FAIL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "detail": {
+            "minLength": 1
+          }
+        }
+      }
+    }
+  ]
+}

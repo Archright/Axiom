@@ -2,9 +2,13 @@
 ##
 ## 정본 계약: docs/spec/productization_contract.md §1b "배포 자산".
 ##   * bundle tar.gz: ax(번들 루트 직접 배치 — bin/ 하위 배치 시 SourceCoherence
-##     FATAL, verify가 명시 거부) + config/spec/ + data/verification_scope.lock ·
-##     data/baseline.json · data/bug_attribution/ + 루트 앵커 .axiom_root +
-##     SAL 1.0 §6.1 파일(LICENSE · LICENSES/ · THIRD-PARTY-NOTICES.md)
+##     FATAL, verify가 명시 거부) + config/spec/ + config/policy/merge_admission.json +
+##     data/verification_scope.lock · data/baseline.json · data/bug_attribution/ +
+##     루트 앵커 .axiom_root + SAL 1.0 §6.1 파일(LICENSE · LICENSES/ · THIRD-PARTY-NOTICES.md)
+##   * config/policy/merge_admission.json is the capsule D5 policyScope byte source:
+##     `ax cert capsule-export` binds the actual policy file bytes and fails closed when
+##     the file is absent from the bundle root. The official release bundle is
+##     capsule-export capable offline; the policy bytes ship unmodified.
 ##   * data/verification_scope.lock is derived at assembly time from a topic-neutral template:
 ##     preserve kernel_*/vksTotal from the original lock and set rust_targets=[] , vksRust=0
 ##     when re-serializing (canonical key order). verify compares the derived bytes, not the
@@ -66,11 +70,15 @@ const
   ExitOk = 0
   ExitFail = 1
   ExitUsage = 2
+  ## D5 capsule policyScope byte source shipped in the official bundle
+  ## (`ax cert capsule-export` reads `<repoRoot>/config/policy/merge_admission.json`).
+  BundlePolicyRelPath* = "config/policy/merge_admission.json"
   ## §1b 번들이 반드시 운반하는 tracked 입력 경로.
-  BundleInputPaths = [
+  BundleInputPaths* = [
     ".axiom_root",
     "config/spec",
     "config/runtime",
+    BundlePolicyRelPath,
     "data/verification_scope.lock",
     "data/baseline.json",
     "data/bug_attribution",
@@ -81,13 +89,14 @@ const
   RuntimeContractRelPath = "config/runtime/axiom.runtime-contract.json"
   RuntimeContractSchemaVersion = "axiom.runtime-contract.v1"
   ## 부재 시 조립 불가한 필수 파일 (§1b 명시 열거).
-  BundleRequiredFiles = [
+  BundleRequiredFiles* = [
     ".axiom_root",
     "data/verification_scope.lock",
     "data/baseline.json",
     "LICENSE",
     "THIRD-PARTY-NOTICES.md",
     RuntimeContractRelPath,
+    BundlePolicyRelPath,
   ]
   ## Lean libraries that the bundled `proofs/lakefile.lean` declares as
   ## `@[default_target]`. The library sources MUST travel with the bundle or
@@ -657,6 +666,8 @@ proc runVerify*(argv: seq[string]) =
   for e in fileList:
     if e.startsWith(topDir & "/config/spec/") and e.count('/') == 3: inc specEntries
   if specEntries < 1: fail("§1b: config/spec/ has no documents in the bundle")
+  if not hasExact(BundlePolicyRelPath):
+    fail("§1b: " & BundlePolicyRelPath & " missing (capsule policyScope byte source)")
   if not hasExact("data/verification_scope.lock"): fail("§1b: data/verification_scope.lock missing")
   if not hasExact("data/baseline.json"): fail("§1b: data/baseline.json missing")
   var hasBugAttr = false
@@ -696,6 +707,12 @@ proc runVerify*(argv: seq[string]) =
       discard parseJson(readFile(f))
     except CatchableError as e:
       fail("config/spec/" & f.extractFilename() & " is not valid JSON: " & e.msg)
+  if not fileExists(exTop / BundlePolicyRelPath):
+    fail("extracted capsule policy missing: '" & BundlePolicyRelPath & "'")
+  try:
+    discard parseJson(readFile(exTop / BundlePolicyRelPath))
+  except CatchableError as e:
+    fail(BundlePolicyRelPath & " is not valid JSON: " & e.msg)
   # Recompute the proofs payload digest and bind it to the extracted tar bytes.
   if mProofsSha.len > 0:
     let measuredProofs = proofsPayloadDigestUnder(exTop)

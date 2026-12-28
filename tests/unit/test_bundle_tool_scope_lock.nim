@@ -189,3 +189,30 @@ suite "bundle_tool runtime contract binding (P3)":
       """{"schemaVersion": "axiom.runtime-contract.v1", "axiomVersion": "0.7.1"}""",
       "0.7.1")
     check r2.isErr
+
+suite "bundle_tool capsule policy payload (D5)":
+  ## docs/spec/productization_contract.md §1b and §1c D5: the official bundle
+  ## must carry the capsule policyScope byte source so `ax cert capsule-export`
+  ## works offline from the immutable release assets alone. The policy file is
+  ## shipped unmodified as a tracked bundle input and is required at verify.
+
+  test "policy path is declared as the capsule D5 source":
+    check BundlePolicyRelPath == "config/policy/merge_admission.json"
+
+  test "bundle input list includes the policy file":
+    check BundlePolicyRelPath in BundleInputPaths
+    # the policy must be a single exact file, not a whole-directory grab
+    check "config/policy" notin BundleInputPaths
+
+  test "bundle required-file list includes the policy file":
+    check BundlePolicyRelPath in BundleRequiredFiles
+
+  test "policy path is not a duplicate entry in either list":
+    var seen: seq[string] = @[]
+    for p in BundleInputPaths:
+      check p notin seen
+      seen.add p
+    seen = @[]
+    for p in BundleRequiredFiles:
+      check p notin seen
+      seen.add p
