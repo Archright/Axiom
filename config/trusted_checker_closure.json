@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f26c561fd279a56e1b7f8320a80378e1ae4f05a3"
+      "sha": "224f142e413053261d3d67845ec02f405caf4a4a"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "98c80b891d6e4f3fc4c2a3fc028d172e664e5024"
+      "sha": "3cb54a1c46664a8148a05f22a7e73c454a9596e7"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -1979,7 +1979,7 @@
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ea6cb8ec5bccc2683a09dd2dcc96a83d6a89625b"
+      "sha": "b799a981906668b4ec3081f5c4af9e832d395cea"
     },
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "543731a1c9a96932563ddfc255bfb362daa54e35"
+      "sha": "6afc71b2d57e45e44a36f542b5c932f54e510d42"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
@@ -3614,7 +3614,7 @@
     "src/verification/charon_runner.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c79a3ddd88e3b7d6847f52ffc67da66ad99191ed"
+      "sha": "c882bca1a884e2db08e042985de8934e1326e4a1"
     },
     "src/verification/cli_bridge.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5568fa51cfa4d41b9f6160c93bf82999a31b0ff4"
+      "sha": "f430cc1f52f7a2e41417426e4602a90ad6e3d985"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -4149,12 +4149,12 @@
     "src/verification/rust_ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2f699cf9852eefca2f64834b8a74a329be311792"
+      "sha": "b7a008c8da1384e516e17a297ebc8c5809e71f10"
     },
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "fc73957ae61faa1993bcc24f037e66910a5d1c6c"
+      "sha": "d151551be5cd4a1ea7b7ac1c213c7f8522829e3c"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8338b1ad7d843ea8da229fb01c7ecae8a32b15f4"
+      "sha": "85d545b855744e96fb33840b821a2a38faf8b97a"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
@@ -4174,7 +4174,7 @@
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2bf43a73f5c18eeb92bf311ee16adf3c826983d4"
+      "sha": "67bbe848f74a662a2cea3de5780d45ffd581c8b9"
     },
     "src/verification/rust_symbolic_test_synth.nim": {
       "mode": "100644",
