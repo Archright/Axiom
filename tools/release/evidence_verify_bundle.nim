@@ -69,7 +69,7 @@ type
     bundleSha256: string
     runtimeFiles: JsonNode
 
-func isValidVersionTag*(t: string): bool {.raises: [].} =
+func evBundleVersionTagValid*(t: string): bool {.raises: [].} =
   if t.len < 6 or t[0] != 'v': return false
   var dots = 0
   var digits = 0
@@ -86,16 +86,16 @@ func isValidVersionTag*(t: string): bool {.raises: [].} =
   if digits == 0: return false
   dots == 2
 
-func isHexLower*(s: string; n: int): bool {.raises: [].} =
+func evBundleHexLower*(s: string; n: int): bool {.raises: [].} =
   if s.len != n: return false
   for c in s:
     if c notin {'0'..'9', 'a'..'f'}: return false
   true
 
-func topDirFor*(tag: string): string {.raises: [].} =
+func evBundleTopDir*(tag: string): string {.raises: [].} =
   "axiom-evidence-verify-" & tag & "-" & Platform
 
-func tarNameFor*(tag: string): string {.raises: [].} =
+func evBundleTarName*(tag: string): string {.raises: [].} =
   "axiom-evidence-verify-" & tag & "-" & Platform & ".tar.gz"
 
 proc fail(msg: string) {.noreturn.} =
@@ -167,13 +167,13 @@ proc assemble(argv: seq[string]) =
   let outDir = args.flags.getOrDefault("out-dir")
   if repoRoot.len == 0 or not dirExists(repoRoot): fail("--repo-root must be an existing directory")
   if binary.len == 0 or not fileExists(binary): fail("--binary must be an existing file")
-  if not isHexLower(expectedBin, 64): fail("--expected-binary-sha256 must be 64-hex lowercase")
-  if not isHexLower(sourceCommit, 40): fail("--source-commit must be 40-hex lowercase")
-  if not isHexLower(buildSha, 40): fail("--build-sha must be 40-hex lowercase")
+  if not evBundleHexLower(expectedBin, 64): fail("--expected-binary-sha256 must be 64-hex lowercase")
+  if not evBundleHexLower(sourceCommit, 40): fail("--source-commit must be 40-hex lowercase")
+  if not evBundleHexLower(buildSha, 40): fail("--build-sha must be 40-hex lowercase")
   if outDir.len == 0: fail("--out-dir is required")
   var tag = versionRaw.strip()
   if not tag.startsWith("v"): tag = "v" & tag
-  if not isValidVersionTag(tag): fail("--version must be vX.Y.Z")
+  if not evBundleVersionTagValid(tag): fail("--version must be vX.Y.Z")
   let ver = tag[1 .. ^1]
   # Contract/release binding: the shipped runtime contract must carry the same
   # version as the verifier bundle tag (fail-closed when they drift).
@@ -194,8 +194,8 @@ proc assemble(argv: seq[string]) =
     if not fileExists(p): fail("runtime boundary file missing: " & rel)
     runtime.add((rel, fileSha256(p)))
 
-  let topDir = topDirFor(tag)
-  let tarName = tarNameFor(tag)
+  let topDir = evBundleTopDir(tag)
+  let tarName = evBundleTarName(tag)
   let work = getTempDir() / ("evbundle-" & $getCurrentProcessId())
   if dirExists(work): removeDir(work)
   createDir(work / "stage" / topDir)
@@ -288,10 +288,10 @@ proc verify(argv: seq[string]) =
       fail("manifest." & field & " missing or not a non-empty string")
   let tag = m["tag"].getStr()
   let ver = m["version"].getStr()
-  if not isValidVersionTag(tag) or tag != "v" & ver: fail("manifest tag/version malformed")
+  if not evBundleVersionTagValid(tag) or tag != "v" & ver: fail("manifest tag/version malformed")
   for field in ["sourceCommit", "buildSha"]:
-    if not isHexLower(m[field].getStr(), 40): fail("manifest." & field & " malformed")
-  if not isHexLower(m["binarySha256"].getStr(), 64): fail("manifest.binarySha256 malformed")
+    if not evBundleHexLower(m[field].getStr(), 40): fail("manifest." & field & " malformed")
+  if not evBundleHexLower(m["binarySha256"].getStr(), 64): fail("manifest.binarySha256 malformed")
   if "expect-version" in args.flags:
     var ev = args.flags["expect-version"]
     if not ev.startsWith("v"): ev = "v" & ev
@@ -315,7 +315,7 @@ proc verify(argv: seq[string]) =
     if fileSha256(tarball) != m["bundleSha256"].getStr():
       fail("manifest.bundleSha256 != measured tar.gz sha256")
 
-  let topDir = topDirFor(tag)
+  let topDir = evBundleTopDir(tag)
   let listing = mustRun("tar -tzf '" & tarball & "'", "tar -tzf").splitLines().filterIt(it.len > 0)
   proc hasExact(p: string): bool =
     listing.contains(topDir & "/" & p)
@@ -347,7 +347,7 @@ proc verify(argv: seq[string]) =
     let rel = e.getOrDefault("path").getStr("")
     let want = e.getOrDefault("sha256").getStr("")
     let declaredBoundary = e.getOrDefault("boundary").getStr("")
-    if rel.len == 0 or not isHexLower(want, 64): fail("in-tar manifest runtimeFiles entry malformed")
+    if rel.len == 0 or not evBundleHexLower(want, 64): fail("in-tar manifest runtimeFiles entry malformed")
     if declaredBoundary != boundaryOf(rel):
       fail("runtime boundary class mismatch for " & rel & " (manifest '" & declaredBoundary & "')")
     let p = exTop / rel

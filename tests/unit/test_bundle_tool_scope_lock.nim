@@ -255,24 +255,24 @@ suite "evidence-verify distribution bundle (B2) pure contract":
       seen[p] = true
 
   test "version tag grammar: only bare vX.Y.Z is accepted":
-    check isValidVersionTag("v0.9.0")
-    check isValidVersionTag("v10.20.30")
-    check not isValidVersionTag("0.9.0")
-    check not isValidVersionTag("v0.9")
-    check not isValidVersionTag("v0.9.0-rc1")
-    check not isValidVersionTag("v.9.0")
-    check not isValidVersionTag("v0.9.")
+    check evBundleVersionTagValid("v0.9.0")
+    check evBundleVersionTagValid("v10.20.30")
+    check not evBundleVersionTagValid("0.9.0")
+    check not evBundleVersionTagValid("v0.9")
+    check not evBundleVersionTagValid("v0.9.0-rc1")
+    check not evBundleVersionTagValid("v.9.0")
+    check not evBundleVersionTagValid("v0.9.")
 
   test "hex digest grammar":
-    check isHexLower(repeat('a', 64), 64)
-    check isHexLower(repeat('0', 40), 40)
-    check not isHexLower(repeat('A', 64), 64)
-    check not isHexLower(repeat('a', 63), 64)
-    check not isHexLower("g" & repeat('a', 63), 64)
+    check evBundleHexLower(repeat('a', 64), 64)
+    check evBundleHexLower(repeat('0', 40), 40)
+    check not evBundleHexLower(repeat('A', 64), 64)
+    check not evBundleHexLower(repeat('a', 63), 64)
+    check not evBundleHexLower("g" & repeat('a', 63), 64)
 
   test "tar/top-dir naming is derived from the tag":
-    check topDirFor("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64"
-    check tarNameFor("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64.tar.gz"
+    check evBundleTopDir("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64"
+    check evBundleTarName("v0.9.0") == "axiom-evidence-verify-v0.9.0-linux-x86_64.tar.gz"
 
   test "runtimeDigest is order-independent and content-bound":
     let a = @[("proofs/lean-toolchain", "11"), ("data/policy/z3_binary_checksums.json", "22")]
