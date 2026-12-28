@@ -4887,7 +4887,7 @@ func collapseBlockTail(retSeen: bool; ret, cont: RustExpr;
 #     StorageLive ...;
 #     Assign tmp = Copy i; Assign tmp2 = Copy limit;
 #     Assign c = BinaryOp(Lt, tmp, tmp2);          # guard precomputation
-#     Switch(c) [Bool false -> B_exit, fallback -> B_body]   # guard switch
+#     Switch on condition c [Bool false -> B_exit, fallback -> B_body]   # guard switch
 #     B_exit: StorageDead ...; Break 0
 #     B_body: ... body statements ...
 #             [optional nested guard Switch whose one side is Break 0]
