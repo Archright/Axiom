@@ -78,7 +78,7 @@ suite "rust_obligation_render — closed template family (pure)":
     let h = rustTemplateSkeletonHash(FamilySource)
     check h.len == 64
     check h in rustBoundedTemplateFamilyHashes()
-    check rustBoundedTemplateFamilyHashes().len == 5
+    check rustBoundedTemplateFamilyHashes().len == 6
     check rustTemplateInFamily(FamilySource)
 
   test "free-composed sources do NOT classify into the family":

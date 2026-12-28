@@ -13406,6 +13406,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/cli/rust_lane_cli.nim",
+      "name": "prepareDeclaredRustCalleeContracts",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/rust_lane_cli.nim",
       "name": "prepareDeclaredRustCandidate",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -72294,6 +72310,21 @@
       "returnType": "VerificationRuntimeContext",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/core/trusted/rust_canonical.nim",
+      "name": "isSupportedRustCallCallee",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
@@ -138534,6 +138565,22 @@
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/llbc_to_canonical.nim",
+      "name": "decodeInstantiatedNameElement",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
       "name": "decodeIntegerConst",
       "negativeConstraints": [
         "result does not exist in this function's scope",
@@ -138551,6 +138598,38 @@
       "leanType": "Unit",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "decodeIntegerSwitchPattern",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "decodeInterproceduralCall",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "decodeInterproceduralCall",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -139465,6 +139544,20 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "freeCalleeKey",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": true,
       "leanType": "Unit",
       "module": "src/verification/llbc_to_canonical.nim",
@@ -139597,6 +139690,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "instantiatedArgumentsKey",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -140571,6 +140678,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "rustTypeSpelling",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "sameRustCallSort",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "RustType",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "scalarTypeFromTag",
@@ -140734,6 +140870,20 @@
       "leanType": "Err",
       "module": "src/verification/llbc_to_canonical.nim",
       "name": "unsupported",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Err",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Err",
+      "module": "src/verification/llbc_to_canonical.nim",
+      "name": "validateCallUnwind",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -151257,6 +151407,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/rust_ast_wire.nim",
+      "name": "deserializeCallWire",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "RustWireDecodeResult",
       "module": "src/verification/rust_ast_wire.nim",
       "name": "deserializeCanonicalWire",
@@ -151753,6 +151918,22 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/verification/rust_extraction_agreement.nim",
+      "name": "callRvalueArm",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -153218,6 +153399,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "callArgVarNames",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "calleeLeanName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "RustExpr",
       "module": "src/verification/rust_obligation_render.nim",
       "name": "canonicalCollapsedExpr",
@@ -153244,6 +153454,48 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "compositionCallChecks",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "compositionHypAlignment",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "compositionOverflowPres",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -153286,6 +153538,34 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "RustExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "firstCallExpr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "firstCallExpr",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -153356,6 +153636,20 @@
       "ignorable": false,
       "leanType": "String",
       "module": "src/verification/rust_obligation_render.nim",
+      "name": "lowerIrCallCallee",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/rust_obligation_render.nim",
       "name": "lowerIrForTemplate",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (str.len result) 0)"
@@ -153364,6 +153658,34 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustObligationRender",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "renderCompositionLean",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustObligationRender",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustObligationRender",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "renderCompositionLean",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustObligationRender",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -153409,15 +153731,31 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "RustObligationRender",
+      "ignorable": true,
+      "leanType": "Unit",
       "module": "src/verification/rust_obligation_render.nim",
       "name": "renderRustObligationLean",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustTemplateBlock",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "renderStraightTemplate",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "RustObligationRender",
+      "returnType": "RustTemplateBlock",
       "smtSort": "Int",
       "typeCategory": "object"
     },
@@ -153634,6 +153972,21 @@
       "ignorable": false,
       "leanType": "Bool",
       "module": "src/verification/rust_obligation_render.nim",
+      "name": "safeLeanIdent",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/rust_obligation_render.nim",
       "name": "splitLoopNexts",
       "negativeConstraints": [
         "result >= 0 is invalid — Bool is not numeric",
@@ -153654,6 +154007,20 @@
       "returnType": "int",
       "smtSort": "Int",
       "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/verification/rust_obligation_render.nim",
+      "name": "substIrVarRender",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -154771,17 +155138,19 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "RustIssuanceRecord",
+      "ignorable": true,
+      "leanType": "Unit",
       "module": "src/verification/rust_rust_pipeline.nim",
       "name": "rustSubjectIssuance",
       "negativeConstraints": [
-        "result >= 0 is invalid — object types are not numeric"
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "RustIssuanceRecord",
-      "smtSort": "Int",
-      "typeCategory": "object"
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,

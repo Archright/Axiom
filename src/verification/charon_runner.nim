@@ -71,6 +71,9 @@ type
     versionLine*: string ## measured `charon version` output, verbatim
     features*: seq[string] ## declared cargo feature set passed to the run
                            ## (canonical order; @[] = default invocation)
+    monomorphize*: bool    ## v1.95 (issue #983): the run passed
+                           ## `--monomorphize` to charon cargo (the
+                           ## monomorphized extraction request)
 
 const
   CharonCargoTimeoutMs = 120_000
@@ -221,9 +224,18 @@ func invalidFeatureToken(features: seq[string]): string {.raises: [].} =
   ""
 
 func charonCargoCommand(charonExe, destFile, targetDir: string;
-                        features: seq[string]): string {.raises: [].} =
-  result = "\"" & charonExe & "\" cargo --dest-file \"" & destFile &
-           "\" -- --target-dir \"" & targetDir & "\""
+                        features: seq[string];
+                        monomorphize: bool = false): string {.raises: [].} =
+  ## v1.95 (issue #983): an opt-in `--monomorphize` flag (the measured charon
+  ## 0.1.281 `charon cargo --monomorphize` form: it instantiates generic
+  ## functions, emitting `Instantiated` name-path elements); absent by
+  ## default, so the default invocation is byte-identical to the pre-v1.95
+  ## command.
+  result = "\"" & charonExe & "\" cargo"
+  if monomorphize:
+    result.add(" --monomorphize")
+  result.add(" --dest-file \"" & destFile &
+             "\" -- --target-dir \"" & targetDir & "\"")
   if features.len > 0:
     result.add(" --features \"" & features.join(",") & "\"")
 
@@ -236,7 +248,8 @@ func cargoFailureReason(code: int; output: string): string {.raises: [].} =
 
 proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
     charonExe: string = "charon";
-    features: seq[string] = @[]): CharonRunResult {.
+    features: seq[string] = @[];
+    monomorphize: bool = false): CharonRunResult {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## The pinned extraction run: identity gate → `charon cargo` → explicit
   ## not-ok on every deviation (see the module docstring for the staged
@@ -248,6 +261,9 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
   ## `features` is the validated run-level cargo feature set: when non-empty
   ## it is passed as ONE comma-joined `--features` argument to cargo (after
   ## `--`); the empty set is the default invocation and omits the flag.
+  ## `monomorphize` (v1.95, issue #983): opt-in `--monomorphize` (default
+  ## false — the default extraction stays byte-identical).
+  result.monomorphize = monomorphize
   result.features = features
   if subjectRoot.len == 0 or not dirExists(subjectRoot):
     return CharonRunResult(ok: false, error: crInternal,
@@ -281,6 +297,7 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
     let absWork = absolutePath(workDir)
     destFile = absWork / CharonOutputFileName
     targetDir = absWork / "charon-target"
+    createDir(workDir)
   except CatchableError as e:
     result.error = crInternal
     result.reason = "cannot prepare work dir '" & workDir & "': " & e.msg
@@ -289,7 +306,8 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
   # ③ The bounded extraction run — workingDir = subjectRoot (cargo's own
   # crate discovery), stderr folded into the captured output. The feature
   # set is one validated comma-joined token list after `--` (cargo options).
-  let cmd = charonCargoCommand(charonExe, destFile, targetDir, features)
+  let cmd = charonCargoCommand(charonExe, destFile, targetDir, features,
+                               result.monomorphize)
   let (output, code) = execCmdWithTimeout(cmd, workingDir = subjectRoot, timeoutMs = CharonCargoTimeoutMs)
   if code != 0:
     result.error = crRunFailed

@@ -389,6 +389,14 @@ type
     traitDecls: JsonNode
     traitImpls: JsonNode
     ownerTypes: Table[int, JsonNode]
+    declCtx: LlbcDeclCtx
+      ## v1.95 (issue #983): the declaration context (fun_decls/interns/
+      ## type_decls) — the interprocedural call admission validates the callee
+      ## decl's own preamble and structured key against it.
+    selfFunIdx: int
+      ## v1.95 (issue #983): fun_decls index of the function being walked
+      ## (-1 unknown); the interprocedural call admission refuses a self call
+      ## (the structural recursion shape is the collapsed path's).
     c: RustCanonical
     pending: PendingAdd
     assigned: seq[string]
@@ -1778,6 +1786,91 @@ func decodeImplNamePathElement(elem: JsonNode; i, n: int;
   unsupported("name path element Impl " & shapeName(implObj) &
     " outside the closed v1 grammar")
 
+func decodeInstantiatedNameElement(elem: JsonNode; i, n: int;
+    interns: LlbcInternTables; typeDecls: JsonNode):
+    tuple[e: Err, arguments: seq[RustType]] =
+  ## v1.95 (issue #983): a monomorphized `Instantiated` path element (the
+  ## measured charon 0.1.281 `--monomorphize` shape appended AFTER the
+  ## function name: `[Ident module, Ident fn, Instantiated{params, skip_binder,
+  ## kind}]`). Admitted shape only:
+  ##   - the element sits at the LAST position (the instantiation belongs to
+  ##     the named function; a non-final or repeated element fails closed);
+  ##   - kind is "Other" (the measured `crate` instantiation kind);
+  ##   - params carries EMPTY regions/types/const_generics/trait_clauses arrays
+  ##     (no remaining generic parameters on the instantiated decl);
+  ##   - skip_binder carries EMPTY regions/const_generics/trait_refs arrays and
+  ##     a non-empty `types` array (the closed type arguments), each resolved
+  ##     through the closed signature type decoder (decodeTypeRef);
+  ## everything else fails closed with a named reason.
+  if i != n - 1:
+    return (unsupported("name path element Instantiated is not the last " &
+      "element (a non-final instantiation is outside the closed v1 " &
+      "monomorphized grammar)"), @[])
+  let inst = jField(elem, "Instantiated")
+  if inst.isNil or inst.kind != JObject:
+    return (malformed("malformed Instantiated path element"), @[])
+  let kindNode = jField(inst, "kind")
+  if kindNode.isNil or kindNode.kind != JString or kindNode.str != "Other":
+    return (unsupported("Instantiated element kind " & shapeName(kindNode) &
+      " outside the closed v1 monomorphized grammar (Other only)"), @[])
+  let params = jField(inst, "params")
+  if params.isNil or params.kind != JObject:
+    return (malformed("Instantiated element without params object"), @[])
+  for k in ["regions", "types", "const_generics", "trait_clauses"]:
+    let arr = jField(params, k)
+    if arr.isNil or arr.kind != JArray:
+      return (malformed("Instantiated params '" & k & "' is not an array"), @[])
+    if arr.elems.len > 0:
+      return (unsupported("Instantiated element with non-empty params '" & k &
+        "' outside the closed v1 monomorphized grammar (an instantiated decl " &
+        "is monomorphic)"), @[])
+  let binder = jField(inst, "skip_binder")
+  if binder.isNil or binder.kind != JObject:
+    return (malformed("Instantiated element without skip_binder object"), @[])
+  for k in ["regions", "const_generics", "trait_refs"]:
+    let arr = jField(binder, k)
+    if arr.isNil or arr.kind != JArray:
+      return (malformed("Instantiated skip_binder '" & k &
+        "' is not an array"), @[])
+    if arr.elems.len > 0:
+      return (unsupported("Instantiated element with non-empty " & k &
+        " outside the closed v1 monomorphized grammar (type parameters only)"),
+        @[])
+  let tys = jField(binder, "types")
+  if tys.isNil or tys.kind != JArray:
+    return (malformed("Instantiated skip_binder 'types' is not an array"), @[])
+  if tys.elems.len == 0:
+    return (malformed("Instantiated element with no type arguments"), @[])
+  var outTypes: seq[RustType] = @[]
+  for tref in tys.elems:
+    let (te, ty) = decodeTypeRef(tref, interns, typeDecls)
+    if te.err != rceNone:
+      return ((te.err, "Instantiated type argument: " & te.reason), @[])
+    if not isSupportedRustType(ty):
+      return (unsupported("Instantiated type argument outside the closed v1 " &
+        "type set"), @[])
+    outTypes.add(ty)
+  (okErr(), outTypes)
+
+func rustTypeSpelling(t: RustType): string {.raises: [].} =
+  ## v1.95 (issue #983): the documented spelling of a closed canonical type
+  ## used inside a monomorphized callee key (`<module>::<fn>::<T1, T2>`):
+  ## `u8`/`u32`/`u64`, `bool`, `f64`, and the opaque handle tag verbatim
+  ## (`&T` / `&mut T` / nominal ADT tag). "" for an unsupported type.
+  if not isSupportedRustType(t):
+    return ""
+  case t.kind
+  of rtyInt: "u" & $t.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef, rtyAdt: t.typeTag
+
+func instantiatedArgumentsKey(args: seq[RustType]): string =
+  var parts: seq[string] = @[]
+  for ty in args:
+    parts.add(rustTypeSpelling(ty))
+  parts.join(", ")
+
 func decodeNamePath(name: JsonNode; ctx: LlbcDeclCtx):
     tuple[e: Err, modulePath, funcName: string] =
   ## item_meta.name: [{Ident: [seg, disambiguator}, ...] with at most ONE
@@ -1791,16 +1884,40 @@ func decodeNamePath(name: JsonNode; ctx: LlbcDeclCtx):
   ## STRUCTURED match key only, see llbcFunDeclNamePaths). A non-
   ## InherentImplBlock Ty kind, more than one Impl element, an Impl element
   ## as the LAST element (no method name), and any other path element
-  ## (Builtin, ...) -> unsupported.
+  ## (Builtin, ...) -> unsupported. v1.95 (issue #983): ONE `Instantiated`
+  ## element at the LAST position (the measured charon `--monomorphize`
+  ## shape on an all-Ident free-function path) is validated
+  ## (decodeInstantiatedNameElement); the canonical modulePath/funcName stay
+  ## the measured Ident segments (the instantiation rides the STRUCTURED
+  ## match key only, see funDeclStructuredName).
   if name.isNil or name.kind != JArray or name.elems.len < 2:
     return (malformed("item_meta.name must be an Ident path of length >= 2"),
             "", "")
   var segs: seq[string] = @[]
   var implCount = 0
+  var instSeen = false
   for i in 0 ..< name.elems.len:
     let elem = name.elems[i]
     let key = soleKey(elem)
+    if key == "Instantiated":
+      if instSeen:
+        return (unsupported("name path with more than one Instantiated " &
+          "element outside the closed v1 monomorphized grammar"), "", "")
+      if implCount > 0:
+        return (unsupported("name path with both Impl and Instantiated " &
+          "elements outside the closed v1 monomorphized grammar (free " &
+          "function instantiations only)"), "", "")
+      let (ie2, _) = decodeInstantiatedNameElement(elem, i, name.elems.len,
+        ctx.interns, ctx.typeDecls)
+      if ie2.err != rceNone:
+        return (ie2, "", "")
+      instSeen = true
+      continue
     if key == "Impl":
+      if instSeen:
+        return (unsupported("name path with both Impl and Instantiated " &
+          "elements outside the closed v1 monomorphized grammar (free " &
+          "function instantiations only)"), "", "")
       inc implCount
       if implCount > 1:
         return (unsupported("name path with more than one Impl element " &
@@ -1814,6 +1931,9 @@ func decodeNamePath(name: JsonNode; ctx: LlbcDeclCtx):
       return (unsupported("name path element " & shapeName(elem) &
         " outside the closed v1 grammar (Ident paths with at most one " &
         "impl block)"), "", "")
+    if instSeen:
+      return (malformed("name path element after an Instantiated element"), "",
+              "")
     let ident = jField(elem, "Ident")
     if ident.kind != JArray or ident.elems.len != 2 or
         ident.elems[0].kind != JString or ident.elems[0].str.len == 0:
@@ -1856,11 +1976,22 @@ const
     ## addressable by structured name but no bare last segment: unreachable
     ## while the filter is `ok` on a trailing Ident; tallied so the ledger
     ## stays exhaustive if that invariant ever changes.
+  LlbcSkipInstantiatedUnaddressable = "instantiated-unaddressable"
+    ## v1.95 (issue #983): an `Instantiated` name-path element outside the
+    ## admitted monomorphized slice (charon `--monomorphize`): non-final
+    ## element, repeated / combined with Impl, kind other than Other, non-empty
+    ## params or non-type skip_binder arguments, unsupported type argument.
+    ## The documented UNADDRESSABLE classes (Q11).
+  LlbcSkipInstantiatedMalformed = "instantiated-malformed"
+    ## v1.95 (issue #983): an `Instantiated` element with a broken document
+    ## shape (missing params / skip_binder objects or arrays, no type
+    ## arguments, a path element after it).
 
-  LlbcSkipReasons: array[7, string] = [
+  LlbcSkipReasons: array[9, string] = [
     LlbcSkipNoNamePath, LlbcSkipNonIdentElement, LlbcSkipImplNotPenultimate,
     LlbcSkipImplOwnerUnaddressable, LlbcSkipImplOwnerMalformed,
-    LlbcSkipEmptyNameParts, LlbcSkipNoLastSegment]
+    LlbcSkipEmptyNameParts, LlbcSkipNoLastSegment,
+    LlbcSkipInstantiatedUnaddressable, LlbcSkipInstantiatedMalformed]
 
 func decodeNominalPath(name: JsonNode; what: string):
     tuple[e: Err, path: string] =
@@ -2160,6 +2291,12 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
   ##     exposed for trait impls (the alias remains inherent-only); trait
   ##     impls outside the monomorphic Self-only nominal slice stay
   ##     unaddressable (skip ledger) and extraction rejects them.
+  ##   - v1.95 (issue #983): an all-Ident free-function path followed by ONE
+  ##     `Instantiated` element at the LAST position (the measured charon
+  ##     `--monomorphize` shape): `<module>::<fn>::<T1, T2>` where the type
+  ##     arguments are spelled through rustTypeSpelling. The element is
+  ##     validated by decodeInstantiatedNameElement; any other Instantiated
+  ##     shape is UNADDRESSABLE (skip ledger `instantiated-*`).
   ## The impl block's own module is NOT part of the fullName key (it is the
   ## canonical's modulePath, the decl's measured module).
   ## Any unresolvable shape (unadmitted trait impl shape, scalar owner,
@@ -2180,10 +2317,14 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
   var implOwner = ""
   var implTrait = ""
   var implSeen = false
+  var instArgs: seq[RustType] = @[]
+  var instSeen = false
   for i in 0 ..< name.elems.len:
     let elem = name.elems[i]
     let key = soleKey(elem)
     if key == "Ident":
+      if instSeen:
+        return (false, "", "", LlbcSkipInstantiatedMalformed)
       let ident = jField(elem, "Ident")
       if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
           ident.elems[0].isNil or ident.elems[0].kind != JString or
@@ -2192,7 +2333,19 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
       parts.add(ident.elems[0].str)
       if not implSeen:
         prefixParts.add(ident.elems[0].str)
+    elif key == "Instantiated":
+      if instSeen or implSeen or i != name.elems.len - 1:
+        return (false, "", "", LlbcSkipInstantiatedUnaddressable)
+      instSeen = true
+      let (ie2, args) = decodeInstantiatedNameElement(elem, i,
+        name.elems.len, ctx.interns, ctx.typeDecls)
+      if ie2.err != rceNone:
+        return (false, "", "", (if ie2.err == rceUnsupportedGrammar:
+            LlbcSkipInstantiatedUnaddressable else: LlbcSkipInstantiatedMalformed))
+      instArgs = args
     elif key == "Impl":
+      if instSeen:
+        return (false, "", "", LlbcSkipInstantiatedUnaddressable)
       if implSeen or i != name.elems.len - 2:
         return (false, "", "", LlbcSkipImplNotPenultimate)
       implSeen = true
@@ -2210,6 +2363,12 @@ func funDeclStructuredName(ctx: LlbcDeclCtx; fd: JsonNode):
       return (false, "", "", LlbcSkipNonIdentElement)
   if parts.len == 0:
     return (false, "", "", LlbcSkipEmptyNameParts)
+  if instSeen:
+    let base = parts.join("::")
+    if base.len == 0 or parts.len < 2:
+      return (false, "", "", LlbcSkipEmptyNameParts)
+    return (true, base & "::<" & instantiatedArgumentsKey(instArgs) & ">", "",
+            "")
   if implSeen:
     let methodName = parts[parts.len - 1]
     if implTrait.len > 0:
@@ -3515,6 +3674,47 @@ func f64CallIntrinsic(w: StmtWalker; fd: JsonNode): string =
   if isCoreF64ClampCallee(w, fd): return "clamp"
   ""
 
+func freeCalleeKey(ctx: LlbcDeclCtx; fd: JsonNode): string =
+  ## v1.95 (issue #983): the closed structured callee key of a FREE function
+  ## decl (the addressable callee form of an interprocedural call): an
+  ## Ident-only name path (at least two segments: module + function) with an
+  ## OPTIONAL single trailing `Instantiated` element (the monomorphized
+  ## `<module>::<fn>::<T1, T2>` spelling with closed type arguments, validated
+  ## by decodeInstantiatedNameElement). "" for every other shape (impl
+  ## methods, Builtin, malformed, unsupported type arguments) — the caller
+  ## then fails closed with the historical Call reason.
+  let name = jField(jField(fd, "item_meta"), "name")
+  if name.isNil or name.kind != JArray or name.elems.len < 2:
+    return ""
+  var parts: seq[string] = @[]
+  var instArgs: seq[RustType] = @[]
+  var instSeen = false
+  for i in 0 ..< name.elems.len:
+    let elem = name.elems[i]
+    let key = soleKey(elem)
+    if key == "Ident":
+      if instSeen: return ""
+      let ident = jField(elem, "Ident")
+      if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
+          ident.elems[0].isNil or ident.elems[0].kind != JString or
+          ident.elems[0].str.len == 0:
+        return ""
+      parts.add(ident.elems[0].str)
+    elif key == "Instantiated":
+      if instSeen: return ""
+      let (ie, args) = decodeInstantiatedNameElement(elem, i,
+        name.elems.len, ctx.interns, ctx.typeDecls)
+      if ie.err != rceNone: return ""
+      instSeen = true
+      instArgs = args
+    else:
+      return ""
+  if parts.len < 2 or parts.len == 0:
+    return ""
+  result = parts.join("::")
+  if instSeen:
+    result.add("::<" & instantiatedArgumentsKey(instArgs) & ">")
+
 func callNotAdmittedReason(): string =
   ## Reason prefix for every Call shape the closed v1 grammar refuses
   ## (v1.9-v1.20, issue #984): names the admitted opaque intrinsics.
@@ -3659,38 +3859,21 @@ func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
     return (true, okErr())
   (false, okErr())
 
-func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
-  ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
-  ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
-  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
-  ## `x.is_normal()` / `x.is_subnormal()` / `x.abs()` /
-  ## `x.to_bits()` / `f64::from_bits(x)` (charon 0.1.281, f64 probe):
-  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
-  ##                  args: [<one Move/Copy operand of f64 type>],
-  ##                  dest: <bool local place>, safety: Inherit },
-  ##          on_unwind: [UnwindResume] }
-  ## where fun_decls[i] is the opaque core::f64::<impl f64>::is_finite,
-  ## core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite,
-  ## core::f64::<impl f64>::is_sign_negative,
-  ## core::f64::<impl f64>::is_sign_positive,
-  ## core::f64::<impl f64>::is_normal,
-  ## core::f64::<impl f64>::is_subnormal,
-  ## core::f64::<impl f64>::abs (v1.19, f64-returning),
-  ## core::f64::<impl f64>::to_bits (v1.20, f64 -> u64), or
-  ## core::f64::<impl f64>::from_bits (v1.20, u64 -> f64). It lowers to
-  ## rrvIsFinite(operand), rrvIsNan(operand), rrvIsInfinite(operand),
-  ## rrvIsSignNegative(operand), rrvIsSignPositive(operand),
-  ## rrvIsNormal(operand), rrvIsSubnormal(operand), rrvF64Abs(operand),
-  ## rrvF64ToBits(operand), or rrvF64FromBits(operand).
-  ## EVERY other Call (any other callee, arity, generic arguments, safety,
-  ## unwind shape) stays fail-closed with the historical "statement kind
-  ## 'Call'" reason prefix.
-  if w.pending.active:
-    return malformed("Call between the checked-add tuple assign and its " &
-      "overflow assert/extraction")
-  let notAdmitted = callNotAdmittedReason()
-  if node.isNil or node.kind != JObject:
-    return malformed("malformed Call payload")
+func sameRustCallSort(a, b: RustType): bool {.raises: [].} =
+  ## v1.95 (issue #983): exact closed-sort equality for interprocedural calls
+  ## (kind, width, signedness and opaque tag must agree: a u8 callee parameter
+  ## only accepts a u8 operand; handles compare by kind + tag).
+  a.kind == b.kind and a.widthBits == b.widthBits and
+    a.signedness == b.signedness and a.typeTag == b.typeTag
+
+func decodeInterproceduralCall(w: var StmtWalker; callPayload: JsonNode;
+    gen: JsonNode; calleeDecl: JsonNode; calleeIdx, selfFunIdx: int):
+    tuple[handled: bool, err: Err]
+
+func validateCallUnwind(node: JsonNode; notAdmitted: string): Err {.raises: [].} =
+  ## v1.95 (issue #983): the Call's `on_unwind` block must be the measured
+  ## `[UnwindResume]` shape (absent or empty statements allowed); any other
+  ## unwind handler statement fails closed with the not-admitted sentence.
   let onUnwind = jField(node, "on_unwind")
   if not onUnwind.isNil:
     let unwindSts = jField(onUnwind, "statements")
@@ -3702,6 +3885,34 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
           stKindNode.str != "UnwindResume":
         return unsupported(notAdmitted & "unwind handler statement " &
           shapeName(stKindNode) & " outside the measured shape")
+  okErr()
+
+func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
+  ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
+  ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
+  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
+  ## `x.is_normal()` / `x.is_subnormal()` / `x.abs()` /
+  ## `x.to_bits()` / `f64::from_bits(x)` (charon 0.1.281, f64 probe):
+  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
+  ##                  args: [<one Move/Copy operand of f64 type>],
+  ##                  dest: <bool local place>, safety: Inherit },
+  ##          on_unwind: [UnwindResume] }
+  ## where fun_decls[i] is one of the measured core::f64 inherent intrinsics
+  ## (is_finite / is_nan / is_infinite / is_sign_negative / is_sign_positive /
+  ## is_normal / is_subnormal / abs / to_bits / from_bits) plus the measured
+  ## inherent, heap-handle `len` / `is_empty` (v1.83, issue #986) and the
+  ## straight-line interprocedural call to a certified free function (v1.95,
+  ## issue #983: monomorphic or monomorphized). EVERY other Call (any other
+  ## callee, arity, generic arguments, safety, unwind shape) stays fail-closed
+  ## with the historical "statement kind 'Call'" reason prefix.
+  if w.pending.active:
+    return malformed("Call between the checked-add tuple assign and its " &
+      "overflow assert/extraction")
+  let notAdmitted = callNotAdmittedReason()
+  if node.isNil or node.kind != JObject:
+    return malformed("malformed Call payload")
+  let unwindErr = validateCallUnwind(node, notAdmitted)
+  if unwindErr.err != rceNone: return unwindErr
   let callPayload = jField(node, "call")
   if callPayload.isNil or callPayload.kind != JObject:
     return malformed("Call without call payload")
@@ -3733,6 +3944,12 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
     let (heapHandled, heapErr) = decodeHeapCall(w, callPayload, calleeDecl,
                                                 genArraysOk)
     if heapHandled: return heapErr
+    ## v1.95 (issue #983): the straight-line interprocedural call to a
+    ## certified free function (monomorphic or monomorphized). A callee that
+    ## is not an admissible free function stays fail-closed below.
+    let (ipHandled, ipErr) = decodeInterproceduralCall(w, callPayload, gen,
+      calleeDecl, idx, w.selfFunIdx)
+    if ipHandled: return ipErr
     # Exact historical reason text (frozen oracle): a non-admitted callee
     # returns the pre-v1.9 sentence byte-for-byte.
     return unsupported("statement kind 'Call' outside the closed v1 grammar " &
@@ -3832,6 +4049,107 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
   else:
     emitAssign(w, dest, RustRvalue(kind: rrvIsFinite, finiteOperand: argOp))
 
+func decodeInterproceduralCall(w: var StmtWalker; callPayload: JsonNode;
+    gen: JsonNode; calleeDecl: JsonNode; calleeIdx, selfFunIdx: int):
+    tuple[handled: bool, err: Err] =
+  ## v1.95 (issue #983): the straight-line interprocedural call to a
+  ## certified FREE function: the measured
+  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
+  ##                  args: [<Copy/Move place operands, one per callee
+  ##                         parameter, same closed sort>],
+  ##                  dest: <plain local place>, safety: Inherit },
+  ##          on_unwind: [UnwindResume only] }
+  ## where fun_decls[i] is a free function (Ident path, optional trailing
+  ## Instantiated element — the monomorphized shape) whose own preamble is
+  ## admissible (monomorphic or fully instantiated, closed signature types,
+  ## safe Rust ABI). It lowers to rrvCall(calleeKey, args, retType). SELF
+  ## calls (the structural recursion shape) and every other callee shape stay
+  ## fail-closed with the historical Call reason (handled by the caller).
+  let notAdmitted = callNotAdmittedReason()
+  if gen.isNil or gen.kind != JObject:
+    return (false, okErr())
+  for k in ["regions", "types", "const_generics", "trait_refs"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray: return (false, okErr())
+    if arr.elems.len > 0:
+      return (true, unsupported(notAdmitted & "non-empty generic argument '" &
+        k & "'"))
+  # The callee must be a FREE function decl (a compositional callee) and not
+  # the function being extracted (a self-call is the collapsed structural
+  # recursion shape, never the compositional one).
+  if selfFunIdx >= 0 and selfFunIdx == calleeIdx:
+    return (false, okErr())
+  let calleeKey = freeCalleeKey(w.declCtx, calleeDecl)
+  if calleeKey.len == 0 or not isSupportedRustCallCallee(calleeKey):
+    return (false, okErr())
+  # The callee's own preamble must be admissible (monomorphic/instantiated,
+  # closed signature types, width-uniform sorts that match the rendered
+  # family's Int domain). A callee that is itself outside the subset is not
+  # a certified inner function: fail closed with the historical Call reason.
+  let mono = requireMonomorphic(calleeDecl)
+  if mono.err != rceNone:
+    return (false, okErr())
+  let sig = jField(calleeDecl, "signature")
+  let sigShape = requireSignatureShape(sig)
+  if sigShape.err != rceNone:
+    return (false, okErr())
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray:
+    return (true, malformed("call callee signature without inputs array"))
+  let argNodes = jField(callPayload, "args")
+  if argNodes.isNil or argNodes.kind != JArray or
+      argNodes.elems.len != inputs.elems.len or
+      argNodes.elems.len > rustCallMaxArity:
+    return (true, unsupported(notAdmitted & "argument count does not match the " &
+      "callee signature (at most " & $rustCallMaxArity & " operands)"))
+  var calleeParams: seq[RustType] = @[]
+  for tref in inputs.elems:
+    let (te, ty) = decodeTypeRef(tref, w.interns, w.typeDecls)
+    if te.err != rceNone or not isSupportedRustType(ty):
+      return (false, okErr())
+    calleeParams.add(ty)
+  let (rte, retTy) = decodeTypeRef(jField(sig, "output"), w.interns,
+                                   w.typeDecls)
+  if rte.err != rceNone or not isSupportedRustType(retTy):
+    return (false, okErr())
+  let safety = jStr(jField(callPayload, "safety"), "")
+  if safety != "Inherit":
+    return (true, unsupported(notAdmitted & "safety '" & safety & "'"))
+  var argOps: seq[RustOperand] = @[]
+  for i in 0 ..< argNodes.elems.len:
+    let argNode = argNodes.elems[i]
+    let (ae, argOp) = decodeOperand(argNode, w.localNames, w.interns)
+    if ae.err != rceNone: return (true, ae)
+    if argOp.kind == ropConstant:
+      return (true, unsupported(notAdmitted & "constant operand in an " &
+        "interprocedural call argument"))
+    let argKey = soleKey(argNode)
+    let argPayload = jField(argNode, argKey)
+    let argTyRef = jField(argPayload, "ty")
+    if argTyRef.isNil or argTyRef.kind != JObject:
+      return (true, malformed("Call argument without a type annotation"))
+    let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
+    if ate.err != rceNone:
+      return (true, malformed("Call argument type: " & ate.reason))
+    if not sameRustCallSort(argTy, calleeParams[i]):
+      return (true, unsupported(notAdmitted & "argument sort does not match the " &
+        "callee parameter sort"))
+    argOps.add(argOp)
+  let destNode = jField(callPayload, "dest")
+  let (de, dest) = plainPlace(destNode, w.localNames)
+  if de.err != rceNone: return (true, de)
+  let destTyRef = jField(destNode, "ty")
+  if destTyRef.isNil:
+    return (true, malformed("Call destination without a type annotation"))
+  let (dte, destTy) = decodeTypeRef(destTyRef, w.interns, w.typeDecls)
+  if dte.err != rceNone:
+    return (true, malformed("Call destination type: " & dte.reason))
+  if not sameRustCallSort(destTy, retTy):
+    return (true, unsupported(notAdmitted & "destination sort does not match the " &
+      "callee return sort"))
+  (true, emitAssign(w, dest, RustRvalue(kind: rrvCall, callCallee: calleeKey,
+    callArgs: argOps, callRetType: retTy)))
+
 func decodeBorrowckFakeRead(w: var StmtWalker; kindNode: JsonNode): Err =
   ## v1.42 (issue #984): the measured straight-line borrow-checker
   ## placeholder (charon 0.1.281): {"Borrowck": {"FakeRead": {"kind":
@@ -3929,7 +4247,8 @@ func decodeOne(w: var StmtWalker; st: JsonNode): Err =
     malformed("malformed statement kind " & shapeName(kindNode))
 
 func walkStatements(sts: JsonNode; localNames: Table[int, string];
-                    ctx: LlbcDeclCtx; c: var RustCanonical): Err =
+                    ctx: LlbcDeclCtx; c: var RustCanonical;
+                    selfFunIdx: int = -1): Err =
   ## Single pass over the body statements; runs the collapse state machine;
   ## rejects every unrecognized kind with a naming reason.
   if sts.isNil or sts.kind != JArray:
@@ -3937,7 +4256,8 @@ func walkStatements(sts: JsonNode; localNames: Table[int, string];
   var w = StmtWalker(localNames: localNames, interns: ctx.interns,
                      funDecls: ctx.funDecls, typeDecls: ctx.typeDecls,
                      traitDecls: ctx.traitDecls, traitImpls: ctx.traitImpls,
-                     ownerTypes: ctx.ownerTypes,
+                     ownerTypes: ctx.ownerTypes, declCtx: ctx,
+                     selfFunIdx: selfFunIdx,
                      c: c, pending: PendingAdd(), assigned: @[],
                      refTemps: initTable[int, RefReceiverTemp](),
                      consumedTemps: @[])
@@ -6389,7 +6709,7 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode;
       result.reason = collapseErr.reason
       return
   else:
-    let walkErr = walkStatements(bodyStmts, localNames, ctx, c)
+    let walkErr = walkStatements(bodyStmts, localNames, ctx, c, selfFunIdx)
     if walkErr.err != rceNone:
       result.error = walkErr.err
       result.reason = walkErr.reason
@@ -6625,13 +6945,19 @@ func funDecls(translated: JsonNode): JsonNode =
 func lastNameSegment(fd: JsonNode): string =
   ## The function's last Ident path segment, or "" when the path is absent
   ## or not all-Ident (Builtin etc.) — callers treat "" as unnameable.
+  ## v1.95 (issue #983): the last Ident segment is returned even when a
+  ## trailing `Instantiated` element follows it (the monomorphized
+  ## `<module>::<fn>::<Instantiated>` shape: the bare word stays `<fn>`).
   let name = jField(jField(fd, "item_meta"), "name")
   if name.isNil or name.kind != JArray or name.elems.len == 0:
     return ""
-  let last = name.elems[name.elems.len - 1]
-  if last.isNil or soleKey(last) != "Ident":
+  for i in countdown(name.elems.len - 1, 0):
+    let e = name.elems[i]
+    if not e.isNil and soleKey(e) == "Instantiated":
+      continue
+    if not e.isNil and soleKey(e) == "Ident":
+      return jStr(jAt(jField(e, "Ident"), 0))
     return ""
-  jStr(jAt(jField(last, "Ident"), 0))
 
 func docHasErrors*(root: JsonNode): bool =
   ## Top-level `has_errors` — a failing extraction is never a candidate.

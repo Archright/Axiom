@@ -1882,10 +1882,61 @@ proc parseSidecarLoopContract(entry: JsonNode; canonical: RustCanonical;
                                     fuel: fuelParsed.expr))
   result.err = ""
 
+proc prepareDeclaredRustCalleeContracts(cfg: RustLaneSweepConfig;
+    st: var RustLaneRunState; name: string; canonical: RustCanonical):
+    tuple[ok: bool, callees: seq[RustCalleeContract], err: string] {.
+    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## v1.95 (issue #983): for a canonical whose body carries an interprocedural
+  ## `rrvCall`, resolve the callee's certified contract from the SAME prepared
+  ## LLBC document (the callee named by the structured key must be a declared
+  ## target in the scope lock, so its sidecar `post` exists and is the callee's
+  ## own declared contract; the callee is extracted with the identical
+  ## producer/INV-4 path). `ok = true, callees = @[]` for a call-free canonical.
+  ## A missing/undeclared callee or a callee outside the subset is an explicit
+  ## fail-closed error naming the callee.
+  result = (true, @[], "")
+  var callKey = ""
+  for s in canonical.body:
+    if s.kind == rskAssign and s.rvalue.kind == rrvCall:
+      callKey = s.rvalue.callCallee
+      break
+  if callKey.len == 0:
+    return
+  var calleeFound = false
+  for k in cfg.declared.keys:
+    if k == callKey:
+      calleeFound = true
+      break
+  if not calleeFound:
+    return (false, @[], "wrapper calls callee '" & callKey &
+      "' which is not a declared rust_targets entry (no callee contract " &
+      "available — fail-closed)")
+  let calleeRes = llbcFunctionToCanonicalIn(cfg.preparedDoc, callKey)
+  if not calleeRes.ok:
+    return (false, @[], "callee '" & callKey &
+      "' is not a certified inner function (fail-closed): " & calleeRes.reason)
+  let calleeSpec = specEntryFor(cfg.declared[callKey]{"specRef"}.getStr(),
+    callKey, cfg.projectAbs, cfg.repoRoot)
+  if calleeSpec.isErr:
+    return (false, @[], "callee '" & callKey & "' contract unresolvable " &
+      "(fail-closed): " & calleeSpec.error)
+  var calleeEnv: seq[SpecTypeEnvEntry] = @[]
+  for p in calleeRes.canonical.params:
+    calleeEnv.add((name: p.name, ty: p.ty))
+  let calleePost = parseClosedSpecPost(calleeSpec.get(){"post"}.getStr(),
+    calleeEnv, calleeRes.canonical.retType)
+  if not calleePost.ok:
+    return (false, @[], "callee '" & callKey &
+      "' contract post decode failed (fail-closed): " & calleePost.reason)
+  result = (true, @[RustCalleeContract(canonical: calleeRes.canonical,
+                                       post: calleePost.expr)], "")
+
 proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st: var RustLaneRunState; name: string; outcome: RustSubjectOutcome):
     tuple[ok: bool, parsed: SpecParseResult, modulePath, sourceCode: string,
-          loopContract: Option[RustLoopContract]] {.
+          loopContract: Option[RustLoopContract],
+          callees: seq[RustCalleeContract]] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   var specEnv: seq[SpecTypeEnvEntry] = @[]
@@ -1896,7 +1947,7 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
   if specRes.isErr:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", specRes.error))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   let postText = specRes.get(){"post"}.getStr()
   let parsed = parseClosedSpecPost(postText, specEnv,
                                    outcome.producer.canonical.retType)
@@ -1904,20 +1955,26 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "spec 'post' decode failed (fail-closed): " & parsed.reason))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   let loopCtr = parseSidecarLoopContract(specRes.get(),
                                          outcome.producer.canonical, name)
   if not loopCtr.ok:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", loopCtr.err))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
+  let calleePrep = prepareDeclaredRustCalleeContracts(cfg, st, name,
+                                                      outcome.producer.canonical)
+  if not calleePrep.ok:
+    st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", calleePrep.err))
+    inc st.errorCount
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   let lockModule = cfg.declared[name]{"module"}.getStr()
   let modulePath = resolveLaneModule(lockModule, cfg.projectAbs, cfg.repoRoot)
   if modulePath.len == 0:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "subject module not found (fail-closed): declared '" & lockModule & "'"))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "", none(RustLoopContract))
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   var sourceCode = ""
   try:
     sourceCode = readFile(modulePath)
@@ -1925,13 +1982,14 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "subject module unreadable (fail-closed): " & modulePath & ": " & e.msg))
     inc st.errorCount
-    return (false, SpecParseResult(), "", "", none(RustLoopContract))
-  (true, parsed, modulePath, sourceCode, loopCtr.lc)
+    return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
+  (true, parsed, modulePath, sourceCode, loopCtr.lc, calleePrep.callees)
 proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
     st: RustLaneRunState; name, modulePath: string;
     outcome: RustSubjectOutcome; parsed: SpecParseResult;
     batchIdentity: LaneIdentityMeasurement; targetIrHash: string;
-    loopContract: Option[RustLoopContract]):
+    loopContract: Option[RustLoopContract];
+    callees: seq[RustCalleeContract] = @[]):
     tuple[reuse: bool, failClosedReason: string, targetCertPath: string] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
@@ -1948,7 +2006,7 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
       else:
         let rendered = renderRustObligationLean(
           outcome.producer.canonical, targetIrHash, parsed.expr,
-          loopContract)
+          loopContract, callees)
         if not rendered.ok:
           result.reuse = false
         elif cert{"functionName"}.getStr() != name or
@@ -1992,7 +2050,8 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
 proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     st: var RustLaneRunState; name, modulePath, sourceCode: string;
     outcome: RustSubjectOutcome; parsed: SpecParseResult;
-    loopContract: Option[RustLoopContract] = none(RustLoopContract)) {.
+    loopContract: Option[RustLoopContract] = none(RustLoopContract);
+    callees: seq[RustCalleeContract] = @[]) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   let rec = rustSubjectIssuance(
@@ -2010,7 +2069,8 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     precomputedOutcome = some(outcome),
     precomputedLlbcRoot = cfg.llbcRoot,
     cargoFeatures = some(cfg.features),
-    loopContract = loopContract)
+    loopContract = loopContract,
+    callees = callees)
   if rec.issued:
     # Sync the vault manifest row BEFORE declaring success (#247). Fail-open
     # removed: a certificate whose inventory row cannot be recorded is exactly
@@ -2129,7 +2189,7 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
     let targetIrHash = outcome.agreement.nimDigest
     let reuseRes = tryReuseBatchRustCertificate(cfg, st, name,
       declPrep.modulePath, outcome, declPrep.parsed, batchIdentity,
-      targetIrHash, declPrep.loopContract)
+      targetIrHash, declPrep.loopContract, declPrep.callees)
     if reuseRes.failClosedReason.len > 0:
       st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
         reuseRes.failClosedReason))
@@ -2146,7 +2206,8 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
         reuseRes.targetCertPath)
       return
   recordRustLaneIssuance(cfg, st, name, declPrep.modulePath,
-    declPrep.sourceCode, outcome, declPrep.parsed, declPrep.loopContract)
+    declPrep.sourceCode, outcome, declPrep.parsed, declPrep.loopContract,
+    declPrep.callees)
 proc runRustLaneSweep(cfg: RustLaneSweepConfig; st: var RustLaneRunState;
     candidates: seq[string]) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
@@ -2268,6 +2329,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
       "[AXIOM] rust lane cannot resolve the certificate vault (fail-closed): " & e.msg))
   let features = validateRustScopeSection(lockData).cargoFeatures
+  let rustScope = validateRustScopeSection(lockData)
   let stateNamespace = stateRoot / ".axiom" / "rust-lane"
   let binding = bindRustFeatureRoots(stateNamespace, vaultDir, features)
   if binding.isErr:
@@ -2275,7 +2337,8 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
       "[AXIOM] Rust feature scope: " & binding.error & RustFeatureScopeRecovery))
 
   let workDir = stateNamespace / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features)
+  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features,
+                                 rustScope.monomorphize)
   st.log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
 

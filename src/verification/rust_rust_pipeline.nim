@@ -1168,7 +1168,9 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
                           precomputedLlbcRoot: JsonNode = nil;
                           cargoFeatures: Option[seq[string]] = none(seq[string]);
                           languageIdentity: Option[LanguageIdentity] = none(LanguageIdentity);
-                          loopContract: Option[RustLoopContract] = none(RustLoopContract)): RustIssuanceRecord {.
+                          loopContract: Option[RustLoopContract] = none(RustLoopContract);
+                          callees: seq[RustCalleeContract] = @[]):
+    RustIssuanceRecord {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Drive ONE (llbcText, funcName, specPost) request through the existing
@@ -1222,7 +1224,7 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
   # Stage: closed-template obligation render (rust_obligation_render).
   let rendered = renderRustObligationLean(outcome.producer.canonical,
                                           result.irHash, specPost,
-                                          loopContract)
+                                          loopContract, callees)
   if not rendered.ok:
     blockHere("obligation", rendered.reason)
   result.proposition = rendered.proposition

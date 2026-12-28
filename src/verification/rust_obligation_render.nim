@@ -123,6 +123,7 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
   if leanSource.len == 0:
     return ""
   var defName = ""
+  var afterLemma = false
   var toks: seq[string] = @[]
   for rawLine in leanSource.splitLines():
     let line = rawLine.strip()
@@ -134,6 +135,7 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
       if nameEnd <= 0:
         return ""
       defName = rest[0 ..< nameEnd]
+      afterLemma = false
       toks.add("def")
     elif line.startsWith("def ") and line.contains("_go : "):
       let rest = line["def ".len .. ^1]
@@ -149,8 +151,32 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
       toks.add("fun")
     elif line == "theorem " & defName & "_post :" and defName.len > 0:
       toks.add("thm")
+    elif line == "private theorem " & defName & "_post :" and defName.len > 0:
+      # v1.95 (issue #983): the callee contract theorem of the compositional
+      # template, `private` so the wrapper's `theorem <wrapper>_post` stays the
+      # artifact's sole observable theorem (the receipt identity).
+      toks.add("privThm")
+      afterLemma = true
+    elif line.startsWith("exact ") and defName.len > 0 and
+        line.contains("_post "):
+      # v1.95 (issue #983): the compositional discharge line
+      # `exact <callee>_post <arg>* <hyp>*`: the applied theorem must be a
+      # `_post` contract name and every token an identifier.
+      let parts = line.splitWhitespace()
+      if parts.len < 2 or not parts[1].endsWith("_post") or
+          parts[1].len <= "_post".len:
+        return ""
+      for k in 1 ..< parts.len:
+        for c in parts[k]:
+          if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+            return ""
+      toks.add("exactPost")
     elif line.startsWith("have hgo : ") and line.endsWith(" := by"):
       toks.add("haveGo")
+    elif afterLemma and line.endsWith(" := by") and defName.len > 0:
+      # the lemma proposition line (v1.95 compositional callee contract)
+      toks.add("lemmaProp")
+      afterLemma = false
     elif line.endsWith(" := by") and defName.len > 0:
       toks.add("prop")
     elif line == "intro k":
@@ -191,6 +217,11 @@ func rustBoundedTemplateFamilyHashes*(): seq[string] {.raises: [].} =
     # go helper def + two equations + wrapper def + induction theorem.
     "goDef;goEq;goEq;def;fun;thm;prop;intro;unfold;haveGo;introK;" &
       "induction;zero;intro;simpGo;grind;succ;intro;simpGo;grind;exactGo",
+    # v1.95 (issue #983): the interprocedural compositional family: callee
+    # def + callee contract lemma + wrapper def + wrapper theorem discharged
+    # by the callee lemma application.
+    "def;fun;privThm;lemmaProp;intro;unfold;omega;def;fun;thm;prop;intro;" &
+      "unfold;exactPost",
   ]
   for s in skeletons:
     result.add(sha256Hex(RustBoundedTemplateVersion & "|" & s))
@@ -211,8 +242,12 @@ func rustPropositionFromSource*(leanSource: string): string {.raises: [].} =
   ## Extract the proposition text (the theorem body line, " := by" stripped)
   ## from a family-shaped source; "" when the shape does not match. The mint
   ## gate requires this to equal the persisted proposition byte-for-byte.
+  ## v1.95 (issue #983): the LAST `<def>_post` proposition wins — the
+  ## compositional template carries the callee contract as a `lemma` and the
+  ## wrapper as the (last) `theorem`; single-theorem sources are unchanged.
   var defName = ""
   var afterTheorem = false
+  var propText = ""
   for rawLine in leanSource.splitLines():
     let line = rawLine.strip()
     if line.len == 0:
@@ -235,8 +270,9 @@ func rustPropositionFromSource*(leanSource: string): string {.raises: [].} =
     elif line == "theorem " & defName & "_post :" and defName.len > 0:
       afterTheorem = true  # the proposition is the NEXT non-empty line
     elif afterTheorem and line.endsWith(" := by"):
-      return line[0 ..< line.len - " := by".len]
-  ""
+      propText = line[0 ..< line.len - " := by".len]
+      afterTheorem = false
+  propText
 
 # ---------------------------------------------------------------------------
 # Width conditions — the two-origin precondition set (rust_certified_subset §1)
@@ -377,6 +413,81 @@ type RustLoopContract* = object
   invariant*: IRExpr
   fuel*: IRExpr
 
+type RustCalleeContract* = object
+  ## v1.95 (issue #983): the certified contract of ONE inner free function a
+  ## straight-line wrapper calls (the compositional template input). `canonical`
+  ## is the callee's own canonical (a same-document certified function: closed
+  ## signature, straight-line Int-valued body, no nested call); `post` is the
+  ## callee's declared postcondition IR (its sidecar `post`). The renderer
+  ## re-validates and re-renders the callee itself — nothing here is trusted
+  ## text — and discharges the wrapper's call with the callee's contract lemma.
+  canonical*: RustCanonical
+  post*: IRExpr
+
+func safeLeanIdent(name: string): bool {.raises: [].} =
+  ## v1.95 (issue #983): a Lean identifier safe to emit bare (ASCII letters,
+  ## digits, underscore, not starting with a digit).
+  if name.len == 0:
+    return false
+  if name[0] notin {'A'..'Z', 'a'..'z', '_'}:
+    return false
+  for c in name:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      return false
+  true
+
+func calleeLeanName(canonical: RustCanonical; calleeKey: string): string {.raises: [].} =
+  ## v1.95 (issue #983): the Lean def/lemma name of a callee contract inside
+  ## the compositional template: the closed structured callee key with every
+  ## non-identifier character folded to `_` (`probe983::add_one::<u8>` ->
+  ## `probe983__add_one__u8`). Always a safe Lean identifier (the key is
+  ## validated by isSupportedRustCallCallee).
+  var n = ""
+  var prevSep = false
+  for c in calleeKey:
+    if c in {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      n.add(c)
+      prevSep = false
+    else:
+      if not prevSep:
+        n.add('_')
+      prevSep = true
+  while n.endsWith("_"):
+    n = n[0 ..< n.len - 1]
+  if n.len == 0 or n[0] notin {'A'..'Z', 'a'..'z', '_'}:
+    n = "callee_" & n
+  if n == canonical.funcName:
+    n = n & "_callee"
+  n
+
+func lowerIrCallCallee(e: IRExpr; names: HashSet[string]; calleeKey: string;
+    calleeLean: string): string {.raises: [].} =
+  ## v1.95 (issue #983): lower an IRExpr to the Lean wrapper body term: the
+  ## straight-line subset plus exactly the application of the one callee
+  ## (`irCall` whose raw name equals `calleeKey`, every argument a lowered
+  ## parameter term; emitted under the folded Lean def name `calleeLean`).
+  ## "" = outside the subset.
+  if e.isNil:
+    return ""
+  if e.kind == irCall:
+    if e.callName != calleeKey or e.callArgs.len == 0:
+      return ""
+    var term = "(" & calleeLean
+    for a in e.callArgs:
+      let at = lowerIRExprToLean(a, names)
+      if at.len == 0:
+        return ""
+      term.add(" " & at)
+    term.add(")")
+    return term
+  if e.kind == irBinOp and e.binOp == boAdd:
+    let l = lowerIrCallCallee(e.binLhs, names, calleeKey, calleeLean)
+    let r = lowerIrCallCallee(e.binRhs, names, calleeKey, calleeLean)
+    if l.len == 0 or r.len == 0:
+      return ""
+    return "(" & l & " + " & r & ")"
+  lowerIRExprToLean(e, names)
+
 func exprHasLoop(e: RustExpr): bool {.raises: [].} =
   if e == nil: return false
   case e.kind
@@ -457,16 +568,27 @@ func renderRustLoopOrRecursionLean(canonical: RustCanonical;
     loopContract: Option[RustLoopContract]): RustObligationRender {.
     raises: [].}
 
+func firstCallExpr(e: IRExpr): IRExpr {.raises: [].}
+func substIrVarRender(e: IRExpr; name: string; value: IRExpr): IRExpr {.raises: [].}
+func renderCompositionLean(canonical: RustCanonical;
+    rustCanonicalDigest: string; specPost: IRExpr;
+    callees: seq[RustCalleeContract]): RustObligationRender {.raises: [].}
+
 func renderRustObligationLean*(canonical: RustCanonical;
                                rustCanonicalDigest: string;
                                specPost: IRExpr;
                                loopContract: Option[RustLoopContract] = none(
-                                 RustLoopContract)): RustObligationRender {.
+                                 RustLoopContract);
+                               callees: seq[RustCalleeContract] = @[]):
+    RustObligationRender {.
     raises: [].} =
   ## Render the closed-template Lean source for one Rust subject + spec
   ## postcondition, or return not-ok with the precise refusal reason.
   ## Every failure is fail-closed — a partial or fabricated source is never
   ## returned (the empty leanSource is the refusal marker, as in the Nim lane).
+  ## v1.95 (issue #983): a straight-line wrapper whose inlined body calls a
+  ## certified inner free function routes to the compositional template family
+  ## (`callees` carries that callee's canonical + postcondition contract).
   # 0. The subject must be a validated canonical of the closed grammar.
   let v = validateRustCanonical(canonical)
   if v != rceNone:
@@ -493,6 +615,16 @@ func renderRustObligationLean*(canonical: RustCanonical;
       (exprHasRecCall(rootExpr) and not exprHasLoop(rootExpr))):
     return renderRustLoopOrRecursionLean(canonical, rustCanonicalDigest,
                                          specPost, loopContract)
+
+  # 0c. v1.95 (issue #983): a straight-line wrapper calling a certified free
+  #     function routes to the compositional template family.
+  block:
+    let d0 = rustCanonicalToIr(canonical)
+    if d0.ok:
+      let body0 = inlineLets(d0.body)
+      if firstCallExpr(body0) != nil or callees.len > 0:
+        return renderCompositionLean(canonical, rustCanonicalDigest, specPost,
+                                     callees)
 
   # 1. The Nim-leg IR derivation (the SAME derivation the INV-4 differential
   #    byte-compared against the Lean reference extractor — reused, not forked).
@@ -615,6 +747,407 @@ func renderRustObligationLean*(canonical: RustCanonical;
 
 # ---------------------------------------------------------------------------
 # v1.91 (issue #985): bounded loop / structural recursion template family
+# ---------------------------------------------------------------------------
+
+type RustTemplateBlock* = object
+  ## v1.95 (issue #983): one rendered straight-line `def` + `theorem <name>_post`
+  ## block (the closed omega template) — used verbatim for the wrapper itself
+  ## and, with `lemma` in place of `theorem`, for the callee contract.
+  ok*: bool
+  reason*: string
+  name*: string            ## Lean def name
+  proposition*: string
+  prologue*: string        ## full `def ... := by ... omega` block text
+  loweredPres*: seq[string]
+  loweredBody*: string
+  assumptionCanonicals*: seq[string]
+
+func renderStraightTemplate(canonical: RustCanonical; specPost: IRExpr;
+    defName: string; lemma: bool; calleeKey: string = "";
+    calleeLean: string = ""; allowCall: bool = false;
+    extraPres: seq[string] = @[]): RustTemplateBlock {.
+    raises: [].} =
+  ## Render ONE straight-line omega template block for `canonical` under the
+  ## Lean def name `defName`. `allowCall` (the wrapper case) admits exactly the
+  ## application of the callee `calleeKey` (emitted as the Lean def name
+  ## `calleeLean`); the callee block itself is rendered with
+  ## `allowCall = false` and must lower to a call-free straight-line body.
+  ## `extraPres` (v1.95 wrapper case): caller-side obligations the callee's
+  ## contract needs (already lowered in the wrapper's parameter names), appended
+  ## after the wrapper's own value-domain hypotheses in order.
+  if canonical.params.len == 0:
+    return RustTemplateBlock(ok: false,
+      reason: "zero-parameter subjects are outside the rendered family v1 " &
+              "(fail-closed scope choice)")
+  let derivation = rustCanonicalToIr(canonical)
+  if not derivation.ok:
+    return RustTemplateBlock(ok: false,
+      reason: "Nim-leg derivation failed: " & derivation.error)
+  let body = inlineLets(derivation.body)
+  var paramNames = initHashSet[string]()
+  for p in canonical.params:
+    if p.name.len == 0:
+      return RustTemplateBlock(ok: false, reason: "unnamed parameter")
+    if p.name == "result":
+      return RustTemplateBlock(ok: false,
+        reason: "'result' is reserved as the postcondition free variable")
+    paramNames.incl(p.name)
+  let loweredBody =
+    if allowCall: lowerIrCallCallee(body, paramNames, calleeKey, calleeLean)
+    else: lowerIRExprToLean(body, paramNames)
+  if loweredBody.len == 0:
+    return RustTemplateBlock(ok: false,
+      reason: "lowered body outside the bounded rendering subset")
+  let pres = buildWidthPreconditions(canonical, body)
+  if pres.len == 0:
+    return RustTemplateBlock(ok: false,
+      reason: "width preconditions unrepresentable for the recorded types")
+  var loweredPres: seq[string] = @[]
+  var assumptionCanonicals: seq[string] = @[]
+  for pre in pres:
+    let lowered = lowerIRExprToLean(pre.pred, paramNames)
+    if lowered.len == 0:
+      return RustTemplateBlock(ok: false,
+        reason: "width precondition outside the bounded rendering subset")
+    loweredPres.add(lowered)
+    assumptionCanonicals.add($pre.origin & ":" & canonicalizePredicate(pre.pred))
+  for extra in extraPres:
+    loweredPres.add(extra)
+    assumptionCanonicals.add("calleeOverflow:" & extra)
+  let postText = lowerPostconditionToLean(specPost, defName, canonical.params,
+    paramNames)
+  if postText.len == 0:
+    return RustTemplateBlock(ok: false,
+      reason: "spec postcondition outside the bounded rendering subset (free " &
+              "variables must be parameters or 'result')")
+  let heapUsed = usesHeapSymbol(body) or usesHeapSymbol(specPost)
+  if heapUsed:
+    return RustTemplateBlock(ok: false,
+      reason: "heap-handle symbols are not admitted in the compositional " &
+              "template family")
+  var defSig = "def " & defName & " : "
+  var binder = "fun"
+  var binderPart = "∀ "
+  var introLine = "  intro"
+  for p in canonical.params:
+    let lt = irTypeToLeanTy(rustIrType(p.ty))
+    if lt.len == 0:
+      return RustTemplateBlock(ok: false,
+        reason: "param type outside the width-uniform Int domain")
+    defSig.add(lt & " → ")
+  defSig.add("Int")
+  for p in canonical.params:
+    binder.add(" " & p.name)
+  var src = defSig & " :=\n  " & binder & " => " & loweredBody & "\n"
+  let needsUnfold = containsIdentToken(postText, defName)
+  binderPart.add("(")
+  for i, p in canonical.params:
+    if i > 0:
+      binderPart.add(") (")
+    binderPart.add(p.name & " : Int")
+  binderPart.add("), ")
+  for lowered in loweredPres:
+    binderPart.add(lowered & " → ")
+  let proposition = binderPart & postText
+  let declKeyword = if lemma: "private theorem" else: "theorem"
+  src.add("\n" & declKeyword & " " & defName & "_post :\n")
+  src.add("  " & proposition & " := by\n")
+  for p in canonical.params:
+    introLine.add(" " & p.name)
+  for i in 0 ..< loweredPres.len:
+    var hyp = "h" & $i
+    while paramNames.contains(hyp):
+      hyp = hyp & "_h"
+    introLine.add(" " & hyp)
+  src.add(introLine & "\n")
+  if needsUnfold:
+    src.add("  unfold " & defName & "\n")
+  src.add("  omega\n")
+  RustTemplateBlock(ok: true, name: defName, proposition: proposition,
+    prologue: src, loweredPres: loweredPres, loweredBody: loweredBody,
+    assumptionCanonicals: assumptionCanonicals)
+
+func firstCallExpr(e: IRExpr): IRExpr {.raises: [].} =
+  ## v1.95 (issue #983): the first interprocedural `irCall` node of a wrapper
+  ## body (nil when the body is call-free). The uninterpreted heap-handle
+  ## symbols heapLen / heapIsEmpty are NOT interprocedural calls (they ride the
+  ## straight-line heap template).
+  if e.isNil:
+    return nil
+  if e.kind == irCall:
+    if e.callName == "heapLen" or e.callName == "heapIsEmpty":
+      return nil
+    return e
+  case e.kind
+  of irBinOp:
+    result = firstCallExpr(e.binLhs)
+    if result.isNil: result = firstCallExpr(e.binRhs)
+  of irUnaryOp:
+    result = firstCallExpr(e.unaryArg)
+  of irIf:
+    result = firstCallExpr(e.ifCond)
+    if result.isNil: result = firstCallExpr(e.ifThen)
+    if result.isNil: result = firstCallExpr(e.ifElse)
+  of irLet:
+    result = firstCallExpr(e.letVal)
+    if result.isNil: result = firstCallExpr(e.letBody)
+  else:
+    discard
+
+func callArgVarNames(call: IRExpr; varNames: var seq[string]): bool {.raises: [].} =
+  ## v1.95 (issue #983): every call argument must be a plain parameter
+  ## variable (the wrapper body is straight-line SSA: the single callee call
+  ## consumes the parameters directly). False otherwise.
+  if call.isNil or call.callArgs.len == 0:
+    return false
+  varNames = @[]
+  for a in call.callArgs:
+    if a.isNil or a.kind != irVar or a.varName.len == 0:
+      return false
+    varNames.add(a.varName)
+  true
+
+func compositionCallChecks(canonical: RustCanonical; call: IRExpr;
+    cc: RustCalleeContract; argVars: var seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the wrapper call's argument and return sort checks.
+  ## "" = the call arguments are wrapper parameters in signature order whose
+  ## closed sorts and count match the callee, and the call return sort matches
+  ## the callee return sort; otherwise the named refusal.
+  if not callArgVarNames(call, argVars):
+    return "interprocedural call arguments must be plain parameter places " &
+      "(enclosing expression or constant argument is outside the " &
+      "compositional family)"
+  if argVars.len != cc.canonical.params.len:
+    return "interprocedural call arity " & $argVars.len &
+      " does not match the callee parameter count " &
+      $cc.canonical.params.len & " (fail-closed)"
+  for i in 0 ..< argVars.len:
+    var found = false
+    var pty = rustU8Type()
+    for p in canonical.params:
+      if p.name == argVars[i]:
+        found = true
+        pty = p.ty
+        break
+    if not found:
+      return "interprocedural call argument '" & argVars[i] &
+        "' is not a parameter of the wrapper"
+    if pty.kind != cc.canonical.params[i].ty.kind or
+        pty.widthBits != cc.canonical.params[i].ty.widthBits or
+        pty.typeTag != cc.canonical.params[i].ty.typeTag:
+      return "interprocedural call argument '" & argVars[i] &
+        "' sort does not match callee parameter '" &
+        cc.canonical.params[i].name & "'"
+  var callRetType = rustU8Type()
+  for st in canonical.body:
+    if st.kind == rskAssign and st.rvalue.kind == rrvCall:
+      callRetType = st.rvalue.callRetType
+  if cc.canonical.retType.kind != callRetType.kind or
+      cc.canonical.retType.widthBits != callRetType.widthBits or
+      cc.canonical.retType.typeTag != callRetType.typeTag:
+    return "callee return sort does not match the call result sort"
+  ""
+
+func compositionOverflowPres(canonical: RustCanonical; cc: RustCalleeContract;
+    calleeBlock: RustTemplateBlock; argVars: seq[string];
+    extraWrapperPres: var seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the callee's non-domain preconditions (its overflow
+  ## obligations) become caller-side hypotheses on the wrapper (the standard
+  ## compositional shape: the caller proves the callee's precondition, then
+  ## applies its contract), rewritten into the wrapper's parameter names.
+  extraWrapperPres = @[]
+  let calleeBody = inlineLets(rustCanonicalToIr(cc.canonical).body)
+  let cPres = buildWidthPreconditions(cc.canonical, calleeBody)
+  if cPres.len != calleeBlock.loweredPres.len:
+    return "callee precondition set is not re-derivable (fail-closed)"
+  var wrapperNames = initHashSet[string]()
+  for p in canonical.params:
+    wrapperNames.incl(p.name)
+  for i in cc.canonical.params.len ..< cPres.len:
+    var rewritten = cPres[i].pred
+    for k in 0 ..< cc.canonical.params.len:
+      rewritten = substIrVarRender(rewritten, cc.canonical.params[k].name,
+        irVar(argVars[k], irTypeBitVec64()))
+    let wrt = lowerIRExprToLean(rewritten, wrapperNames)
+    if wrt.len == 0:
+      return "callee overflow obligation is outside the closed " &
+             "compositional hypothesis grammar"
+    extraWrapperPres.add(wrt)
+  ""
+
+func compositionHypAlignment(canonical: RustCanonical; cc: RustCalleeContract;
+    calleeBlock: RustTemplateBlock; wrapperBlock: RustTemplateBlock;
+    argVars: seq[string]; extraWrapperPres: seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the wrapper's hypothesis set must be the callee's
+  ## value-domain hypotheses (callee parameter names renamed to the call
+  ## arguments, in signature order) followed by the caller-side overflow
+  ## hypotheses.
+  if wrapperBlock.loweredPres.len != cc.canonical.params.len +
+      extraWrapperPres.len:
+    return "wrapper precondition set does not align with the callee " &
+           "contract (fail-closed)"
+  for i in 0 ..< argVars.len:
+    if argVars[i] != canonical.params[i].name:
+      return "callee argument " & $i & " must be wrapper parameter " &
+             canonical.params[i].name & " in signature order (got '" &
+             argVars[i] & "')"
+  for i in 0 ..< cc.canonical.params.len:
+    let expected = calleeBlock.loweredPres[i].replace(
+      cc.canonical.params[i].name, argVars[i])
+    if wrapperBlock.loweredPres[i] != expected:
+      return "wrapper precondition " & $i & " does not match the callee " &
+             "contract precondition '" & expected & "' (callee and wrapper " &
+             "width domains must coincide)"
+  for i in 0 ..< extraWrapperPres.len:
+    if wrapperBlock.loweredPres[cc.canonical.params.len + i] !=
+        extraWrapperPres[i]:
+      return "wrapper precondition " & $(cc.canonical.params.len + i) &
+              " does not match the callee overflow obligation"
+  ""
+
+func renderCompositionLean(canonical: RustCanonical;
+    rustCanonicalDigest: string; specPost: IRExpr;
+    callees: seq[RustCalleeContract]): RustObligationRender {.raises: [].} =
+  ## v1.95 (issue #983): the compositional template family for a straight-line
+  ## wrapper whose body calls ONE certified inner free function:
+  ##   def <callee> : ... := ...
+  ##   lemma <callee>_post : <callee contract proposition> := by intro; unfold; omega
+  ##   def <wrapper> : ... := fun p => (<callee> p ...)
+  ##   theorem <wrapper>_post : <wrapper proposition> := by
+  ##     intro p h0 ...
+  ##     unfold <wrapper>
+  ##     exact <callee>_post <args> <callee hyps>   (own overflow hyps via by omega)
+  ## The wrapper's theorem is the artifact's sole `theorem` (the receipt
+  ## identity). The callee lemma is the callee's OWN rendered contract block
+  ## (re-derived from the callee canonical, never trusted text). Fail closed
+  ## with a named reason for: missing contract, uncertified callee, more than
+  ## one callee/call, nested call, non-callee call, argument not a parameter,
+  ## non-exhaustive argument list, incompatible callee return sort, or an
+  ## overflow hypothesis that is not a callee precondition.
+  if canonical.params.len == 0:
+    return RustObligationRender(ok: false,
+      reason: "zero-parameter subjects are outside the rendered family v1 " &
+              "(fail-closed scope choice)")
+  let derivation = rustCanonicalToIr(canonical)
+  if not derivation.ok:
+    return RustObligationRender(ok: false,
+      reason: "Nim-leg derivation failed: " & derivation.error)
+  let body = inlineLets(derivation.body)
+  let call = firstCallExpr(body)
+  if call.isNil:
+    return RustObligationRender(ok: false,
+      reason: "wrapper body has no interprocedural call (not a compositional " &
+              "subject)")
+  if call.callName.len == 0 or call.callName == canonical.funcName:
+    return RustObligationRender(ok: false,
+      reason: "interprocedural call has no admissibly named callee (self or " &
+              "anonymous callee is not compositional)")
+  if call.callName == "heapLen" or call.callName == "heapIsEmpty":
+    return RustObligationRender(ok: false,
+      reason: "heap-handle symbol is not an interprocedural callee")
+  if callees.len != 1:
+    return RustObligationRender(ok: false,
+      reason: "wrapper calls '" & call.callName & "' but " & $callees.len &
+              " callee contract(s) were provided (exactly one certified callee " &
+              "contract is required — fail-closed)")
+  let cc = callees[0]
+  if cc.canonical.funcName.len == 0 or cc.post.isNil:
+    return RustObligationRender(ok: false,
+      reason: "callee contract is empty (canonical/post missing — fail-closed)")
+  if cc.canonical.funcName == canonical.funcName:
+    return RustObligationRender(ok: false,
+      reason: "callee contract names the wrapper itself (self-recursion is " &
+              "the collapsed family, not the compositional one)")
+  if firstCallExpr(inlineLets(rustCanonicalToIr(cc.canonical).body)) != nil:
+    return RustObligationRender(ok: false,
+      reason: "callee '" & cc.canonical.funcName & "' is itself a wrapper " &
+              "(nested compositional calls are outside the v1.95 slice)")
+  var argVars: seq[string] = @[]
+  let callCheck = compositionCallChecks(canonical, call, cc, argVars)
+  if callCheck.len > 0:
+    return RustObligationRender(ok: false, reason: callCheck)
+  # The callee contract block: its own straight-line omega template, rendered
+  # as a lemma under the folded callee name.
+  let calleeDefName = calleeLeanName(canonical, call.callName)
+  let calleeBlock = renderStraightTemplate(cc.canonical, cc.post, calleeDefName,
+    lemma = true)
+  if not calleeBlock.ok:
+    return RustObligationRender(ok: false,
+      reason: "callee '" & cc.canonical.funcName &
+              "' contract is not renderable in the closed family: " &
+              calleeBlock.reason)
+  # The value-domain hypotheses of the callee block: its first parameter-count
+  # hypotheses (one type-derived range per parameter). Any further callee
+  # hypotheses are the callee's own overflow obligations, which the wrapper
+  # must carry as extra hypotheses derived by substituting the callee's
+  # parameters with the call arguments in the callee's own precondition IR.
+  if calleeBlock.loweredPres.len < cc.canonical.params.len:
+    return RustObligationRender(ok: false,
+      reason: "callee contract hypotheses do not cover its parameter domains")
+  var extraWrapperPres: seq[string] = @[]
+  let overflowCheck = compositionOverflowPres(canonical, cc, calleeBlock,
+    argVars, extraWrapperPres)
+  if overflowCheck.len > 0:
+    return RustObligationRender(ok: false, reason: overflowCheck)
+  # The wrapper block: its own def + theorem, body lowered with the callee
+  # application term, plus the callee's caller-side hypotheses appended.
+  let wrapperBlock = renderStraightTemplate(canonical, specPost,
+    canonical.funcName, lemma = false, calleeKey = call.callName,
+    calleeLean = calleeDefName, allowCall = true, extraPres = extraWrapperPres)
+  if not wrapperBlock.ok:
+    return RustObligationRender(ok: false,
+      reason: "wrapper render failed: " & wrapperBlock.reason)
+  let alignCheck = compositionHypAlignment(canonical, cc, calleeBlock,
+    wrapperBlock, argVars, extraWrapperPres)
+  if alignCheck.len > 0:
+    return RustObligationRender(ok: false, reason: alignCheck)
+  # Assemble: callee lemma block + wrapper block with the discharged call.
+  let wrapperFull = wrapperBlock.prologue
+  let omegaTail = "  omega\n"
+  if not wrapperFull.endsWith(omegaTail):
+    return RustObligationRender(ok: false,
+      reason: "wrapper block does not end in the closed omega tactic")
+  var src = calleeBlock.prologue
+  src.add("\n")
+  src.add(wrapperFull[0 ..< wrapperFull.len - omegaTail.len])
+  var appLine = "  exact " & calleeDefName & "_post"
+  for v in argVars:
+    appLine.add(" " & v)
+  var paramNames = initHashSet[string]()
+  for p in canonical.params:
+    paramNames.incl(p.name)
+  for i in 0 ..< calleeBlock.loweredPres.len:
+    var hyp = "h" & $i
+    while paramNames.contains(hyp):
+      hyp = hyp & "_h"
+    appLine.add(" " & hyp)
+  src.add(appLine & "\n")
+  let templateHash = rustTemplateSkeletonHash(src)
+  if templateHash.len == 0:
+    return RustObligationRender(ok: false,
+      reason: "rendered source does not classify into the template family " &
+              "(renderer/template divergence — fail-closed)")
+  let assumptionCanonicals =
+    @["callee:" & cc.canonical.modulePath & ":" & cc.canonical.funcName &
+      ":" & canonicalizePredicate(cc.post)] & wrapperBlock.assumptionCanonicals
+  let obligationId = computeObligationId(
+    subject = "rust:" & canonical.modulePath & ":" & canonical.funcName,
+    kind = okContractPost,
+    canonicalAssumptions = assumptionCanonicals.join("|"),
+    canonicalPredicate = canonicalizePredicate(specPost),
+    derivationRule = "rust-subject-v1/interprocedural-composition",
+    assumptionOrigin = aoUserDeclared)
+  RustObligationRender(
+    ok: true,
+    obligationId: obligationId,
+    proposition: wrapperBlock.proposition,
+    leanSource: src,
+    templateHash: templateHash,
+    obligationDigest: sha256Hex(
+      rustCanonicalDigest & "|" & wrapperBlock.proposition & "|" & src))
+
+# ---------------------------------------------------------------------------
+# v1.95 (issue #983): compositional renderer
 # ---------------------------------------------------------------------------
 
 func substIrVarRender(e: IRExpr; name: string; value: IRExpr): IRExpr {.raises: [].} =
