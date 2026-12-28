@@ -1,5 +1,4 @@
 import core/trusted/layer_declaration
-import core/trusted/layer_declaration
 axiomLayer "tools"
 {.push raises: [CatchableError].}
 
@@ -11,6 +10,18 @@ axiomLayer "tools"
 ## policy against the verifier root (`AXIOM_ROOT`). This bundle ships the
 ## binary together with that runtime/policy/toolchain boundary, unmodified,
 ## and binds every member by sha256 in a closed manifest + SHA256SUMS.
+##
+## Boundaries carried (unmodified bytes, sha256-bound in the manifest and
+## classified under runtime / policy / toolchain):
+##   proofs/lean-toolchain                      -> toolchain (kernel leg pin)
+##   data/policy/z3_binary_checksums.json      -> policy    (kernel leg z3 policy)
+##   config/runtime/axiom.runtime-contract.json -> runtime  (version-bound contract)
+##   config/policy/merge_admission.json        -> policy    (capsule D5 policyScope bytes)
+##   config/policy/trust_surface_manifest.json -> policy    (trust surface policy)
+## Files keep their repo-relative paths inside the tar so `AXIOM_ROOT=<extract>`
+## resolves `proofs/lean-toolchain` and `data/policy/z3_binary_checksums.json`
+## exactly as a checkout does; the manifest `boundaries` object records the
+## runtime/policy/toolchain classification of every member.
 ##
 ## Usage:
 ##   evidence-verify-bundle assemble --repo-root <dir> --binary <evidence-verify>
@@ -36,10 +47,11 @@ const
   ## binary. Their relative paths are preserved so `AXIOM_ROOT=<extracted>`
   ## resolves exactly as a checkout does.
   RuntimeFiles* = [
-    "proofs/lean-toolchain",
-    "data/policy/z3_binary_checksums.json",
-    "config/runtime/axiom.runtime-contract.json",
-    "config/policy/merge_admission.json",
+    ("proofs/lean-toolchain", "toolchain"),
+    ("data/policy/z3_binary_checksums.json", "policy"),
+    ("config/runtime/axiom.runtime-contract.json", "runtime"),
+    ("config/policy/merge_admission.json", "policy"),
+    ("config/policy/trust_surface_manifest.json", "policy"),
   ]
 
 type
@@ -138,6 +150,12 @@ func runtimeDigest*(entries: seq[tuple[path, sha256: string]]): string {.raises:
   rows.sort()
   sha256Hex(rows.join("\n"))
 
+func boundaryOf*(path: string): string {.raises: [].} =
+  for row in RuntimeFiles:
+    if row[0] == path:
+      return row[1]
+  ""
+
 proc assemble(argv: seq[string]) =
   let args = parseArgs(argv)
   let repoRoot = args.flags.getOrDefault("repo-root")
@@ -162,7 +180,8 @@ proc assemble(argv: seq[string]) =
     fail("binary sha256 '" & actualBin & "' != expected '" & expectedBin & "'")
 
   var runtime: seq[tuple[path, sha256: string]] = @[]
-  for rel in RuntimeFiles:
+  for row in RuntimeFiles:
+    let rel = row[0]
     let p = repoRoot / rel
     if not fileExists(p): fail("runtime boundary file missing: " & rel)
     runtime.add((rel, fileSha256(p)))
@@ -179,12 +198,19 @@ proc assemble(argv: seq[string]) =
     copyFile(binary, root / BinaryName)
     setFilePermissions(root / BinaryName, {fpUserRead, fpUserWrite, fpUserExec,
       fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
-    for rel in RuntimeFiles:
+    for row in RuntimeFiles:
+      let rel = row[0]
       createDir(root / rel.parentDir())
       copyFile(repoRoot / rel, root / rel)
     var rfArr = newJArray()
     for e in runtime:
-      rfArr.add(%*{"path": e.path, "sha256": e.sha256})
+      rfArr.add(%*{"path": e.path, "sha256": e.sha256, "boundary": boundaryOf(e.path)})
+    var boundaries = newJObject()
+    for group in ["runtime", "policy", "toolchain"]:
+      var arr = newJArray()
+      for e in runtime:
+        if boundaryOf(e.path) == group: arr.add(%e.path)
+      boundaries[group] = arr
     var manifest = newJObject()
     manifest["schemaVersion"] = %SchemaVersion
     manifest["product"] = %Product
@@ -197,6 +223,7 @@ proc assemble(argv: seq[string]) =
     manifest["binarySha256"] = %expectedBin
     manifest["bundlePath"] = %tarName
     manifest["runtimeFiles"] = rfArr
+    manifest["boundaries"] = boundaries
     manifest["runtimeDigest"] = %runtimeDigest(runtime)
     writeFile(root / "manifest.json", manifest.pretty() & "\n")
 
@@ -286,8 +313,8 @@ proc verify(argv: seq[string]) =
     listing.contains(topDir & "/" & p)
   if not hasExact(BinaryName): fail("bundle does not carry " & BinaryName & " at the top level")
   if not hasExact("manifest.json"): fail("bundle manifest.json missing")
-  for rel in RuntimeFiles:
-    if not hasExact(rel): fail("bundle runtime boundary file missing: " & rel)
+  for row in RuntimeFiles:
+    if not hasExact(row[0]): fail("bundle runtime boundary file missing: " & row[0])
 
   if dirExists(extractTo): removeDir(extractTo)
   createDir(extractTo)
@@ -302,24 +329,46 @@ proc verify(argv: seq[string]) =
   if innerManifest.getOrDefault("binarySha256").getStr() != m["binarySha256"].getStr():
     fail("in-tar manifest binarySha256 != outer manifest")
   var rt: seq[tuple[path, sha256: string]] = @[]
+  var seenRuntime = initTable[string, bool]()
   for e in innerManifest.getOrDefault("runtimeFiles"):
     let rel = e.getOrDefault("path").getStr("")
     let want = e.getOrDefault("sha256").getStr("")
+    let declaredBoundary = e.getOrDefault("boundary").getStr("")
     if rel.len == 0 or not isHexLower(want, 64): fail("in-tar manifest runtimeFiles entry malformed")
+    if declaredBoundary != boundaryOf(rel):
+      fail("runtime boundary class mismatch for " & rel & " (manifest '" & declaredBoundary & "')")
     let p = exTop / rel
     if not fileExists(p): fail("runtime boundary file missing after extract: " & rel)
     let got = fileSha256(p)
     if got != want: fail("runtime boundary file sha256 mismatch: " & rel)
     rt.add((rel, got))
+    seenRuntime[rel] = true
+  for row in RuntimeFiles:
+    if not seenRuntime.hasKey(row[0]):
+      fail("in-tar manifest runtimeFiles omits the required boundary file: " & row[0])
   if runtimeDigest(rt) != innerManifest.getOrDefault("runtimeDigest").getStr():
     fail("runtimeDigest does not recompute")
+  for group in ["runtime", "policy", "toolchain"]:
+    var wantPaths: seq[string] = @[]
+    for row in RuntimeFiles:
+      if row[1] == group: wantPaths.add(row[0])
+    wantPaths.sort()
+    var gotPaths: seq[string] = @[]
+    let grp = innerManifest.getOrDefault("boundaries").getOrDefault(group)
+    if grp.kind != JArray: fail("manifest.boundaries." & group & " missing or not an array")
+    for v in grp:
+      if v.kind != JString: fail("manifest.boundaries." & group & " has a non-string entry")
+      gotPaths.add(v.getStr())
+    gotPaths.sort()
+    if gotPaths != wantPaths:
+      fail("manifest.boundaries." & group & " does not equal the required boundary set")
   if "repo-root" in args.flags:
     let repoRoot = args.flags["repo-root"]
-    for rel in RuntimeFiles:
-      let src = repoRoot / rel
-      if not fileExists(src): fail("repo-root lacks runtime boundary file: " & rel)
-      if fileSha256(src) != fileSha256(exTop / rel):
-        fail("bundle runtime boundary file differs from repo: " & rel)
+    for row in RuntimeFiles:
+      let src = repoRoot / row[0]
+      if not fileExists(src): fail("repo-root lacks runtime boundary file: " & row[0])
+      if fileSha256(src) != fileSha256(exTop / row[0]):
+        fail("bundle runtime boundary file differs from repo: " & row[0])
   echo "evbundle: OK verify ", tarName, " (binary + runtime/policy/toolchain boundary bound)"
   quit(0)
 
