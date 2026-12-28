@@ -1852,6 +1852,19 @@ func decodeInstantiatedNameElement(elem: JsonNode; i, n: int;
     outTypes.add(ty)
   (okErr(), outTypes)
 
+func rustTypeSpelling(t: RustType): string {.raises: [].} =
+  ## v1.95 (issue #983): the documented spelling of a closed canonical type
+  ## used inside a monomorphized callee key (`<module>::<fn>::<T1, T2>`):
+  ## `u8`/`u32`/`u64`, `bool`, `f64`, and the opaque handle tag verbatim
+  ## (`&T` / `&mut T` / nominal ADT tag). "" for an unsupported type.
+  if not isSupportedRustType(t):
+    return ""
+  case t.kind
+  of rtyInt: "u" & $t.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef, rtyAdt: t.typeTag
+
 func instantiatedArgumentsKey(args: seq[RustType]): string =
   var parts: seq[string] = @[]
   for ty in args:
@@ -3857,38 +3870,10 @@ func decodeInterproceduralCall(w: var StmtWalker; callPayload: JsonNode;
     gen: JsonNode; calleeDecl: JsonNode; calleeIdx, selfFunIdx: int):
     tuple[handled: bool, err: Err]
 
-func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
-  ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
-  ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
-  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
-  ## `x.is_normal()` / `x.is_subnormal()` / `x.abs()` /
-  ## `x.to_bits()` / `f64::from_bits(x)` (charon 0.1.281, f64 probe):
-  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
-  ##                  args: [<one Move/Copy operand of f64 type>],
-  ##                  dest: <bool local place>, safety: Inherit },
-  ##          on_unwind: [UnwindResume] }
-  ## where fun_decls[i] is the opaque core::f64::<impl f64>::is_finite,
-  ## core::f64::<impl f64>::is_nan, core::f64::<impl f64>::is_infinite,
-  ## core::f64::<impl f64>::is_sign_negative,
-  ## core::f64::<impl f64>::is_sign_positive,
-  ## core::f64::<impl f64>::is_normal,
-  ## core::f64::<impl f64>::is_subnormal,
-  ## core::f64::<impl f64>::abs (v1.19, f64-returning),
-  ## core::f64::<impl f64>::to_bits (v1.20, f64 -> u64), or
-  ## core::f64::<impl f64>::from_bits (v1.20, u64 -> f64). It lowers to
-  ## rrvIsFinite(operand), rrvIsNan(operand), rrvIsInfinite(operand),
-  ## rrvIsSignNegative(operand), rrvIsSignPositive(operand),
-  ## rrvIsNormal(operand), rrvIsSubnormal(operand), rrvF64Abs(operand),
-  ## rrvF64ToBits(operand), or rrvF64FromBits(operand).
-  ## EVERY other Call (any other callee, arity, generic arguments, safety,
-  ## unwind shape) stays fail-closed with the historical "statement kind
-  ## 'Call'" reason prefix.
-  if w.pending.active:
-    return malformed("Call between the checked-add tuple assign and its " &
-      "overflow assert/extraction")
-  let notAdmitted = callNotAdmittedReason()
-  if node.isNil or node.kind != JObject:
-    return malformed("malformed Call payload")
+func validateCallUnwind(node: JsonNode; notAdmitted: string): Err {.raises: [].} =
+  ## v1.95 (issue #983): the Call's `on_unwind` block must be the measured
+  ## `[UnwindResume]` shape (absent or empty statements allowed); any other
+  ## unwind handler statement fails closed with the not-admitted sentence.
   let onUnwind = jField(node, "on_unwind")
   if not onUnwind.isNil:
     let unwindSts = jField(onUnwind, "statements")
@@ -3900,6 +3885,34 @@ func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
           stKindNode.str != "UnwindResume":
         return unsupported(notAdmitted & "unwind handler statement " &
           shapeName(stKindNode) & " outside the measured shape")
+  okErr()
+
+func decodeCallStmt(w: var StmtWalker; node: JsonNode): Err =
+  ## v1.9-v1.18 (issue #984): the ONLY admitted `Call` statements - the
+  ## measured intrinsic calls `x.is_finite()` / `x.is_nan()` /
+  ## `x.is_infinite()` / `x.is_sign_negative()` / `x.is_sign_positive()` /
+  ## `x.is_normal()` / `x.is_subnormal()` / `x.abs()` /
+  ## `x.to_bits()` / `f64::from_bits(x)` (charon 0.1.281, f64 probe):
+  ##   Call { call: { func: Regular{kind: Fun <i>, generics: <all empty>},
+  ##                  args: [<one Move/Copy operand of f64 type>],
+  ##                  dest: <bool local place>, safety: Inherit },
+  ##          on_unwind: [UnwindResume] }
+  ## where fun_decls[i] is one of the measured core::f64 inherent intrinsics
+  ## (is_finite / is_nan / is_infinite / is_sign_negative / is_sign_positive /
+  ## is_normal / is_subnormal / abs / to_bits / from_bits) plus the measured
+  ## inherent, heap-handle `len` / `is_empty` (v1.83, issue #986) and the
+  ## straight-line interprocedural call to a certified free function (v1.95,
+  ## issue #983: monomorphic or monomorphized). EVERY other Call (any other
+  ## callee, arity, generic arguments, safety, unwind shape) stays fail-closed
+  ## with the historical "statement kind 'Call'" reason prefix.
+  if w.pending.active:
+    return malformed("Call between the checked-add tuple assign and its " &
+      "overflow assert/extraction")
+  let notAdmitted = callNotAdmittedReason()
+  if node.isNil or node.kind != JObject:
+    return malformed("malformed Call payload")
+  let unwindErr = validateCallUnwind(node, notAdmitted)
+  if unwindErr.err != rceNone: return unwindErr
   let callPayload = jField(node, "call")
   if callPayload.isNil or callPayload.kind != JObject:
     return malformed("Call without call payload")

@@ -1388,6 +1388,34 @@ func deserializeTwoOperandRvalue(r: var WireReader; kind: RustRvalueKind;
     return false
   true
 
+func deserializeCallWire(r: var WireReader; outRv: out RustRvalue;
+                          err: out RustWireError; outKind: var string): bool =
+  ## v1.95 (issue #983): the rrvCall payload (callee key, arity, operands,
+  ## return sort). The callee key is bounded (`rustCallKeyMaxLen`) and the
+  ## arity is capped (`rustCallMaxArity`); the grammar itself is re-checked
+  ## by canonical validation.
+  var callee: string
+  if not r.tryReadStr(callee) or callee.len == 0 or
+      callee.len > rustCallKeyMaxLen:
+    outKind = "call-callee"
+    return false
+  var arity: uint64
+  if not r.tryReadU64(arity) or arity > uint64(rustCallMaxArity):
+    outKind = "call-arity"
+    return false
+  var callArgs: seq[RustOperand] = @[]
+  for i in 0 ..< int(arity):
+    var a: RustOperand
+    if not deserializeOperandWire(r, a, err, outKind):
+      return false
+    callArgs.add(a)
+  var retTy: RustType
+  if not deserializeTypeWire(r, retTy, err, outKind):
+    return false
+  outRv = RustRvalue(kind: rrvCall, callCallee: callee, callArgs: callArgs,
+    callRetType: retTy)
+  true
+
 func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
                             err: out RustWireError; outKind: var string): bool =
   err = rweMalformed
@@ -1521,27 +1549,7 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
   of uint64(rwHeapIsEmpty):
     deserializeOneOperandRvalue(r, rrvHeapIsEmpty, outRv, err, outKind)
   of uint64(rwCall):
-    var callee: string
-    if not r.tryReadStr(callee) or callee.len == 0 or
-        callee.len > rustCallKeyMaxLen:
-      outKind = "call-callee"
-      return false
-    var arity: uint64
-    if not r.tryReadU64(arity) or arity > uint64(rustCallMaxArity):
-      outKind = "call-arity"
-      return false
-    var callArgs: seq[RustOperand] = @[]
-    for i in 0 ..< int(arity):
-      var a: RustOperand
-      if not deserializeOperandWire(r, a, err, outKind):
-        return false
-      callArgs.add(a)
-    var retTy: RustType
-    if not deserializeTypeWire(r, retTy, err, outKind):
-      return false
-    outRv = RustRvalue(kind: rrvCall, callCallee: callee, callArgs: callArgs,
-      callRetType: retTy)
-    true
+    deserializeCallWire(r, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag

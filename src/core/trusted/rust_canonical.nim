@@ -809,19 +809,6 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
 func rustU8Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 8, signedness: rsgUnsigned)
 
-func rustTypeSpelling*(t: RustType): string {.raises: [].} =
-  ## v1.95 (issue #983): the documented spelling of a closed canonical type
-  ## used inside a monomorphized callee key (`<module>::<fn>::<T1, T2>`):
-  ## `u8`/`u32`/`u64`, `bool`, `f64`, and the opaque handle tag verbatim
-  ## (`&T` / `&mut T` / nominal ADT tag). "" for an unsupported type.
-  if not isSupportedRustType(t):
-    return ""
-  case t.kind
-  of rtyInt: "u" & $t.widthBits
-  of rtyBool: "bool"
-  of rtyFloat: "f64"
-  of rtyRef, rtyAdt: t.typeTag
-
 func rustU32Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 32, signedness: rsgUnsigned)
 

@@ -1438,6 +1438,31 @@ func heapHandleRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     return (true, heapLenCallExpr(o.expr), rustU64Type(), "")
   (true, heapIsEmptyCallExpr(o.expr), rustBoolType(), "")
 
+func callRvalueArm(env: RustTypeEnv; rv: RustRvalue):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v1.95 (issue #983): interprocedural straight-line call to a certified
+  ## free function. The callee key must be in the closed structured grammar,
+  ## every argument is a place operand of the callee-vs-argument sort check
+  ## the renderer re-derives (the operand sorts are preserved in the IR as
+  ## irVars; the return sort rides on the canonical type). The IR image is
+  ## the uninterpreted application `callCallee(args)`.
+  if not isSupportedRustCallCallee(rv.callCallee):
+    return (false, nil, rv.callRetType,
+            "interprocedural call callee key outside the closed grammar")
+  if rv.callArgs.len > rustCallMaxArity:
+    return (false, nil, rv.callRetType,
+            "interprocedural call arity outside the closed grammar")
+  var argExprs: seq[IRExpr] = @[]
+  for a in rv.callArgs:
+    if a.kind == ropConstant:
+      return (false, nil, rv.callRetType,
+              "interprocedural call argument constant outside the closed grammar")
+    let ao = operandExpr(env, a)
+    if not ao.ok: return ao
+    argExprs.add(ao.expr)
+  let rt = rustIrType(rv.callRetType)
+  (true, irCall(rv.callCallee, argExprs, rt), rv.callRetType, "")
+
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
@@ -1630,28 +1655,7 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
   of rrvHeapLen, rrvHeapIsEmpty:
     heapHandleRvalueArm(env, rv)
   of rrvCall:
-    ## v1.95 (issue #983): interprocedural straight-line call to a certified
-    ## free function. The callee key must be in the closed structured grammar,
-    ## every argument is a place operand of the callee-vs-argument sort check
-    ## the renderer re-derives (the operand sorts are preserved in the IR as
-    ## irVars; the return sort rides on the canonical type). The IR image is
-    ## the uninterpreted application `callCallee(args)`.
-    if not isSupportedRustCallCallee(rv.callCallee):
-      return (false, nil, rv.callRetType,
-              "interprocedural call callee key outside the closed grammar")
-    if rv.callArgs.len > rustCallMaxArity:
-      return (false, nil, rv.callRetType,
-              "interprocedural call arity outside the closed grammar")
-    var argExprs: seq[IRExpr] = @[]
-    for a in rv.callArgs:
-      if a.kind == ropConstant:
-        return (false, nil, rv.callRetType,
-                "interprocedural call argument constant outside the closed grammar")
-      let ao = operandExpr(env, a)
-      if not ao.ok: return ao
-      argExprs.add(ao.expr)
-    let rt = rustIrType(rv.callRetType)
-    (true, irCall(rv.callCallee, argExprs, rt), rv.callRetType, "")
+    callRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

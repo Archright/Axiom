@@ -907,6 +907,104 @@ func callArgVarNames(call: IRExpr; varNames: var seq[string]): bool {.raises: []
     varNames.add(a.varName)
   true
 
+func compositionCallChecks(canonical: RustCanonical; call: IRExpr;
+    cc: RustCalleeContract; argVars: var seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the wrapper call's argument and return sort checks.
+  ## "" = the call arguments are wrapper parameters in signature order whose
+  ## closed sorts and count match the callee, and the call return sort matches
+  ## the callee return sort; otherwise the named refusal.
+  if not callArgVarNames(call, argVars):
+    return "interprocedural call arguments must be plain parameter places " &
+      "(enclosing expression or constant argument is outside the " &
+      "compositional family)"
+  if argVars.len != cc.canonical.params.len:
+    return "interprocedural call arity " & $argVars.len &
+      " does not match the callee parameter count " &
+      $cc.canonical.params.len & " (fail-closed)"
+  for i in 0 ..< argVars.len:
+    var found = false
+    var pty = rustU8Type()
+    for p in canonical.params:
+      if p.name == argVars[i]:
+        found = true
+        pty = p.ty
+        break
+    if not found:
+      return "interprocedural call argument '" & argVars[i] &
+        "' is not a parameter of the wrapper"
+    if pty.kind != cc.canonical.params[i].ty.kind or
+        pty.widthBits != cc.canonical.params[i].ty.widthBits or
+        pty.typeTag != cc.canonical.params[i].ty.typeTag:
+      return "interprocedural call argument '" & argVars[i] &
+        "' sort does not match callee parameter '" &
+        cc.canonical.params[i].name & "'"
+  var callRetType = rustU8Type()
+  for st in canonical.body:
+    if st.kind == rskAssign and st.rvalue.kind == rrvCall:
+      callRetType = st.rvalue.callRetType
+  if cc.canonical.retType.kind != callRetType.kind or
+      cc.canonical.retType.widthBits != callRetType.widthBits or
+      cc.canonical.retType.typeTag != callRetType.typeTag:
+    return "callee return sort does not match the call result sort"
+  ""
+
+func compositionOverflowPres(canonical: RustCanonical; cc: RustCalleeContract;
+    calleeBlock: RustTemplateBlock; argVars: seq[string];
+    extraWrapperPres: var seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the callee's non-domain preconditions (its overflow
+  ## obligations) become caller-side hypotheses on the wrapper (the standard
+  ## compositional shape: the caller proves the callee's precondition, then
+  ## applies its contract), rewritten into the wrapper's parameter names.
+  extraWrapperPres = @[]
+  let calleeBody = inlineLets(rustCanonicalToIr(cc.canonical).body)
+  let cPres = buildWidthPreconditions(cc.canonical, calleeBody)
+  if cPres.len != calleeBlock.loweredPres.len:
+    return "callee precondition set is not re-derivable (fail-closed)"
+  var wrapperNames = initHashSet[string]()
+  for p in canonical.params:
+    wrapperNames.incl(p.name)
+  for i in cc.canonical.params.len ..< cPres.len:
+    var rewritten = cPres[i].pred
+    for k in 0 ..< cc.canonical.params.len:
+      rewritten = substIrVarRender(rewritten, cc.canonical.params[k].name,
+        irVar(argVars[k], irTypeBitVec64()))
+    let wrt = lowerIRExprToLean(rewritten, wrapperNames)
+    if wrt.len == 0:
+      return "callee overflow obligation is outside the closed " &
+             "compositional hypothesis grammar"
+    extraWrapperPres.add(wrt)
+  ""
+
+func compositionHypAlignment(canonical: RustCanonical; cc: RustCalleeContract;
+    calleeBlock: RustTemplateBlock; wrapperBlock: RustTemplateBlock;
+    argVars: seq[string]; extraWrapperPres: seq[string]): string {.raises: [].} =
+  ## v1.95 (issue #983): the wrapper's hypothesis set must be the callee's
+  ## value-domain hypotheses (callee parameter names renamed to the call
+  ## arguments, in signature order) followed by the caller-side overflow
+  ## hypotheses.
+  if wrapperBlock.loweredPres.len != cc.canonical.params.len +
+      extraWrapperPres.len:
+    return "wrapper precondition set does not align with the callee " &
+           "contract (fail-closed)"
+  for i in 0 ..< argVars.len:
+    if argVars[i] != canonical.params[i].name:
+      return "callee argument " & $i & " must be wrapper parameter " &
+             canonical.params[i].name & " in signature order (got '" &
+             argVars[i] & "')"
+  for i in 0 ..< cc.canonical.params.len:
+    let expected = calleeBlock.loweredPres[i].replace(
+      cc.canonical.params[i].name, argVars[i])
+    if wrapperBlock.loweredPres[i] != expected:
+      return "wrapper precondition " & $i & " does not match the callee " &
+             "contract precondition '" & expected & "' (callee and wrapper " &
+             "width domains must coincide)"
+  for i in 0 ..< extraWrapperPres.len:
+    if wrapperBlock.loweredPres[cc.canonical.params.len + i] !=
+        extraWrapperPres[i]:
+      return "wrapper precondition " & $(cc.canonical.params.len + i) &
+              " does not match the callee overflow obligation"
+  ""
+
 func renderCompositionLean(canonical: RustCanonical;
     rustCanonicalDigest: string; specPost: IRExpr;
     callees: seq[RustCalleeContract]): RustObligationRender {.raises: [].} =
@@ -964,45 +1062,10 @@ func renderCompositionLean(canonical: RustCanonical;
     return RustObligationRender(ok: false,
       reason: "callee '" & cc.canonical.funcName & "' is itself a wrapper " &
               "(nested compositional calls are outside the v1.95 slice)")
-  var callRetType = rustU8Type()
-  for st in canonical.body:
-    if st.kind == rskAssign and st.rvalue.kind == rrvCall:
-      callRetType = st.rvalue.callRetType
   var argVars: seq[string] = @[]
-  if not callArgVarNames(call, argVars):
-    return RustObligationRender(ok: false,
-      reason: "interprocedural call arguments must be plain parameter places " &
-              "(enclosing expression or constant argument is outside the " &
-              "compositional family)")
-  if argVars.len != cc.canonical.params.len:
-    return RustObligationRender(ok: false,
-      reason: "interprocedural call arity " & $argVars.len &
-              " does not match the callee parameter count " &
-              $cc.canonical.params.len & " (fail-closed)")
-  for i in 0 ..< argVars.len:
-    var found = false
-    var pty = rustU8Type()
-    for p in canonical.params:
-      if p.name == argVars[i]:
-        found = true
-        pty = p.ty
-        break
-    if not found:
-      return RustObligationRender(ok: false,
-        reason: "interprocedural call argument '" & argVars[i] &
-                "' is not a parameter of the wrapper")
-    if pty.kind != cc.canonical.params[i].ty.kind or
-        pty.widthBits != cc.canonical.params[i].ty.widthBits or
-        pty.typeTag != cc.canonical.params[i].ty.typeTag:
-      return RustObligationRender(ok: false,
-        reason: "interprocedural call argument '" & argVars[i] &
-                "' sort does not match callee parameter '" &
-                cc.canonical.params[i].name & "'")
-  if cc.canonical.retType.kind != callRetType.kind or
-      cc.canonical.retType.widthBits != callRetType.widthBits or
-      cc.canonical.retType.typeTag != callRetType.typeTag:
-    return RustObligationRender(ok: false,
-      reason: "callee return sort does not match the call result sort")
+  let callCheck = compositionCallChecks(canonical, call, cc, argVars)
+  if callCheck.len > 0:
+    return RustObligationRender(ok: false, reason: callCheck)
   # The callee contract block: its own straight-line omega template, rendered
   # as a lemma under the folded callee name.
   let calleeDefName = calleeLeanName(canonical, call.callName)
@@ -1021,29 +1084,11 @@ func renderCompositionLean(canonical: RustCanonical;
   if calleeBlock.loweredPres.len < cc.canonical.params.len:
     return RustObligationRender(ok: false,
       reason: "callee contract hypotheses do not cover its parameter domains")
-  let calleeBody = inlineLets(rustCanonicalToIr(cc.canonical).body)
-  let cPres = buildWidthPreconditions(cc.canonical, calleeBody)
-  if cPres.len != calleeBlock.loweredPres.len:
-    return RustObligationRender(ok: false,
-      reason: "callee precondition set is not re-derivable (fail-closed)")
   var extraWrapperPres: seq[string] = @[]
-  var wrapperNames = initHashSet[string]()
-  for p in canonical.params:
-    wrapperNames.incl(p.name)
-  for i in cc.canonical.params.len ..< cPres.len:
-    # The callee's non-domain preconditions (its overflow obligations) become
-    # caller-side hypotheses on the wrapper (the standard compositional shape:
-    # the caller proves the callee's precondition, then applies its contract).
-    var rewritten = cPres[i].pred
-    for k in 0 ..< cc.canonical.params.len:
-      rewritten = substIrVarRender(rewritten, cc.canonical.params[k].name,
-        irVar(argVars[k], irTypeBitVec64()))
-    let wrt = lowerIRExprToLean(rewritten, wrapperNames)
-    if wrt.len == 0:
-      return RustObligationRender(ok: false,
-        reason: "callee overflow obligation is outside the closed " &
-                "compositional hypothesis grammar")
-    extraWrapperPres.add(wrt)
+  let overflowCheck = compositionOverflowPres(canonical, cc, calleeBlock,
+    argVars, extraWrapperPres)
+  if overflowCheck.len > 0:
+    return RustObligationRender(ok: false, reason: overflowCheck)
   # The wrapper block: its own def + theorem, body lowered with the callee
   # application term, plus the callee's caller-side hypotheses appended.
   let wrapperBlock = renderStraightTemplate(canonical, specPost,
@@ -1052,31 +1097,10 @@ func renderCompositionLean(canonical: RustCanonical;
   if not wrapperBlock.ok:
     return RustObligationRender(ok: false,
       reason: "wrapper render failed: " & wrapperBlock.reason)
-  if wrapperBlock.loweredPres.len != cc.canonical.params.len +
-      extraWrapperPres.len:
-    return RustObligationRender(ok: false,
-      reason: "wrapper precondition set does not align with the callee " &
-              "contract (fail-closed)")
-  for i in 0 ..< argVars.len:
-    if argVars[i] != canonical.params[i].name:
-      return RustObligationRender(ok: false,
-        reason: "callee argument " & $i & " must be wrapper parameter " &
-                canonical.params[i].name & " in signature order (got '" &
-                argVars[i] & "')")
-  for i in 0 ..< cc.canonical.params.len:
-    let expected = calleeBlock.loweredPres[i].replace(
-      cc.canonical.params[i].name, argVars[i])
-    if wrapperBlock.loweredPres[i] != expected:
-      return RustObligationRender(ok: false,
-        reason: "wrapper precondition " & $i & " does not match the callee " &
-                "contract precondition '" & expected & "' (callee and wrapper " &
-                "width domains must coincide)")
-  for i in 0 ..< extraWrapperPres.len:
-    if wrapperBlock.loweredPres[cc.canonical.params.len + i] !=
-        extraWrapperPres[i]:
-      return RustObligationRender(ok: false,
-        reason: "wrapper precondition " & $(cc.canonical.params.len + i) &
-                " does not match the callee overflow obligation")
+  let alignCheck = compositionHypAlignment(canonical, cc, calleeBlock,
+    wrapperBlock, argVars, extraWrapperPres)
+  if alignCheck.len > 0:
+    return RustObligationRender(ok: false, reason: alignCheck)
   # Assemble: callee lemma block + wrapper block with the discharged call.
   let wrapperFull = wrapperBlock.prologue
   let omegaTail = "  omega\n"
