@@ -36,11 +36,18 @@ X.Y.Z carries the verified bundle (x + catalog + grounds, Linux x86_64 tarball)
 > repair: no CLI, JSON schema, verdict, or evaluation semantics change. `bundle_tool
 > verify` requires the file and validates it as JSON, and the `--repo-root` tree-equality
 > leg includes it as a tracked input.
+> Amendment (2026-12-28, v0.9.0): the fifth distribution asset is the standalone
+> Evidence Bundle v2 verifier bundle `axiom-evidence-verify-vX.Y.Z-linux-x86_64.tar.gz`
+> (binary `evidence-verify` + manifest.json + runtime/policy/toolchain boundary; see
+> docs/spec/evidence_bundle_v2.md section 12). Its provenance attestation is appended to
+> the same `attestation-bundle.jsonl`, and publish byte-verifies and asserts five assets.
+> The `ax` bundle itself is unchanged.
 
 **Distribution assets** (public Archright/Axiom release, immutable releases enabled):
 
 - Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + config/policy/merge_admission.json + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
 - SHA256SUMS + ttestation-bundle.jsonl (offline --bundle verification with --signer-repo Archright/Axiom) + manifest.json (version, source commit, build SHA, binary sha256).
+- Verifier bundle tar.gz `axiom-evidence-verify-<tag>-linux-x86_64.tar.gz` (v0.9.0+): the standalone Evidence Bundle v2 verifier `evidence-verify` plus its manifest.json, runtime/policy/toolchain boundary files (proofs/lean-toolchain, data/policy/z3_binary_checksums.json, config/runtime/axiom.runtime-contract.json, config/policy/{merge_admission,trust_surface_manifest}.json) and its own SHA256SUMS inside the archive asset directory. See docs/spec/evidence_bundle_v2.md section 12.
 - Bundle proofs/: the minimal Rust Lean reference extractor workspace (sources lakefile.lean, lean-toolchain, IR.lean, IR/*.lean; build outputs .lake/build/lib/lean/IR/*.olean[+.ilean]). The proofs/build/ C shim and ircheck binaries are not carried. The manifest proofsPayloadSha256 binds the payload path+sha256 set, and verify recomputes it from the tar and compares.
 - data/verification_scope.lock is derived at assembly time from a topic-neutral template (
 ust_targets=[],
@@ -48,8 +55,8 @@ ksRust=0, preserving kernel_*/
 ksTotal and canonical key order). Verify compares the derived bytes, not the original bytes.
 - Tag = xiom.nimble version (release-ship verify-metadata gate).
 - Release name = the normalized tag, exactly
-X.Y.Z; release-ship asserts the published .name fail-closed. The four assets are attached to that same Axiom release before publish.
-- release-ship creates the release as a draft, uploads and byte-verifies the four assets, then publishes it; immutable releases block asset upload after publish. The App token creates the tag at publish time.
+X.Y.Z; release-ship asserts the published .name fail-closed. The five assets are attached to that same Axiom release before publish.
+- release-ship creates the release as a draft, uploads and byte-verifies the five assets, then publishes it; immutable releases block asset upload after publish. The App token creates the tag at publish time.
 
 **Execution contract**:
 

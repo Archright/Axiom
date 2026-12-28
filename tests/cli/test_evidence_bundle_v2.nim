@@ -496,6 +496,129 @@ suite "evidence bundle v2 — real product run":
       if missingVaultExport.isErr:
         check missingVaultExport.error.contains("canonical export")
 
+# ── required-leg profile (B2, contract section 7) ───────────────────────────
+
+suite "evidence bundle v2 — required-leg profile":
+  test "profile names and required leg sets are the contract table":
+    check ProfileNames == @["structure", "kernel", "admission"]
+    check profileLegsFor("structure") == @["bundleContent", "certEvidence", "subjectBinding"]
+    check profileLegsFor("kernel") == @["bundleContent", "certEvidence", "subjectBinding", "kernel"]
+    check profileLegsFor("admission") == @["bundleContent", "certEvidence", "subjectBinding",
+      "kernel", "provenance", "mergeAuthority"]
+    check profileLegsFor("bogus").len == 0
+
+  test "a required NOT_CHECKED leg is incomplete and is never relabeled":
+    let legs = @[
+      BundleLeg(name: "bundleContent", status: blsPass, detail: ""),
+      BundleLeg(name: "certEvidence", status: blsPass, detail: ""),
+      BundleLeg(name: "subjectBinding", status: blsPass, detail: ""),
+      BundleLeg(name: "kernel", status: blsNotChecked, detail: "not requested"),
+      BundleLeg(name: "provenance", status: blsNotChecked, detail: ""),
+      BundleLeg(name: "mergeAuthority", status: blsNotChecked, detail: ""),
+    ]
+    let structure = evaluateProfile("structure", legs)
+    check structure.complete
+    check structure.missing.len == 0
+    let kernel = evaluateProfile("kernel", legs)
+    check not kernel.complete
+    check kernel.missing == @["kernel"]
+    # as-reported status: NOT_CHECKED stays NOT_CHECKED
+    var sawNotChecked = false
+    for st in kernel.requiredStatus:
+      if st.name == "kernel":
+        check st.status == "NOT_CHECKED"
+        sawNotChecked = true
+    check sawNotChecked
+    let admission = evaluateProfile("admission", legs)
+    check not admission.complete
+    check admission.missing == @["kernel", "provenance", "mergeAuthority"]
+
+  test "a required SKIPPED leg is incomplete":
+    let legs = @[
+      BundleLeg(name: "bundleContent", status: blsPass, detail: ""),
+      BundleLeg(name: "certEvidence", status: blsPass, detail: ""),
+      BundleLeg(name: "subjectBinding", status: blsPass, detail: ""),
+      BundleLeg(name: "kernel", status: blsSkipped, detail: "prerequisites absent"),
+    ]
+    let kernel = evaluateProfile("kernel", legs)
+    check not kernel.complete
+    check kernel.missing == @["kernel"]
+    for st in kernel.requiredStatus:
+      if st.name == "kernel":
+        check st.status == "SKIPPED"
+
+  test "structure profile passes on the clean fixture; kernel/admission profiles fail closed":
+    let f = buildFixture()
+    defer:
+      try:
+        removeDir(f.root)
+      except CatchableError as e:
+        echo "[cleanup] removeDir failed for ", f.root, ": ", e.msg
+    let exported = exportFixture(f)
+    check exported.certCount == 1
+    let noProfile = verifyBundle(f.bundleDir)
+    check noProfile.exitCode == 0
+    check noProfile.profile.name.len == 0
+
+    let structure = verifyEvidenceBundle(BundleVerifyOptions(
+      bundleDir: f.bundleDir, profile: "structure"))
+    check structure.exitCode == 0
+    check structure.profile.complete
+    check structure.profile.name == "structure"
+    if not structure.profile.complete: dumpOutcome(structure)
+
+    let kernel = verifyEvidenceBundle(BundleVerifyOptions(
+      bundleDir: f.bundleDir, profile: "kernel"))
+    check kernel.exitCode == 1
+    check not kernel.profile.complete
+    check "kernel" in kernel.profile.missing
+    # the leg itself stays NOT_CHECKED (never relabeled PASS)
+    check statusOf(kernel, "kernel") == blsNotChecked
+
+    let admission = verifyEvidenceBundle(BundleVerifyOptions(
+      bundleDir: f.bundleDir, profile: "admission"))
+    check admission.exitCode == 1
+    check not admission.profile.complete
+    check "provenance" in admission.profile.missing
+    check "mergeAuthority" in admission.profile.missing
+
+  test "profile JSON carries the reported leg statuses":
+    let f = buildFixture()
+    defer:
+      try:
+        removeDir(f.root)
+      except CatchableError as e:
+        echo "[cleanup] removeDir failed for ", f.root, ": ", e.msg
+    let exported = exportFixture(f)
+    check exported.certCount == 1
+    let outcome = verifyEvidenceBundle(BundleVerifyOptions(
+      bundleDir: f.bundleDir, profile: "kernel"))
+    let doc = verifyOutcomeJson(outcome)
+    check strOf(doc{"profile"}, "name") == "kernel"
+    check strOf(doc{"profile"}, "verdict") == "INCOMPLETE"
+    var found = false
+    for row in doc{"profile"}{"requiredLegStatus"}:
+      if strOf(row, "leg") == "kernel" and strOf(row, "status") == "NOT_CHECKED":
+        found = true
+    check found
+
+  test "a failing bundle still exits 1 under the structure profile":
+    let f = buildFixture()
+    defer:
+      try:
+        removeDir(f.root)
+      except CatchableError as e:
+        echo "[cleanup] removeDir failed for ", f.root, ": ", e.msg
+    let exported = exportFixture(f)
+    check exported.certCount == 1
+    let dir = copyFixtureBundle(f, "profile-fail")
+    writeText(dir / "unlisted.txt", "x\n")
+    let outcome = verifyEvidenceBundle(BundleVerifyOptions(
+      bundleDir: dir, profile: "structure"))
+    check outcome.exitCode == 1
+    check statusOf(outcome, "bundleContent") == blsFail
+    check not outcome.profile.complete
+
 # ── fixture setup + positive paths ──────────────────────────────────────────
 
 suite "evidence bundle v2":
