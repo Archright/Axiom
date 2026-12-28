@@ -1,10 +1,11 @@
 ## tools/release/bundle_tool.nim — §1b Binary Distribution Contract 조립·검증 도구 (Phase 6 S3)
 ##
 ## 정본 계약: docs/spec/productization_contract.md §1b "배포 자산".
-##   * bundle tar.gz: ax(번들 루트 직접 배치 — bin/ 하위 배치 시 SourceCoherence
-##     FATAL, verify가 명시 거부) + config/spec/ + config/policy/merge_admission.json +
-##     data/verification_scope.lock · data/baseline.json · data/bug_attribution/ +
-##     루트 앵커 .axiom_root + SAL 1.0 §6.1 파일(LICENSE · LICENSES/ · THIRD-PARTY-NOTICES.md)
+##   * bundle tar.gz: ax at the bundle root (bin/ placement is a SourceCoherence
+##     FATAL, rejected by verify) + config/spec/ + config/policy/merge_admission.json +
+##     data/verification_scope.lock, data/baseline.json, data/bug_attribution/ +
+##     root anchor .axiom_root + SAL 1.0 section 6.1 files (LICENSE, LICENSES/,
+##     THIRD-PARTY-NOTICES.md)
 ##   * config/policy/merge_admission.json is the capsule D5 policyScope byte source:
 ##     `ax cert capsule-export` binds the actual policy file bytes and fails closed when
 ##     the file is absent from the bundle root. The official release bundle is
