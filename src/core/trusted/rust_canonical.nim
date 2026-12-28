@@ -1067,23 +1067,24 @@ func isSupportedRustCallCallee*(key: string): bool {.raises: [].} =
   ## characters, `:` `<` `>` `,` `&` and single interior spaces (the
   ## monomorphized instantiation spelling `<module>::<fn>::<T>`), capped in
   ## length. Anything else fails closed.
-  if key.len == 0 or key.len > rustCallKeyMaxLen:
-    return false
-  if key.find("::") < 0:
-    return false
-  if key[0] notin {'A'..'Z', 'a'..'z', '_'} or key[key.len - 1] == ' ':
-    return false
+  var ok = key.len > 0 and key.len <= rustCallKeyMaxLen and
+    key.find("::") >= 0 and
+    key[0] in {'A'..'Z', 'a'..'z', '_'} and key[key.len - 1] != ' '
   var prevSpace = false
-  for c in key:
-    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_', ':', '<', '>', ',', '&',
-        ' '}:
-      return false
-    if c == ' ':
-      if prevSpace: return false
-      prevSpace = true
-    else:
-      prevSpace = false
-  true
+  if ok:
+    for c in key:
+      if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_', ':', '<', '>', ',', '&',
+          ' '}:
+        ok = false
+        break
+      if c == ' ':
+        if prevSpace:
+          ok = false
+          break
+        prevSpace = true
+      else:
+        prevSpace = false
+  ok
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
