@@ -2092,7 +2092,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
       check canonicalizePredicate(der.body.ifCond) ==
         canonicalizePredicate(expectedPred)
 
-  test "an unknown BinaryOp form code (9) on the wire fails closed":
+  test "an unknown BinaryOp form code (11) on the wire fails closed":
     let c = mkOrdCanonical(rboLe, rustF64Type(), rustF64Type())
     let w = serializeCanonicalWire(c)
     check w.ok
@@ -2104,7 +2104,7 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
           buf[i + 2] == 0'u8 and buf[i + 3] == 0'u8 and
           buf[i + 4] == 0'u8 and buf[i + 5] == 0'u8 and
           buf[i + 6] == 0'u8 and buf[i + 7] == 0'u8:
-        buf[i + 8] = 9'u8
+        buf[i + 8] = 11'u8
         for k in 1 .. 7:
           buf[i + 8 + k] = 0'u8
         patched = true
@@ -7843,10 +7843,10 @@ suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEE
     let derMix = rustCanonicalToIr(mkNeCanonical(rboNe, f, u))
     check not derMix.ok
 
-  test "Ne inside a collapsed Expr tree: f64 admitted in v1.47, non-f64 stays fail-closed":
+  test "Ne inside a collapsed Expr tree: f64 admitted in v1.47, scalar int admitted in #985 v1.91, mixed stays fail-closed":
     let f = rustF64Type()
     let u = rustU64Type()
-    proc mkNeExpr(ty: RustType): RustCanonical =
+    proc mkNeExpr(ty: RustType; rhsTy: RustType): RustCanonical =
       RustCanonical(
         modulePath: "synth",
         sourceIdentity: "src/lib.rs:1:0-1:1",
@@ -7854,7 +7854,7 @@ suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEE
         returnPlace: "_0",
         failureMode: rfmNoneObserved,
         params: @[RustParam(name: "x", ty: ty),
-                  RustParam(name: "y", ty: ty)],
+                  RustParam(name: "y", ty: rhsTy)],
         retType: rustBoolType(),
         body: @[
           RustStmt(kind: rskAssign, dest: "_0",
@@ -7866,10 +7866,16 @@ suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEE
                   operand: RustOperand(kind: ropCopy, place: "y"))))),
           RustStmt(kind: rskReturn)
         ])
-    let derU = rustCanonicalToIr(mkNeExpr(u))
-    check not derU.ok
-    check derU.error.contains("collapsed expression tree")
-    let derF = rustCanonicalToIr(mkNeExpr(f))
+    let derU = rustCanonicalToIr(mkNeExpr(u, u))
+    check derU.ok
+    check derU.body.kind == irIf
+    check canonicalizePredicate(derU.body.ifCond) ==
+      canonicalizePredicate(irNot(irBinOp(boEq,
+        irVar("x", irTypeBitVec64()), irVar("y", irTypeBitVec64()))))
+    let derMix = rustCanonicalToIr(mkNeExpr(f, u))
+    check not derMix.ok
+    check derMix.error.contains("collapsed expression tree")
+    let derF = rustCanonicalToIr(mkNeExpr(f, f))
     check derF.ok
     check derF.body.kind == irIf
     let xv = irVar("x", irTypeBitVec64())
