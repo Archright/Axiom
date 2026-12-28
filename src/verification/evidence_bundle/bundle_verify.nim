@@ -843,7 +843,7 @@ proc checkRuleset(path: string): Result[seq[string], string] {.raises: [Catchabl
       $AdmissionAppId)
   if problems.len > 0: err(problems.join("; ")) else: ok(problems)
 
-# ─── required-leg profile ────────────────────────────────────────────────────
+  # --- required-leg profile ---------------------------------------------------
 
 func profileLegsFor*(name: string): seq[string] {.raises: [].} =
   ## Required legs of the named profile; unknown name yields an empty set

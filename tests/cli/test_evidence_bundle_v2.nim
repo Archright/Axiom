@@ -496,9 +496,9 @@ suite "evidence bundle v2 — real product run":
       if missingVaultExport.isErr:
         check missingVaultExport.error.contains("canonical export")
 
-# ── required-leg profile (B2, contract section 7) ───────────────────────────
+# --- required-leg profile (B2, contract section 7) -------------------------
 
-suite "evidence bundle v2 — required-leg profile":
+suite "evidence bundle v2 - required-leg profile":
   test "profile names and required leg sets are the contract table":
     check ProfileNames == @["structure", "kernel", "admission"]
     check profileLegsFor("structure") == @["bundleContent", "certEvidence", "subjectBinding"]

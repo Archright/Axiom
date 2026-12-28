@@ -1841,7 +1841,7 @@ evidence-verify: ## Evidence Bundle v2 exporter/verifier (standalone — NOT par
 evidence-verify-bundle: ## Evidence Bundle v2 verifier distribution bundle assembler/verifier (B2)
 	@echo "=== Evidence Bundle v2 verifier distribution bundle tool ==="
 	$(NIM) c --hints:off -o:build/evidence-verify-bundle tools/release/evidence_verify_bundle.nim
-	@echo "✅ evidence-verify-bundle built"
+	@echo "evidence-verify-bundle built"
 	@echo ""
 
 GATE_RUNNERS := bin/validate-runners
