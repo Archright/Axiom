@@ -107,6 +107,10 @@ const
   SkipPrefix* = "AXIOM_FUNC_FIRST_SKIP\t"
   ScopeSummaryPrefix* = "AXIOM_FUNC_FIRST_SCOPE\t"
   ScopeSummarySchema* = "axiom.func-first-scope.v1"
+  TimingEnv* = "AXIOM_FUNC_FIRST_TIMING"
+  TimingPrefix* = "AXIOM_FUNC_FIRST_TIMING\t"
+  TimingSchema* = "axiom.func-first-timing.v1"
+  MaxProbeSamples* = 4096
   CastPattern* = "cast(noSideEffect)"
   DefaultTimeoutMs* = 180_000
   NimPackages* = ["checksums", "ed25519", "fusion", "malebolgia", "nimcrypto"]
@@ -181,6 +185,41 @@ type
     message*: string
     aggregate*: ProbeResult
     modules*: seq[ModuleProbeResult]
+
+  ProbeSample* = object
+    idx*: int
+    module*: string
+    startOffsetMs*: int
+    durationMs*: int
+    exitCode*: int
+
+  ProbeCall* = object
+    tag*: string
+    wallMs*: int
+    launches*: int
+    maxRunning*: int
+    jobsMax*: int
+    workersBusyMs*: int
+    samplesTruncated*: bool
+    samples*: seq[ProbeSample]
+
+  PhaseSample* = object
+    name*: string
+    ms*: int
+
+  TimingRecorder* = ref object
+    enabled*: bool
+    t0*: MonoTime
+    mode*: string
+    fallbackReason*: string
+    scanRoots*: seq[string]
+    modulesScanned*: int
+    rootsProbed*: int
+    fragments*: int
+    zeroCandidateRoots*: int
+    jobsMax*: int
+    phases*: seq[PhaseSample]
+    probeCalls*: seq[ProbeCall]
 
   BaselineData* = object
     anchors*: Table[string, int]
@@ -689,6 +728,88 @@ proc log(msg: string) {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIO
 proc warn(msg: string) {.raises: [IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   stderr.writeLine(msg)
 
+# ── Non-authoritative timing observation (slice 8A) ──────────────────────────
+# Only produces an extra stdout line when AXIOM_FUNC_FIRST_TIMING=1. It never
+# feeds the verdict, the scope decision, the baseline or the evidence schema,
+# and an emission failure is swallowed so the exit code cannot change.
+
+func timingEnabled*(): bool {.raises: [].} =
+  getEnv(TimingEnv) == "1"
+
+proc newTimingRecorder*(enabled: bool; jobsMax: int): TimingRecorder
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  TimingRecorder(enabled: enabled, t0: getMonoTime(), jobsMax: jobsMax)
+
+proc elapsedMs*(since: MonoTime): int
+    {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  (getMonoTime() - since).inMilliseconds
+
+proc setPhase*(rec: TimingRecorder; name: string; ms: int) {.raises: [].} =
+  if not rec.enabled:
+    return
+  for i in 0 ..< rec.phases.len:
+    if rec.phases[i].name == name:
+      rec.phases[i].ms = ms
+      return
+  rec.phases.add(PhaseSample(name: name, ms: ms))
+
+proc noteProbeCall*(rec: TimingRecorder; call: ProbeCall) {.raises: [].} =
+  if rec.enabled:
+    rec.probeCalls.add(call)
+
+func buildTimingJson*(rec: TimingRecorder; totalMs: int): JsonNode {.raises: [].} =
+  ## Deterministic JSON of measured phase and probe durations. Pure observation:
+  ## no field is read by any verdict path.
+  result = newJObject()
+  result["schema"] = %TimingSchema
+  result["mode"] = %rec.mode
+  result["fallback_reason"] = %rec.fallbackReason
+  var roots = newJArray()
+  for r in rec.scanRoots:
+    roots.add %r
+  result["scan_roots"] = roots
+  result["modules_scanned"] = %rec.modulesScanned
+  result["roots_probed"] = %rec.rootsProbed
+  result["fragments"] = %rec.fragments
+  result["zero_candidate_roots"] = %rec.zeroCandidateRoots
+  result["jobs_max"] = %rec.jobsMax
+  result["total_ms"] = %totalMs
+  var phases = newJObject()
+  for p in rec.phases:
+    phases[p.name] = %p.ms
+  result["phases_ms"] = phases
+  var calls = newJArray()
+  for c in rec.probeCalls:
+    var o = newJObject()
+    o["tag"] = %c.tag
+    o["wall_ms"] = %c.wallMs
+    o["launches"] = %c.launches
+    o["max_running"] = %c.maxRunning
+    o["jobs_max"] = %c.jobsMax
+    o["workers_busy_ms"] = %c.workersBusyMs
+    o["samples_truncated"] = %c.samplesTruncated
+    var arr = newJArray()
+    for s in c.samples:
+      var so = newJObject()
+      so["idx"] = %s.idx
+      so["module"] = %s.module
+      so["start_offset_ms"] = %s.startOffsetMs
+      so["duration_ms"] = %s.durationMs
+      so["exit_code"] = %s.exitCode
+      arr.add so
+    o["samples"] = arr
+    calls.add o
+  result["probe_calls"] = calls
+
+proc emitTimingSummary*(rec: TimingRecorder; totalMs: int)
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if not rec.enabled:
+    return
+  try:
+    log(TimingPrefix & $buildTimingJson(rec, totalMs))
+  except CatchableError: # axiom:best-effort(non-authoritative timing line emission must never change the verdict)
+    discard
+
 proc resolveScanRoots*(tree, cwd: string; roots: seq[string]): (string, seq[string], string) {.raises: [IOError, OSError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Returns (treeAbs, canonicalRoots, "") on success, or ("", @[], reason).
   ## Every declared root must exist; a missing root makes the scan universe
@@ -926,11 +1047,13 @@ proc readCompilerVersion(nimExe: string): string
 
 proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                         groupMap: Table[string, seq[string]];
-                        jobsMax: int; timeoutMs: int): DetailedProbeResult
+                        jobsMax: int; timeoutMs: int;
+                        rec: TimingRecorder = nil; tag = "full"): DetailedProbeResult
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Run up to jobsMax compiler probes concurrently and keep both the aggregate
   ## result and per-root outcomes. Deterministic output comes from sorting
-  ## afterward, never from completion order.
+  ## afterward, never from completion order. When `rec` is enabled, per-probe
+  ## durations and worker occupancy are recorded for observation only.
   var results = newSeq[(int, string)](jobs.len)
   for i in 0 ..< results.len:
     results[i] = (-999, "")
@@ -943,6 +1066,14 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   var nextJob = 0
   var timedOut = false
   var timedOutRel = ""
+  let recOn = rec != nil and rec.enabled
+  let wallStart = getMonoTime()
+  var callWallMs = 0
+  var callLaunches = 0
+  var callMaxRunning = 0
+  var callBusyMs = 0
+  var callSamples: seq[ProbeSample]
+  var callTruncated = false
   template launch(jobSlot: int) =
     let job = jobs[jobSlot]
     var args = oracleFlags(treeAbs, nimExe, pkgPaths, job.probeDir)
@@ -951,6 +1082,28 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     let p = startProcess(nimExe, workingDir = treeAbs, args = args,
                          options = {poStdErrToStdOut, poUsePath})
     running.add Running(idx: jobSlot, p: p, started: getMonoTime())
+    if recOn:
+      inc callLaunches
+      if running.len > callMaxRunning:
+        callMaxRunning = running.len
+  template finishSample(slot: int; code: int) =
+    if recOn:
+      let dur = (getMonoTime() - running[slot].started).inMilliseconds
+      callBusyMs += dur
+      if callSamples.len < MaxProbeSamples:
+        callSamples.add ProbeSample(idx: running[slot].idx,
+          module: jobs[running[slot].idx].relPath,
+          startOffsetMs: (running[slot].started - wallStart).inMilliseconds,
+          durationMs: dur, exitCode: code)
+      else:
+        callTruncated = true
+  template noteCall() =
+    if recOn:
+      callWallMs = (getMonoTime() - wallStart).inMilliseconds
+      rec.noteProbeCall(ProbeCall(tag: tag, wallMs: callWallMs,
+        launches: callLaunches, maxRunning: callMaxRunning, jobsMax: jobsMax,
+        workersBusyMs: callBusyMs, samplesTruncated: callTruncated,
+        samples: callSamples))
   while nextJob < jobs.len or running.len > 0:
     while running.len < max(1, jobsMax) and nextJob < jobs.len:
       launch(nextJob)
@@ -960,6 +1113,7 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     while k >= 0:
       let code = peekExitCode(running[k].p)
       if code != -1:
+        finishSample(k, code)
         let idx = running[k].idx
         let outp = running[k].p.outputStream.readAll()
         discard waitForExit(running[k].p)
@@ -968,6 +1122,7 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
         running.delete(k)
         progressed = true
       elif (getMonoTime() - running[k].started).inMilliseconds > int64(timeoutMs):
+        finishSample(k, -2)
         terminate(running[k].p)
         discard waitForExit(running[k].p, 5000)
         running[k].p.close()
@@ -981,6 +1136,7 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
       dec k
     if not progressed and (nextJob < jobs.len or running.len > 0):
       sleep(5)
+  noteCall()
   if timedOut:
     let msg = "compiler probe timed out after " & $timeoutMs & " ms: " & timedOutRel
     return DetailedProbeResult(indeterminate: true, message: msg,
@@ -2255,12 +2411,24 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
                     scopeChanged, scopeAffected, baseRoots, candRoots: seq[string];
                     baseTreeDigest, candTreeDigest, diffDigest, baselineHashBefore: string;
                     jobsMax, timeoutMs: int;
-                    baseCommit, candidateCommit: string): int
+                    baseCommit, candidateCommit: string;
+                    rec: TimingRecorder = nil): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if rec != nil:
+    rec.mode = "scoped"
+    rec.fallbackReason = ""
+  defer:
+    if rec != nil:
+      let total = elapsedMs(rec.t0)
+      rec.setPhase("total_before_emit", total)
+      emitTimingSummary(rec, total)
+  let phaseStart = getMonoTime()
   let modulesB = collectModules(baseTreeAbs, scanRoots)
   let modulesC = collectModules(treeAbs, scanRoots)
   let filesB = readModuleSources(baseTreeAbs, modulesB)
   let filesC = readModuleSources(treeAbs, modulesC)
+  if rec != nil:
+    rec.setPhase("scoped_collect_and_read", elapsedMs(phaseStart))
   let probeRoot = getTempDir() / ("axiom_func_first_gate_scoped_" & $getCurrentProcessId())
   if dirExists(probeRoot):
     removeDir(probeRoot)
@@ -2270,13 +2438,19 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
   try:
     createDir(probeRoot / "b")
     createDir(probeRoot / "c")
+    let planBStart = getMonoTime()
     let (jobsB, groupMapB) = planProbesForRoots(baseTreeAbs, modulesB, baseRoots, probeRoot / "b", true)
-    resB = runProbesDetailed(baseTreeAbs, nimExe, jobsB, groupMapB, jobsMax, timeoutMs)
+    if rec != nil:
+      rec.setPhase("scoped_plan_base", elapsedMs(planBStart))
+    resB = runProbesDetailed(baseTreeAbs, nimExe, jobsB, groupMapB, jobsMax, timeoutMs, rec, "scoped_base")
     if resB.indeterminate:
       warn("[" & GateId & "] INDETERMINATE: base scoped probe: " & resB.message)
       return 2
+    let planCStart = getMonoTime()
     let (jobsC, groupMapC) = planProbesForRoots(treeAbs, modulesC, candRoots, probeRoot / "c", true)
-    resC = runProbesDetailed(treeAbs, nimExe, jobsC, groupMapC, jobsMax, timeoutMs)
+    if rec != nil:
+      rec.setPhase("scoped_plan_cand", elapsedMs(planCStart))
+    resC = runProbesDetailed(treeAbs, nimExe, jobsC, groupMapC, jobsMax, timeoutMs, rec, "scoped_cand")
     if resC.indeterminate:
       warn("[" & GateId & "] INDETERMINATE: candidate scoped probe: " & resC.message)
       return 2
@@ -2285,6 +2459,7 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
       removeDir(probeRoot)
     except CatchableError:
       discard  # axiom:best-effort(scoped probe scratch cleanup — judgment already complete)
+  let afterStart = getMonoTime()
   let after = diffTrees(baseTreeAbs, treeAbs)
   if after.error.len > 0 or after.diffDigest != diffDigest or after.changed != scopeChanged:
     warn("[" & GateId & "] INDETERMINATE: scoped tree changed during compiler probes")
@@ -2293,6 +2468,8 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
   if baselineHashAfter != baselineHashBefore:
     warn("[" & GateId & "] INDETERMINATE: baseline changed during compiler probes")
     return 2
+  if rec != nil:
+    rec.setPhase("scoped_post_probe_verify", elapsedMs(afterStart))
   var affectedB = initTable[string, bool]()
   for rel in scopeAffected: affectedB[rel] = true
   var baseR4: seq[Violation]
@@ -2351,16 +2528,28 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
          nimExe: string; jobsMax, timeoutMs: int;
          updateBaseline, verbose: bool; scoped: bool = false;
          baseTreeAbs: string = ""; claimedChangedPath: string = "";
-         baseCommit: string = ""; candidateCommit: string = ""): int
+         baseCommit: string = ""; candidateCommit: string = "";
+         rec: TimingRecorder = nil): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if rec != nil:
+    rec.scanRoots = scanRoots
+    rec.jobsMax = jobsMax
+    rec.mode = if scoped: "scope-pending" else: "full"
+  let pCollect = getMonoTime()
   if nimExe.len == 0:
     warn("[" & GateId & "] INDETERMINATE: no Nim compiler found")
     return 2
   let compilerVersion = readCompilerVersion(nimExe)
+  if rec != nil:
+    rec.setPhase("compiler_version", elapsedMs(pCollect))
   if compilerVersion.len == 0:
     warn("[" & GateId & "] INDETERMINATE: cannot determine compiler version from " & nimExe)
     return 2
+  let pModules = getMonoTime()
   let modules = collectModules(treeAbs, scanRoots)
+  if rec != nil:
+    rec.setPhase("collect_modules", elapsedMs(pModules))
+    rec.modulesScanned = modules.len
   if modules.len == 0:
     warn("[" & GateId & "] INDETERMINATE: scan universe is empty: [" &
          scanRoots.join(", ") & "]")
@@ -2368,7 +2557,10 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
   var loaded: BaselineData
   var baselineHashBefore = ""
   if not updateBaseline:
+    let pBase = getMonoTime()
     loaded = loadAnchors(baselinePath, compilerVersion, scanRoots)
+    if rec != nil:
+      rec.setPhase("load_baseline", elapsedMs(pBase))
     if loaded.error.len > 0:
       warn("[" & GateId & "] INDETERMINATE: " & loaded.error)
       warn("[" & GateId & "] Generate it with: func_first_gate --update-baseline")
@@ -2393,6 +2585,7 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
     if claimedChangedPath.len == 0:
       warn("[" & GateId & "] INDETERMINATE: --scoped requires --claimed-changed")
       return 2
+    let pDiff = getMonoTime()
     let diff = diffTrees(baseTreeAbs, treeAbs)
     if diff.error.len > 0:
       warn("[" & GateId & "] INDETERMINATE: " & diff.error)
@@ -2409,7 +2602,12 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
     if claimProblem.len > 0:
       warn("[" & GateId & "] INDETERMINATE: " & claimProblem)
       return 2
+    if rec != nil:
+      rec.setPhase("diff_and_claim", elapsedMs(pDiff))
+    let pScope = getMonoTime()
     let scope = computeAffectedScope(baseTreeAbs, treeAbs, scanRoots, diff.changed)
+    if rec != nil:
+      rec.setPhase("scope_decision", elapsedMs(pScope))
     if scope.error.len > 0:
       warn("[" & GateId & "] INDETERMINATE: " & scope.error)
       return 2
@@ -2423,13 +2621,27 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
       scopeAffected = modules
       warn("[" & GateId & "] scoped mode falling back to full-tree scan: " & scopeFallback)
     else:
+      if rec != nil:
+        rec.mode = "scoped"
+        rec.fallbackReason = ""
       return runScopedCheck(treeAbs, baseTreeAbs, baselinePath, nimExe, scanRoots,
         loaded, scopeChanged, scopeAffected, scopeBaseRoots, scopeCandRoots,
         scopeBaseTreeDigest, scopeCandTreeDigest, scopeDiffDigest, baselineHashBefore,
-        jobsMax, timeoutMs, baseCommit, candidateCommit)
+        jobsMax, timeoutMs, baseCommit, candidateCommit, rec)
+  if rec != nil:
+    rec.mode = scopeMode
+    rec.fallbackReason = scopeFallback
+  defer:
+    if rec != nil:
+      let total = elapsedMs(rec.t0)
+      rec.setPhase("total_before_emit", total)
+      emitTimingSummary(rec, total)
+  let pSources = getMonoTime()
   let sources = readModuleSources(treeAbs, modules)
   let treeDigest = computeTreeDigestFromSources(modules, sources)
   let head = sourceHead(treeAbs)
+  if rec != nil:
+    rec.setPhase("read_sources_and_digest", elapsedMs(pSources))
   let probeRoot = getTempDir() / ("axiom_func_first_gate_" & $getCurrentProcessId())
   if dirExists(probeRoot):
     removeDir(probeRoot)
@@ -2442,10 +2654,20 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
   var indeterminate = false
   var indetMsg = ""
   try:
+    let pPlan = getMonoTime()
     let (jobs, groupMap) = planProbes(treeAbs, modules, probeRoot)
     rootsProbed = jobs.len
     zeroCandidateRoots = jobs.countIt(it.candidateCount == 0)
-    let res = runProbes(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs)
+    if rec != nil:
+      rec.setPhase("plan_probes", elapsedMs(pPlan))
+      rec.rootsProbed = rootsProbed
+      rec.zeroCandidateRoots = zeroCandidateRoots
+      rec.fragments = modules.len - rootsProbed
+    let pRun = getMonoTime()
+    let detailed = runProbesDetailed(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs, rec, "full")
+    let res = detailed.aggregate
+    if rec != nil:
+      rec.setPhase("run_probes", elapsedMs(pRun))
     indeterminate = res.indeterminate
     indetMsg = res.message
     violations = res.violations
@@ -2755,9 +2977,10 @@ proc main(): int
       return 2
     if claimedChanged.len > 0 and not claimedChanged.isAbsolute:
       claimedChanged = cwd / claimedChanged
+  var timing = newTimingRecorder(timingEnabled(), jobsMax)
   run(treeAbs, canonicalRoots, baselinePath, allowlistPath, nimExe, jobsMax,
       timeoutMs, updateBaseline, verbose, scoped, baseTreeAbs, claimedChanged,
-      baseCommit, candidateCommit)
+      baseCommit, candidateCommit, timing)
 
 when isMainModule:
   quit(main())

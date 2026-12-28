@@ -936,12 +936,109 @@ suite "func first gate — scoped end-to-end":
       check code == 1
       let d0 = diffTrees(cand, cand)
       check d0.error == "" and d0.changed.len == 0
+      let rec = newTimingRecorder(true, 4)
       let code0 = runScopedCheck(cand, cand, baselinePath, nimExe, @["src"],
         loaded, @[], @[], @[], @[], d0.baseTreeDigest, d0.candTreeDigest,
         d0.diffDigest, sha256Hex(readFile(baselinePath)), 4, 120_000,
-        "cand-sha", "cand-sha")
+        "cand-sha", "cand-sha", rec)
       check code0 == 0
+      check rec.mode == "scoped" and rec.fallbackReason == ""
+      check rec.probeCalls.len == 2
+      check rec.probeCalls[0].tag == "scoped_base" and rec.probeCalls[1].tag == "scoped_cand"
+      check rec.probeCalls[0].launches == 0 and rec.probeCalls[0].samples.len == 0
+      var sawCollect = false
+      for ph in rec.phases:
+        if ph.name == "scoped_collect_and_read": sawCollect = true
+      check sawCollect
     finally:
       removeDir(base)
       removeDir(cand)
       removeDir(work)
+
+suite "func first gate ??timing observation (non-authoritative)":
+  test "timing recorder phases are stable and the JSON carries the schema":
+    let off = newTimingRecorder(false, 4)
+    off.setPhase("ignored", 9)
+    let offDoc = buildTimingJson(off, 3)
+    check offDoc["schema"].getStr == TimingSchema
+    check offDoc["phases_ms"].len == 0
+    check offDoc["probe_calls"].len == 0
+    let on = newTimingRecorder(true, 4)
+    on.setPhase("load_baseline", 5)
+    on.setPhase("run_probes", 12)
+    on.setPhase("run_probes", 15)
+    on.mode = "full-fallback"
+    on.fallbackReason = "global-config-or-gate-change:Makefile"
+    on.scanRoots = @["src"]
+    on.modulesScanned = 3
+    on.rootsProbed = 2
+    on.fragments = 1
+    on.zeroCandidateRoots = 1
+    let doc = buildTimingJson(on, 21)
+    check doc["schema"].getStr == TimingSchema
+    check doc["mode"].getStr == "full-fallback"
+    check doc["fallback_reason"].getStr == "global-config-or-gate-change:Makefile"
+    check doc["scan_roots"].len == 1 and doc["scan_roots"][0].getStr == "src"
+    check doc["modules_scanned"].getInt == 3
+    check doc["roots_probed"].getInt == 2
+    check doc["fragments"].getInt == 1
+    check doc["zero_candidate_roots"].getInt == 1
+    check doc["jobs_max"].getInt == 4
+    check doc["total_ms"].getInt == 21
+    check doc["phases_ms"]["load_baseline"].getInt == 5
+    check doc["phases_ms"]["run_probes"].getInt == 15
+    check doc["phases_ms"].len == 2
+    check doc["probe_calls"].len == 0
+
+  test "timing switch reads AXIOM_FUNC_FIRST_TIMING and is off unless it equals 1":
+    let had = existsEnv(TimingEnv)
+    let old = getEnv(TimingEnv)
+    try:
+      delEnv(TimingEnv)
+      check timingEnabled() == false
+      putEnv(TimingEnv, "0")
+      check timingEnabled() == false
+      putEnv(TimingEnv, "1")
+      check timingEnabled() == true
+    finally:
+      if had: putEnv(TimingEnv, old)
+      else: delEnv(TimingEnv)
+
+  test "disabled recorder records nothing and recording does not change probe results":
+    let tree = createTempDir("axiom_ff_timing_", "")
+    try:
+      createDir(tree / "src" / "core" / "lint")
+      writeFile(tree / "src" / "core" / "lint" / "discard_result_linter.nim",
+                "# stand-in for the isolated fixture tree\n")
+      writeFile(tree / "src" / "simple.nim", "proc pureSimple(): int = 1\n")
+      let probeRoot = tree / ".probes"
+      createDir(probeRoot)
+      let (jobs, groupMap) = planProbes(tree, @["src/simple.nim"], probeRoot)
+      let nimExe = getCurrentCompilerExe()
+      let plain = runProbesDetailed(tree, nimExe, jobs, groupMap, 2, 120_000)
+      let offRec = newTimingRecorder(false, 2)
+      let off = runProbesDetailed(tree, nimExe, jobs, groupMap, 2, 120_000, offRec, "probe")
+      check offRec.probeCalls.len == 0
+      let onRec = newTimingRecorder(true, 2)
+      let on = runProbesDetailed(tree, nimExe, jobs, groupMap, 2, 120_000, onRec, "probe")
+      check onRec.probeCalls.len == 1
+      let call = onRec.probeCalls[0]
+      check call.tag == "probe"
+      check call.launches == jobs.len
+      check call.samples.len == jobs.len
+      check call.maxRunning >= 1 and call.maxRunning <= 2
+      check call.jobsMax == 2
+      check call.wallMs >= 0
+      check call.samples[0].module == "src/simple.nim"
+      check call.samples[0].durationMs >= 0
+      check call.samples[0].startOffsetMs >= 0
+      check call.workersBusyMs >= call.samples[0].durationMs
+      check on.aggregate.violations.len == plain.aggregate.violations.len
+      check off.aggregate.violations.len == plain.aggregate.violations.len
+      check on.aggregate.coverage == plain.aggregate.coverage
+      check off.aggregate.coverage == plain.aggregate.coverage
+      let doc = buildTimingJson(onRec, 7)
+      check doc["probe_calls"].len == 1
+      check doc["probe_calls"][0]["samples"].len == jobs.len
+    finally:
+      removeDir(tree)
