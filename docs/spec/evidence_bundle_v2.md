@@ -404,7 +404,7 @@ The engine implementation landed on main `f8b3561` (`src/verification/cert_expor
 
 ### 11.3 형식 통합은 계약 개정이다
 
-bundle v2와 capsule v1의 형식 통합·분리는 구현 변경이 아니라 계약 개정으로만 이뤄진다. 어느 한쪽의 `PASS` 의미가 바뀌면 이 표와 양 문서를 함께 개정해야 한다.
+Format unification or separation between bundle v2 and capsule v1 happens only through a contract amendment, never through an implementation change. If either side's `PASS` meaning changes, this table and both documents must be amended together.
 
 ## 12. Verifier distribution bundle (B2, v0.9.0)
 
@@ -451,9 +451,10 @@ evidence-verify-bundle verify --dir <asset-dir> --extract-to <dir> \
     [--expect-build-sha <40hex>] [--repo-root <dir>]
 ```
 
-- assemble internally checks two-assembly byte determinism (tar
-  `--sort=name --owner=0 --group=0 --numeric-owner --mtime='@0' --format=gnu`,
-  gzip `-n -9`).
+- The assemble subcommand performs an internal determinism self-check: it
+  builds the archive twice and requires the two outputs to be byte-identical.
+  The tar command uses `--sort=name --owner=0 --group=0 --numeric-owner
+  --mtime='@0' --format=gnu`, and gzip uses `-n -9`.
 - verify checks the manifest schema/fields, `SHA256SUMS`, the `bundleSha256`
   binding, the tar listing (binary, manifest, boundary files present), the
   extracted `binarySha256` and execute bit, agreement with the in-tar
