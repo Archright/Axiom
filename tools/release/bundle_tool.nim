@@ -43,6 +43,8 @@
 ##     --expected-binary-sha256 <64hex> --version v0.6.0 \
 ##     --source-commit <40hex> --build-sha <40hex> --out-dir <dir> \
 ##     [--proofs-dir <built-lean-workspace-dir>]
+##     --evidence-verify <path/to/evidence-verify> \
+##     --expected-evidence-verify-sha256 <64hex> [--verifier-build-id <64hex>]
 ##   bundle_tool verify --dir <asset-dir> --extract-to <dir> \
 ##     [--repo-root <dir>] [--expect-version <vX.Y.Z>] \
 ##     [--expect-source-commit <40hex>] [--expect-build-sha <40hex>] \
@@ -83,6 +85,7 @@ const
     "data/verification_scope.lock",
     "data/baseline.json",
     "data/bug_attribution",
+    "data/policy/z3_binary_checksums.json",
     "LICENSE",
     "LICENSES",
     "THIRD-PARTY-NOTICES.md",
@@ -98,6 +101,7 @@ const
     "THIRD-PARTY-NOTICES.md",
     RuntimeContractRelPath,
     BundlePolicyRelPath,
+    "data/policy/z3_binary_checksums.json",
   ]
   ## Lean libraries that the bundled `proofs/lakefile.lean` declares as
   ## `@[default_target]`. The library sources MUST travel with the bundle or
@@ -378,8 +382,9 @@ proc setDirPermsRec*(root: string) {.raises: [CatchableError].} =
     if kind == pcDir:
       setDirPermsRec(p)
 
-proc stageBundle*(repoRoot, binary, topDir: string; tracked: seq[string]; stageRoot: string;
-                  neutralLock: string; proofsPlan: seq[tuple[src, rel: string]]) {.raises: [CatchableError].} =
+proc stageBundle*(repoRoot, binary, evidenceVerify, topDir: string; tracked: seq[string];
+                  stageRoot: string; neutralLock: string;
+                  proofsPlan: seq[tuple[src, rel: string]]) {.raises: [CatchableError].} =
   removeDir(stageRoot)
   createDir(stageRoot / topDir)
   for f in tracked:
@@ -401,9 +406,11 @@ proc stageBundle*(repoRoot, binary, topDir: string; tracked: seq[string]; stageR
     createDir(stageRoot / topDir / rel.parentDir())
     copyFile(src, stageRoot / topDir / rel)
     setFilePermissions(stageRoot / topDir / rel, FilePerms)
-  # §1b: ax는 번들 루트에 직접 배치(bin/ 하위 배치 금지 — verify가 거부).
+  # Section 1b: both binaries sit directly at the bundle root (bin/ is refused).
   copyFile(binary, stageRoot / topDir / "ax")
   setFilePermissions(stageRoot / topDir / "ax", ExecPerms)
+  copyFile(evidenceVerify, stageRoot / topDir / "evidence-verify")
+  setFilePermissions(stageRoot / topDir / "evidence-verify", ExecPerms)
   setDirPermsRec(stageRoot / topDir)
 
 proc makeTarGz*(stageRoot, topDir, plainTarPath, outPath: string) =
@@ -419,9 +426,12 @@ proc makeTarGz*(stageRoot, topDir, plainTarPath, outPath: string) =
   discard mustRun("gzip -n -9 -c '" & plainTarPath & "' > '" & outPath & "'", "gzip -n -9")
 
 proc writeManifest*(outDir, tarName, tag, ver, sourceCommit, buildSha, binSha, bundleSha,
-                    proofsPayloadSha: string; runtimeContractSha256 = "") =
+                    proofsPayloadSha: string; runtimeContractSha256 = "";
+                    evidenceVerifierSha256 = ""; verifierBuildId = "") =
   if runtimeContractSha256.len == 0:
     fail("internal: runtime contract sha256 is empty (the runtime contract is a required bundle input)")
+  if evidenceVerifierSha256.len == 0:
+    fail("internal: evidence verifier sha256 is empty (the evidence verifier is a required bundle binary)")
   let m = %*{
     "schemaVersion": SchemaVersion,
     "product": Product,
@@ -432,11 +442,14 @@ proc writeManifest*(outDir, tarName, tag, ver, sourceCommit, buildSha, binSha, b
     "sourceCommit": sourceCommit,
     "buildSha": buildSha,
     "binarySha256": binSha,
+    "evidenceVerifierSha256": evidenceVerifierSha256,
     "bundlePath": tarName,
     "bundleSha256": bundleSha,
     "proofsPayloadSha256": proofsPayloadSha,
     "runtimeContractSha256": runtimeContractSha256,
   }
+  if verifierBuildId.len > 0:
+    m["verifierBuildId"] = %verifierBuildId
   writeFile(outDir / "manifest.json", m.pretty() & "\n")
 
 proc runAssemble*(argv: seq[string]) =
@@ -450,6 +463,9 @@ proc runAssemble*(argv: seq[string]) =
   let outDir = args.flags.getOrDefault("out-dir")
   let versionRaw = args.flags.getOrDefault("version")
   let proofsDir = args.flags.getOrDefault("proofs-dir")
+  let evidenceVerify = args.flags.getOrDefault("evidence-verify")
+  let expectedEvidenceVerifySha = args.flags.getOrDefault("expected-evidence-verify-sha256")
+  let verifierBuildId = args.flags.getOrDefault("verifier-build-id")
   if repoRoot.len == 0: usageError("assemble: --repo-root required")
   if binary.len == 0: usageError("assemble: --binary required")
   if expectedBinSha.len == 0: usageError("assemble: --expected-binary-sha256 required")
@@ -457,9 +473,15 @@ proc runAssemble*(argv: seq[string]) =
   if buildSha.len == 0: usageError("assemble: --build-sha required")
   if outDir.len == 0: usageError("assemble: --out-dir required")
   if versionRaw.len == 0: usageError("assemble: --version required")
+  if evidenceVerify.len == 0: usageError("assemble: --evidence-verify required")
+  if expectedEvidenceVerifySha.len == 0:
+    usageError("assemble: --expected-evidence-verify-sha256 required")
 
   if not dirExists(repoRoot): fail("--repo-root '" & repoRoot & "' is not a directory")
   if not fileExists(binary): fail("--binary '" & binary & "' is not a file")
+  if not fileExists(evidenceVerify): fail("--evidence-verify '" & evidenceVerify & "' is not a file")
+  if not getFilePermissions(evidenceVerify).contains(fpUserExec):
+    fail("--evidence-verify is not executable")
   if not fileExists(repoRoot / "axiom.nimble"): fail("axiom.nimble missing under repo root")
   if not getFilePermissions(binary).contains(fpUserExec): fail("--binary is not executable")
 
@@ -480,6 +502,14 @@ proc runAssemble*(argv: seq[string]) =
   let actualBinSha = fileSha256(binary)
   if actualBinSha != expectedBinSha:
     fail("binary sha256 '" & actualBinSha & "' != expected '" & expectedBinSha & "' (L2 build chain broken)")
+  if not isHexLower(expectedEvidenceVerifySha, 64):
+    fail("--expected-evidence-verify-sha256 is not 64-hex lowercase")
+  let actualEvSha = fileSha256(evidenceVerify)
+  if actualEvSha != expectedEvidenceVerifySha:
+    fail("evidence-verify sha256 '" & actualEvSha & "' != expected '" &
+      expectedEvidenceVerifySha & "'")
+  if verifierBuildId.len > 0 and not isHexLower(verifierBuildId, 64):
+    fail("--verifier-build-id is not 64-hex lowercase")
 
   let tracked = trackedInputFiles(repoRoot)
   if tracked.len == 0: fail("git ls-files returned no bundle input files")
@@ -522,11 +552,13 @@ proc runAssemble*(argv: seq[string]) =
     if not dirExists(proofsDir): fail("--proofs-dir '" & proofsDir & "' is not a directory")
     proofsPlan = collectProofsPlan(repoRoot, proofsDir)
 
-  stageBundle(repoRoot, binary, topDir, tracked, work / "stage-a", neutralLock, proofsPlan)
+  stageBundle(repoRoot, binary, evidenceVerify, topDir, tracked, work / "stage-a",
+    neutralLock, proofsPlan)
   let proofsDigest = if proofsPlan.len > 0:
       proofsPayloadDigestUnder(work / "stage-a" / topDir) else: ""
   makeTarGz(work / "stage-a", topDir, work / "plain-a.tar", work / "a.tar.gz")
-  stageBundle(repoRoot, binary, topDir, tracked, work / "stage-b", neutralLock, proofsPlan)
+  stageBundle(repoRoot, binary, evidenceVerify, topDir, tracked, work / "stage-b",
+    neutralLock, proofsPlan)
   makeTarGz(work / "stage-b", topDir, work / "plain-b.tar", work / "b.tar.gz")
   if readFile(work / "a.tar.gz") != readFile(work / "b.tar.gz"):
     fail("determinism self-check: two assemblies differ byte-wise (same inputs must produce identical tar.gz)")
@@ -535,7 +567,7 @@ proc runAssemble*(argv: seq[string]) =
   createDir(outDir)
   copyFile(work / "a.tar.gz", outDir / tarName)
   writeManifest(outDir, tarName, tag, ver, sourceCommit, buildSha, expectedBinSha, bundleSha,
-                proofsDigest, rcSha)
+                proofsDigest, rcSha, expectedEvidenceVerifySha, verifierBuildId)
 
   # SHA256SUMS — 배포 자산(바이트 확정 순서) 커버. attestation-bundle.jsonl은
   # 제외: GitHub 서명 이후 산출되고 스스로 서명으로 인증된다(subject digest 결속).
@@ -547,6 +579,7 @@ proc runAssemble*(argv: seq[string]) =
   ok("bundle: " & outDir / tarName)
   ok("bundleSha256: " & bundleSha)
   ok("binarySha256: " & expectedBinSha)
+  ok("evidenceVerifierSha256: " & expectedEvidenceVerifySha)
   ok("version: " & tag & " (axiom.nimble=" & nimbleVer & ")")
   ok("sourceCommit: " & sourceCommit & "  buildSha: " & buildSha)
   ok("payload: ax + " & $tracked.len & " tracked inputs (.axiom_root + config/spec(" &
@@ -587,6 +620,18 @@ proc runVerify*(argv: seq[string]) =
   let mSourceCommit = m["sourceCommit"].getStr()
   let mBuildSha = m["buildSha"].getStr()
   let mBinarySha = m["binarySha256"].getStr()
+  if not m.hasKey("evidenceVerifierSha256"):
+    fail("manifest.evidenceVerifierSha256 missing (evidence verifier binary binding required)")
+  let evNode = m["evidenceVerifierSha256"]
+  if evNode.kind != JString or not isHexLower(evNode.getStr(), 64):
+    fail("manifest.evidenceVerifierSha256 malformed (expected 64-hex lowercase)")
+  let mEvidenceVerifierSha = evNode.getStr()
+  var mVerifierBuildId = ""
+  if m.hasKey("verifierBuildId"):
+    let vb = m["verifierBuildId"]
+    if vb.kind != JString or not isHexLower(vb.getStr(), 64):
+      fail("manifest.verifierBuildId malformed (expected 64-hex lowercase)")
+    mVerifierBuildId = vb.getStr()
   let mBundlePath = m["bundlePath"].getStr()
   let mBundleSha = m["bundleSha256"].getStr()
   var mProofsSha = ""
@@ -653,6 +698,10 @@ proc runVerify*(argv: seq[string]) =
   let fileList = listing.filterIt(not it.endsWith("/"))
   proc hasExact(p: string): bool = fileList.contains(topDir & "/" & p)
   if not hasExact("ax"): fail("§1b: ax not directly at bundle root ('" & topDir & "/ax')")
+  if not hasExact("evidence-verify"):
+    fail("section 1b: evidence-verify not directly at bundle root ('" & topDir & "/evidence-verify')")
+  if not hasExact("data/policy/z3_binary_checksums.json"):
+    fail("section 1b: data/policy/z3_binary_checksums.json missing (verifier kernel boundary)")
   for e in fileList:
     if e.startsWith(topDir & "/bin/"):
       fail("§1b: bundle contains a bin/ subtree — ax must sit at the bundle root (bin/ placement = SourceCoherence FATAL)")
@@ -702,6 +751,14 @@ proc runVerify*(argv: seq[string]) =
   let actualBinSha = fileSha256(exTop / "ax")
   if actualBinSha != mBinarySha:
     fail("manifest.binarySha256 '" & mBinarySha & "' != measured extracted ax sha256 '" & actualBinSha & "'")
+  if not fileExists(exTop / "evidence-verify"):
+    fail("extracted evidence-verify missing")
+  if not getFilePermissions(exTop / "evidence-verify").contains(fpUserExec):
+    fail("extracted evidence-verify is not executable (tar must preserve 0755)")
+  let actualEvSha = fileSha256(exTop / "evidence-verify")
+  if actualEvSha != mEvidenceVerifierSha:
+    fail("manifest.evidenceVerifierSha256 '" & mEvidenceVerifierSha &
+      "' != measured extracted evidence-verify sha256 '" & actualEvSha & "'")
   for f in walkFiles(exTop / "config/spec" / "*.json"):
     if not f.endsWith(".json"): continue
     try:
@@ -746,6 +803,7 @@ proc runVerify*(argv: seq[string]) =
     let tracked = trackedInputFiles(repoRoot)
     var expected = tracked.mapIt(topDir & "/" & it)
     expected.add(topDir & "/ax")
+    expected.add(topDir & "/evidence-verify")
     if mProofsSha.len > 0:
       for a in fileList:
         if a.startsWith(topDir & "/proofs/"): expected.add(a)
@@ -800,6 +858,7 @@ proc runVerify*(argv: seq[string]) =
 
   ok("PASS — SHA256SUMS, manifest↔bundle↔binary binding, §1b layout verified" &
      (if mProofsSha.len > 0: ", proofs payload digest" else: "") &
+     (if mVerifierBuildId.len > 0: ", verifier build id " & mVerifierBuildId[0..11] else: "") &
      (if "repo-root" in args.flags: ", tree equality" else: "") &
      (if "attestation-bundle" in args.flags: ", offline attestation" else: "") &
      (if "run-binary" in args.switches: ", runtime" else: ""))

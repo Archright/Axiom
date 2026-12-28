@@ -76,6 +76,21 @@ const
   AttestationKeys = ["schema", "signerRepository", "verified",
                      "subjectDigestSha256", "run"]
 
+const
+  AllLegNames* = ["bundleContent", "certEvidence", "subjectBinding", "kernel",
+                  "provenance", "mergeAuthority"]
+  CoreProfileLegs* = ["bundleContent", "certEvidence", "subjectBinding"]
+  FullProfileLegs* = ["bundleContent", "certEvidence", "subjectBinding", "kernel",
+                      "provenance", "mergeAuthority"]
+
+func profileLegs*(profile: string): seq[string] {.raises: [].} =
+  ## Required-leg profile: a required leg that is NOT PASS (NOT_CHECKED or
+  ## SKIPPED included) is converted to FAIL. "core" = bundle-only legs;
+  ## "full" = every leg (the caller must supply all external observations).
+  if profile == "core": result = @CoreProfileLegs
+  elif profile == "full": result = @FullProfileLegs
+  else: result = @[]
+
 type
   BundleVerifyOptions* = object
     bundleDir*: string
@@ -84,6 +99,7 @@ type
     checkRunsPath*: string
     rulesetPath*: string
     runKernel*: bool
+    requireLegs*: seq[string]   ## legs that must be PASS; NOT_CHECKED/SKIPPED become FAIL
 
   BundleLegStatus* = enum
     blsPass, blsFail, blsNotChecked, blsSkipped
@@ -96,10 +112,12 @@ type
   BundleVerifyOutcome* = object
     exitCode*: int
     legs*: seq[BundleLeg]
+    requiredLegs*: seq[string]
     evidenceDigest*: string
     provenanceDigest*: string
     bundleDigest*: string
     certCount*: int
+
 
   BundleContents = object
     manifest: JsonNode
@@ -811,6 +829,17 @@ proc checkRuleset(path: string): Result[seq[string], string] {.raises: [Catchabl
 
 # ─── orchestration ──────────────────────────────────────────────────────────
 
+func failedOutcome(opts: BundleVerifyOptions; legs: seq[BundleLeg]): BundleVerifyOutcome {.raises: [].} =
+  ## Bundle unavailable: every requested required leg is a FAIL (never a
+  ## silent exit-0 from NOT_CHECKED).
+  var outLegs = legs
+  if opts.requireLegs.len > 0:
+    for i in 0 ..< outLegs.len:
+      if outLegs[i].name in opts.requireLegs and outLegs[i].status != blsFail:
+        outLegs[i].status = blsFail
+        outLegs[i].detail = "required leg not PASS: " & outLegs[i].detail
+  BundleVerifyOutcome(exitCode: 1, legs: outLegs, requiredLegs: opts.requireLegs)
+
 proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.raises: [CatchableError].} =
   var legs: seq[BundleLeg] = @[]
   if opts.bundleDir.len == 0 or not dirExists(opts.bundleDir):
@@ -821,7 +850,7 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
       "bundle content unavailable")
     legs.addLeg("provenance", blsNotChecked, "not requested")
     legs.addLeg("mergeAuthority", blsNotChecked, "not requested")
-    return BundleVerifyOutcome(exitCode: 1, legs: legs)
+    return failedOutcome(opts, legs)
 
   let loaded = loadBundle(opts.bundleDir)
   if loaded.isErr:
@@ -832,7 +861,7 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
       "bundle content unavailable")
     legs.addLeg("provenance", blsNotChecked, "bundle content unavailable")
     legs.addLeg("mergeAuthority", blsNotChecked, "bundle content unavailable")
-    return BundleVerifyOutcome(exitCode: 1, legs: legs)
+    return failedOutcome(opts, legs)
 
   let contents = loaded.get
   let manifest = contents.manifest
@@ -893,6 +922,13 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
       legs.addLeg("mergeAuthority", blsNotChecked,
         "one observation supplied; the other is NOT_CHECKED")
 
+  if opts.requireLegs.len > 0:
+    for i in 0 ..< legs.len:
+      if legs[i].name in opts.requireLegs and legs[i].status != blsPass:
+        legs[i].status = blsFail
+        legs[i].detail = "required leg not PASS (" & legStatusText(legs[i].status) &
+          "): " & legs[i].detail
+
   var hasFail = false
   var kernelSkipped = false
   for leg in legs:
@@ -903,6 +939,7 @@ proc verifyEvidenceBundle*(opts: BundleVerifyOptions): BundleVerifyOutcome {.rai
   result = BundleVerifyOutcome(
     exitCode: exitCode,
     legs: legs,
+    requiredLegs: opts.requireLegs,
     evidenceDigest: strOf(manifest, "evidenceDigest"),
     provenanceDigest: strOf(manifest, "provenanceDigest"),
     bundleDigest: strOf(manifest, "bundleDigest"),
@@ -917,6 +954,9 @@ func verifyOutcomeJson*(outcome: BundleVerifyOutcome): JsonNode {.raises: [].} =
   result["schema"] = %"axiom.evidence-bundle.verify.v1"
   result["exitCode"] = %outcome.exitCode
   result["legs"] = legs
+  var req = newJArray()
+  for name in outcome.requiredLegs: req.add(%name)
+  result["requiredLegs"] = req
   result["evidenceDigest"] = %outcome.evidenceDigest
   result["provenanceDigest"] = %outcome.provenanceDigest
   result["bundleDigest"] = %outcome.bundleDigest

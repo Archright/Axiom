@@ -112,6 +112,51 @@ jobs:
           set -e
           printf '%s\n' "$report_exit" > "$AXIOM_STATE_DIR/report_exit.txt"
           echo "report_exit=$report_exit"
+      - name: Canonical certificate export (admission evidence export contract)
+        # B1 wiring: after the fresh run, the run's vault becomes a canonical
+        # admission export set (`ax cert export`, vault-manifest.v3 +
+        # certificateSetDigest + byte-identical certificate bodies). The
+        # declared scope is the run's verified unit set from the proof state
+        # (modulePath::functionName), so the export is a claim-scoped set, not
+        # a blind whole-vault export (contract section 2.2b). Export failure is
+        # recorded honestly and never alters the prove exit or the observation
+        # verdict above; an absent export leaves no artifact files.
+        env:
+          AXIOM_STATE_DIR: ${{ runner.temp }}/axiom-fresh-observation
+        run: |
+          set -uo pipefail
+          OUT="$AXIOM_STATE_DIR/canonical-export"
+          STATE="$AXIOM_STATE_DIR/logs/ax_proof_state.json"
+          mkdir -p "$OUT"
+          targets=()
+          if [ -f "$STATE" ]; then
+            while IFS= read -r t; do
+              [ -n "$t" ] && targets+=(--target "$t")
+            done < <(jq -r '(.unitEvidenceRefs // {}) | to_entries[] | select(.value.canonicalEvidence != null) | .key' "$STATE" 2>/dev/null || true)
+          fi
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "canonical-export: no unitEvidenceRefs targets in proof state - export not attempted" | tee "$OUT/canonical-export.json"
+            echo '{"schema":"axiom.cert-export.v1","verdict":"FAIL","certificateSetDigest":null,"certificateCount":0,"diagnostics":["NO_TARGETS"]}' > "$OUT/canonical-export.json"
+            exit 0
+          fi
+          set +e
+          ./bin/ax cert export --vault "$AXIOM_STATE_DIR/build/certificates" --out "$OUT" \
+            "${targets[@]}" --json > "$OUT/canonical-export.json" 2> "$OUT/canonical-export.err"
+          ex=$?
+          set -e
+          echo "canonical-export exit=$ex"
+          cat "$OUT/canonical-export.json"
+          if [ "$ex" -eq 0 ]; then
+            set +e
+            ./bin/ax cert verify-export --bundle "$OUT/vault" "${targets[@]}" --json \
+              > "$OUT/cert-export-verification.json" 2> "$OUT/cert-export-verification.err"
+            vx=$?
+            set -e
+            echo "cert-verify-export exit=$vx"
+            cat "$OUT/cert-export-verification.json"
+          else
+            rm -rf "$OUT/vault"
+          fi
       - name: Compile the fresh-verdict projector
         run: |
           set -euo pipefail
@@ -173,6 +218,9 @@ jobs:
             ${{ runner.temp }}/axiom-fresh-observation/logs/ax_proof_state.json
             ${{ runner.temp }}/axiom-fresh-observation/prove_exit.txt
             ${{ runner.temp }}/axiom-fresh-observation/report_exit.txt
+            ${{ runner.temp }}/axiom-fresh-observation/canonical-export/canonical-export.json
+            ${{ runner.temp }}/axiom-fresh-observation/canonical-export/cert-export-verification.json
+            ${{ runner.temp }}/axiom-fresh-observation/canonical-export/vault/**
           retention-days: 30
           # upload-artifact v4+ artifacts are immutable and name-unique per run;
           # a re-run re-uploads this fixed name — overwrite replaces it
