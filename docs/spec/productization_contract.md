@@ -47,10 +47,23 @@ X.Y.Z carries the verified bundle (x + catalog + grounds, Linux x86_64 tarball)
 > equality for both root binaries. The release workflow compiles the verifier from
 > the frozen tree with a measured VerifierBuildId. No existing `ax` CLI, JSON schema,
 > or verdict semantics change.
+>
+> Amendment (2026-12-28, v0.9.1 patch, evidence-verify policy digest bundle payload):
+> the bundle tar.gz now also carries all six runtime-read policy digest inputs that
+> `evidence-verify export` hashes into `manifest.policy.policyDigest`
+> (`config/decision_binding.waiver.json`, `config/policy/epoch_manifest.json`,
+> `config/policy/landing_required_gateway_tests.json`,
+> `config/policy/merge_admission.json`, `config/trusted_checker_closure.json`,
+> `config/trusted_writer_set.json`; source list `PolicyDigestInputPaths` in
+> `src/verification/evidence_cas.nim`). The official v0.9.0 bundle carried only
+> `config/policy/merge_admission.json`, so export failed closed on the immutable
+> release assets. This is a distribution payload repair: no CLI, JSON schema,
+> verdict, or evaluation semantics change. `bundle_tool verify` requires every
+> input and the `--repo-root` tree-equality leg covers them as tracked inputs.
 
 **Distribution assets** (public Archright/Axiom release, immutable releases enabled):
 
-- Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + config/policy/merge_admission.json + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
+- Bundle tar.gz: x at the archive root (placing it under in/ is a SourceCoherence FATAL) + config/spec/ + config/decision_binding.waiver.json + config/policy/epoch_manifest.json + config/policy/landing_required_gateway_tests.json + config/policy/merge_admission.json + config/trusted_checker_closure.json + config/trusted_writer_set.json + data/verification_scope.lock, data/baseline.json, data/bug_attribution/ + root marker .axiom_root.
 - SHA256SUMS + ttestation-bundle.jsonl (offline --bundle verification with --signer-repo Archright/Axiom) + manifest.json (version, source commit, build SHA, binary sha256).
 - Bundle proofs/: the minimal Rust Lean reference extractor workspace (sources lakefile.lean, lean-toolchain, IR.lean, IR/*.lean; build outputs .lake/build/lib/lean/IR/*.olean[+.ilean]). The proofs/build/ C shim and ircheck binaries are not carried. The manifest proofsPayloadSha256 binds the payload path+sha256 set, and verify recomputes it from the tar and compares.
 - data/verification_scope.lock is derived at assembly time from a topic-neutral template (
