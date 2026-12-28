@@ -1646,6 +1646,58 @@ productization contract §1b. `axiom.nimble`, `lakefile.toml`, and
 `config/runtime/axiom.runtime-contract.json` carry `0.8.1`; the trusted
 checker closure is re-anchored to the resulting tree.
 
+### 12.33 v0.9.0 release (Evidence Bundle v2: canonical export wiring + verifier distribution bundle)
+
+v0.9.0 makes the run-scoped Evidence Bundle v2 surface operational end to end.
+No admission verdict, gate, ruleset, required check, or merge authority
+changes; `config/policy/**` bytes are untouched.
+
+- **B1 canonical export wiring** (`evidence_bundle_v2.md` §2/§3/§11.2,
+  `tools/ci/` workflow `axiom-operational-slice.yml`): the real producer run
+  now executes `bin/ax cert export --vault <runtime vault> --out logs/cert-export
+  --target src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers --json`
+  and `bin/ax cert verify-export --bundle logs/cert-export/vault --json`, records
+  `logs/cert-export-verification.json`, uploads the export set inside
+  `axiom-operational-slice-evidence`, and fails closed when either verdict is
+  not PASS. `evidence-verify export` consumes the canonical export set
+  (`--canonical-export <root>/vault`, required): it re-runs the canonical
+  verifier `verifyBundle` (the same code `ax cert verify-export` runs) before
+  reading any body, then selects the run's certificate by the existing
+  run-scoped selection (`unitEvidenceRefs` + `runAccounting` SATISFIED/FRESH).
+  The transitional `--vault` direct vault walk (`loadVaultCerts` /
+  `findVaultCert` over a raw vault directory) is removed.
+- **B2 verifier distribution bundle** (`evidence_bundle_v2.md` §12,
+  `tools/release/evidence_verify_bundle.nim`, `release-ship.yml`,
+  `productization_contract.md` §1b): the official release now carries a fifth
+  asset `axiom-evidence-verify-vX.Y.Z-linux-x86_64.tar.gz`: the `evidence-verify`
+  binary plus `manifest.json` (`axiom.evidence-verify-bundle.manifest.v1`),
+  `SHA256SUMS`, and the runtime/policy/toolchain boundary files unmodified
+  (`proofs/lean-toolchain`, `data/policy/z3_binary_checksums.json`,
+  `config/runtime/axiom.runtime-contract.json`,
+  `config/policy/merge_admission.json`, `config/policy/trust_surface_manifest.json`).
+  The manifest classifies each boundary file (`runtime`/`policy`/`toolchain`)
+  and binds the set by `runtimeDigest`; assemble checks the two-assembly byte
+  determinism self-check and the contract/release version binding (runtime
+  contract `axiomVersion` == tag version). `attest-bundle` attests both tarballs
+  and appends the verifier attestation to the same `attestation-bundle.jsonl`,
+  verifying both offline via `gh attestation verify --bundle`; `publish`
+  uploads, byte-verifies, and asserts five assets.
+- **B2 required-leg profile** (`evidence_bundle_v2.md` §7): `evidence-verify
+  verify --profile structure|kernel|admission` evaluates a required-leg
+  profile over the reported leg statuses. A required leg that is `NOT_CHECKED`
+  or `SKIPPED` makes the profile `INCOMPLETE`, which can never exit 0; leg
+  statuses are reported verbatim (never relabeled) in the `--json` `profile`
+  object (`name`, `required`, `missing`, `requiredLegStatus`, `complete`,
+  `verdict`). Without `--profile` the documented 0/1/2/3 exit semantics are
+  unchanged; a requested kernel leg whose prerequisites are absent keeps
+  `KERNEL_SKIPPED` exit 3.
+
+`axiom.nimble`, `lakefile.toml`, and `config/runtime/axiom.runtime-contract.json`
+carry `0.9.0`. The verifier is outside the Tier C `ax` closure
+(`src/verification/evidence_bundle/**`, `src/cli/evidence_verify.nim`,
+`tools/release/evidence_verify_bundle.nim` are not checker-closure members);
+the closure pin is unchanged (no member changed).
+
 ### 12.23 Claim-bound certificate binding on the sequential batch UAP path
 
 The batch UAP sequential loop now carries the IR pipeline's `VerifiedClaim`
