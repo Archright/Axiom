@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::number::Number::is_f64": {
+      "post": "result == (self == 2)",
+      "conditions": [
+        "self is the anonymous shared-self tag: Stage 2B admits the measured Deref + Field 0 + Discriminant read only",
+        "default features only (arbitrary_precision absent)",
+        "Stage 2B variant-tag proof; no memory/aliasing claim"
+      ]
+    },
+    "serde_json::de::Deserializer::f64_from_parts": {
+      "post": "C4 float_roundtrip pair (prose; the closed spec grammar cannot express it): under the default feature set f64_from_parts computes the f64 result with the POW10 multiply/divide path and under float_roundtrip it delegates to lexical::parse_concise_float; for the JSON number literal 51.248178375505404 the input f64 bits are 40499fc44f1b2f60, the default parse returns bits 40499fc44f1b2f61 and the float_roundtrip parse returns bits 40499fc44f1b2f60 (src/de.rs:623-672 cfg-split bodies; the round-trip property is stated by serde_json tests/test.rs test_roundtrip_f64)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::f64_from_parts (serde_json 1.0.154, feature pair default vs float_roundtrip)",
+        "the named lifetime parameter in the impl block fails closed at the signature gate; the closed spec grammar has no f64 round-trip / parse-format relational predicate",
+        "formal floating-point semantics of the C4 round-trip claim remain tracked by issue #984; this pair records both lane outcomes only"
+      ]
+    },
+    "serde_json::de::Deserializer::parse_any_number": {
+      "post": "C8 overflow handling feature-monotone pair (prose; the closed spec grammar cannot express it): for the out-of-range JSON number literal 1e1000 the default feature set routes parse_any_number through parse_integer and rejects the value with NumberOutOfRange, while arbitrary_precision stores the exact text in ParserNumber::String and returns a Number whose as_f64() is None, so acceptance is monotone from default to arbitrary_precision (src/de.rs:932-953 cfg-split bodies; serde_json tests/test.rs test_value_as_f64)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::parse_any_number (serde_json 1.0.154, feature pair default vs arbitrary_precision)",
+        "domain: out-of-range JSON number literals whose finite f64 conversion overflows, witness 1e1000",
+        "predicate: default Err(NumberOutOfRange) implies arbitrary_precision Ok(Number) with as_f64() == None (feature-monotone acceptance)",
+        "the named lifetime parameter in the impl block fails closed at the signature gate; the closed spec grammar has no Result / ParserNumber constructor sort",
+        "formal proof of the C8 predicate stays fail-closed; this pair records both lane outcomes only"
+      ]
+    }
+  }
+}

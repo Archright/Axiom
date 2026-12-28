@@ -1,0 +1,9 @@
+default run1: {"feature":"default","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"error"}
+default run2: {"feature":"default","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"error"}
+default run3: {"feature":"default","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"error"}
+arbitrary_precision run1: {"feature":"arbitrary_precision","c3_is_f64":false,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"ok_number_none"}
+arbitrary_precision run2: {"feature":"arbitrary_precision","c3_is_f64":false,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"ok_number_none"}
+arbitrary_precision run3: {"feature":"arbitrary_precision","c3_is_f64":false,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f61","c8_1e1000":"ok_number_none"}
+float_roundtrip run1: {"feature":"float_roundtrip","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f60","c8_1e1000":"error"}
+float_roundtrip run2: {"feature":"float_roundtrip","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f60","c8_1e1000":"error"}
+float_roundtrip run3: {"feature":"float_roundtrip","c3_is_f64":true,"c4_input_bits":"40499fc44f1b2f60","c4_back_bits":"40499fc44f1b2f60","c8_1e1000":"error"}

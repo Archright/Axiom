@@ -1,0 +1,351 @@
+{
+  "schemaVersion": "axiom.feature-pair-comparison.v1",
+  "issue": 982,
+  "acceptanceCriterion": 3,
+  "subject": {
+    "name": "serde_json",
+    "version": "1.0.154",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+    "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3"
+  },
+  "featureDimension": {
+    "declaredIn": "inputs/verification_scope.*.lock rust_targets[].features",
+    "identityField": "claim.cargoFeatures (sorted token array; empty = default invocation)",
+    "certificateField": "cargoFeatures plus featureScopeContract = cargofeatures-v1",
+    "comparator": "axiom.skreport-comparison.v3 (compareSkReports)",
+    "cargoCfgRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/cargo-cfg-2026-12-28.txt",
+    "note": "claim.cargoFeatures records the explicitly declared feature tokens, not every feature Cargo resolves (for example default/std)."
+  },
+  "witness": {
+    "harness": "experiments/serde-json-feature-pair-2026-12-28/witness/main.rs",
+    "script": "experiments/serde-json-feature-pair-2026-12-28/witness/run.sh",
+    "record": "experiments/serde-json-feature-pair-2026-12-28/runs/witness-2026-12-28.txt",
+    "repeats": 3,
+    "deterministic": true
+  },
+  "pairs": [
+    {
+      "id": "C3",
+      "title": "serde_json is_f64 under default vs arbitrary_precision on the 2^64 witness",
+      "target": "serde_json::number::Number::is_f64",
+      "module": "src/number.rs",
+      "statement": "C3 arbitrary_precision divergence: for the JSON number literal 18446744073709551616 (2^64) serde_json::Number::is_f64 is true under the default feature set (the value is stored as the N::Float variant) and false under arbitrary_precision (Number stores the exact text as a String and is_f64 scans for a decimal point or exponent). The lane-side declared target post is result == (self == 2) (the Stage 2B mapped tag predicate) and is expected to verify under default only.",
+      "predicate": "result == (self == 2)",
+      "witness": {
+        "input": "18446744073709551616",
+        "observations": {
+          "default": {
+            "c3_is_f64": true
+          },
+          "arbitrary_precision": {
+            "c3_is_f64": false
+          },
+          "float_roundtrip": {
+            "c3_is_f64": true
+          }
+        }
+      },
+      "left": {
+        "name": "default",
+        "cargoFeatures": [],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c3.default.lock"
+      },
+      "right": {
+        "name": "arbitrary_precision",
+        "cargoFeatures": [
+          "arbitrary_precision"
+        ],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c3.arbitrary_precision.lock"
+      },
+      "outcomes": {
+        "left": {
+          "status": "verified",
+          "exitCode": 0,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.default/exit_code.txt",
+          "reason": "",
+          "identityBundleDigest": "07249b88470ad8b36e5074415e6bf5aa13afe79035c8928e7313d32384023ff1",
+          "coverageTotal": 2134,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.default/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.default/skreport-identity.json",
+          "cargoFeatures": [],
+          "rustTargetsSha256": "ac6cf436e1c8290751347d4904f9eb5137711f49b00dd1098757196bbf825e6a",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/number.rs",
+            "moduleSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        },
+        "right": {
+          "status": "unknown",
+          "exitCode": 1,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.arbitrary_precision/exit_code.txt",
+          "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return bool); spec 'post' decoded (sort bool, prop); body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Ref' outside the boolean Switch collapse (Use/BinaryOp/Discriminant/UnaryOp)",
+          "identityBundleDigest": "4e412f06a96235337013453cef13d3278fabeb0e82a072726adc78f1af4448fb",
+          "coverageTotal": 2301,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.arbitrary_precision/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.arbitrary_precision/skreport-identity.json",
+          "cargoFeatures": [
+            "arbitrary_precision"
+          ],
+          "rustTargetsSha256": "8d705f38066f3a8ef2a61e65d095f6f784f6fc89c5f151a88ea9ff7fd576ef70",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/number.rs",
+            "moduleSha256": "5cf1e7e46001fd46860c906d9c353d950632af742cbb7c154049ca22d3925073",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        }
+      },
+      "comparison": {
+        "recordPath": "experiments/serde-json-feature-pair-2026-12-28/comparisons/compare_c3.json",
+        "recordSha256": "4e045e13f52d06f3d27bd9d961c0b55944fa981512c16d418bab85a72a9f79d6",
+        "schemaVersion": "axiom.skreport-comparison.v3",
+        "verdict": "not_equal",
+        "axes": {
+          "identity": "not_equal",
+          "structure": "not_equal",
+          "reason": "equal"
+        },
+        "notes": [
+          "identity: left re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: right re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: bundle section 'claim' differs",
+          "structural: value differs at $.coverage.total"
+        ],
+        "leftIdentityBundleDigest": "07249b88470ad8b36e5074415e6bf5aa13afe79035c8928e7313d32384023ff1",
+        "rightIdentityBundleDigest": "4e412f06a96235337013453cef13d3278fabeb0e82a072726adc78f1af4448fb"
+      },
+      "certificate": {
+        "note": "only the default side mints a certificate; the arbitrary_precision side stays unknown with an empty vault",
+        "path": "experiments/serde-json-feature-pair-2026-12-28/runs/c3.default/cert_is_f64.json",
+        "cargoFeatures": [],
+        "featureScopeContract": "cargofeatures-v1",
+        "identityDigest": "0ed0bd77c3fc0e60f5c4680c0e343aa569b05f1eb5c0c1da17f584b3832ffb06"
+      }
+    },
+    {
+      "id": "C4",
+      "title": "serde_json f64 round-trip under default vs float_roundtrip",
+      "target": "serde_json::de::Deserializer::f64_from_parts",
+      "module": "src/de.rs",
+      "statement": "C4 float_roundtrip round-trip pair: deserializing the JSON number literal 51.248178375505404 must return the input f64 bit pattern 40499fc44f1b2f60 under float_roundtrip, while the default POW10 multiply/divide body returns 40499fc44f1b2f61 (one ULP away). The cfg-split bodies are src/de.rs:623-672. Formal floating-point semantics of the round-trip property stay tracked by issue #984.",
+      "predicate": "parse_f64(to_json_f64(x)) == x bitwise for the pinned finite round-trip sample under float_roundtrip; false under default",
+      "witness": {
+        "inputBits": "40499fc44f1b2f60",
+        "input": "51.248178375505404",
+        "observations": {
+          "default": {
+            "c4_back_bits": "40499fc44f1b2f61",
+            "roundtrips": false
+          },
+          "arbitrary_precision": {
+            "c4_back_bits": "40499fc44f1b2f61",
+            "roundtrips": false
+          },
+          "float_roundtrip": {
+            "c4_back_bits": "40499fc44f1b2f60",
+            "roundtrips": true
+          }
+        }
+      },
+      "left": {
+        "name": "default",
+        "cargoFeatures": [],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c4.default.lock"
+      },
+      "right": {
+        "name": "float_roundtrip",
+        "cargoFeatures": [
+          "float_roundtrip"
+        ],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c4.float_roundtrip.lock"
+      },
+      "outcomes": {
+        "left": {
+          "status": "unknown",
+          "exitCode": 1,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.default/exit_code.txt",
+          "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+          "identityBundleDigest": "d13b2b948b2c1d9f2f0911895defefad151d8d55969e1ea4a3ac2b0f682d8c05",
+          "coverageTotal": 2134,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.default/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.default/skreport-identity.json",
+          "cargoFeatures": [],
+          "rustTargetsSha256": "ed831162ce8052ff603094062cbcccadddc357a20109b4a99cb2d5e0295f22ba",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/de.rs",
+            "moduleSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        },
+        "right": {
+          "status": "unknown",
+          "exitCode": 1,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.float_roundtrip/exit_code.txt",
+          "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+          "identityBundleDigest": "324375a07ff15731b57b1155688ea92caf2f842ef31de4dfdcf27d08badd3f4a",
+          "coverageTotal": 2598,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.float_roundtrip/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c4.float_roundtrip/skreport-identity.json",
+          "cargoFeatures": [
+            "float_roundtrip"
+          ],
+          "rustTargetsSha256": "2624450e6abbb5d3c5f978c133c4fcfd2a497ae5a20327e3229b1db0d5e4362a",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/de.rs",
+            "moduleSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        }
+      },
+      "comparison": {
+        "recordPath": "experiments/serde-json-feature-pair-2026-12-28/comparisons/compare_c4.json",
+        "recordSha256": "05fe4306ea856e41674f230ccb279023b5cbd1921b5081e0ead39fc95da01ac2",
+        "schemaVersion": "axiom.skreport-comparison.v3",
+        "verdict": "not_equal",
+        "axes": {
+          "identity": "not_equal",
+          "structure": "not_equal",
+          "reason": "equal"
+        },
+        "notes": [
+          "identity: left re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: right re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: bundle section 'claim' differs",
+          "structural: value differs at $.coverage.total"
+        ],
+        "leftIdentityBundleDigest": "d13b2b948b2c1d9f2f0911895defefad151d8d55969e1ea4a3ac2b0f682d8c05",
+        "rightIdentityBundleDigest": "324375a07ff15731b57b1155688ea92caf2f842ef31de4dfdcf27d08badd3f4a"
+      },
+      "certificate": null
+    },
+    {
+      "id": "C8",
+      "title": "serde_json overflow handling under default vs arbitrary_precision",
+      "target": "serde_json::de::Deserializer::parse_any_number",
+      "module": "src/de.rs",
+      "statement": "C8 overflow handling feature-monotone pair: for the out-of-range JSON number literal 1e1000 the default feature set rejects the value (parse_any_number delegates to parse_integer; 1e1000 overflows to NumberOutOfRange) while arbitrary_precision accepts it as a ParserNumber::String Number whose as_f64() is None. Domain: out-of-range JSON number literals whose finite f64 conversion overflows; witness 1e1000. Predicate: default Err(NumberOutOfRange) implies arbitrary_precision Ok(Number) with as_f64() == None (acceptance is monotone from default to arbitrary_precision). The cfg-split bodies are src/de.rs:932-953.",
+      "predicate": "default parse(1e1000) is Err(NumberOutOfRange) implies arbitrary_precision parse(1e1000) is Ok(Number) with as_f64() == None",
+      "witness": {
+        "input": "1e1000",
+        "observations": {
+          "default": {
+            "c8_1e1000": "error"
+          },
+          "arbitrary_precision": {
+            "c8_1e1000": "ok_number_none"
+          },
+          "float_roundtrip": {
+            "c8_1e1000": "error"
+          }
+        }
+      },
+      "left": {
+        "name": "default",
+        "cargoFeatures": [],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c8.default.lock"
+      },
+      "right": {
+        "name": "arbitrary_precision",
+        "cargoFeatures": [
+          "arbitrary_precision"
+        ],
+        "lock": "experiments/serde-json-feature-pair-2026-12-28/inputs/verification_scope.c8.arbitrary_precision.lock"
+      },
+      "outcomes": {
+        "left": {
+          "status": "unknown",
+          "exitCode": 1,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.default/exit_code.txt",
+          "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+          "identityBundleDigest": "09414f1944e701cb0bab68878f1eed077172df3a2822328e82d6c0f19322632a",
+          "coverageTotal": 2134,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.default/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.default/skreport-identity.json",
+          "cargoFeatures": [],
+          "rustTargetsSha256": "f16604cc9b9c6665050c0dc83c8d432c7ef8ea8e98691279ace6c239093cf871",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/de.rs",
+            "moduleSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        },
+        "right": {
+          "status": "unknown",
+          "exitCode": 1,
+          "exitCodeRecord": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.arbitrary_precision/exit_code.txt",
+          "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+          "identityBundleDigest": "821b6c88617d4f5d86d1670d9349757962af1e97d662285939d8483ce8802873",
+          "coverageTotal": 2301,
+          "reportPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.arbitrary_precision/payload.json",
+          "sidecarPath": "experiments/serde-json-feature-pair-2026-12-28/runs/c8.arbitrary_precision/skreport-identity.json",
+          "cargoFeatures": [
+            "arbitrary_precision"
+          ],
+          "rustTargetsSha256": "9e0d37a8e155af6c072e882b950b5c3ddb96753f25b6586ddefe6a011e8cfd51",
+          "subject": {
+            "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+            "modulePath": "src/de.rs",
+            "moduleSha256": "cb55666913c47d86130e7bd48a9c35081ea9a4bb0e2c45ab6429912d905629c5",
+            "sourceFingerprint": "f03e32dc7effa2b39cc692bfbc8639aa0eb7a26207d0aafd4777f9f44c0378a0"
+          },
+          "toolchain": {
+            "charon": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+            "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3",
+            "cargoManifestSha256": "1c5c474736f7bd3064b6ea5aa3096da32149edf73a38831bb5f4ae65728016d5"
+          }
+        }
+      },
+      "comparison": {
+        "recordPath": "experiments/serde-json-feature-pair-2026-12-28/comparisons/compare_c8.json",
+        "recordSha256": "cca6ad442d150fdbc040888a96c7eb5b253439cbe68b77639bbca652d1f57294",
+        "schemaVersion": "axiom.skreport-comparison.v3",
+        "verdict": "not_equal",
+        "axes": {
+          "identity": "not_equal",
+          "structure": "not_equal",
+          "reason": "equal"
+        },
+        "notes": [
+          "identity: left re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: right re-measurement \u2014 all 4 anchors match the recorded declarations",
+          "identity: bundle section 'claim' differs",
+          "structural: value differs at $.coverage.total"
+        ],
+        "leftIdentityBundleDigest": "09414f1944e701cb0bab68878f1eed077172df3a2822328e82d6c0f19322632a",
+        "rightIdentityBundleDigest": "821b6c88617d4f5d86d1670d9349757962af1e97d662285939d8483ce8802873"
+      },
+      "certificate": null
+    }
+  ]
+}
