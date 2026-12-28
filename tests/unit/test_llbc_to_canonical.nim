@@ -1272,7 +1272,8 @@ suite "llbc_to_canonical — rejection matrix (fail-closed, nothing dropped)":
 ]"""), "synth_add")
     check not r.ok
     check r.error == rceUnsupportedGrammar
-    check r.reason.contains("statement kind 'Call'")
+    check r.reason.contains("self-recursive Call")
+    check r.reason.contains("structural-recursion shape")
 
   test "Loop statement → rceUnsupportedGrammar naming the kind":
     let r = llbcFunctionToCanonical(withStatements("""[
@@ -1293,8 +1294,8 @@ suite "llbc_to_canonical — rejection matrix (fail-closed, nothing dropped)":
 ]"""), "synth_add")
     check not r.ok
     check r.error == rceUnsupportedGrammar
-    check r.reason.contains("statement kind 'Loop'")
-    check r.reason.contains("outside the closed v1 grammar")
+    check r.reason.contains("Loop without a loop-carried local state variable")
+    check r.reason.contains("outside the admitted while shape")
 
   test "generic type parameter in declaration generics → " &
       "rceUnsupportedGrammar naming the parameter (monomorphic only)":

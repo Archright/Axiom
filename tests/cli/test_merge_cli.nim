@@ -5292,3 +5292,110 @@ suite "adjudicateRotation -- Amendment A44 rotation companions (#986 v1.83 heap 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+
+suite "adjudicateRotation -- Amendment A46 rotation companions (#985 v1.91 loop / recursion)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob b02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob b03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob b04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob b05\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob b06\tsrc/verification/rust_rust_pipeline.nim",
+    "100644 blob b07\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob b08\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob a02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob a03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob a04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob a05\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob a06\tsrc/verification/rust_rust_pipeline.nim",
+    "100644 blob a07\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob a08\tsrc/cli/merge_cli.nim")
+  let a46Companions = @[
+    "tests/fixtures/rust/axiom_loop_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_loop_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_loop_probe/README.md",
+    "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json",
+    "tests/fixtures/rust/axiom_loop_probe/axiom_loop_probe.llbc",
+    "tests/fixtures/rust/axiom_loop_probe/src/lib.rs",
+    "tests/unit/test_rust_loop_recursion.nim",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/axiom.specs.json",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/inputs/verification_scope.c2.lock",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/run.sh",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/exit_code.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stderr.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stdout.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/ax_prove_trajectory.jsonl",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/vault_files.txt",
+    "experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md"]
+  let a46Delta = @[
+    "Makefile",
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/rust_certified_subset.md",
+    "proofs/IR/RustReferenceExtractor.lean",
+    "src/cli/merge_cli.nim",
+    "src/cli/rust_lane_cli.nim",
+    "src/core/trusted/rust_canonical.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/llbc_to_canonical.nim",
+    "src/verification/rust_ast_wire.nim",
+    "src/verification/rust_extraction_agreement.nim",
+    "src/verification/rust_obligation_render.nim",
+    "src/verification/rust_rust_pipeline.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_llbc_to_canonical.nim",
+    "tests/unit/test_rust_obligation_render.nim",
+    "tests/unit/test_rust_string_vec_map.nim"] & a46Companions
+
+  test "the measured A46 loop/recursion delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a46Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A46 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/fixtures/rust/axiom_loop_probe/Cargo.toml.bak",
+      "tests/fixtures/rust/axiom_loop_probe_v2/Cargo.toml",
+      "tests/fixtures/rust/axiom_loop_probe/src/lib_v2.rs",
+      "tests/unit/test_rust_loop_recursion_v2.nim",
+      "tests/unit/test_rust_loop_recursion.nim.bak",
+      "experiments/serde-json-c2-recursion-limit-2026-12-28/run.sh.bak",
+      "experiments/serde-json-c2-recursion-limit-2026-12-28_v2/run.sh"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a46Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A46 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a46Companions & @["tests/unit/test_rust_loop_recursion_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A46 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a46Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

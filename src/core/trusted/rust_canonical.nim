@@ -207,6 +207,14 @@ type
     rboAnd
     rboOr
     rboNe
+    rboAdd           ## v1.87 (issue #985): checked-add result value inside
+                     ## the collapsed expression tree (the measured
+                     ## `i = i + 1` AddChecked tuple Field-0 extraction).
+                     ## Two integer operands, integer result (value sort).
+    rboSub           ## v1.87 (issue #985): checked-sub result value inside
+                     ## the collapsed expression tree (the measured
+                     ## `n - 1` SubChecked tuple Field-0 extraction). Two
+                     ## integer operands, integer result (value sort).
 
   RustOperandKind* = enum
     ropCopy
@@ -489,6 +497,28 @@ type
                      ## `clampXArg` is the f64 value expression and
                      ## `clampLoArg` / `clampHiArg` the f64 bounds (exact
                      ## constants in the measured shape); result f64.
+    rexLoop          ## v1.87 (issue #985): bounded counted loop inside the
+                     ## collapsed expression tree (the measured
+                     ## `while i < limit { ... }` shape, charon 0.1.281).
+                     ## `loopGuard` is the continuation condition (a Prop),
+                     ## `loopVars` are the loop-carried state places in
+                     ## first-binding order with their types `loopVarTys`
+                     ## (same length), `loopInits` their pre-loop value
+                     ## expressions, `loopNext` the per-variable transition
+                     ## expressions (same length and order as `loopVars`),
+                     ## and `loopResultIdx` the state variable that carries
+                     ## the loop's result value. Safety and partial
+                     ## correctness only: termination is NOT claimed by the
+                     ## rvalue; the renderer requires the sidecar loop
+                     ## contract (invariant + fuel ranking) as the separate
+                     ## termination/induction obligation.
+    rexRecCall       ## v1.87 (issue #985): structural self-recursive call
+                     ## inside the collapsed expression tree (the measured
+                     ## `remaining_depth(n - 1)` shape, charon 0.1.281).
+                     ## `recArgExprs` are the call arguments (one per
+                     ## function parameter, in parameter order) and
+                     ## `recMeasureParam` the parameter index that is the
+                     ## structural measure (the helper recurses on it).
 
   RustExpr* = ref object
     ## Recursive boolean/int expression tree produced by the Switch collapse.
@@ -539,6 +569,15 @@ type
       minLhsArg*, minRhsArg*: RustExpr
     of rexF64Clamp:
       clampXArg*, clampLoArg*, clampHiArg*: RustExpr
+    of rexLoop:
+      loopGuard*: RustExpr
+      loopVars*: seq[string]
+      loopVarTys*: seq[RustType]
+      loopInits*, loopNext*: seq[RustExpr]
+      loopResultIdx*: int
+    of rexRecCall:
+      recArgExprs*: seq[RustExpr]
+      recMeasureParam*: int
 
   RustRvalue* = object
     case kind*: RustRvalueKind
@@ -937,6 +976,51 @@ func validateRustExpr(e: RustExpr): RustCanonicalError {.raises: [].} =
     let clLo = validateRustExpr(e.clampLoArg)
     if clLo != rceNone: return clLo
     validateRustExpr(e.clampHiArg)
+  of rexLoop:
+    ## v1.87 (issue #985): a bounded loop is well-formed when the guard,
+    ## every init and every transition are non-nil expressions, the
+    ## state variable list is non-empty with unique non-empty names, the
+    ## type/init/next lists agree in length with the variable list, every
+    ## state variable type is a closed scalar integer type (the loop state
+    ## lives in the width-uniform Int domain), and every expression
+    ## validates.
+    if e.loopGuard == nil:
+      return rceMalformed
+    if e.loopVars.len == 0 or e.loopVars.len != e.loopVarTys.len or
+        e.loopVars.len != e.loopInits.len or e.loopVars.len != e.loopNext.len:
+      return rceMalformed
+    if e.loopResultIdx < 0 or e.loopResultIdx >= e.loopVars.len:
+      return rceMalformed
+    for i in 0 ..< e.loopVars.len:
+      if e.loopVars[i].len == 0:
+        return rceMalformed
+      for j in 0 ..< i:
+        if e.loopVars[j] == e.loopVars[i]:
+          return rceMalformed
+      let lt = e.loopVarTys[i]
+      if lt.kind != rtyInt or
+          (lt.widthBits != 8 and lt.widthBits != 32 and lt.widthBits != 64):
+        return rceUnsupportedGrammar
+    let g = validateRustExpr(e.loopGuard)
+    if g != rceNone: return g
+    for initExpr in e.loopInits:
+      let ie = validateRustExpr(initExpr)
+      if ie != rceNone: return ie
+    for nextExpr in e.loopNext:
+      let ne = validateRustExpr(nextExpr)
+      if ne != rceNone: return ne
+    rceNone
+  of rexRecCall:
+    ## v1.87 (issue #985): a structural self-recursive call carries at least
+    ## one argument expression, a measure parameter index in range, and every
+    ## argument validates.
+    if e.recArgExprs.len == 0 or
+        e.recMeasureParam < 0 or e.recMeasureParam >= e.recArgExprs.len:
+      return rceMalformed
+    for a in e.recArgExprs:
+      let ae = validateRustExpr(a)
+      if ae != rceNone: return ae
+    rceNone
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an

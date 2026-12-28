@@ -135,18 +135,46 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
         return ""
       defName = rest[0 ..< nameEnd]
       toks.add("def")
+    elif line.startsWith("def ") and line.contains("_go : "):
+      let rest = line["def ".len .. ^1]
+      let nameEnd = rest.find(' ')
+      if nameEnd <= 0:
+        return ""
+      let goName = rest[0 ..< nameEnd]
+      if not goName.endsWith("_go") or goName.len <= 3:
+        return ""
+      defName = goName[0 ..< goName.len - 3]
+      toks.add("goDef")
     elif line.startsWith("fun ") and line.contains(" => ") and defName.len > 0:
       toks.add("fun")
     elif line == "theorem " & defName & "_post :" and defName.len > 0:
       toks.add("thm")
+    elif line.startsWith("have hgo : ") and line.endsWith(" := by"):
+      toks.add("haveGo")
     elif line.endsWith(" := by") and defName.len > 0:
       toks.add("prop")
+    elif line == "intro k":
+      toks.add("introK")
     elif line.startsWith("intro ") and defName.len > 0:
       toks.add("intro")
     elif line == "unfold " & defName and defName.len > 0:
       toks.add("unfold")
     elif line == "omega":
       toks.add("omega")
+    elif line == "| zero =>":
+      toks.add("zero")
+    elif line == "| succ j ih =>":
+      toks.add("succ")
+    elif line.startsWith("| ") and line.contains(" => "):
+      toks.add("goEq")
+    elif line == "induction k with":
+      toks.add("induction")
+    elif line == "simp only [" & defName & "_go]":
+      toks.add("simpGo")
+    elif line == "grind":
+      toks.add("grind")
+    elif line.startsWith("exact hgo ") and line.endsWith(" (by grind)"):
+      toks.add("exactGo")
     else:
       return ""  # ANY other line is outside the closed family
   toks.join(";")
@@ -159,6 +187,10 @@ func rustBoundedTemplateFamilyHashes*(): seq[string] {.raises: [].} =
     "def;fun;thm;prop;intro;omega",          # params + pres, result-free post
     "def;fun;thm;prop;unfold;omega",         # params, no pres, result-bound post
     "def;fun;thm;prop;omega",                # params, no pres, result-free post
+    # v1.91 (issue #985): the bounded loop / structural recursion family:
+    # go helper def + two equations + wrapper def + induction theorem.
+    "goDef;goEq;goEq;def;fun;thm;prop;intro;unfold;haveGo;introK;" &
+      "induction;zero;intro;simpGo;grind;succ;intro;simpGo;grind;exactGo",
   ]
   for s in skeletons:
     result.add(sha256Hex(RustBoundedTemplateVersion & "|" & s))
@@ -191,6 +223,15 @@ func rustPropositionFromSource*(leanSource: string): string {.raises: [].} =
       if nameEnd <= 0:
         return ""
       defName = rest[0 ..< nameEnd]
+    elif line.startsWith("def ") and line.contains("_go : "):
+      let rest = line["def ".len .. ^1]
+      let nameEnd = rest.find(' ')
+      if nameEnd <= 0:
+        return ""
+      let goName = rest[0 ..< nameEnd]
+      if not goName.endsWith("_go") or goName.len <= 3:
+        return ""
+      defName = goName[0 ..< goName.len - 3]
     elif line == "theorem " & defName & "_post :" and defName.len > 0:
       afterTheorem = true  # the proposition is the NEXT non-empty line
     elif afterTheorem and line.endsWith(" := by"):
@@ -324,6 +365,69 @@ type RustObligationRender* = object
   templateHash*: string        ## skeleton hash — member of the family allowlist
   obligationDigest*: string    ## H(rustCanonicalDigest | proposition | leanSource)
 
+type RustLoopContract* = object
+  ## v1.91 (issue #985): the sidecar loop contract for a function whose
+  ## derived body contains a bounded loop (irLoop). The loop invariant and
+  ## the decreasing fuel ranking are USER-DECLARED sidecar obligations over
+  ## the function parameters and the loop-carried state variables; the
+  ## renderer never synthesises them. `invariant` is a bool Prop over the
+  ## parameters and loop variables; `fuel` is an integer expression over the
+  ## same names that strictly decreases on every iteration under the guard
+  ## (the induction measure `k` equals `fuel` at every state).
+  invariant*: IRExpr
+  fuel*: IRExpr
+
+func exprHasLoop(e: RustExpr): bool {.raises: [].} =
+  if e == nil: return false
+  case e.kind
+  of rexLoop: true
+  of rexBinaryOp: exprHasLoop(e.lhs) or exprHasLoop(e.rhs)
+  of rexIte: exprHasLoop(e.cond) or exprHasLoop(e.thenExpr) or
+      exprHasLoop(e.elseExpr)
+  of rexNot: exprHasLoop(e.notArg)
+  else: false
+
+func exprHasRecCall(e: RustExpr): bool {.raises: [].} =
+  if e == nil: return false
+  case e.kind
+  of rexRecCall: true
+  of rexBinaryOp: exprHasRecCall(e.lhs) or exprHasRecCall(e.rhs)
+  of rexIte: exprHasRecCall(e.cond) or exprHasRecCall(e.thenExpr) or
+      exprHasRecCall(e.elseExpr)
+  of rexNot: exprHasRecCall(e.notArg)
+  else: false
+
+func findRecCallExpr(e: RustExpr): RustExpr {.raises: [].} =
+  ## Locate the structural self-call node inside a collapsed expression tree
+  ## (the measured `if n == 0 { base } else { ... rec(n - 1) ... }` shape
+  ## nests rexRecCall under the base-branch ite / binop, not at the root).
+  if e == nil:
+    return nil
+  case e.kind
+  of rexRecCall:
+    result = e
+  of rexBinaryOp:
+    result = findRecCallExpr(e.lhs)
+    if result == nil:
+      result = findRecCallExpr(e.rhs)
+  of rexIte:
+    result = findRecCallExpr(e.cond)
+    if result == nil:
+      result = findRecCallExpr(e.thenExpr)
+    if result == nil:
+      result = findRecCallExpr(e.elseExpr)
+  of rexNot:
+    result = findRecCallExpr(e.notArg)
+  else:
+    discard
+
+func canonicalCollapsedExpr(c: RustCanonical): RustExpr {.raises: [].} =
+  ## The single rrvExpr assignment of a collapsed canonical body (or nil).
+  for st in c.body:
+    if st.kind == rskAssign and st.rvalue.kind == rrvExpr:
+      return st.rvalue.expr
+  nil
+
 func usesHeapSymbol(e: IRExpr): bool {.raises: [].} =
   ## v1.83 (issue #986): true iff the expression mentions the uninterpreted
   ## heap-handle symbols heapLen / heapIsEmpty.
@@ -348,9 +452,16 @@ func heapBoundPost(postText, funcName: string): string {.raises: [].} =
   ## "(<f> p1 ..)" -> "(<f> heapLen heapIsEmpty p1 ..)".
   postText.replace("(" & funcName & " ", "(" & funcName & " heapLen heapIsEmpty ")
 
+func renderRustLoopOrRecursionLean(canonical: RustCanonical;
+    rustCanonicalDigest: string; specPost: IRExpr;
+    loopContract: Option[RustLoopContract]): RustObligationRender {.
+    raises: [].}
+
 func renderRustObligationLean*(canonical: RustCanonical;
                                rustCanonicalDigest: string;
-                               specPost: IRExpr): RustObligationRender {.
+                               specPost: IRExpr;
+                               loopContract: Option[RustLoopContract] = none(
+                                 RustLoopContract)): RustObligationRender {.
     raises: [].} =
   ## Render the closed-template Lean source for one Rust subject + spec
   ## postcondition, or return not-ok with the precise refusal reason.
@@ -372,6 +483,16 @@ func renderRustObligationLean*(canonical: RustCanonical;
       reason: "rustCanonicalDigest is not a SHA256 hex digest")
   if specPost.isNil:
     return RustObligationRender(ok: false, reason: "spec postcondition is empty")
+
+  # 0b. v1.91 (issue #985): a collapsed canonical whose root is a bounded
+  #     loop or a structural self-recursive call routes to the dedicated
+  #     induction template family (go helper def + wrapper + induction on
+  #     the fuel k), never the straight-line omega template.
+  let rootExpr = canonicalCollapsedExpr(canonical)
+  if rootExpr != nil and (rootExpr.kind == rexLoop or
+      (exprHasRecCall(rootExpr) and not exprHasLoop(rootExpr))):
+    return renderRustLoopOrRecursionLean(canonical, rustCanonicalDigest,
+                                         specPost, loopContract)
 
   # 1. The Nim-leg IR derivation (the SAME derivation the INV-4 differential
   #    byte-compared against the Lean reference extractor — reused, not forked).
@@ -491,6 +612,516 @@ func renderRustObligationLean*(canonical: RustCanonical;
     templateHash: templateHash,
     obligationDigest: sha256Hex(
       rustCanonicalDigest & "|" & proposition & "|" & src))
+
+# ---------------------------------------------------------------------------
+# v1.91 (issue #985): bounded loop / structural recursion template family
+# ---------------------------------------------------------------------------
+
+func substIrVarRender(e: IRExpr; name: string; value: IRExpr): IRExpr {.raises: [].} =
+  ## Replace every free `irVar(name)` in `e` by `value` (structural copy).
+  if e == nil:
+    return nil
+  case e.kind
+  of irVar:
+    if e.varName == name: value else: e
+  of irBinOp:
+    IRExpr(kind: irBinOp, binOp: e.binOp,
+           binLhs: substIrVarRender(e.binLhs, name, value),
+           binRhs: substIrVarRender(e.binRhs, name, value), typ: e.typ)
+  of irUnaryOp:
+    IRExpr(kind: irUnaryOp, unaryOp: e.unaryOp,
+           unaryArg: substIrVarRender(e.unaryArg, name, value), typ: e.typ)
+  of irIf:
+    IRExpr(kind: irIf, ifCond: substIrVarRender(e.ifCond, name, value),
+           ifThen: substIrVarRender(e.ifThen, name, value),
+           ifElse: substIrVarRender(e.ifElse, name, value), typ: e.typ)
+  else:
+    e
+
+func lowerIrForTemplate(e: IRExpr; names: HashSet[string]; goName: string;
+                        recBase: bool; fuelVar: string): string {.raises: [].} =
+  ## Lower an IRExpr to a Lean term for the loop / recursion template family.
+  ## Mirrors lowerIRExprToLean exactly for the straight-line nodes (so the
+  ## proposition and helper bodies use one lowering), and adds the two new
+  ## nodes: `irRecCall` becomes the self call `(<goName> args k)` (or the
+  ## fuel-exhausted placeholder `0` in the base equation), `irLoop` is
+  ## flattened by the caller before lowering. "" = outside the subset.
+  if e == nil:
+    return ""
+  case e.kind
+  of irLit:
+    if e.litU64 != 0'u64: $e.litU64 else: $e.litVal
+  of irVar:
+    if e.varName in names: e.varName else: ""
+  of irBinOp:
+    let l = lowerIrForTemplate(e.binLhs, names, goName, recBase, fuelVar)
+    let r = lowerIrForTemplate(e.binRhs, names, goName, recBase, fuelVar)
+    if l.len == 0 or r.len == 0:
+      return ""
+    case e.binOp
+    of boAdd: "(" & l & " + " & r & ")"
+    of boSub: "(" & l & " - " & r & ")"
+    of boMul: "(" & l & " * " & r & ")"
+    of boDiv: "(" & l & " / " & r & ")"
+    of boRem: "(" & l & " % " & r & ")"
+    of boLt, boLtU: "(" & l & " < " & r & ")"
+    of boLe: "(" & l & " \u2264 " & r & ")"
+    of boGt: "(" & l & " > " & r & ")"
+    of boGe: "(" & l & " \u2265 " & r & ")"
+    of boEq: "(" & l & " = " & r & ")"
+    of boAnd: "(" & l & " \u2227 " & r & ")"
+    of boOr: "(" & l & " \u2228 " & r & ")"
+    else: ""
+  of irIf:
+    let c = lowerIrForTemplate(e.ifCond, names, goName, recBase, fuelVar)
+    let t = lowerIrForTemplate(e.ifThen, names, goName, recBase, fuelVar)
+    let el = lowerIrForTemplate(e.ifElse, names, goName, recBase, fuelVar)
+    if c.len == 0 or t.len == 0 or el.len == 0:
+      return ""
+    "(if " & c & " then " & t & " else " & el & ")"
+  of irUnaryOp:
+    if e.unaryOp == uoNot:
+      let a = lowerIrForTemplate(e.unaryArg, names, goName, recBase, fuelVar)
+      if a.len == 0: return ""
+      "\u00ac " & a
+    else:
+      ""
+  of irCall:
+    if (e.callName == "heapLen" or e.callName == "heapIsEmpty") and
+        e.callArgs.len == 1:
+      let a = lowerIrForTemplate(e.callArgs[0], names, goName, recBase, fuelVar)
+      if a.len == 0: return ""
+      "(" & e.callName & " " & a & ")"
+    else:
+      ""
+  of irRecCall:
+    if recBase:
+      return "0"
+    if fuelVar.len == 0 or e.recArgs.len == 0:
+      return ""
+    var t = "(" & goName
+    for a in e.recArgs:
+      let at = lowerIrForTemplate(a, names, goName, recBase, fuelVar)
+      if at.len == 0: return ""
+      t.add(" " & at)
+    t.add(" " & fuelVar & ")")
+    t
+  else:
+    ""
+
+func splitLoopNexts(body: IRExpr; vars: seq[string];
+                    nexts: var seq[IRExpr]): bool {.raises: [].} =
+  ## Decode the irLoop body: an irLet chain binding vars[0..m-2] to their next
+  ## expressions, ending in vars[m-1]'s next expression (the collapsedLoopArm
+  ## layout). Inlines any residual lets in each next expression.
+  if vars.len == 0:
+    return false
+  var cur = body
+  for i in 0 ..< vars.len - 1:
+    if cur == nil or cur.kind != irLet or cur.letName != vars[i]:
+      return false
+    nexts.add(inlineLets(cur.letVal))
+    cur = cur.letBody
+  if cur == nil:
+    return false
+  nexts.add(inlineLets(cur))
+  true
+
+type LoopRecShape = object
+  isLoop, isRec: bool
+  irBody: IRExpr
+  stateVars: seq[string]
+  loopGuard: IRExpr
+  loopInits, loopNexts: seq[IRExpr]
+  loopResultIdx: int
+  recMeasureName: string
+  paramNames, stateNames, hoNames: HashSet[string]
+  goName: string
+
+func loopRecPrepare(canonical: RustCanonical; expr: RustExpr;
+    loopContract: Option[RustLoopContract]):
+    tuple[ok: bool, reason: string, shape: LoopRecShape] {.raises: [].} =
+  ## v1.91 (issue #985): validate the collapsed loop/recursion subject, run the
+  ## Nim-leg derivation and extract the loop state (guard, inits, nexts,
+  ## result index) or the structural measure parameter of the recursion.
+  let isLoop = expr.kind == rexLoop
+  let isRec = (not isLoop) and exprHasRecCall(expr)
+  if not isLoop and not isRec:
+    return (false, "loop/recursion renderer did not find the admitted root shape", LoopRecShape())
+  if exprHasLoop(expr) and not isLoop:
+    return (false, "nested loop inside a collapsed expression tree is outside " &
+      "the rendered family", LoopRecShape())
+  # v1.91 (issue #985) scope boundary: the induction template family proves
+  # integer-valued bodies only. A bool-returning loop or recursion subject
+  # would need the Prop <-> Int 0/1 embedding across the recursive call and
+  # the theorem binder; it fails closed here rather than emit a
+  # ill-sorted theorem.
+  if canonical.retType.kind == rtyBool:
+    return (false, "bool-returning loop or recursion subject is outside the " &
+      "rendered induction family (integer results only - fail-closed)",
+      LoopRecShape())
+  var paramNames = initHashSet[string]()
+  for p in canonical.params:
+    if p.name.len == 0:
+      return (false, "unnamed parameter", LoopRecShape())
+    if p.name == "result":
+      return (false, "'result' is reserved as the postcondition free variable",
+        LoopRecShape())
+    paramNames.incl(p.name)
+  result.shape.paramNames = paramNames
+  result.shape.isLoop = isLoop
+  result.shape.isRec = isRec
+  result.shape.goName = canonical.funcName & "_go"
+  let derivation = rustCanonicalToIr(canonical)
+  if not derivation.ok:
+    return (false, "Nim-leg derivation failed: " & derivation.error, LoopRecShape())
+  let irBody = derivation.body
+  result.shape.irBody = irBody
+  if isLoop:
+    if irBody.kind != irLoop or irBody.loopKind != lkWhile or
+        irBody.loopVars.len == 0 or irBody.loopVars.len != irBody.loopInits.len:
+      return (false, "loop renderer: derived irLoop node is outside the " &
+        "admitted while shape", LoopRecShape())
+    result.shape.stateVars = irBody.loopVars
+    result.shape.loopGuard = inlineLets(irBody.loopCond)
+    if not splitLoopNexts(irBody.loopBody, result.shape.stateVars,
+                          result.shape.loopNexts):
+      return (false, "loop renderer: irLoop body is not the per-variable " &
+        "transition let-chain", LoopRecShape())
+    for x in irBody.loopInits:
+      result.shape.loopInits.add(inlineLets(x))
+    for i, v in result.shape.stateVars:
+      if i >= expr.loopVars.len or expr.loopVars[i] != v:
+        return (false, "loop renderer: canonical loop var order diverges from " &
+          "the derived irLoop node", LoopRecShape())
+    result.shape.loopResultIdx = expr.loopResultIdx
+    if result.shape.loopResultIdx < 0 or
+        result.shape.loopResultIdx >= result.shape.stateVars.len:
+      return (false, "loop renderer: loop result index out of range",
+        LoopRecShape())
+    if loopContract.isNone:
+      return (false, "loop function requires the sidecar loop contract " &
+        "(invariant and decreasing fuel ranking); the canonical " &
+        "carries the state transition only, never a termination " &
+        "claim (fail-closed)", LoopRecShape())
+  else:
+    # Structural recursion: the measured `if n == 0 { base } else { ... }`
+    # body is one collapsed expression tree whose root is the base-branch
+    # ite / binop and whose recursive branch contains rexRecCall. The tree
+    # is lowered twice: with the recursive call replaced by the fuel-zero
+    # placeholder `0` (base equation) and by `(go args k)` (step equation).
+    let recNode = findRecCallExpr(expr)
+    if recNode == nil:
+      return (false, "recursion renderer: canonical carries no structural " &
+        "self-call node", LoopRecShape())
+    if recNode.recMeasureParam < 0 or
+        recNode.recMeasureParam >= canonical.params.len:
+      return (false, "recursion renderer: measure parameter index out of range",
+        LoopRecShape())
+    result.shape.recMeasureName = canonical.params[recNode.recMeasureParam].name
+  var stateNames = paramNames
+  for v in result.shape.stateVars:
+    stateNames.incl(v)
+  var hoNames = stateNames
+  hoNames.incl("k")
+  result.shape.stateNames = stateNames
+  result.shape.hoNames = hoNames
+  result.ok = true
+  result.reason = ""
+
+func loopRecDefs(canonical: RustCanonical; sh: LoopRecShape;
+    loopContract: Option[RustLoopContract]):
+    tuple[ok: bool, reason: string, src: string, fuelApp: string] {.raises: [].} =
+  ## v1.91 (issue #985): emit the helper signature, the two equation lines and
+  ## the wrapper `def` of the loop / recursion induction family.
+  let arrow = " \u2192 "
+  let f = canonical.funcName
+  let goName = sh.goName
+  var helperSig = "def " & goName & " : "
+  for p in canonical.params:
+    let lt = irTypeToLeanTy(rustIrType(p.ty))
+    if lt.len == 0:
+      return (false, "param type outside the width-uniform Int domain", "", "")
+    helperSig.add("(" & p.name & " : " & lt & ")" & arrow)
+  helperSig.add("Nat" & arrow)
+  for v in sh.stateVars:
+    helperSig.add("(" & v & " : Int)" & arrow)
+  helperSig.add("Int")
+  var src = helperSig & "\n"
+  var patPrefix = "  | "
+  for p in canonical.params:
+    patPrefix.add(p.name & ", ")
+  var stateApp = ""
+  for v in sh.stateVars:
+    stateApp.add(", " & v)
+  var baseVal = ""
+  var stepExpr = ""
+  if sh.isLoop:
+    let resultVar = sh.stateVars[sh.loopResultIdx]
+    baseVal = resultVar
+    let guardText = lowerIrForTemplate(sh.loopGuard, sh.stateNames, goName,
+                                       false, "")
+    if guardText.len == 0:
+      return (false, "loop renderer: loop guard outside the bounded lowering " &
+        "subset", "", "")
+    var nextTexts: seq[string] = @[]
+    for n in sh.loopNexts:
+      let nt = lowerIrForTemplate(n, sh.stateNames, goName, false, "")
+      if nt.len == 0:
+        return (false, "loop renderer: loop transition outside the bounded " &
+          "lowering subset", "", "")
+      nextTexts.add(nt)
+    var argText = ""
+    for p in canonical.params:
+      argText.add(" " & p.name)
+    var callText = "(" & goName & argText & " k"
+    for nt in nextTexts:
+      callText.add(" " & nt)
+    callText.add(")")
+    stepExpr = "if " & guardText & " then " & callText & " else " & resultVar
+  else:
+    let baseBody = lowerIrForTemplate(sh.irBody, sh.paramNames, goName, true, "")
+    if baseBody.len == 0:
+      return (false, "recursion renderer: body base lowering outside the " &
+        "bounded subset", "", "")
+    let succBody = lowerIrForTemplate(sh.irBody, sh.paramNames, goName, false,
+                                      "k")
+    if succBody.len == 0:
+      return (false, "recursion renderer: body step lowering outside the " &
+        "bounded subset", "", "")
+    baseVal = baseBody
+    stepExpr = succBody
+  src.add(patPrefix & "0" & stateApp & " => " & baseVal & "\n")
+  src.add(patPrefix & "k + 1" & stateApp & " => " & stepExpr & "\n")
+  var wrapSig = "def " & f & " : "
+  for p in canonical.params:
+    let lt = irTypeToLeanTy(rustIrType(p.ty))
+    wrapSig.add(lt & arrow)
+  wrapSig.add("Int")
+  var wrapBinder = "fun"
+  for p in canonical.params:
+    wrapBinder.add(" " & p.name)
+  var wrapApp = " " & goName
+  for p in canonical.params:
+    wrapApp.add(" " & p.name)
+  var fuelApp = ""
+  var initApps = ""
+  if sh.isLoop:
+    var fuelIr = loopContract.get().fuel
+    if fuelIr == nil:
+      return (false, "loop renderer: sidecar loop fuel expression is empty",
+        "", "")
+    for i, v in sh.stateVars:
+      fuelIr = substIrVarRender(fuelIr, v, sh.loopInits[i])
+    let ft = lowerIrForTemplate(fuelIr, sh.paramNames, goName, false, "")
+    if ft.len == 0:
+      return (false, "loop renderer: sidecar loop fuel outside the bounded " &
+        "lowering subset (over the parameters and loop variables)", "", "")
+    fuelApp = " (" & ft & ").toNat"
+    for n in sh.loopInits:
+      let it = lowerIrForTemplate(n, sh.paramNames, goName, false, "")
+      if it.len == 0:
+        return (false, "loop renderer: loop init outside the bounded lowering " &
+          "subset", "", "")
+      initApps.add(" (" & it & ")")
+  else:
+    fuelApp = " (" & sh.recMeasureName & ").toNat"
+  src.add("\n" & wrapSig & " :=\n  " & wrapBinder & " =>" & wrapApp & fuelApp &
+          initApps & "\n")
+  (true, "", src, fuelApp)
+
+func loopRecTheorem(canonical: RustCanonical; sh: LoopRecShape;
+    specPost: IRExpr; loopContract: Option[RustLoopContract];
+    srcHead: string; fuelApp: string):
+    tuple[ok: bool, reason: string, src, proposition: string,
+          assumptionCanonicals: seq[string]] {.raises: [].} =
+  ## v1.91 (issue #985): emit the theorem proposition, the `hgo` induction
+  ## hypothesis and the `induction k` proof body.
+  let arrow = " \u2192 "
+  let f = canonical.funcName
+  let goName = sh.goName
+  let src0 = srcHead
+  var src = src0
+  let postText = lowerPostconditionToLean(specPost, f, canonical.params,
+                                          sh.paramNames)
+  if postText.len == 0:
+    return (false, "spec postcondition outside the bounded rendering subset " &
+      "(free variables must be parameters or 'result')", "", "", @[])
+  var pres: seq[RustWidthPrecondition] = @[]
+  for p in canonical.params:
+    if p.ty.kind == rtyInt:
+      if p.ty.widthBits notin {8, 32, 64}:
+        return (false, "width preconditions unrepresentable for the recorded " &
+          "types", "", "", @[])
+      pres.add(rustTypeRangePrecondition(p.name, p.ty))
+    elif p.ty.kind == rtyBool:
+      let bv = irTypeBitVec64()
+      pres.add(RustWidthPrecondition(origin: aoTypeDerived,
+        pred: irAnd(irLe(irLit(0), irVar(p.name, bv)),
+                    irLt(irVar(p.name, bv), irLit(2)))))
+    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
+      pres.add(rustTypeRangePrecondition(p.name, p.ty))
+  var loweredPres: seq[string] = @[]
+  var assumptionCanonicals: seq[string] = @[]
+  for pre in pres:
+    let lowered = lowerIRExprToLean(pre.pred, sh.paramNames)
+    if lowered.len == 0:
+      return (false, "width precondition outside the bounded rendering subset",
+        "", "", @[])
+    loweredPres.add(lowered)
+    assumptionCanonicals.add($pre.origin & ":" &
+                             canonicalizePredicate(pre.pred))
+  var binderPart = "\u2200 "
+  for i, p in canonical.params:
+    if i > 0:
+      binderPart.add(") (")
+    else:
+      binderPart.add("(")
+    binderPart.add(p.name & " : Int")
+  binderPart.add("), ")
+  for lowered in loweredPres:
+    binderPart.add(lowered & arrow)
+  let proposition = binderPart & postText
+  src.add("\ntheorem " & f & "_post :\n")
+  src.add("  " & proposition & " := by\n")
+  var introLine = "  intro"
+  for p in canonical.params:
+    introLine.add(" " & p.name)
+  for i in 0 ..< loweredPres.len:
+    var hyp = "h" & $i
+    while sh.paramNames.contains(hyp):
+      hyp = hyp & "_h"
+    introLine.add(" " & hyp)
+  src.add(introLine & "\n")
+  src.add("  unfold " & f & "\n")
+  var postArgs: seq[tuple[name: string]] = @[]
+  for p in canonical.params:
+    postArgs.add((name: p.name))
+  postArgs.add((name: "k"))
+  if sh.isLoop:
+    for v in sh.stateVars:
+      postArgs.add((name: v))
+  let postGo = lowerPostconditionToLean(specPost, goName, postArgs, sh.hoNames)
+  if postGo.len == 0:
+    return (false, "spec postcondition outside the bounded rendering subset " &
+      "for the induction hypothesis", "", "", @[])
+  var fuelText = ""
+  var invIr: IRExpr = nil
+  if sh.isLoop:
+    let lc = loopContract.get()
+    if lc.invariant == nil:
+      return (false, "loop renderer: sidecar loop invariant expression is empty",
+        "", "", @[])
+    fuelText = lowerIRExprToLean(lc.fuel, sh.hoNames)
+    if fuelText.len == 0:
+      return (false, "loop/recursion renderer: fuel relation outside the " &
+        "bounded lowering subset (over the parameters and loop variables)",
+        "", "", @[])
+    invIr = lc.invariant
+  else:
+    fuelText = sh.recMeasureName
+  let kEqText = "((k : Int) = " & fuelText & ")"
+  var hypText = "(" & kEqText & ")"
+  if invIr != nil:
+    let invText = lowerIRExprToLean(invIr, sh.hoNames)
+    if invText.len == 0:
+      return (false, "loop renderer: sidecar loop invariant outside the " &
+        "bounded lowering subset (over the parameters and loop variables)",
+        "", "", @[])
+    hypText.add(" \u2227 (" & invText & ")")
+  # For the recursion family the measure parameter IS the generalized
+  # state, so hgo quantifies every parameter; for the loop family the
+  # parameters are loop-invariant outer context and hgo quantifies only the
+  # fuel `k` and the loop-carried state variables.
+  var hgoBinder = "\u2200 (k : Nat)"
+  if sh.isLoop:
+    if sh.stateVars.len > 0:
+      hgoBinder.add(" (")
+      for i, v in sh.stateVars:
+        if i > 0: hgoBinder.add(" ")
+        hgoBinder.add(v)
+      hgoBinder.add(" : Int)")
+  else:
+    for p in canonical.params:
+      hgoBinder.add(" (" & p.name & " : Int)")
+  var stateIntro = ""
+  for v in sh.stateVars:
+    stateIntro.add(" " & v)
+  src.add("  have hgo : " & hgoBinder & ", " & hypText & arrow & postGo &
+          " := by\n")
+  src.add("    intro k\n")
+  src.add("    induction k with\n")
+  src.add("    | zero =>\n")
+  src.add("      intro" & stateIntro & " h\n")
+  src.add("      simp only [" & goName & "]\n")
+  src.add("      grind\n")
+  src.add("    | succ j ih =>\n")
+  src.add("      intro" & stateIntro & " h\n")
+  src.add("      simp only [" & goName & "]\n")
+  src.add("      grind\n")
+  var exactLine = "  exact hgo" & fuelApp
+  var initLine = ""
+  if sh.isLoop:
+    for i in 0 ..< sh.loopInits.len:
+      let it = lowerIrForTemplate(sh.loopInits[i], sh.paramNames, goName,
+                                  false, "")
+      initLine.add(" (" & it & ")")
+  else:
+    for p in canonical.params:
+      initLine.add(" " & p.name)
+  exactLine.add(initLine)
+  exactLine.add(" (by grind)")
+  src.add(exactLine & "\n")
+  (true, "", src, proposition, assumptionCanonicals)
+
+func renderRustLoopOrRecursionLean(canonical: RustCanonical;
+    rustCanonicalDigest: string; specPost: IRExpr;
+    loopContract: Option[RustLoopContract]): RustObligationRender {.
+    raises: [].} =
+  ## v1.91 (issue #985): the bounded loop / structural recursion template
+  ## family. Engine: Lean 4 kernel induction on the structural fuel `k`
+  ## (Nat) - no SMT / CHC solver result is involved. Termination is justified
+  ## by the sidecar fuel ranking (loop) or the structural measure parameter
+  ## (recursion): the helper recurses on fuel `k`; the induction's base case
+  ## `k = 0` closes only when the guard is false there (loop, from the
+  ## invariant + fuel relation) or the non-recursive base branch is reached
+  ## (recursion, from the measure relation `k = measure`).
+  let expr = canonicalCollapsedExpr(canonical)
+  if expr == nil:
+    return RustObligationRender(ok: false,
+      reason: "loop/recursion renderer requires a collapsed rrvExpr body")
+  let prep = loopRecPrepare(canonical, expr, loopContract)
+  if not prep.ok:
+    return RustObligationRender(ok: false, reason: prep.reason)
+  let defs = loopRecDefs(canonical, prep.shape, loopContract)
+  if not defs.ok:
+    return RustObligationRender(ok: false, reason: defs.reason)
+  let thm = loopRecTheorem(canonical, prep.shape, specPost, loopContract,
+                           defs.src, defs.fuelApp)
+  if not thm.ok:
+    return RustObligationRender(ok: false, reason: thm.reason)
+  let obligationId = computeObligationId(
+    subject = "rust:" & canonical.modulePath & ":" & canonical.funcName,
+    kind = okContractPost,
+    canonicalAssumptions = thm.assumptionCanonicals.join("|"),
+    canonicalPredicate = canonicalizePredicate(specPost),
+    derivationRule = (if prep.shape.isLoop:
+                      "rust-subject-v1/loop-fuel-induction"
+                      else: "rust-subject-v1/structural-recursion-induction"),
+    assumptionOrigin = aoUserDeclared)
+  let templateHash = rustTemplateSkeletonHash(thm.src)
+  if templateHash.len == 0:
+    return RustObligationRender(ok: false, leanSource: thm.src,
+      reason: "rendered loop/recursion source does not classify into the " &
+              "template family (renderer/template divergence - fail-closed)")
+  RustObligationRender(
+    ok: true,
+    obligationId: obligationId,
+    proposition: thm.proposition,
+    leanSource: thm.src,
+    templateHash: templateHash,
+    obligationDigest: sha256Hex(
+      rustCanonicalDigest & "|" & thm.proposition & "|" & thm.src))
 
 # ---------------------------------------------------------------------------
 # Guard mode — declaration-free proof attempts (undeclared denominators)

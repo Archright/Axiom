@@ -2114,3 +2114,36 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A45 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A44 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's explicit authorization of the P4 capsule/bundle plan continuation through implementation, verification, PR, merge, release, and acceptance in this session. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A46 (2026-12-28)
+
+**Scope**: finite amendment of A2 (i) for the bounded loop / structural recursion control-flow slice (issue #985, v1.91). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits the trusted-closure members `src/core/trusted/rust_canonical.nim`, `src/verification/rust_ast_wire.nim`, `src/verification/rust_extraction_agreement.nim`, `src/verification/llbc_to_canonical.nim`, `src/verification/rust_obligation_render.nim`, `src/verification/rust_rust_pipeline.nim`, `src/cli/rust_lane_cli.nim` and `src/cli/merge_cli.nim` (this registration), re-anchors the closure pin `config/trusted_checker_closure.json`, and updates the spec document `docs/spec/rust_certified_subset.md`, the Lean reference extractor `proofs/IR/RustReferenceExtractor.lean`, the Makefile unit-test line, `docs/adr/**` (RotationAdrGlob) and the existing stage tests `tests/unit/test_llbc_to_canonical.nim`, `tests/unit/test_rust_obligation_render.nim`, `tests/unit/test_rust_string_vec_map.nim`. The paths below are the exact remaining companions: the new measured charon 0.1.281 loop/recursion fixture (six files), the new native contract suite, and the serde_json C2 recursion-limit experiment record.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `tests/fixtures/rust/axiom_loop_probe/Cargo.lock`
+   - `tests/fixtures/rust/axiom_loop_probe/Cargo.toml`
+   - `tests/fixtures/rust/axiom_loop_probe/README.md`
+   - `tests/fixtures/rust/axiom_loop_probe/axiom.specs.json`
+   - `tests/fixtures/rust/axiom_loop_probe/axiom_loop_probe.llbc`
+   - `tests/fixtures/rust/axiom_loop_probe/src/lib.rs`
+   - `tests/unit/test_rust_loop_recursion.nim`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/axiom.specs.json`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/inputs/verification_scope.c2.lock`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/run.sh`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/exit_code.txt`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stderr.txt`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/stdout.txt`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/ax_prove_trajectory.jsonl`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/runs/c2_deserializer_new/vault_files.txt`
+   - `experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A46 suite in `tests/cli/test_merge_cli.nim` exercises the measured loop/recursion delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_rust_loop_recursion.nim` pins the producer admission, wire round-trip, INV-4 differential agreement, rendered family membership, real Lean kernel acceptance, and the named negative controls.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A46 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A45 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-28. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
