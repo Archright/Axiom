@@ -1,0 +1,42 @@
+{
+ "charon": {
+  "measured": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "ok": true,
+  "pinned": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "reason": ""
+ },
+ "coverage": {
+  "addressable": 1,
+  "enumerated": true,
+  "error": 0,
+  "failed": 0,
+  "guardAttempted": 0,
+  "total": 2134,
+  "unknown": 0,
+  "verified": 1
+ },
+ "identityBundleDigest": "07249b88470ad8b36e5074415e6bf5aa13afe79035c8928e7313d32384023ff1",
+ "schemaVersion": "axiom.report.v1",
+ "subjectLane": "rust",
+ "summary": {
+  "failedCount": 0,
+  "statusCounts": {
+   "error": 0,
+   "failed": 0,
+   "unknown": 0,
+   "verified": 1
+  },
+  "timeoutCount": 0,
+  "verified": 1,
+  "verifiedRatio": 1.0
+ },
+ "targets": [
+  {
+   "certPath": "/tmp/fp982/c3.default/vault/10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039.json",
+   "irHash": "10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039",
+   "name": "serde_json::number::Number::is_f64",
+   "reason": "",
+   "status": "verified"
+  }
+ ]
+}

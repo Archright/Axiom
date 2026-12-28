@@ -1,0 +1,40 @@
+{
+ "charon": {
+  "measured": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "ok": true,
+  "pinned": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "reason": ""
+ },
+ "coverage": {
+  "addressable": 1,
+  "enumerated": true,
+  "error": 0,
+  "failed": 0,
+  "guardAttempted": 0,
+  "total": 2134,
+  "unknown": 1,
+  "verified": 0
+ },
+ "identityBundleDigest": "d13b2b948b2c1d9f2f0911895defefad151d8d55969e1ea4a3ac2b0f682d8c05",
+ "schemaVersion": "axiom.report.v1",
+ "subjectLane": "rust",
+ "summary": {
+  "failedCount": 0,
+  "statusCounts": {
+   "error": 0,
+   "failed": 0,
+   "unknown": 1,
+   "verified": 0
+  },
+  "timeoutCount": 0,
+  "verified": 0,
+  "verifiedRatio": 0.0
+ },
+ "targets": [
+  {
+   "name": "serde_json::de::Deserializer::f64_from_parts",
+   "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+   "status": "unknown"
+  }
+ ]
+}

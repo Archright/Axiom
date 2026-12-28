@@ -1,0 +1,40 @@
+{
+ "charon": {
+  "measured": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "ok": true,
+  "pinned": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+  "reason": ""
+ },
+ "coverage": {
+  "addressable": 1,
+  "enumerated": true,
+  "error": 0,
+  "failed": 0,
+  "guardAttempted": 0,
+  "total": 2301,
+  "unknown": 1,
+  "verified": 0
+ },
+ "identityBundleDigest": "4e412f06a96235337013453cef13d3278fabeb0e82a072726adc78f1af4448fb",
+ "schemaVersion": "axiom.report.v1",
+ "subjectLane": "rust",
+ "summary": {
+  "failedCount": 0,
+  "statusCounts": {
+   "error": 0,
+   "failed": 0,
+   "unknown": 1,
+   "verified": 0
+  },
+  "timeoutCount": 0,
+  "verified": 0,
+  "verifiedRatio": 0.0
+ },
+ "targets": [
+  {
+   "name": "serde_json::number::Number::is_f64",
+   "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return bool); spec 'post' decoded (sort bool, prop); body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Ref' outside the boolean Switch collapse (Use/BinaryOp/Discriminant/UnaryOp)",
+   "status": "unknown"
+  }
+ ]
+}

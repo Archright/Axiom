@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "axiom.feature-cargo-cfg-record.v1",
+  "subject": "serde_json 1.0.154 (f51fa15a7015c7d02817a46d2db44c899a0016e8)",
+  "command": "cargo rustc --lib --locked --offline [--features X] -- --print cfg",
+  "features": {
+    "default": [
+      "default",
+      "std"
+    ],
+    "arbitrary_precision": [
+      "arbitrary_precision",
+      "default",
+      "std"
+    ],
+    "float_roundtrip": [
+      "default",
+      "float_roundtrip",
+      "std"
+    ]
+  }
+}
