@@ -14,7 +14,11 @@
 ##   * transient failure then present -> idempotent verify, append 0;
 ##   * transient failure then absent -> append 1;
 ##   * append failure then reconciliation present -> append count 0;
-##   * append failure plus unreadable/inconsistent reconciliation -> fail.
+##   * append failure plus unreadable/inconsistent reconciliation -> fail;
+##   * large ledger (>64KiB pipe buffer) with the subject on the first line:
+##     the presence test must not be a `printf | grep -q` pipeline (grep -q
+##     exits on match, printf takes SIGPIPE 141, pipefail turns a present
+##     record into a false "absent" — slice 8C).
 ##
 ## Linux-only by construction: the production step is bash + coreutils, and the
 ## workflow extraction uses python3 + PyYAML (same harness as the other
@@ -201,6 +205,12 @@ when not defined(windows):
       check body.count("ledger_list_bounded)") == 2
       check "2>/dev/null | grep" notin body
 
+    test "presence predicate is pipeline-free (no printf | grep -q SIGPIPE)":
+      const PipelineFreePredicate =
+        "[[ $'\\n'\"$LEDGER_LIST\"$'\\n' == *$'\\n'\"$SUBJECT_ID\"$'\\n'* ]]"
+      check body.count(PipelineFreePredicate) == 2
+      check "| grep -qx \"$SUBJECT_ID\"" notin body
+
     test "all attempts fail -> abort, no append/verify, no append-count":
       let r = runCase(body, "FFFF", "", "0", "0")
       check r.code != 0
@@ -236,6 +246,42 @@ when not defined(windows):
       check r.appendCalls == 0
       check r.verifyCalls == 1
       check r.sleepCalls == 0
+
+    test "large ledger (>64KiB) with subject first -> idempotent verify, append 0":
+      # 64-byte subject + 3500 * 21 bytes = 73,565 bytes (> 64KiB pipe buffer,
+      # < 128KiB Linux MAX_ARG_STRLEN for the stub env). Under the old
+      # `printf | grep -q` pipeline, grep -q exits on line 1 and printf dies
+      # with SIGPIPE (141) -> pipefail -> present misclassified as absent.
+      let subject = repeat('a', 64)
+      let largePresent = subject & "\n" & repeat("cccccccccccccccccccc\n", 3500)
+      check largePresent.len > 65536
+      let r = runCase(body, "S", largePresent, "0", "0")
+      check r.code == 0
+      check r.listCalls == 1
+      check r.appendCalls == 0
+      check r.verifyCalls == 1
+      check r.sleepCalls == 0
+      check "MINT_APPEND_COUNT=0" in r.ghEnv
+      check "idempotent re-run" in r.outp
+
+    test "large ledger (>64KiB) reconciliation present -> append count 0":
+      let subject = repeat('a', 64)
+      let largePresent = subject & "\n" & repeat("cccccccccccccccccccc\n", 3500)
+      let r = runCase(body, "0S", largePresent, "1", "0")
+      check r.code == 0
+      check r.listCalls == 2
+      check r.appendCalls == 1
+      check r.verifyCalls == 1
+      check "MINT_APPEND_COUNT=0" in r.ghEnv
+
+    test "large ledger (>64KiB) without subject -> append 1":
+      let largeAbsent = repeat("dddddddddddddddddddd\n", 3500)
+      let r = runCase(body, "S", largeAbsent, "0", "0")
+      check r.code == 0
+      check r.listCalls == 1
+      check r.appendCalls == 1
+      check r.verifyCalls == 0
+      check "MINT_APPEND_COUNT=1" in r.ghEnv
 
     test "append failure then reconciliation present -> append count 0":
       let r = runCase(body, "0S", repeat('a', 64), "1", "0")
