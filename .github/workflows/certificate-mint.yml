@@ -2356,7 +2356,7 @@ jobs:
           APPEND_COUNT=0
           LEDGER_LIST="$(ledger_list_bounded)" \
             || fail "ledger-list failed after bounded retry; unreadable != absent (FAIL-CLOSED)"
-          if printf '%s\n' "$LEDGER_LIST" | grep -qx "$SUBJECT_ID"; then
+          if [[ $'\n'"$LEDGER_LIST"$'\n' == *$'\n'"$SUBJECT_ID"$'\n'* ]]; then
             # (A) idempotent -- record verification (corrupt = fail-closed). No append (exactly-once: 0).
             if ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
               echo "MINT_D6: OK — idempotent re-run: ledger record consistent (append exactly-once: 0)"
@@ -2374,7 +2374,7 @@ jobs:
               # ledger after an append failure is never reconciled as success.
               LEDGER_LIST="$(ledger_list_bounded)" \
                 || fail "FF-CAS append failed and reconciliation ledger-list is unreadable (FAIL-CLOSED)"
-              if printf '%s\n' "$LEDGER_LIST" | grep -qx "$SUBJECT_ID" \
+              if [[ $'\n'"$LEDGER_LIST"$'\n' == *$'\n'"$SUBJECT_ID"$'\n'* ]] \
                   && ( cd "$B_CHECKOUT_DIR" && bin/ax cert ledger-verify "$cert" >/dev/null ); then
                 echo "MINT_PUB: OK — append raced/failed but reconciliation (A) holds: record consistent (append exactly-once: 0)"
               else
