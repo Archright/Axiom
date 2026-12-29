@@ -182,3 +182,46 @@ fail closed; `merge-queue-rearm.yml` label and parent checks are either
 practically unreachable or fail safe. Slice 8D, slice 8E, and the Next-lever
 B, C, and D items were not started because they still lack independent
 contract or authority evidence.
+
+## 6. Repeat canonical-main samples (five runs, median and range)
+
+To provide a same-path repeat sample beyond the three venue runs, three
+`workflow_dispatch` runs were executed on canonical main `6dd8e9f0` in
+addition to the two canonical-main push runs on `710601ed` and `6dd8e9f0`.
+All five runs execute the same B-equals-G path (`mode=full-fallback`,
+`fallback_reason=empty-diff-full-tree`), the same judge source, the same
+batch 16 env line, and the same source tree digest
+`28f58fcbcb50b4c0c4998351abf9db0466a67ec632d8ece2624c4979a1d7b789`; the two
+push commits differ only by the evidence document. One additional queued
+dispatch (`52595170893`) was cancelled by the workflow concurrency group
+before it ran and is excluded.
+
+- Push run `52589719017` on `710601ed`: timing `total_ms` 153,610,
+  `full_batch` wall 138,182 ms, `full_fallback` wall 13,904 ms, oracle job
+  243 s (artifact `18172234110`).
+- Push run `52593753775` on `6dd8e9f0`: timing `total_ms` 156,332,
+  `full_batch` wall 140,610 ms, `full_fallback` wall 14,264 ms, oracle job
+  262 s (artifact `18176780633`).
+- Dispatch run `52595159028` on `6dd8e9f0`: timing `total_ms` 265,496,
+  `full_batch` wall 239,648 ms, `full_fallback` wall 23,731 ms, oracle job
+  382 s (artifact `18177180565`).
+- Dispatch run `52595184254` on `6dd8e9f0`: timing `total_ms` 185,569,
+  `full_batch` wall 167,058 ms, `full_fallback` wall 16,798 ms, oracle job
+  286 s (artifact `18177725414`).
+- Dispatch run `52596411768` on `6dd8e9f0`: timing `total_ms` 266,289,
+  `full_batch` wall 240,244 ms, `full_fallback` wall 23,908 ms, oracle job
+  388 s (artifact `18176909413`).
+- Five-run median and range: `total_ms` median 185,569 with range 153,610
+  to 266,289; `full_batch` wall median 167,058 ms with range 138,182 to
+  240,244 ms; `full_fallback` wall median 16,798 ms with range 13,904 to
+  23,908 ms; oracle job median 286 s with range 243 to 388 s. The three
+  `workflow_dispatch` runs alone on the same commit have `total_ms` median
+  265,496 with range 185,569 to 266,289, showing substantial shared-runner
+  variance; the two push runs were faster.
+- Every one of the five runs had 144 batch launches with 77 nonzero exits
+  and 42 fallback launches with 14 nonzero exits, selftest 62 OK, and the
+  same passing verdict with violations 769 (747/14/8/0), coverage 10555/10793
+  (977 permille), negative contracts 17, and no timeout, indeterminate, or
+  OOM. The 14 nonzero fallback exits match the 14 failing standalone probes
+  observed before activation, and the core verdict lines are byte-identical
+  to the pre-activation run.
