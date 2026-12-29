@@ -472,9 +472,16 @@ jobs:
           # stripping the prefix.
           jq -r '.files[] | select(.type=="file") | .path' "$RUNNER_TEMP/scancode_shard.json" \
             | sed "s|^${PFX}/||" | LC_ALL=C sort > "$RUNNER_TEMP/report_paths.txt"
-          if LC_ALL=C comm -3 "$RUNNER_TEMP/shard_files.txt" "$RUNNER_TEMP/report_paths.txt" | grep -q .; then
+          # Pipeline-free comparison: `comm -3 ... | grep -q .` under
+          # `set -o pipefail` misreads a large mismatch as equal — grep -q
+          # exits on the first line, comm dies with SIGPIPE (141), and the
+          # pipeline status 141 makes the `if` false (fail-open). Write the
+          # full diff to a file (a comm error exits nonzero and `set -e`
+          # aborts the step) and test the file for content instead.
+          LC_ALL=C comm -3 "$RUNNER_TEMP/shard_files.txt" "$RUNNER_TEMP/report_paths.txt" > "$RUNNER_TEMP/shard_diff.txt"
+          if [ -s "$RUNNER_TEMP/shard_diff.txt" ]; then
             echo "shard $SHARD scan surface mismatch — missing or unexpected paths:" >&2
-            LC_ALL=C comm -3 "$RUNNER_TEMP/shard_files.txt" "$RUNNER_TEMP/report_paths.txt" | head -20 >&2
+            head -20 "$RUNNER_TEMP/shard_diff.txt" >&2
             exit 1
           fi
       - name: "[evidence] upload shard report"
@@ -587,9 +594,16 @@ jobs:
             | awk 'NF != 5 || $5 ~ /"/ { print "FATAL: ls-tree record is not a plain 5-field unquoted entry: " $0 > "/dev/stderr"; exit 1 }
                    tolower($5) !~ /(^|\/)(\.bzr|\.bzrignore|\.git|\.gitignore|\.gitattributes|\.hg|\.hgignore|\.repo|\.svn|\.svnignore|\.tfignore|vssver\.scc|cvs|\.cvsignore)$/ {print $5}' \
             | LC_ALL=C sort > "$RUNNER_TEMP/expected_set.txt"
-          if LC_ALL=C comm -3 "$RUNNER_TEMP/expected_set.txt" "$RUNNER_TEMP/merged_set.txt" | grep -q .; then
+          # Pipeline-free comparison (same SIGPIPE class as the shard
+          # self-check): a large mismatch through `comm -3 ... | grep -q .`
+          # under `set -o pipefail` yields 141 (comm SIGPIPE) and the `if`
+          # goes false (fail-open). Write the full diff to a file (a comm
+          # error exits nonzero and `set -e` aborts the step) and test the
+          # file for content instead.
+          LC_ALL=C comm -3 "$RUNNER_TEMP/expected_set.txt" "$RUNNER_TEMP/merged_set.txt" > "$RUNNER_TEMP/completeness_diff.txt"
+          if [ -s "$RUNNER_TEMP/completeness_diff.txt" ]; then
             echo "completeness FAIL — merged file set != expected scannable set (HEAD tree blobs minus ScanCode ignores_VCS):" >&2
-            LC_ALL=C comm -3 "$RUNNER_TEMP/expected_set.txt" "$RUNNER_TEMP/merged_set.txt" | head -20 >&2
+            head -20 "$RUNNER_TEMP/completeness_diff.txt" >&2
             exit 1
           fi
       - uses: ./.github/actions/setup-axiom-toolchain
