@@ -2526,8 +2526,10 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   ## once per batch instead of once per probe. A batch is accepted only when
   ## every expected probe produced exactly one BEGIN/END boundary pair in
   ## order and its segment passes the same validation as a standalone probe.
-  ## Any failure rejects the whole batch (all its partial rows are discarded)
-  ## and those jobs are restored through the unchanged standalone executor.
+  ## Any failure rejects the whole (sub-)batch and discards all its partial
+  ## rows; a group with more than one job is bisected deterministically into
+  ## two contiguous halves that are retried as independent sub-batches, so
+  ## only singleton failures reach the unchanged standalone executor.
   if jobs.len == 0:
     return classifyProbeResults(treeAbs, jobs, groupMap, @[])
   let k = max(1, min(batchCount, jobs.len))
@@ -2556,9 +2558,14 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   var batchableSlots: seq[int]
   for i in 0 ..< jobs.len:
     if not needsLocal[i]: batchableSlots.add i
-  let groups = batchGroups(batchableSlots.len, k).mapIt(it.mapIt(batchableSlots[it]))
+  # Pending groups start as the deterministic contiguous partition and grow
+  # only by deterministic contiguous bisection of failed groups.
+  var pending = batchGroups(batchableSlots.len, k).mapIt(it.mapIt(batchableSlots[it]))
+  var pendingHead = 0
+  var nextBatchId = 0
   type Running = object
     batch: int
+    group: seq[int]
     p: Process
     started: MonoTime
     outPath: string
@@ -2566,7 +2573,6 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   for i in 0 ..< results.len:
     results[i] = (-999, "")
   var running: seq[Running]
-  var nextBatch = 0
   let recOn = rec != nil and rec.enabled
   let wallStart = getMonoTime()
   var callLaunches = 0
@@ -2574,11 +2580,13 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
   var callBusyMs = 0
   var callSamples: seq[ProbeSample]
   var callTruncated = false
-  template launch(b: int) =
+  template launch(grp: seq[int]) =
+    let b = nextBatchId
+    inc nextBatchId
     let bDir = batchRoot / ("b" & $b)
     createDir(bDir)
     var rootSrc = ""
-    for slot in groups[b]:
+    for slot in grp:
       let job = jobs[slot]
       let wname = "w" & $slot
       let spec = extractFilename(job.probeDir) & "/probe"
@@ -2592,7 +2600,8 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     args.add rootPath
     let outPath = bDir / "batch.log"
     let p = startBatchProcess(nimExe, args, treeAbs, outPath)
-    running.add Running(batch: b, p: p, started: getMonoTime(), outPath: outPath)
+    running.add Running(batch: b, group: grp, p: p, started: getMonoTime(),
+                        outPath: outPath)
     if recOn:
       inc callLaunches
       if running.len > callMaxRunning:
@@ -2608,12 +2617,12 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
           durationMs: dur, exitCode: code)
       else:
         callTruncated = true
-  proc finishBatch(b: int; code: int; outp: string) =
+  proc finishBatch(group: seq[int]; code: int; outp: string) =
     var batchOk = code == 0
     var segments: seq[string]
     if batchOk:
-      segments = newSeq[string](groups[b].len)
-      for gi, slot in groups[b]:
+      segments = newSeq[string](group.len)
+      for gi, slot in group:
         let (ok, seg, reason) = extractProbeSegments(outp, $slot)
         if not ok:
           batchOk = false
@@ -2621,20 +2630,27 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
         segments[gi] = seg
     if batchOk:
       # Validate every segment with the same output integrity rules as the
-      # standalone classifier before accepting any row from this batch.
-      for gi, slot in groups[b]:
+      # standalone classifier before accepting any row from this (sub-)batch.
+      for gi, slot in group:
         let validation = validateProbeOutput(segments[gi], toSeq(jobs[slot].owners.keys()))
         if validation.len > 0:
           batchOk = false
           break
     if batchOk:
-      for gi, slot in groups[b]:
+      for gi, slot in group:
         results[slot] = (0, segments[gi])
+    elif group.len > 1:
+      # Discard every partial row and bisect deterministically into two
+      # contiguous halves; both halves are retried as sub-batches.
+      let mid = group.len div 2
+      pending.add group[0 ..< mid]
+      pending.add group[mid .. ^1]
   try:
-    while nextBatch < groups.len or running.len > 0:
-      while running.len < max(1, jobsMax) and nextBatch < groups.len:
-        launch(nextBatch)
-        inc nextBatch
+    while pendingHead < pending.len or running.len > 0:
+      while running.len < max(1, jobsMax) and pendingHead < pending.len:
+        let grp = pending[pendingHead]
+        inc pendingHead
+        launch(grp)
       var progressed = false
       var slot = running.len - 1
       while slot >= 0:
@@ -2643,27 +2659,30 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
           finishSample(slot, code)
           discard waitForExit(running[slot].p)
           running[slot].p.close()
-          let b = running[slot].batch
+          let grp = running[slot].group
           let outp = if fileExists(running[slot].outPath):
                        readFile(running[slot].outPath)
                      else:
                        ""
           running.delete(slot)
-          finishBatch(b, code, outp)
+          finishBatch(grp, code, outp)
           progressed = true
         elif (getMonoTime() - running[slot].started).inMilliseconds > int64(timeoutMs):
           finishSample(slot, -2)
           terminate(running[slot].p)
           discard waitForExit(running[slot].p, 5000)
           running[slot].p.close()
-          # A timed-out batch is a failed batch: its partial results are
-          # dropped (results stay unset) and the standalone executor re-runs
-          # its jobs with the same per-probe timeout, where a genuinely hung
-          # probe still yields the authoritative indeterminate outcome.
+          let grp = running[slot].group
           running.delete(slot)
+          # A timed-out group is a failed group: its partial rows are dropped
+          # and it is bisected like any other failure. A genuinely hung probe
+          # reaches the standalone executor as a singleton with the same
+          # per-probe timeout, where it still yields the authoritative
+          # indeterminate outcome.
+          finishBatch(grp, -2, "")
           progressed = true
         dec slot
-      if not progressed and (nextBatch < groups.len or running.len > 0):
+      if not progressed and (pendingHead < pending.len or running.len > 0):
         sleep(5)
   finally:
     if recOn:
@@ -2676,7 +2695,8 @@ proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
       removeDir(batchRoot)
     except CatchableError:
       discard  # axiom:best-effort(batch scratch cleanup — host temp dir, judgment already complete)
-  # Restore every failed batch through the unchanged standalone executor.
+  # Restore every failed singleton (and local-parent job) through the unchanged
+  # standalone executor.
   var acceptedSlots: seq[int]
   var acceptedResults: seq[(int, string)]
   var fallbackJobsSeq: seq[ProbeJob]
