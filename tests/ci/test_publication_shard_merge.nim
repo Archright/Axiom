@@ -19,6 +19,11 @@
 ##   5. valid JSON, one file entry dropped  -> FAIL "completeness FAIL"
 ##   6. directory entries shared by several shards -> PASS (the per-path dedup
 ##      is legitimate for directories; the duplicate guard must not reject it)
+##   7. >64 KiB mismatch in the merge set check AND in the shard self-check
+##      -> FAIL closed (SIGPIPE regression: under `set -o pipefail`,
+##      `comm -3 ... | grep -q .` returns 141 when grep -q exits on the first
+##      line and comm dies on SIGPIPE, so the old `if` went false and the
+##      step PASSED despite differing sets)
 ##
 ## The body under test is EXTRACTED FROM THE WORKFLOW YAML at run time (not a
 ## copy) and executed with a synthetic $RUNNER_TEMP/$GITHUB_WORKSPACE pair, so
@@ -145,10 +150,12 @@ proc writeShards(h: Harness; shardSets: seq[seq[string]];
     writeFile(d / "scancode_shard.json",
       reportJson(h.prefix, files, sharedDirs))
 
-proc runMerge(body, repo, runnerTemp: string): tuple[outp: string, code: int] =
-  ## Run the merge run body verbatim; only RUNNER_TEMP/GITHUB_WORKSPACE are injected
-  ## (the body carries no ${{ }} expression: verified when extracting the yaml).
-  let script = runnerTemp / "merge_step.sh"
+proc runStep(name, body, repo, runnerTemp: string): tuple[outp: string, code: int] =
+  ## Run a workflow run body verbatim; only RUNNER_TEMP/GITHUB_WORKSPACE are
+  ## injected. The merge body carries no ${{ }} expression (verified when
+  ## extracting the yaml); the scan body's matrix expression is expanded by
+  ## the caller.
+  let script = runnerTemp / (name & "_step.sh")
   writeFile(script, body)
   let env = newStringTable(modeCaseInsensitive)
   for k, v in envPairs():
@@ -160,6 +167,55 @@ proc runMerge(body, repo, runnerTemp: string): tuple[outp: string, code: int] =
   removeFile(script)
   result.outp = outp
   result.code = code
+
+proc runMerge(body, repo, runnerTemp: string): tuple[outp: string, code: int] =
+  runStep("merge", body, repo, runnerTemp)
+
+proc runScan(body, repo, runnerTemp: string): tuple[outp: string, code: int] =
+  runStep("scan", body, repo, runnerTemp)
+
+const
+  ## 10,000 extra paths make `comm -3` emit ~170 KiB (> the 64 KiB Linux pipe
+  ## buffer), so `grep -q .` exiting on the first line leaves comm with SIGPIPE.
+  LargeMismatchCount = 10000
+
+proc extraPaths(count: int): seq[string] =
+  result = newSeq[string](count)
+  for i in 0 ..< count:
+    result[i] = "extra-" & align($i, 5, '0') & ".txt"
+
+proc fakeScancodeScript(extraCount: int): string =
+  ## Stub ScanCode: emits the shard's true input paths (from shard_files.txt)
+  ## plus `extraCount` unexpected paths, so the shard self-check's `comm -3`
+  ## output exceeds the pipe buffer while the step's own report is valid JSON.
+  result = """#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+out = None
+pfx = None
+i = 0
+while i < len(args):
+    a = args[i]
+    if a == "--json-pp":
+        out = args[i + 1]; i += 2
+    elif a in ("--license", "--copyright"):
+        i += 1
+    elif a == "--processes":
+        i += 2
+    else:
+        pfx = a; i += 1
+files = []
+with open(os.path.join(os.environ["RUNNER_TEMP"], "shard_files.txt")) as f:
+    for line in f:
+        p = line.rstrip("\n")
+        if p:
+            files.append({"path": pfx + "/" + p, "type": "file"})
+for n in range(""" & $extraCount & """):
+    files.append({"path": "%s/extra-%05d.txt" % (pfx, n), "type": "file"})
+with open(out, "w") as f:
+    json.dump({"headers": {}, "files": files, "license_detections": []}, f)
+    f.write("\n")
+"""
 
 ## Mutation hook for the anti-theater proof (AGENTS.md §0.9b): pointing this at
 ## a mutated copy of the workflow makes the merge tests execute THAT body, so
@@ -268,6 +324,46 @@ suite "license-scan shard merge — the production step body, executed":
     if r.code != 0:
       echo "expected PASS on shared directories, got " & $r.code & ":\n" & r.outp
     check r.code == 0
+    cleanup(h)
+
+  test "large unexpected-path mismatch (>64 KiB) FAILS closed (SIGPIPE regression)":
+    # Old code: `comm -3 expected merged | grep -q .` under `set -o pipefail`.
+    # grep -q exits on the first line; comm fills the 64 KiB pipe buffer and
+    # dies with SIGPIPE (141); the pipeline status 141 makes the `if` false,
+    # so the step exited 0 despite 10,000 unexpected paths (fail-open).
+    let h = newHarness("largemerge")
+    let extras = extraPaths(LargeMismatchCount)
+    writeShards(h,
+      @[@[FixtureFiles[0]] & extras, @[FixtureFiles[1]], @[FixtureFiles[2]],
+        @[FixtureFiles[3]], @[FixtureFiles[4], FixtureFiles[5]]])
+    let r = runMerge(h.body, h.repo, h.runnerTemp)
+    check r.code != 0
+    check "completeness FAIL" in r.outp
+    check "extra-00000.txt" in r.outp
+    cleanup(h)
+
+suite "license-scan shard self-check — the production scan step body, executed":
+
+  test "large unexpected-path mismatch (>64 KiB) FAILS closed (SIGPIPE regression)":
+    # Same SIGPIPE class in the [scan] step's per-shard set self-check:
+    # `comm -3 shard_files report_paths | grep -q .`. The fake scancode emits
+    # the true shard paths plus 10,000 unexpected ones (~170 KiB of comm -3
+    # output). Old code passed (141 -> if false); fixed code must fail closed
+    # with the localized diagnostic.
+    let h = newHarness("largescan")
+    var body = stepRun(workflowPath, ShardJob, ScanStepPrefix)
+    doAssert "${{ matrix.shard }}" in body, "scan step matrix expression not found"
+    body = body.replace("${{ matrix.shard }}", "0")
+    let binDir = h.runnerTemp / "scancode-venv" / "bin"
+    createDir(binDir)
+    let fake = binDir / "scancode"
+    writeFile(fake, fakeScancodeScript(LargeMismatchCount))
+    let (chmodOut, chmodCode) = execCmdEx("chmod +x " & quoteShell(fake))
+    doAssert chmodCode == 0, "chmod failed: " & chmodOut
+    let r = runScan(body, h.repo, h.runnerTemp)
+    check r.code != 0
+    check "shard 0 scan surface mismatch" in r.outp
+    check "extra-00000.txt" in r.outp
     cleanup(h)
 
 suite "license-scan shard count — static coupling matrix == awk n == count":
