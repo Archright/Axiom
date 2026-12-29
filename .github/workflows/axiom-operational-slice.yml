@@ -1180,6 +1180,7 @@ jobs:
             --env AXIOM_SCOPE_BASE_COMMIT="$B_SHA" \
             --env AXIOM_SCOPE_CANDIDATE_COMMIT="$G_SHA" \
             --env AXIOM_FUNC_FIRST_TIMING=1 \
+            --env AXIOM_FUNC_FIRST_BATCH_COUNT=16 \
             "$IMAGE" /bin/sh -c 'mkdir -p /tmp/home/.nimble && ln -s /pkgs /tmp/home/.nimble/pkgs2 && exec /judge --check --scoped --tree /candidate --base-tree /b --claimed-changed /work/claimed-changed.txt --base-commit "$AXIOM_SCOPE_BASE_COMMIT" --candidate-commit "$AXIOM_SCOPE_CANDIDATE_COMMIT" --baseline /b/data/func_first_baseline.json --nim /opt/nim/bin/nim --jobs 4 --timeout=180000' \
             > "$WORK/oracle.log" 2>&1
           ORACLE_RC=$?
