@@ -33319,3 +33319,328 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       check not negAbsAbsNegAccepts("result == neg(abs(abs(neg(x))))")
       check not negAbsAbsNegAccepts("is_finite(x) || result == neg(abs(abs(neg(x))))")
       check not negAbsAbsNegAccepts("!is_finite(x) || result == neg(abs(abs(neg(x)))) && result == 1.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite P0-1 (v2.09, issue #984): deterministic generative f64 coverage
+# harness over the admitted collapsed-tree unary f64 intrinsic grammar
+# (`abs`, Neg trait `neg`; and depth <= 2 with `next_up` / `next_down`).
+# The universe is GENERATED from the grammar (2 ops: depth 1..3 = 14 exprs;
+# 4 ops: depth 1..2 = 24 exprs), de-duplicated by spelling (28 expressions),
+# never hand-enumerated. Every expression is checked against an independent
+# bit-level oracle on 88 boundary + seeded tokens through the concrete IR
+# evaluator, round-tripped on the wire, rendered into the closed template
+# family, and (one seeded recursive mutation per node) shown to produce a
+# distinct rendered proposition. The real Lean kernel then checks the honest
+# guarded postcondition of every expression and refuses the wrong ones; INV-4
+# agreement is sampled on the five representative expressions.
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+
+  type
+    P0GenOp = enum p0Abs, p0Neg, p0NextUp, p0NextDown
+    P0GenExpr = ref object
+      op: P0GenOp
+      child: P0GenExpr
+
+  proc p0OpName(o: P0GenOp): string =
+    case o
+    of p0Abs: "abs"
+    of p0Neg: "neg"
+    of p0NextUp: "next_up"
+    of p0NextDown: "next_down"
+
+  proc p0ExprKey(e: P0GenExpr): string =
+    if e.child == nil: "x"
+    else: p0OpName(e.op) & "(" & p0ExprKey(e.child) & ")"
+
+  proc p0ExprsOfDepth(ops: seq[P0GenOp]; depth: int): seq[P0GenExpr] =
+    if depth == 0:
+      return @[P0GenExpr(child: nil)]
+    let subs = p0ExprsOfDepth(ops, depth - 1)
+    for o in ops:
+      for s in subs:
+        result.add(P0GenExpr(op: o, child: s))
+
+  proc p0DepthOf(e: P0GenExpr): int =
+    var n = 0
+    var cur = e
+    while cur.child != nil:
+      inc n
+      cur = cur.child
+    n
+
+  proc p0Universe(): seq[P0GenExpr] =
+    var seen = initHashSet[string]()
+    for d in 1 .. 3:
+      for e in p0ExprsOfDepth(@[p0Abs, p0Neg], d):
+        if seen.containsOrIncl(p0ExprKey(e)): continue
+        result.add(e)
+    for d in 1 .. 2:
+      for e in p0ExprsOfDepth(@[p0Abs, p0Neg, p0NextUp, p0NextDown], d):
+        if seen.containsOrIncl(p0ExprKey(e)): continue
+        result.add(e)
+
+  proc p0ExprToRust(e: P0GenExpr): RustExpr =
+    if e.child == nil:
+      return RustExpr(kind: rexOperand,
+        operand: RustOperand(kind: ropCopy, place: "x"))
+    case e.op
+    of p0Abs:
+      RustExpr(kind: rexF64Abs, absArg: p0ExprToRust(e.child))
+    of p0Neg:
+      RustExpr(kind: rexF64NegCall, negCallArg: p0ExprToRust(e.child))
+    of p0NextUp:
+      RustExpr(kind: rexF64NextUp, nextUpArg: p0ExprToRust(e.child))
+    of p0NextDown:
+      RustExpr(kind: rexF64NextDown, nextDownArg: p0ExprToRust(e.child))
+
+  proc p0Canonical(e: P0GenExpr; name: string): RustCanonical =
+    let xExpr = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropCopy, place: "x"))
+    let tree = RustExpr(kind: rexIte,
+      cond: RustExpr(kind: rexIsFinite, isFiniteArg: xExpr),
+      thenExpr: p0ExprToRust(e), elseExpr: xExpr)
+    RustCanonical(
+      modulePath: "synth_p0", sourceIdentity: "src/lib.rs:1:0-1:1",
+      funcName: name, returnPlace: "_0", failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "x", ty: rustF64Type())],
+      retType: rustF64Type(),
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvExpr, expr: tree)),
+        RustStmt(kind: rskReturn)])
+
+  proc p0HonestPost(e: P0GenExpr): string =
+    "!is_finite(x) || result == " & p0ExprKey(e)
+
+  # Independent bit-level oracle for the three admitted unary semantics.
+  const
+    P0SignMask = 0x8000000000000000'u64
+    P0AbsMask = 0x7FFFFFFFFFFFFFFF'u64
+    P0FracMask = 0x000FFFFFFFFFFFFF'u64
+    P0PosInf = 0x7FF0000000000000'u64
+    P0NegInf = 0xFFF0000000000000'u64
+
+  proc p0SignBit(t: uint64): bool = (t shr 63) == 1'u64
+  proc p0ExpField(t: uint64): uint64 = (t shr 52) and 0x7FF'u64
+  proc p0IsNanTok(t: uint64): bool =
+    p0ExpField(t) == 0x7FF'u64 and (t and P0FracMask) != 0'u64
+  proc p0IsFiniteTok(t: uint64): bool = p0ExpField(t) != 0x7FF'u64
+  proc p0IsZeroTok(t: uint64): bool = (t and P0AbsMask) == 0'u64
+
+  proc p0OracleAbs(t: uint64): uint64 = t and P0AbsMask
+  proc p0OracleNeg(t: uint64): uint64 = t xor P0SignMask
+
+  proc p0OracleNextUp(t: uint64): uint64 =
+    if p0IsNanTok(t) or t == P0PosInf: return t
+    if p0IsZeroTok(t): return 0x0000000000000001'u64
+    if not p0SignBit(t): return t + 1'u64
+    t - 1'u64
+
+  proc p0OracleNextDown(t: uint64): uint64 =
+    if p0IsNanTok(t) or t == P0NegInf: return t
+    if p0IsZeroTok(t): return 0x8000000000000001'u64
+    if not p0SignBit(t): return t - 1'u64
+    t + 1'u64
+
+  proc p0OracleApply(e: P0GenExpr; t: uint64): uint64 =
+    if e.child == nil: return t
+    let inner = p0OracleApply(e.child, t)
+    case e.op
+    of p0Abs: p0OracleAbs(inner)
+    of p0Neg: p0OracleNeg(inner)
+    of p0NextUp: p0OracleNextUp(inner)
+    of p0NextDown: p0OracleNextDown(inner)
+
+  proc p0OracleEval(e: P0GenExpr; t: uint64): uint64 =
+    if not p0IsFiniteTok(t): t else: p0OracleApply(e, t)
+
+  proc p0BoundaryTokens(): seq[uint64] =
+    @[
+      0x0000000000000000'u64, 0x8000000000000000'u64,
+      0x0000000000000001'u64, 0x000FFFFFFFFFFFFF'u64,
+      0x0010000000000000'u64, 0x3FF0000000000000'u64,
+      0xBFF0000000000000'u64, 0x4000000000000000'u64,
+      0x3FE0000000000000'u64, 0x7FEFFFFFFFFFFFFF'u64,
+      0xFFEFFFFFFFFFFFFF'u64, 0x7FF0000000000000'u64,
+      0xFFF0000000000000'u64, 0x7FF8000000000000'u64,
+      0x7FF0000000000001'u64, 0xFFF8000000000000'u64,
+      0xFFF0000000000001'u64, 0x7FFFFFFFFFFFFFFF'u64,
+      0xFFFFFFFFFFFFFFFF'u64, 0x4330000000000000'u64,
+      0x43F0000000000000'u64, 0x3FF8000000000000'u64,
+      0x0000000000000002'u64, 0x8000000000000002'u64]
+
+  proc p0SeededTokens(n: int): seq[uint64] =
+    # 64-bit LCG (Knuth constants), fixed seed: deterministic, no OS entropy.
+    var s = 0x0984F64C0D123456'u64
+    for i in 0 ..< n:
+      s = s * 6364136223846793005'u64 + 1442695040888963407'u64
+      let hi = (s shr 32) and 0xFFFFFFFF'u64
+      s = s * 6364136223846793005'u64 + 1442695040888963407'u64
+      let lo = (s shr 32) and 0xFFFFFFFF'u64
+      result.add((hi shl 32) or lo)
+
+  proc p0EvalToken(body: IRExpr; t: uint64): Option[uint64] =
+    var env = initTable[string, ConcreteValue]()
+    env["x"] = ConcreteValue(kind: ckInt, i: cast[int64](t))
+    let v = evalConcreteIr(body, env)
+    if v.isNone or v.get.kind != ckInt: none(uint64)
+    else: some(cast[uint64](v.get.i))
+
+  proc p0MutateAt(e: P0GenExpr; targetDepth: int; newOp: P0GenOp): P0GenExpr =
+    if targetDepth == 0:
+      return P0GenExpr(op: newOp, child: e.child)
+    P0GenExpr(op: e.op, child: p0MutateAt(e.child, targetDepth - 1, newOp))
+
+  proc p0RenderPost(canon: RustCanonical; post: string): RustObligationRender =
+    let postE = parseClosedSpecPost(post,
+      @[(name: "x", ty: rustF64Type())], rustF64Type())
+    if not postE.ok:
+      return RustObligationRender(ok: false, reason: "spec parse: " & postE.reason)
+    renderRustObligationLean(canon, "0".repeat(64), postE.expr)
+
+  suite "issue #984 v2.09 - deterministic generative f64 coverage harness (collapsed unary intrinsic grammar)":
+
+    test "the generated universe is deterministic, deduplicated and matches the grammar counts":
+      let u1 = p0Universe()
+      let u2 = p0Universe()
+      check u1.len == 28
+      check u2.len == u1.len
+      var keys = initHashSet[string]()
+      var byDepth = initCountTable[int]()
+      for i in 0 ..< u1.len:
+        check p0ExprKey(u1[i]) == p0ExprKey(u2[i])
+        keys.incl(p0ExprKey(u1[i]))
+        byDepth.inc(p0DepthOf(u1[i]))
+      check keys.len == 28
+      check byDepth[1] == 4
+      check byDepth[2] == 16
+      check byDepth[3] == 8
+      # 2-op grammar depth 1..3: d1=2, d2=4, d3=8 (14 expressions); 4-op
+      # grammar depth 1..2: d1=4, d2=16 with 6 already present (2 one-step,
+      # 4 two-step), so 14 new expressions are added: 14 + 14 = 28.
+      check p0ExprKey(u1[0]) == "abs(x)"
+
+    test "every generated expression: canonical valid, wire round-trip stable, IR equals the bit-level oracle on 88 tokens":
+      let uni = p0Universe()
+      let toks = p0BoundaryTokens() & p0SeededTokens(64)
+      check toks.len == 88
+      var mismatches = 0
+      var checkedPairs = 0
+      for i, e in uni:
+        let c = p0Canonical(e, "p0_synth_" & $i)
+        check validateRustCanonical(c) == rceNone
+        let w = serializeCanonicalWire(c)
+        check w.ok
+        if w.ok:
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+          if dec.ok:
+            check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+        let d = rustCanonicalToIr(c)
+        check d.ok
+        if d.ok:
+          check d.body.kind == irIf
+          for t in toks:
+            inc checkedPairs
+            let got = p0EvalToken(d.body, t)
+            if got.isNone or got.get != p0OracleEval(e, t):
+              inc mismatches
+        let rend = p0RenderPost(c, p0HonestPost(e))
+        check rend.ok
+        if rend.ok:
+          check rustTemplateInFamily(rend.leanSource)
+          check rustPropositionFromSource(rend.leanSource) == rend.proposition
+      check mismatches == 0
+      check checkedPairs == 28 * 88
+
+    test "every one-node seeded recursive mutation of the 28 expressions renders a distinct obligation (180 mutants)":
+      let uni = p0Universe()
+      var mutants = 0
+      var dup = 0
+      for i, e in uni:
+        let basePost = p0HonestPost(e)
+        let d = p0DepthOf(e)
+        for dep in 0 ..< d:
+          var cur = e
+          for k in 0 ..< dep: cur = cur.child
+          for alt in [p0Abs, p0Neg, p0NextUp, p0NextDown]:
+            if alt == cur.op: continue
+            inc mutants
+            let m = p0MutateAt(e, dep, alt)
+            let cm = p0Canonical(m, "p0_mut_" & $i & "_" & $dep & "_" & $ord(alt))
+            check validateRustCanonical(cm) == rceNone
+            let rm = p0RenderPost(cm, p0HonestPost(m))
+            check rm.ok
+            if rm.ok and (rm.proposition == basePost or
+                not rustTemplateInFamily(rm.leanSource)):
+              inc dup
+      check mutants == 180
+      check dup == 0
+
+    test "INV-4 differential (Nim leg == Lean leg, eaAgree) on five representative generated expressions":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let uni = p0Universe()
+      for key in ["abs(x)", "neg(x)", "next_up(x)", "abs(neg(x))",
+                  "neg(neg(neg(x)))"]:
+        var found = false
+        for i, e in uni:
+          if p0ExprKey(e) == key:
+            found = true
+            let c = p0Canonical(e, "p0_inv4_" & $i)
+            let verdict = runRustExtractionAgreement(c,
+              projectRoot = RepoRoot)
+            check verdict.verdict == eaAgree
+            check verdict.nimDigest.len == 64
+            check verdict.nimDigest == verdict.leanDigest
+        check found
+
+    test "real Lean kernel accepts the honest guarded postcondition of all 28 generated expressions":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let uni = p0Universe()
+      var accepted = 0
+      for i, e in uni:
+        let c = p0Canonical(e, "p0_k_" & $i)
+        let postE = parseClosedSpecPost(p0HonestPost(e),
+          @[(name: "x", ty: rustF64Type())], rustF64Type())
+        check postE.ok
+        if postE.ok:
+          let rend = renderRustObligationLean(c, "0".repeat(64), postE.expr)
+          check rend.ok
+          if rend.ok:
+            if canonicalLeanKernelCheck(rend.leanSource,
+                timeoutMs = 240_000).isOk:
+              inc accepted
+      check accepted == 28
+
+    test "real Lean kernel negative controls on generated expressions (false on NaN / non-finite / wrong chain)":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      let uni = p0Universe()
+      proc kernelCheck(key, post: string): bool =
+        for i, e in uni:
+          if p0ExprKey(e) == key:
+            let c = p0Canonical(e, "p0_kn_" & $i)
+            let postE = parseClosedSpecPost(post,
+              @[(name: "x", ty: rustF64Type())], rustF64Type())
+            check postE.ok
+            if not postE.ok: return false
+            let rend = renderRustObligationLean(c, "0".repeat(64), postE.expr)
+            check rend.ok
+            if not rend.ok: return false
+            return canonicalLeanKernelCheck(rend.leanSource,
+              timeoutMs = 240_000).isOk
+        false
+      # Unconditional claims are false on NaN / non-finite pass-through: refused.
+      check not kernelCheck("abs(x)", "result == x")
+      check not kernelCheck("neg(x)", "!is_finite(x) || result == abs(x)")
+      check not kernelCheck("abs(neg(x))", "!is_finite(x) || result == neg(abs(x))")
+      check not kernelCheck("neg(neg(neg(x)))", "!is_finite(x) || result == neg(neg(x))")
+      check not kernelCheck("next_up(x)", "!is_finite(x) || result == next_up(next_up(x))")
+      check not kernelCheck("next_down(x)", "!is_finite(x) || result == next_down(next_down(x))")
+      check not kernelCheck("abs(abs(abs(x)))", "is_finite(x) || result == abs(abs(abs(x)))")
+      check not kernelCheck("abs(x)", "!is_finite(x) || result == abs(x) && result == 1.0")
