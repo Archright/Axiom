@@ -110,6 +110,9 @@ const
   TimingEnv* = "AXIOM_FUNC_FIRST_TIMING"
   TimingPrefix* = "AXIOM_FUNC_FIRST_TIMING\t"
   TimingSchema* = "axiom.func-first-timing.v1"
+  BatchEnv* = "AXIOM_FUNC_FIRST_BATCH_COUNT"
+  BatchBeginPrefix* = "AXIOM_FUNC_FIRST_BATCH_BEGIN\t"
+  BatchEndPrefix* = "AXIOM_FUNC_FIRST_BATCH_END\t"
   MaxProbeSamples* = 4096
   CastPattern* = "cast(noSideEffect)"
   DefaultTimeoutMs* = 180_000
@@ -829,7 +832,7 @@ proc resolveScanRoots*(tree, cwd: string; roots: seq[string]): (string, seq[stri
                        root & "' under: " & base)
   (baseAbs, canonical, "")
 
-proc collectModules(treeAbs: string; scanRoots: seq[string]): seq[string] {.raises: [OSError, IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc collectModules*(treeAbs: string; scanRoots: seq[string]): seq[string] {.raises: [OSError, IOError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Tree-relative paths of every module under every declared root, deduplicated
   ## and lexicographically sorted so filesystem iteration order can never reach
   ## the output.
@@ -1045,6 +1048,111 @@ proc readCompilerVersion(nimExe: string): string
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   compilerVersionOf(nimExe)
 
+proc classifyProbeResults*(treeAbs: string; jobs: seq[ProbeJob];
+                           groupMap: Table[string, seq[string]];
+                           results: seq[(int, string)]): DetailedProbeResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Turn per-job (exitCode, captured stdout) pairs into the aggregate and
+  ## per-module judgment. Shared by the standalone and batched executors so
+  ## both paths reach the identical verdict through identical code.
+  if results.len != jobs.len:
+    let msg = "internal probe result count mismatch"
+    return DetailedProbeResult(indeterminate: true, message: msg,
+                               aggregate: ProbeResult(indeterminate: true, message: msg))
+  var violations: seq[Violation]
+  var negativeContracts: seq[NegativeContract]
+  var coverage = CoverageMetric()
+  var modules: seq[ModuleProbeResult]
+  for i in 0 ..< jobs.len:
+    let (code, outp) = results[i]
+    let rel = jobs[i].relPath
+    var jobViolations: seq[Violation]
+    var jobNegs: seq[NegativeContract]
+    var jobCoverage = CoverageMetric()
+    coverage.enumerated += jobs[i].candidateCount
+    jobCoverage.enumerated += jobs[i].candidateCount
+    if code != 0:
+      coverage.unjudged += jobs[i].candidateCount
+      jobCoverage.unjudged += jobs[i].candidateCount
+      let first = firstErrorLine(outp)
+      let v = Violation(
+        rule: rUnjudgeable,
+        file: rel,
+        detailKey: "module",
+        line: 1,
+        detail: "compiler probe failed (exit " & $code & ")" &
+                (if first.len > 0: ": " & first.replace(treeAbs, "").replace(jobs[i].probeDir, "<probe>") else: "")
+      )
+      violations.add v
+      jobViolations.add v
+    else:
+      let validation = validateProbeOutput(outp, toSeq(jobs[i].owners.keys()))
+      if validation.len > 0:
+        let msg = "probe output integrity failure in " & rel & ": " & validation
+        return DetailedProbeResult(indeterminate: true, message: msg,
+                                   aggregate: ProbeResult(indeterminate: true, message: msg))
+      let rows = parseOracleOutput(outp, treeAbs)
+      var judgedNames = initHashSet[string]()
+      for row in rows:
+        judgedNames.incl row.name
+      coverage.judged += judgedNames.len
+      jobCoverage.judged += judgedNames.len
+      var skippedCount = 0
+      for name in parseSkipNames(outp):
+        inc skippedCount
+        if jobs[i].errorStubs.hasKey(name):
+          inc coverage.poisonContracts
+          inc jobCoverage.poisonContracts
+          let stubFile = jobs[i].errorStubs[name]
+          let neg = NegativeContract(
+            fingerprint: negativeFingerprint(stubFile, name),
+            file: stubFile, name: name, line: 1
+          )
+          negativeContracts.add neg
+          jobNegs.add neg
+        else:
+          inc coverage.unjudged
+          inc jobCoverage.unjudged
+          let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
+          let v = Violation(
+            rule: rUnjudgeable,
+            file: owner,
+            detailKey: "symbol:" & name,
+            line: 1,
+            detail: "compiler cannot type candidate '" & name &
+                    "' (not an {.error.} poison stub); oracle cannot judge it"
+          )
+          violations.add v
+          jobViolations.add v
+      # Candidates enumerated from source but absent from both oracle rows and
+      # skip rows (for example declarations inside an inactive `when` branch)
+      # are still unjudged coverage gaps; never silently count them as covered.
+      if judgedNames.len + skippedCount < jobs[i].candidateCount:
+        let gap = jobs[i].candidateCount - judgedNames.len - skippedCount
+        coverage.unjudged += gap
+        jobCoverage.unjudged += gap
+      let rowViolations = rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
+      for v in rowViolations:
+        violations.add v
+        jobViolations.add v
+    jobViolations.sortViolations()
+    jobNegs.sort(proc (a, b: NegativeContract): int {.raises: [].} =
+      result = cmp(a.file, b.file)
+      if result == 0: result = cmp(a.name, b.name)
+      if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+    modules.add ModuleProbeResult(relPath: rel, violations: jobViolations,
+      negativeContracts: jobNegs, coverage: finalizeCoverage(jobCoverage))
+  violations.sortViolations()
+  negativeContracts.sort(proc (a, b: NegativeContract): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(a.name, b.name)
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+  DetailedProbeResult(
+    indeterminate: false,
+    aggregate: ProbeResult(indeterminate: false, violations: violations,
+      negativeContracts: negativeContracts, coverage: finalizeCoverage(coverage)),
+    modules: modules)
+
 proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                         groupMap: Table[string, seq[string]];
                         jobsMax: int; timeoutMs: int;
@@ -1141,99 +1249,7 @@ proc runProbesDetailed*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
     let msg = "compiler probe timed out after " & $timeoutMs & " ms: " & timedOutRel
     return DetailedProbeResult(indeterminate: true, message: msg,
                                aggregate: ProbeResult(indeterminate: true, message: msg))
-  var violations: seq[Violation]
-  var negativeContracts: seq[NegativeContract]
-  var coverage = CoverageMetric()
-  var modules: seq[ModuleProbeResult]
-  for i in 0 ..< jobs.len:
-    let (code, outp) = results[i]
-    let rel = jobs[i].relPath
-    var jobViolations: seq[Violation]
-    var jobNegs: seq[NegativeContract]
-    var jobCoverage = CoverageMetric()
-    coverage.enumerated += jobs[i].candidateCount
-    jobCoverage.enumerated += jobs[i].candidateCount
-    if code != 0:
-      coverage.unjudged += jobs[i].candidateCount
-      jobCoverage.unjudged += jobs[i].candidateCount
-      let first = firstErrorLine(outp)
-      let v = Violation(
-        rule: rUnjudgeable,
-        file: rel,
-        detailKey: "module",
-        line: 1,
-        detail: "compiler probe failed (exit " & $code & ")" &
-                (if first.len > 0: ": " & first.replace(treeAbs, "").replace(jobs[i].probeDir, "<probe>") else: "")
-      )
-      violations.add v
-      jobViolations.add v
-    else:
-      let validation = validateProbeOutput(outp, toSeq(jobs[i].owners.keys()))
-      if validation.len > 0:
-        let msg = "probe output integrity failure in " & rel & ": " & validation
-        return DetailedProbeResult(indeterminate: true, message: msg,
-                                   aggregate: ProbeResult(indeterminate: true, message: msg))
-      let rows = parseOracleOutput(outp, treeAbs)
-      var judgedNames = initHashSet[string]()
-      for row in rows:
-        judgedNames.incl row.name
-      coverage.judged += judgedNames.len
-      jobCoverage.judged += judgedNames.len
-      var skippedCount = 0
-      for name in parseSkipNames(outp):
-        inc skippedCount
-        if jobs[i].errorStubs.hasKey(name):
-          inc coverage.poisonContracts
-          inc jobCoverage.poisonContracts
-          let stubFile = jobs[i].errorStubs[name]
-          let neg = NegativeContract(
-            fingerprint: negativeFingerprint(stubFile, name),
-            file: stubFile, name: name, line: 1
-          )
-          negativeContracts.add neg
-          jobNegs.add neg
-        else:
-          inc coverage.unjudged
-          inc jobCoverage.unjudged
-          let owner = if jobs[i].owners.hasKey(name): jobs[i].owners[name] else: rel
-          let v = Violation(
-            rule: rUnjudgeable,
-            file: owner,
-            detailKey: "symbol:" & name,
-            line: 1,
-            detail: "compiler cannot type candidate '" & name &
-                    "' (not an {.error.} poison stub); oracle cannot judge it"
-          )
-          violations.add v
-          jobViolations.add v
-      # Candidates enumerated from source but absent from both oracle rows and
-      # skip rows (for example declarations inside an inactive `when` branch)
-      # are still unjudged coverage gaps; never silently count them as covered.
-      if judgedNames.len + skippedCount < jobs[i].candidateCount:
-        let gap = jobs[i].candidateCount - judgedNames.len - skippedCount
-        coverage.unjudged += gap
-        jobCoverage.unjudged += gap
-      let rowViolations = rowsToViolations(rows, treeAbs, groupMap.getOrDefault(rel))
-      for v in rowViolations:
-        violations.add v
-        jobViolations.add v
-    jobViolations.sortViolations()
-    jobNegs.sort(proc (a, b: NegativeContract): int {.raises: [].} =
-      result = cmp(a.file, b.file)
-      if result == 0: result = cmp(a.name, b.name)
-      if result == 0: result = cmp(a.fingerprint, b.fingerprint))
-    modules.add ModuleProbeResult(relPath: rel, violations: jobViolations,
-      negativeContracts: jobNegs, coverage: finalizeCoverage(jobCoverage))
-  violations.sortViolations()
-  negativeContracts.sort(proc (a, b: NegativeContract): int {.raises: [].} =
-    result = cmp(a.file, b.file)
-    if result == 0: result = cmp(a.name, b.name)
-    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
-  DetailedProbeResult(
-    indeterminate: false,
-    aggregate: ProbeResult(indeterminate: false, violations: violations,
-      negativeContracts: negativeContracts, coverage: finalizeCoverage(coverage)),
-    modules: modules)
+  classifyProbeResults(treeAbs, jobs, groupMap, results)
 
 proc runProbes*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
                 groupMap: Table[string, seq[string]];
@@ -2406,6 +2422,356 @@ proc moduleCountsJson(baseMods, candMods: seq[ModuleProbeResult]): JsonNode {.ra
     entry["candidate_negative_contracts"] = %cOut.negativeContracts.len
     result.add entry
 
+func buildBatchWrapperSource(probeRel: string; boundary: string): string {.raises: [].} =
+  ## A batch wrapper module: emits a boundary marker, imports one standalone
+  ## probe module (never `include`s it, so the probe keeps its own module
+  ## namespace and isMainModule value), then emits the closing marker.
+  "static:\n" &
+  "  echo \"" & BatchBeginPrefix & "\", \"" & boundary & "\"\n" &
+  "import " & probeRel & "\n" &
+  "static:\n" &
+  "  echo \"" & BatchEndPrefix & "\", \"" & boundary & "\"\n"
+
+func batchGroups*(count, batchCount: int): seq[seq[int]] {.raises: [].} =
+  ## Deterministic contiguous partition of the job list. Jobs stay in probe
+  ## order, so a batch sees the same module sequence a standalone run would.
+  let k = max(1, min(batchCount, count))
+  result = newSeq[seq[int]](k)
+  for i in 0 ..< count:
+    result[(i * k) div count].add i
+
+func extractProbeSegments*(output, boundary: string):
+    tuple[ok: bool, segment: string, reason: string] {.raises: [].} =
+  ## Slice the batch output between this probe's BEGIN and END markers. The
+  ## segment must contain exactly one BEGIN and one END for the job, in order;
+  ## anything else (stdout noise, compile errors, other probes' rows) cannot
+  ## be attributed and is rejected unless it sits between matching markers.
+  let bMark = BatchBeginPrefix & boundary
+  let eMark = BatchEndPrefix & boundary
+  let lines = output.splitLines()
+  var bIdx = -1
+  var eIdx = -1
+  var bCount = 0
+  var eCount = 0
+  for i, line in lines:
+    if line == bMark:
+      inc bCount
+      if bIdx < 0: bIdx = i
+    elif line == eMark:
+      inc eCount
+      if eIdx < 0: eIdx = i
+  if bCount != 1 or eCount != 1:
+    return (false, "", "boundary marker missing or duplicated")
+  if eIdx <= bIdx:
+    return (false, "", "boundary markers out of order")
+  var segLines: seq[string]
+  for i in bIdx + 1 ..< eIdx:
+    if lines[i].startsWith(BatchBeginPrefix) or lines[i].startsWith(BatchEndPrefix):
+      continue
+    segLines.add lines[i]
+  (true, segLines.join("\n"), "")
+
+proc startBatchProcess(nimExe: string; args: seq[string];
+                       workingDir, outPath: string): Process
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Start a batch `nim check` whose combined stdout/stderr is redirected to a
+  ## file instead of a pipe. A batch emits the output of every probe it
+  ## imports (hundreds of KB for the full tree), which would fill a pipe
+  ## buffer and keep the compiler blocked if the parent only read after exit.
+  when defined(posix):
+    let cmd = "exec " & quoteShellCommand(@[nimExe] & args) &
+              " > " & quoteShell(outPath) & " 2>&1"
+    startProcess("/bin/sh", workingDir = workingDir, args = ["-c", cmd],
+                 options = {poUsePath})
+  else:
+    let cmd = quoteShellCommand(@[nimExe] & args) &
+              " > " & quoteShell(outPath) & " 2>&1"
+    startProcess("cmd", workingDir = workingDir, args = ["/c", cmd],
+                 options = {poUsePath})
+
+proc closureNeedsLocalParentPath(treeAbs: string; group: seq[string]): bool
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## True when any module in the job's include closure imports a bare module
+  ## that exists only beside that member (not under tree, tree/src or
+  ## tree/tools). Standalone probes add the job module's parent directory to
+  ## --path; a batch shares one --path list, so such jobs stay standalone.
+  for member in group:
+    let rel = treeAbs / member
+    if not fileExists(rel):
+      continue
+    let src = readFile(rel)
+    let memberDir = parentDir(rel)
+    for line in src.splitLines():
+      let parsed = parseImportSpecs(line)
+      if not parsed.isImport or not parsed.ok:
+        continue
+      for spec in parsed.specs:
+        if spec.len == 0 or '/' in spec or '\\' in spec or spec.startsWith("."):
+          continue
+        let localCand = memberDir / (spec & ".nim")
+        if fileExists(localCand) and
+           not fileExists(treeAbs / (spec & ".nim")) and
+           not fileExists(treeAbs / "src" / (spec & ".nim")) and
+           not fileExists(treeAbs / "tools" / (spec & ".nim")):
+          return true
+  false
+
+proc runProbesBatched*(treeAbs, nimExe: string; jobs: seq[ProbeJob];
+                       groupMap: Table[string, seq[string]];
+                       jobsMax: int; timeoutMs: int; batchCount: int;
+                       rec: TimingRecorder = nil; tag = "full"): DetailedProbeResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Opt-in feasibility executor: group standalone probe modules into a small
+  ## number of batch `nim check` processes so shared dependencies are compiled
+  ## once per batch instead of once per probe. A batch is accepted only when
+  ## every expected probe produced exactly one BEGIN/END boundary pair in
+  ## order and its segment passes the same validation as a standalone probe.
+  ## Any failure rejects the whole batch (all its partial rows are discarded)
+  ## and those jobs are restored through the unchanged standalone executor.
+  if jobs.len == 0:
+    return classifyProbeResults(treeAbs, jobs, groupMap, @[])
+  let k = max(1, min(batchCount, jobs.len))
+  let probeRoot = parentDir(jobs[0].probeDir)
+  for j in jobs:
+    if parentDir(j.probeDir) != probeRoot:
+      return DetailedProbeResult(indeterminate: true,
+        message: "batch executor requires a common probe root",
+        aggregate: ProbeResult(indeterminate: true,
+          message: "batch executor requires a common probe root"))
+  let batchRoot = getTempDir() / ("axiom_func_first_batch_" & $getCurrentProcessId() & "_" &
+                                  extractFilename(probeRoot))
+  if dirExists(batchRoot):
+    removeDir(batchRoot)
+  createDir(batchRoot)
+  let pkgPaths = injectPackagePaths()
+  # A job whose include closure has a bare import that only resolves through the
+  # job module's own directory is run standalone: the standalone executor adds
+  # that one directory to --path, while a batch can only share one --path set
+  # across all its members and must never change import resolution.
+  var needsLocal = newSeq[bool](jobs.len)
+  for i, j in jobs:
+    needsLocal[i] = closureNeedsLocalParentPath(treeAbs, groupMap.getOrDefault(j.relPath))
+  # Jobs that need a local parent path are never placed in a batch; they go
+  # straight to the standalone fallback set.
+  var batchableSlots: seq[int]
+  for i in 0 ..< jobs.len:
+    if not needsLocal[i]: batchableSlots.add i
+  let groups = batchGroups(batchableSlots.len, k).mapIt(it.mapIt(batchableSlots[it]))
+  type Running = object
+    batch: int
+    p: Process
+    started: MonoTime
+    outPath: string
+  var results = newSeq[(int, string)](jobs.len)
+  for i in 0 ..< results.len:
+    results[i] = (-999, "")
+  var running: seq[Running]
+  var nextBatch = 0
+  let recOn = rec != nil and rec.enabled
+  let wallStart = getMonoTime()
+  var callLaunches = 0
+  var callMaxRunning = 0
+  var callBusyMs = 0
+  var callSamples: seq[ProbeSample]
+  var callTruncated = false
+  template launch(b: int) =
+    let bDir = batchRoot / ("b" & $b)
+    createDir(bDir)
+    var rootSrc = ""
+    for slot in groups[b]:
+      let job = jobs[slot]
+      let wname = "w" & $slot
+      let spec = extractFilename(job.probeDir) & "/probe"
+      writeFile(bDir / (wname & ".nim"), buildBatchWrapperSource(spec, $slot))
+      rootSrc.add "import " & wname & "\n"
+    let rootPath = bDir / "root.nim"
+    writeFile(rootPath, rootSrc)
+    var args = oracleFlags(treeAbs, nimExe, pkgPaths, batchRoot / ("cache_b" & $b))
+    args.add "--path:" & probeRoot
+    args.add "--path:" & bDir
+    args.add rootPath
+    let outPath = bDir / "batch.log"
+    let p = startBatchProcess(nimExe, args, treeAbs, outPath)
+    running.add Running(batch: b, p: p, started: getMonoTime(), outPath: outPath)
+    if recOn:
+      inc callLaunches
+      if running.len > callMaxRunning:
+        callMaxRunning = running.len
+  template finishSample(slot: int; code: int) =
+    if recOn:
+      let dur = (getMonoTime() - running[slot].started).inMilliseconds
+      callBusyMs += dur
+      if callSamples.len < MaxProbeSamples:
+        callSamples.add ProbeSample(idx: running[slot].batch,
+          module: "batch:" & $running[slot].batch,
+          startOffsetMs: (running[slot].started - wallStart).inMilliseconds,
+          durationMs: dur, exitCode: code)
+      else:
+        callTruncated = true
+  proc finishBatch(b: int; code: int; outp: string) =
+    var batchOk = code == 0
+    var segments: seq[string]
+    if batchOk:
+      segments = newSeq[string](groups[b].len)
+      for gi, slot in groups[b]:
+        let (ok, seg, reason) = extractProbeSegments(outp, $slot)
+        if not ok:
+          batchOk = false
+          break
+        segments[gi] = seg
+    if batchOk:
+      # Validate every segment with the same output integrity rules as the
+      # standalone classifier before accepting any row from this batch.
+      for gi, slot in groups[b]:
+        let validation = validateProbeOutput(segments[gi], toSeq(jobs[slot].owners.keys()))
+        if validation.len > 0:
+          batchOk = false
+          break
+    if batchOk:
+      for gi, slot in groups[b]:
+        results[slot] = (0, segments[gi])
+  try:
+    while nextBatch < groups.len or running.len > 0:
+      while running.len < max(1, jobsMax) and nextBatch < groups.len:
+        launch(nextBatch)
+        inc nextBatch
+      var progressed = false
+      var slot = running.len - 1
+      while slot >= 0:
+        let code = peekExitCode(running[slot].p)
+        if code != -1:
+          finishSample(slot, code)
+          discard waitForExit(running[slot].p)
+          running[slot].p.close()
+          let b = running[slot].batch
+          let outp = if fileExists(running[slot].outPath):
+                       readFile(running[slot].outPath)
+                     else:
+                       ""
+          running.delete(slot)
+          finishBatch(b, code, outp)
+          progressed = true
+        elif (getMonoTime() - running[slot].started).inMilliseconds > int64(timeoutMs):
+          finishSample(slot, -2)
+          terminate(running[slot].p)
+          discard waitForExit(running[slot].p, 5000)
+          running[slot].p.close()
+          # A timed-out batch is a failed batch: its partial results are
+          # dropped (results stay unset) and the standalone executor re-runs
+          # its jobs with the same per-probe timeout, where a genuinely hung
+          # probe still yields the authoritative indeterminate outcome.
+          running.delete(slot)
+          progressed = true
+        dec slot
+      if not progressed and (nextBatch < groups.len or running.len > 0):
+        sleep(5)
+  finally:
+    if recOn:
+      let wallMs = (getMonoTime() - wallStart).inMilliseconds
+      rec.noteProbeCall(ProbeCall(tag: tag & "_batch", wallMs: wallMs,
+        launches: callLaunches, maxRunning: callMaxRunning, jobsMax: jobsMax,
+        workersBusyMs: callBusyMs, samplesTruncated: callTruncated,
+        samples: callSamples))
+    try:
+      removeDir(batchRoot)
+    except CatchableError:
+      discard  # axiom:best-effort(batch scratch cleanup — host temp dir, judgment already complete)
+  # Restore every failed batch through the unchanged standalone executor.
+  var acceptedSlots: seq[int]
+  var acceptedResults: seq[(int, string)]
+  var fallbackJobsSeq: seq[ProbeJob]
+  for slot in 0 ..< jobs.len:
+    if results[slot][0] == -999:
+      fallbackJobsSeq.add jobs[slot]
+    else:
+      acceptedSlots.add slot
+      acceptedResults.add results[slot]
+  var acceptedResult: DetailedProbeResult
+  if acceptedSlots.len > 0:
+    var accJobs: seq[ProbeJob]
+    var accGroupMap = initTable[string, seq[string]]()
+    for slot in acceptedSlots:
+      accJobs.add jobs[slot]
+      accGroupMap[jobs[slot].relPath] = groupMap.getOrDefault(jobs[slot].relPath)
+    let acc = classifyProbeResults(treeAbs, accJobs, accGroupMap, acceptedResults)
+    if acc.indeterminate:
+      return acc
+    acceptedResult = acc
+  var fbResult: DetailedProbeResult
+  if fallbackJobsSeq.len > 0:
+    var fbGroupMap = initTable[string, seq[string]]()
+    for j in fallbackJobsSeq:
+      fbGroupMap[j.relPath] = groupMap.getOrDefault(j.relPath)
+    fbResult = runProbesDetailed(treeAbs, nimExe, fallbackJobsSeq, fbGroupMap,
+                                 jobsMax, timeoutMs, rec, tag & "_fallback")
+    if fbResult.indeterminate:
+      return fbResult
+  # Reassemble per-module results in the original job order so the aggregate
+  # and per-root outcomes are identical to a standalone run.
+  var accIdx = initTable[string, int]()
+  for i, slot in acceptedSlots:
+    accIdx[jobs[slot].relPath] = i
+  var fbIdx = initTable[string, int]()
+  for i, m in fbResult.modules:
+    fbIdx[m.relPath] = i
+  var allViolations: seq[Violation]
+  var allNegs: seq[NegativeContract]
+  var totalCoverage = CoverageMetric()
+  var modules: seq[ModuleProbeResult]
+  for j in jobs:
+    var m: ModuleProbeResult
+    var found = false
+    if j.relPath in accIdx:
+      m = acceptedResult.modules[accIdx[j.relPath]]
+      found = true
+    elif j.relPath in fbIdx:
+      m = fbResult.modules[fbIdx[j.relPath]]
+      found = true
+    if not found:
+      let msg = "batch result assembly lost job " & j.relPath
+      return DetailedProbeResult(indeterminate: true, message: msg,
+        aggregate: ProbeResult(indeterminate: true, message: msg))
+    modules.add m
+    for v in m.violations: allViolations.add v
+    for n in m.negativeContracts: allNegs.add n
+    totalCoverage.enumerated += m.coverage.enumerated
+    totalCoverage.judged += m.coverage.judged
+    totalCoverage.poisonContracts += m.coverage.poisonContracts
+    totalCoverage.unjudged += m.coverage.unjudged
+  allViolations.sortViolations()
+  allNegs.sort(proc (a, b: NegativeContract): int {.raises: [].} =
+    result = cmp(a.file, b.file)
+    if result == 0: result = cmp(a.name, b.name)
+    if result == 0: result = cmp(a.fingerprint, b.fingerprint))
+  DetailedProbeResult(indeterminate: false,
+    aggregate: ProbeResult(indeterminate: false, violations: allViolations,
+      negativeContracts: allNegs, coverage: finalizeCoverage(totalCoverage)),
+    modules: modules)
+
+func batchCountEnabled*(): int {.raises: [].} =
+  ## Opt-in feasibility switch: `AXIOM_FUNC_FIRST_BATCH_COUNT=<n>` with n >= 2
+  ## selects the batched executor; unset, empty, invalid or < 2 keeps the
+  ## standalone executor (the default and authoritative path).
+  let raw = getEnv(BatchEnv)
+  if raw.len == 0:
+    return 0
+  try:
+    let n = parseInt(raw)
+    if n >= 2: n else: 0
+  except ValueError:
+    0
+
+proc runProbesWithBatch(treeAbs, nimExe: string; jobs: seq[ProbeJob];
+                        groupMap: Table[string, seq[string]];
+                        jobsMax: int; timeoutMs: int; batchCount: int;
+                        rec: TimingRecorder = nil; tag = "full"): DetailedProbeResult
+    {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  if batchCount >= 2:
+    runProbesBatched(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs,
+                     batchCount, rec, tag)
+  else:
+    runProbesDetailed(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs, rec, tag)
+
 proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
                     scanRoots: seq[string]; loaded: BaselineData;
                     scopeChanged, scopeAffected, baseRoots, candRoots: seq[string];
@@ -2442,7 +2808,7 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
     let (jobsB, groupMapB) = planProbesForRoots(baseTreeAbs, modulesB, baseRoots, probeRoot / "b", true)
     if rec != nil:
       rec.setPhase("scoped_plan_base", elapsedMs(planBStart))
-    resB = runProbesDetailed(baseTreeAbs, nimExe, jobsB, groupMapB, jobsMax, timeoutMs, rec, "scoped_base")
+    resB = runProbesWithBatch(baseTreeAbs, nimExe, jobsB, groupMapB, jobsMax, timeoutMs, batchCountEnabled(), rec, "scoped_base")
     if resB.indeterminate:
       warn("[" & GateId & "] INDETERMINATE: base scoped probe: " & resB.message)
       return 2
@@ -2450,7 +2816,7 @@ proc runScopedCheck*(treeAbs, baseTreeAbs, baselinePath, nimExe: string;
     let (jobsC, groupMapC) = planProbesForRoots(treeAbs, modulesC, candRoots, probeRoot / "c", true)
     if rec != nil:
       rec.setPhase("scoped_plan_cand", elapsedMs(planCStart))
-    resC = runProbesDetailed(treeAbs, nimExe, jobsC, groupMapC, jobsMax, timeoutMs, rec, "scoped_cand")
+    resC = runProbesWithBatch(treeAbs, nimExe, jobsC, groupMapC, jobsMax, timeoutMs, batchCountEnabled(), rec, "scoped_cand")
     if resC.indeterminate:
       warn("[" & GateId & "] INDETERMINATE: candidate scoped probe: " & resC.message)
       return 2
@@ -2664,7 +3030,7 @@ proc run(treeAbs: string; scanRoots: seq[string]; baselinePath, allowlistPath,
       rec.zeroCandidateRoots = zeroCandidateRoots
       rec.fragments = modules.len - rootsProbed
     let pRun = getMonoTime()
-    let detailed = runProbesDetailed(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs, rec, "full")
+    let detailed = runProbesWithBatch(treeAbs, nimExe, jobs, groupMap, jobsMax, timeoutMs, batchCountEnabled(), rec, "full")
     let res = detailed.aggregate
     if rec != nil:
       rec.setPhase("run_probes", elapsedMs(pRun))
