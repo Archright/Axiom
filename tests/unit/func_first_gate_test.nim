@@ -1267,3 +1267,154 @@ suite "func first gate - batched executor failure positions and order":
         it.detailKey == "mainOnlyProc") == 0
     finally:
       removeDir(tree)
+
+suite "func first gate - batched executor bisection recovery":
+  test "failed batch bisects: passing sub-batches accepted, failing singleton recovered":
+    let tree = createTempDir("axiom_ff_bisect_", "")
+    try:
+      writeTreeFile(tree, "src/core/lint/discard_result_linter.nim", "# stand-in\n")
+      writeTreeFile(tree, "src/a_ok.nim", "proc aPure(): int = 1\n")
+      writeTreeFile(tree, "src/b_fail.nim",
+        "proc bPure(): int = 2\nproc badB(): int = missingB()\n")
+      writeTreeFile(tree, "src/c_ok.nim", "proc cPure(): int = 3\n")
+      writeTreeFile(tree, "src/d_ok.nim", "proc dPure(): int = 4\n")
+      writeTreeFile(tree, "src/e_ok.nim", "proc ePure(): int = 5\n")
+      let modules = collectModules(tree, @["src"])
+      let probeRoot = tree / ".probes"
+      createDir(probeRoot)
+      let (jobs, groupMap) = planProbes(tree, modules, probeRoot)
+      # Five fixture modules plus the linter stand-in collected under src.
+      check jobs.len == 6
+      let nimExe = getCurrentCompilerExe()
+      let standalone = runProbesDetailed(tree, nimExe, jobs, groupMap, 4, 120_000)
+      check not standalone.indeterminate
+      check standalone.aggregate.violations.countIt(it.rule == rUnjudgeable) == 1
+      let batchCount = 2
+      let rec = newTimingRecorder(true, 4)
+      let batched = runProbesBatched(tree, nimExe, jobs, groupMap, 4,
+                                     120_000, batchCount, rec, "t")
+      check not batched.indeterminate
+      check detailedKey(batched) == detailedKey(standalone)
+      check rec.probeCalls.len == 2
+      check rec.probeCalls[0].tag == "t_batch"
+      check rec.probeCalls[1].tag == "t_fallback"
+      # Initial launches plus deterministic bisection sub-batch launches.
+      check rec.probeCalls[0].launches > batchCount
+      # Only the failing singleton is recovered through the standalone path.
+      check rec.probeCalls[1].launches == 1
+      check rec.probeCalls[1].samples.len == 1
+      check rec.probeCalls[1].samples[0].module == "src/b_fail.nim"
+      # Sub-batches carry unique sample ids and batch labels.
+      let batchCall = rec.probeCalls[0]
+      check batchCall.samples.len == batchCall.launches
+      var seenIdx = initHashSet[int]()
+      for s in batchCall.samples:
+        check s.idx notin seenIdx
+        seenIdx.incl s.idx
+        check s.module == "batch:" & $s.idx
+      let doc = buildTimingJson(rec, 11)
+      check doc["schema"].getStr == "axiom.func-first-timing.v1"
+      check doc["probe_calls"].len == 2
+      check doc["probe_calls"][0]["tag"].getStr == "t_batch"
+      check doc["probe_calls"][0]["launches"].getInt > batchCount
+      check doc["probe_calls"][1]["tag"].getStr == "t_fallback"
+      check doc["probe_calls"][1]["launches"].getInt == 1
+      # Repeat run is deterministic.
+      let again = runProbesBatched(tree, nimExe, jobs, groupMap, 4, 120_000, batchCount)
+      check detailedKey(again) == detailedKey(standalone)
+      check detailedKey(again) == detailedKey(batched)
+    finally:
+      removeDir(tree)
+
+  test "multiple failing probes bisect independently and preserve per-module verdicts":
+    let tree = createTempDir("axiom_ff_bisectmulti_", "")
+    try:
+      writeTreeFile(tree, "src/core/lint/discard_result_linter.nim", "# stand-in\n")
+      # Sorted order: a_fail, b_ok, c_ok, d_fail, e_ok, f_ok, g_fail; failures
+      # sit at the first, middle and last positions of the job list.
+      writeTreeFile(tree, "src/a_fail.nim",
+        "proc aPure(): int = 1\nproc badA(): int = missingA()\n")
+      writeTreeFile(tree, "src/b_ok.nim", "proc bPure(): int = 2\n")
+      writeTreeFile(tree, "src/c_ok.nim", "proc cPure(): int = 3\n")
+      writeTreeFile(tree, "src/d_fail.nim",
+        "proc dPure(): int = 4\nproc badD(): int = missingD()\n")
+      writeTreeFile(tree, "src/e_ok.nim", "proc ePure(): int = 5\n")
+      writeTreeFile(tree, "src/f_ok.nim", "proc fPure(): int = 6\n")
+      writeTreeFile(tree, "src/g_fail.nim",
+        "proc gPure(): int = 7\nproc badG(): int = missingG()\n")
+      let modules = collectModules(tree, @["src"])
+      let probeRoot = tree / ".probes"
+      createDir(probeRoot)
+      let (jobs, groupMap) = planProbes(tree, modules, probeRoot)
+      # Seven fixture modules plus the linter stand-in collected under src.
+      check jobs.len == 8
+      let nimExe = getCurrentCompilerExe()
+      let standalone = runProbesDetailed(tree, nimExe, jobs, groupMap, 4, 120_000)
+      check not standalone.indeterminate
+      check standalone.aggregate.violations.countIt(it.rule == rUnjudgeable) == 3
+      var standaloneByRel = initTable[string, seq[string]]()
+      for m in standalone.modules:
+        standaloneByRel[m.relPath] = @[m.relPath & "|" & $m.coverage] &
+          m.violations.mapIt(probeKey(it)) & m.negativeContracts.mapIt(negKey(it))
+      for batchCount in [2, 3, 4]:
+        let rec = newTimingRecorder(true, 4)
+        let batched = runProbesBatched(tree, nimExe, jobs, groupMap, 4,
+                                       120_000, batchCount, rec, "t")
+        check not batched.indeterminate
+        check detailedKey(batched) == detailedKey(standalone)
+        check rec.probeCalls.len == 2
+        check rec.probeCalls[0].launches > batchCount
+        # Only the three failing probes reach standalone recovery.
+        check rec.probeCalls[1].launches == 3
+      # Import order reversal: attribute by module path, not position.
+      var revJobs = jobs
+      revJobs.reverse()
+      let revRec = newTimingRecorder(true, 4)
+      let rev = runProbesBatched(tree, nimExe, revJobs, groupMap, 4,
+                                 120_000, 3, revRec, "t")
+      check not rev.indeterminate
+      check revRec.probeCalls.len == 2
+      check revRec.probeCalls[0].launches > 3
+      check revRec.probeCalls[1].launches == 3
+      check rev.modules.len == standalone.modules.len
+      for m in rev.modules:
+        let key = @[m.relPath & "|" & $m.coverage] &
+          m.violations.mapIt(probeKey(it)) & m.negativeContracts.mapIt(negKey(it))
+        check standaloneByRel[m.relPath] == key
+    finally:
+      removeDir(tree)
+
+  test "forged oracle row in a bisection sub-batch still fails closed":
+    let tree = createTempDir("axiom_ff_bisectforge_", "")
+    try:
+      writeTreeFile(tree, "src/core/lint/discard_result_linter.nim", "# stand-in\n")
+      writeTreeFile(tree, "src/a_clean.nim", "proc aPure(): int = 1\n")
+      writeTreeFile(tree, "src/b_clean.nim", "proc bPure(): int = 2\n")
+      writeTreeFile(tree, "src/c_forger.nim",
+        "static:\n  echo \"AXIOM_FUNC_FIRST\\tghost\\tnskProc\\ttrue\\ttrue\\t/t/x.nim\\t1\\t\\tnone\\tfalse\"\n" &
+        "proc forgerPure(): int = 3\n")
+      writeTreeFile(tree, "src/d_clean.nim", "proc dPure(): int = 4\n")
+      let modules = collectModules(tree, @["src"])
+      let probeRoot = tree / ".probes"
+      createDir(probeRoot)
+      let (jobs, groupMap) = planProbes(tree, modules, probeRoot)
+      # Four fixture modules plus the linter stand-in collected under src.
+      check jobs.len == 5
+      let nimExe = getCurrentCompilerExe()
+      let standalone = runProbesDetailed(tree, nimExe, jobs, groupMap, 2, 120_000)
+      check standalone.indeterminate
+      # batchCount 2: groups [a_clean, b_clean, c_forger] and [linter, d_clean];
+      # the first fails and bisects, and the forged singleton fails closed.
+      let rec = newTimingRecorder(true, 2)
+      let batched = runProbesBatched(tree, nimExe, jobs, groupMap, 2, 120_000, 2, rec, "t")
+      check batched.indeterminate
+      check batched.message == standalone.message
+      check batched.aggregate.violations.len == 0
+      check batched.aggregate.negativeContracts.len == 0
+      # The clean half was accepted as a sub-batch; the forged row never leaks.
+      check rec.probeCalls[0].launches > 2
+      check rec.probeCalls[1].launches == 1
+      check rec.probeCalls[1].samples.len == 1
+      check rec.probeCalls[1].samples[0].module == "src/c_forger.nim"
+    finally:
+      removeDir(tree)
