@@ -295,3 +295,42 @@ separate reviewed change. The observed recovery cost (failed batches re-run
 their whole batch standalone: 393 to 999 recovery launches) is accepted for
 this feasibility slice and is a candidate for a later optimization (for
 example recovering only the failed probes), outside this slice's scope.
+
+## 8. Landing and canonical-main observation (2026-12-29)
+
+- Pull request 1699 (`feat(ci): opt-in batched probe executor feasibility
+  with local 4-CPU evidence (slice 8B-1)`), head
+  `c37c82b33b78d74e74f3330f6d33f7635db99975`, was created 09:17:06Z on
+  2026-12-29, auto-merge armed 09:17:27Z, entered the merge queue 09:27:44Z,
+  and merged 09:38:16Z as
+  `63d7a1d293eb6228f452dc38166b680c2c508737` (native MERGE). PR lead time,
+  creation to merge, was 1270 s (21.2 min). All PR-venue checks passed before
+  queueing; the merge_group `axiom-operational-slice` run `52491224067`
+  (created 09:28:02Z, updated 09:38:01Z) concluded success.
+- Canonical-main push run `52492905528` (created 09:38:18Z, updated
+  09:49:00Z) concluded success for merge commit `63d7a1d2`. Its
+  `func-first-oracle` job ran 09:38:21Z to 09:48:52Z (631 s) and the judge
+  step 09:38:57Z to 09:48:50Z (593 s). The B selftest log in artifact
+  `func-first-oracle-evidence` (`18133656058`) shows 59 OK and 0 failed,
+  including the 7 new batched-executor tests. The oracle log has 12 lines:
+  the B-owned judge from merge commit `63d7a1d2` ran the default standalone
+  path, because the workflow has zero occurrences of the opt-in variable
+  `AXIOM_FUNC_FIRST_BATCH_COUNT`; the judge reported the passing verdict
+  with 769 violations (747 R1, 14 R2, 8 R3, 0 R4), coverage judged
+  10555/10793 (977 permille), 17 negative contracts, and one
+  non-authoritative timing line with mode
+  full-fallback: `total_ms` 556303, `run_probes` 554934 (99.75 percent),
+  1323 launches, max running 4, 14 nonzero exits. The judge source blob in
+  the artifact (`judge_src_blob_B`) is
+  `389ba9dbe1ce9a4db10c24dfdec88d6966e53f05`, matching the slice's
+  `tools/ci/func_first_gate.nim` at merge commit. The 10555/10793 coverage
+  difference from the local fixture (10534/10772) reflects the two Rust
+  fixture PRs (#1697, #1698) merged into main between the fixture commit and
+  the merge commit, not the executor.
+- `landing_observe.sh --main 63d7a1d293eb6228f452dc38166b680c2c508737`
+  returned `VERDICT: OBSERVED_SUCCESS` (bound push run `52492905528`,
+  attempt 1, artifact `18131279176`, manifest gitHead `63d7a1d2`, verdict
+  PASS).
+- CI wiring of `AXIOM_FUNC_FIRST_BATCH_COUNT` remains out of scope for this
+  slice and was not added; choosing a batch count and wiring it into the
+  judge container is a separate reviewed change informed by section 7.
