@@ -165,3 +165,55 @@ work decomposition, not as replacement issues.
   termination tier, observation envelope schema) are recorded when their
   minimal experiment or slice exists, not in advance.
 - This ADR adds no code and changes no capsule manifest wire.
+
+## Amendment A (2026-12-31): #1250 AC4 redefined to structural and observed-event acceptance
+
+Decision owner: `wintrover` (repository owner, organization admin, sole member
+of `@Archright/architect`), recorded 2026-12-31. This amendment supersedes only
+the #1250 sentence in section 5 ("#1250 is an independent measurement track and
+may close only after the 30-day post-cut window ends at 2027-01-14T03:02:29Z
+with a recorded post-cut measurement."). The frozen certification scope, the
+linked-evidence requirement, and every other section of this ADR remain in
+force.
+
+Rationale:
+
+- The cut in PR #1275 removed `on.merge_group` from
+  `.github/workflows/probe-merge-queue.yml`. GitHub evaluates workflow triggers
+  from the workflow file present at the event commit SHA or ref, and
+  `merge_group` is a separate event from `pull_request` and `push`. A workflow
+  without `on.merge_group` cannot be automatically triggered by merge queue
+  candidates.
+- The 30-day post-cut window is a cost-observation window, not a correctness
+  condition for trigger removal. Waiting 30 days does not strengthen the
+  structural proof and does not prevent later configuration drift.
+- A 30-day post-cut cost comparison remains useful as optional post-hoc
+  reporting; it is not a prerequisite for closing #1250 and makes no SLO
+  claim.
+
+Redefined #1250 AC4 (replaces the superseded sentence; AC identifiers are
+unchanged):
+
+- Structural verification on canonical main: `probe-merge-queue.yml` has no
+  `on.merge_group` trigger; retained triggers are only
+  `pull_request` with `branches: [queue-probe]`, `push` with
+  `branches: [queue-probe]`, and `workflow_dispatch`; the `queue-probe` branch
+  is absent; no workflow calls `probe-merge-queue`; and the workflow file is
+  unchanged from the PR #1275 merge commit through the recorded readback.
+- Observed-event verification: over the natural post-cut `merge_group` cohort
+  through the recorded readback time, `probe-merge-queue` has zero workflow
+  runs, zero allocated jobs, and zero runner-seconds. Existing pre-cut runs
+  show no post-cut re-run (`run_attempt` remains 1 and no `updated_at` changes
+  after the cut). The zero-runner statement applies only to
+  `probe-merge-queue`, not to the other workflows on the same candidates.
+- Authority preservation: PR #1275 changed no required status check and no
+  merge authority, and `probe-merge-queue` was not a required context before
+  or after the cut. Separate repository changes after the cut (workflow
+  retirement and required-context consolidation) are recorded with their own
+  evidence and are not attributed to #1250.
+- Optional post-hoc cost report: a 30-day post-cut comparison may be recorded
+  later using job-level runner-seconds; it is optional and does not block
+  closure.
+- AC1, AC2, AC3, and AC5 retain their existing definitions and evidence. #1250
+  may close when this redefined AC4 and the other ACs are satisfied with
+  linked evidence.
