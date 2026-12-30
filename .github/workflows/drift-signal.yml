@@ -329,7 +329,8 @@ jobs:
 
           if [ -n "${EXISTING_NUM}" ]; then
             COMMENTS="$(gh issue view "${EXISTING_NUM}" --json comments --jq '.comments[].body')"
-            if [ "${MODE}" = "real" ] && printf '%s\n' "${COMMENTS}" | grep -qF "${RUN_URL}"; then
+            # Pipeline-free substring test (no `printf | grep -q` SIGPIPE fail-open).
+            if [ "${MODE}" = "real" ] && [[ "${COMMENTS}" == *"${RUN_URL}"* ]]; then
               echo "upsert: issue #${EXISTING_NUM} already records run ${RUN_ID} — idempotent no-op"
               exit 0
             fi

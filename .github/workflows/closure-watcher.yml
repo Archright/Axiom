@@ -424,7 +424,11 @@ jobs:
           fi
           EXISTING_NUM="$(gh issue list --state open --search "${SEARCH}" --json number --limit 1 --jq '.[0].number // empty' || true)"
           if [ -n "${EXISTING_NUM}" ]; then
-            if gh issue view "${EXISTING_NUM}" --json comments --jq '.comments[].body' | grep -qF "${RUN_URL}"; then
+            # Pipeline-free substring test: `gh ... | grep -qF` under `set -o pipefail`
+            # misreads a large comment body as absent (grep -q exits on an early match,
+            # gh takes SIGPIPE 141, and the `if` goes false -> duplicate append).
+            COMMENTS="$(gh issue view "${EXISTING_NUM}" --json comments --jq '.comments[].body' || true)"
+            if [[ "${COMMENTS}" == *"${RUN_URL}"* ]]; then
               echo "upsert: issue #${EXISTING_NUM} already records run ${GITHUB_RUN_ID} — idempotent no-op"
               exit 0
             fi
@@ -783,7 +787,8 @@ jobs:
 
           if [ -n "${EXISTING_NUM}" ]; then
             COMMENTS="$(gh issue view "${EXISTING_NUM}" --json comments --jq '.comments[].body')"
-            if printf '%s\n' "${COMMENTS}" | grep -qF "${RUN_URL}"; then
+            # Pipeline-free substring test (no `printf | grep -q` SIGPIPE fail-open).
+            if [[ "${COMMENTS}" == *"${RUN_URL}"* ]]; then
               echo "upsert: issue #${EXISTING_NUM} already records run ${GITHUB_RUN_ID} — idempotent no-op"
             else
               OBS="$(mktemp)"
