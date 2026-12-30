@@ -13,6 +13,8 @@
 > **Erratum (2026-12-27)**: node weight in §2.5 stays the signed bucket interval `w(n) = max(completed_at | bucket n) - min(started_at | bucket n)` and is NOT clamped to 0; the `max(0, ..)` clamp belongs to `runnerSeconds` (§2.2) only. The v2 implementation in `tools/ci/ci_admission_observe.nim` (`bucketRecords`) had clamped a negative node span to 0. On 166 admission-gate merge_group cycles (2026-12-20 to 2026-12-26) 90 cycles carry a negative node span from a `skipped` record, and the clamp turned 18 of them into the hard error `criticalPathSeconds > wallSeconds` (§8 #6) even though the path sum never exceeds the wall when the signed weight is kept as written. `bucketRecords` now keeps the signed weight and still records the anomaly; no formula above changes.
 > **Erratum (2026-12-27, second)**: the diagnostic profiler `tools/ci/ci_critical_path_profile.nim` (added by PR #1623) defines its cohort populations explicitly; no formula in this document changes. The wall distribution covers every MEASURED attempt. The exact critical-path distribution covers MEASURED attempts whose edge weights are all observed (lower-bound false); a MEASURED attempt with an unobserved edge weight is reported only in a separate lower-bound distribution and is never pooled with the exact one. The dominance observation counts its numerator and denominator over the same exact SUCCESSFUL measured attempts only; a failure attempt never contributes to the numerator. Queue first-batch and handoff distributions, their per-job rows, and the edge cohort rows use the exact SUCCESSFUL measured attempts as their population with one sample per run and never pool failed or lower-bound attempts. Queue or edge p95 is declared only when at least 20 distinct runs contributed a sample; a single run with many edges is not 20 samples. Node histograms cover exact measured attempts (any conclusion) and a node row reports the all-exact count and the exact-success count separately.
 
+> **Erratum (2026-12-30)**: added §2.5.2 `gatingChain` (last-finisher attribution) as a diagnostic companion to §2.5. No §2.5 formula changes; `criticalPathSeconds`, total float, saving cap, and join slack keep their definitions. The longest path over a gather node's declared `needs` can be a wait chain whose canonical predecessor is chosen by tie-break, so those per-node labels are not causal attribution; §2.5.2 follows the predecessor that actually completed last.
+
 ## §0. Purpose
 
 A CI optimization decision must rest on a **reproducible attribution** of "what is slow". This document freezes the formulas for the metrics computed from GitHub Actions' existing REST records alone. No new observation service, SaaS, or instrumentation code is introduced.
@@ -147,6 +149,18 @@ criticalPathShare = criticalPathSeconds / wallSeconds   (same workflow, same att
 ```
 
 `criticalPathShare` is a ratio **against that workflow's own wall** and is a per-workflow diagnostic. It is not a ratio of `T_admission`, and it is never summed with another workflow's value (§3).
+
+### §2.5.2 `gatingChain` — last-finisher attribution (diagnostic)
+
+**Scope**: one MEASURED attempt, same bucket set and YAML graph as §2.5. It is a diagnostic companion, not a replacement for `criticalPathSeconds` and not a target-selection authority (§1.1, §6).
+
+- For a declared job `n` with at least one declared need, the **last-finishing need** is the need whose bucket has the latest `completed_at`; ties are broken by the total order of job id (lexicographically smallest). If any declared need of `n` has no observed `completed_at`, the attribution for that attempt is unavailable (fail-closed, never guessed).
+- The **sink** is the declared job whose bucket has the latest `completed_at` (ties by job id). The **gating chain** starts at the sink and follows the last-finishing need backwards until a job with no needs; it is reported source to sink.
+- Each chain step `n` (with predecessor `p` for non-first steps) reports `join_wait_seconds = max(0, created_at(bucket n) − completed_at(bucket p))` (0 for the first step), `queue_wait_seconds = max(0, started_at(bucket n) − created_at(bucket n))`, and `weight_seconds = w(n)` (the signed §2.5 bucket interval).
+- `gatingChainSeconds = Σ (join_wait_seconds + queue_wait_seconds + weight_seconds)` over the chain. `residue_seconds = wallSeconds − gatingChainSeconds`; the residue is reported and never absorbed. A negative residue is an anomaly.
+- When the chain is unavailable (unobserved completion, missing created or started instant, or a cycle) the tool reports `gating_chain = []`, `gating_chain_seconds = -1`, `gating_residue_seconds = 0`; it never emits a partial chain.
+
+**Reading rule**: the §2.5 `on_critical_path`, `total_float_seconds`, and edge `binding` labels are canonical DAG quantities and remain valid as defined, but when the longest path is a wait chain into a gather node they must not be read as causal attribution. The gating chain is the timestamp-grounded attribution of the wall: each step names the predecessor that actually finished last and the queue wait before that step's first job started.
 
 ### §2.6 `mergesPerHour` — throughput
 

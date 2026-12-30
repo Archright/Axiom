@@ -279,6 +279,158 @@ suite "per-attempt profile":
     check p.lowerBound
 
 # ---------------------------------------------------------------------------
+# 2b. Gating chain (last-finisher attribution, spec §2.5.2)
+# ---------------------------------------------------------------------------
+
+const GatingGraphYaml = """name: gating-fixture
+on:
+  merge_group:
+jobs:
+  anchor:
+  a:
+    needs: [anchor]
+  b:
+    needs: [anchor]
+  join:
+    needs: [anchor, a, b]
+"""
+
+const TieGraphYaml = """name: tie-fixture
+on:
+  merge_group:
+jobs:
+  a:
+  b:
+  join:
+    needs: [b, a]
+"""
+
+func gatingGraph(yaml: string): WorkflowGraph =
+  let (ok, g, err) = parseWorkflowJobs(yaml)
+  doAssert ok, err
+  g
+
+proc gatingProfile(recs: seq[JobRecord]): AttemptProfile =
+  profileAttempt(gatingGraph(GatingGraphYaml), recs,
+                 ".github/workflows/gating-fixture.yml",
+                 "7001", 1, RunSha, "success", RunSha, "blob", "",
+                 "OFFLINE_RECORDED_SNAPSHOT")
+
+suite "gating chain (last-finisher attribution)":
+
+  test "gating chain reconciles the wall on the base fixture":
+    let p = profileOne(baseRecords())
+    check p.dagStatus == "MEASURED"
+    check p.gatingChain.len == 3
+    check p.gatingChain[0].jobId == "base"
+    check p.gatingChain[0].predecessor == ""
+    check p.gatingChain[1].jobId == "slow"
+    check p.gatingChain[1].predecessor == "base"
+    check p.gatingChain[2].jobId == "join"
+    check p.gatingChain[2].predecessor == "slow"
+    check p.gatingChain[2].joinWaitSeconds == 20
+    check p.gatingChain[2].queueWaitSeconds == 0
+    check p.gatingChain[2].weightSeconds == 5
+    check p.gatingChainSeconds == 95
+    check p.gatingResidueSeconds == 0
+
+  test "gating chain follows the last-finishing need, not the DP wait chain":
+    # The §2.5 canonical path is anchor -> join (the skipped source's edge
+    # carries the whole wait). The real last-finishing need of join is b.
+    let recs = @[
+      rec("anchor", at(0), at(0), at(0), conclusion = "skipped"),
+      rec("a", at(5), at(30), at(0)),
+      rec("b", at(6), at(35), at(0)),
+      rec("join", at(36), at(40), at(35))]
+    let p = gatingProfile(recs)
+    check p.dagStatus == "MEASURED"
+    check p.criticalPath == @["anchor", "join"]
+    check p.gatingChain.len == 3
+    check p.gatingChain[0].jobId == "anchor"
+    check p.gatingChain[1].jobId == "b"
+    check p.gatingChain[1].predecessor == "anchor"
+    check p.gatingChain[1].joinWaitSeconds == 0
+    check p.gatingChain[1].queueWaitSeconds == 6
+    check p.gatingChain[1].weightSeconds == 29
+    check p.gatingChain[2].jobId == "join"
+    check p.gatingChain[2].predecessor == "b"
+    check p.gatingChain[2].joinWaitSeconds == 0
+    check p.gatingChain[2].queueWaitSeconds == 1
+    check p.gatingChain[2].weightSeconds == 4
+    check p.gatingChainSeconds == 40
+    check p.gatingResidueSeconds == 0
+
+  test "a completed_at tie is broken by job id, deterministically":
+    let recs = @[
+      rec("a", at(0), at(10), at(0)),
+      rec("b", at(0), at(10), at(0)),
+      rec("join", at(10), at(12), at(10))]
+    let p = profileAttempt(gatingGraph(TieGraphYaml), recs,
+                           ".github/workflows/tie-fixture.yml",
+                           "7001", 1, RunSha, "success", RunSha, "blob", "",
+                           "OFFLINE_RECORDED_SNAPSHOT")
+    check p.dagStatus == "MEASURED"
+    check p.gatingChain.len == 2
+    check p.gatingChain[0].jobId == "a"
+    check p.gatingChain[1].jobId == "join"
+    check p.gatingChain[1].predecessor == "a"
+    check p.gatingChain[1].joinWaitSeconds == 0
+    check p.gatingChainSeconds == 12
+    check p.gatingResidueSeconds == 0
+
+  test "signed skipped weight and queue wait reconcile the wall exactly":
+    # Admission-gate shape: skipped anchor with completed_at < started_at.
+    let recs = @[
+      rec("anchor", at(1), at(0), at(1), conclusion = "skipped"),
+      rec("a", at(10), at(40), at(1)),
+      rec("b", at(6), at(35), at(1)),
+      rec("join", at(41), at(45), at(40))]
+    let p = gatingProfile(recs)
+    check p.dagStatus == "MEASURED"
+    check p.gatingChain[0].jobId == "anchor"
+    check p.gatingChain[0].weightSeconds == -1
+    check p.gatingChain[1].jobId == "a"
+    check p.gatingChain[1].joinWaitSeconds == 1
+    check p.gatingChain[1].queueWaitSeconds == 9
+    check p.gatingChain[1].weightSeconds == 30
+    check p.gatingChain[2].jobId == "join"
+    check p.gatingChain[2].queueWaitSeconds == 1
+    check p.gatingChain[2].weightSeconds == 4
+    check p.gatingChainSeconds == p.wallSeconds
+    check p.gatingResidueSeconds == 0
+
+  test "gating chain is unavailable, never partial, when a need completion is unobserved":
+    let order = @["a", "b", "join"]
+    let needs = @[(jobId: "join", need: "a"), (jobId: "join", need: "b")]
+    let bOf = @[
+      Bucket(jobId: "a", createdAt: at(0), startedAt: at(0),
+             completedAt: at(10), seconds: 10),
+      Bucket(jobId: "b", createdAt: at(0), startedAt: at(0),
+             completedAt: "", seconds: 0),
+      Bucket(jobId: "join", createdAt: at(10), startedAt: at(10),
+             completedAt: at(12), seconds: 2)]
+    let gc = computeGatingChain(order, needs, bOf, @[10, 0, 2])
+    check not gc.ok
+    check gc.chain.len == 0
+    check gc.seconds == 0
+
+  test "JSON and markdown expose the gating chain and its residue":
+    let p = profileOne(baseRecords())
+    let c = buildCohort(vnMergeGroup, ".github/workflows/profile-fixture.yml", @[p])
+    let j = reportJson(vnMergeGroup, ".github/workflows/profile-fixture.yml",
+                       "Archright/Axiom", "", @[p], c)
+    check j["attempts"][0]["gating_chain"].len == 3
+    check j["attempts"][0]["gating_chain"][2]["job_id"].getStr() == "join"
+    check j["attempts"][0]["gating_chain"][2]["join_wait_seconds"].getInt() == 20
+    check j["attempts"][0]["gating_chain_seconds"].getInt() == 95
+    check j["attempts"][0]["gating_residue_seconds"].getInt() == 0
+    check j["binding"].hasKey("gating_chain")
+    let md = renderMarkdown(vnMergeGroup, ".github/workflows/profile-fixture.yml",
+                            "Archright/Axiom", "", @[p], c)
+    check "gating chain (last-finisher" in md
+    check "`base` -> `slow` -> `join`" in md
+
+# ---------------------------------------------------------------------------
 # 3. Cohort aggregation, p95 floor and dominance observation
 # ---------------------------------------------------------------------------
 
