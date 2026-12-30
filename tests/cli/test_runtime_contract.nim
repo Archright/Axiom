@@ -77,7 +77,8 @@ suite "P3 runtime contract manifest invariants":
     let doc = loadContract()
     check doc["components"].len >= 6
     let allowedReq = ["REQUIRED", "CONDITIONAL", "NOT_REQUIRED"]
-    let allowedMatch = ["output-contains", "presence", "ldconfig-presence", "not-required"]
+    let allowedMatch = ["output-contains", "presence", "ldconfig-presence",
+                        "not-required", "exact-line", "rustup-toolchain"]
     var seen: seq[string] = @[]
     for c in doc["components"]:
       let name = c["name"].getStr("")
@@ -116,11 +117,11 @@ suite "P3 runtime contract manifest invariants":
         if c["expectedVersion"].getStr("").len == 0:
           check c["versionMatch"].getStr("") == "presence"
 
-  test "v1 classification: z3/git/libpcre3 REQUIRED, nim/lean CONDITIONAL, jq NOT_REQUIRED":
+  test "v1 classification: z3/git/libpcre3 REQUIRED, nim/lean/charon/rustup CONDITIONAL, jq NOT_REQUIRED":
     let doc = loadContract()
     for n in ["z3", "git", "libpcre3"]:
       check compByName(doc, n)["requirement"].getStr("") == "REQUIRED"
-    for n in ["nim", "lean"]:
+    for n in ["nim", "lean", "charon", "rustup"]:
       check compByName(doc, n)["requirement"].getStr("") == "CONDITIONAL"
     check compByName(doc, "jq")["requirement"].getStr("") == "NOT_REQUIRED"
 
@@ -130,10 +131,44 @@ suite "P3 runtime contract manifest invariants":
     check compByName(doc, "nim")["expectedVersion"].getStr("") == "2.2.10"
     check compByName(doc, "lean")["expectedVersion"].getStr("") == "4.33.0"
     check compByName(doc, "libpcre3")["expectedVersion"].getStr("") == "2:8.39-15build1"
+    check compByName(doc, "charon")["expectedVersion"].getStr("") ==
+      "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+    check compByName(doc, "rustup")["expectedVersion"].getStr("") ==
+      "nightly-2026-09-17"
+    check compByName(doc, "rustup")["expectedVersion"].getStr("") == rustToolchainPin
     let lakeToolchain = readFile(repoRootConst() / "proofs" / "lean-toolchain").strip()
     check lakeToolchain == "leanprover/lean4:v4.33.0"
     let toolchainCfg = readFile(repoRootConst() / "src" / "core" / "config" / "toolchain_config.nim")
     check "ExpectedZ3Version* = \"4.13.3\"" in toolchainCfg
+
+  test "rust-lane pins: supply-pin charon asset + rustup archive + lean lane membership":
+    let doc = loadContract()
+    let charon = compByName(doc, "charon")
+    check charon["requiredFor"].len == 1
+    check charon["requiredFor"][0].getStr("") == "rust-lane"
+    check charon["versionMatch"].getStr("") == "exact-line"
+    check charon["officialSource"].getStr("") ==
+      "https://github.com/Archright/Axiom/releases/tag/supply-pins-charon-0.1.281-79801650"
+    check charon["sha256"].len == 1
+    check charon["sha256"][0]["asset"].getStr("") ==
+      "charon-0.1.281-79801650-linux-x86_64.tar.gz"
+    check charon["sha256"][0]["digest"].getStr("") ==
+      "ff5054ce03d8ad8a93f05ca2ca8971ed8968b3ce3e6d3ec4b3bdf21013d7176c"
+    let rustup = compByName(doc, "rustup")
+    check rustup["requiredFor"].len == 1
+    check rustup["requiredFor"][0].getStr("") == "rust-lane"
+    check rustup["versionMatch"].getStr("") == "rustup-toolchain"
+    check rustup["officialSource"].getStr("") ==
+      "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init"
+    check rustup["sha256"].len == 1
+    check rustup["sha256"][0]["digest"].getStr("") ==
+      "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+    var leanLanes: seq[string] = @[]
+    for r in compByName(doc, "lean")["requiredFor"]:
+      leanLanes.add(r.getStr(""))
+    check "lean-kernel-verify" in leanLanes
+    check "claim-v2-replay" in leanLanes
+    check "rust-lane" in leanLanes
 
   test "asset digests match the official setup-action and select-job pins":
     let doc = loadContract()
@@ -224,12 +259,20 @@ suite "P3 runtime contract pure binding":
     check "nim" notin sel
     sel = selectComponents(doc, @["claim-v2-replay"])
     check "nim" in sel and "lean" in sel
+    check "charon" notin sel and "rustup" notin sel
+    sel = selectComponents(doc, @["rust-lane"])
+    check "charon" in sel
+    check "rustup" in sel
+    check "lean" in sel
+    check "nim" notin sel
+    check "jq" notin sel
 
   test "knownLanes is the union of requiredFor (closed vocabulary)":
     let lanes = knownLanesOf(loadContract())
     check "counterexample-replay" in lanes
     check "claim-v2-replay" in lanes
     check "lean-kernel-verify" in lanes
+    check "rust-lane" in lanes
     check "nope" notin lanes
 
   test "evaluateComponent with an explicit probe override is pure and fail-closed":
@@ -266,6 +309,58 @@ suite "P3 runtime contract pure binding":
     check nimEv["ok"].getBool
     check nimEv["status"].getStr == "NOT_SELECTED"
 
+  test "exact-line charon identity: exact match OK, wrong commit / probe failure BLOCKED":
+    let doc = loadContract()
+    let charon = compByName(doc, "charon")
+    let pinned = "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+    let okEv = evaluateComponent(charon, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 0, output: pinned & "\nsome trailing line"))
+    check okEv["checked"].getBool
+    check okEv["ok"].getBool
+    check okEv["status"].getStr == "OK"
+    check okEv["observed"].getStr == pinned
+    # Same version number, different commit: output-contains would accept it;
+    # exact-line must reject it fail-closed.
+    let wrongCommit = evaluateComponent(charon, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 0, output: "0.1.281 (cde1085a08aeb97c333e80cb6bec9155d826924f)"))
+    check wrongCommit["checked"].getBool
+    check not wrongCommit["ok"].getBool
+    check wrongCommit["status"].getStr == "BLOCKED"
+    # Sibling charon-driver missing is reported by the probe as code != 0.
+    let noDriver = evaluateComponent(charon, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 1, output: pinned & "\ncharon-driver missing"))
+    check not noDriver["ok"].getBool
+    check noDriver["status"].getStr == "BLOCKED"
+    # Lane not selected -> NOT_SELECTED and never blocks.
+    let notSelected = evaluateComponent(charon, @[], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: false, code: 1, output: ""))
+    check not notSelected["checked"].getBool
+    check notSelected["status"].getStr == "NOT_SELECTED"
+    check notSelected["ok"].getBool
+
+  test "rustup-toolchain probe: pinned toolchain OK, missing toolchain/component BLOCKED":
+    let doc = loadContract()
+    let rustup = compByName(doc, "rustup")
+    let okEv = evaluateComponent(rustup, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 0,
+        output: "nightly-2026-09-17 rustc 1.100.0-nightly (923c95cdf 2026-09-16)"))
+    check okEv["checked"].getBool
+    check okEv["ok"].getBool
+    check okEv["status"].getStr == "OK"
+    let missToolchain = evaluateComponent(rustup, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 1, output: "rustup toolchain nightly-2026-09-17 is not installed"))
+    check not missToolchain["ok"].getBool
+    check missToolchain["status"].getStr == "BLOCKED"
+    let missComp = evaluateComponent(rustup, @["rust-lane"], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: true, code: 1,
+        output: "rustup toolchain nightly-2026-09-17 is missing component rustc-dev"))
+    check not missComp["ok"].getBool
+    check missComp["status"].getStr == "BLOCKED"
+    let notSelected = evaluateComponent(rustup, @[], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: false, code: 1, output: ""))
+    check not notSelected["checked"].getBool
+    check notSelected["status"].getStr == "NOT_SELECTED"
+
   test "buildPreflightDocument with a probe override: READY / NOT_READY blockers":
     let doc = loadContract()
     let allOk = buildPreflightDocumentWith(doc, "linux-x86_64", @["claim-v2-replay"],
@@ -298,6 +393,58 @@ suite "P3 runtime contract pure binding":
     for b in badPlatform["blockers"]:
       if b["component"].getStr("") == "platform": hasPlatformBlocker = true
     check hasPlatformBlocker
+    # rust-lane selection: charon/rustup/lean are all checked and must be OK.
+    let rustReady = buildPreflightDocumentWith(doc, "linux-x86_64", @["rust-lane"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "charon": ProbeResult(ran: true, code: 0,
+          output: "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)")
+        elif kind == "rustup": ProbeResult(ran: true, code: 0,
+          output: "nightly-2026-09-17 rustc 1.100.0-nightly (923c95cdf 2026-09-16)")
+        elif kind == "lean": ProbeResult(ran: true, code: 0,
+          output: "Lean (version 4.33.0, x86_64-unknown-linux-gnu)")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
+    check rustReady["ok"].getBool
+    check rustReady["status"].getStr == "READY"
+    check rustReady["lanes"].len == 1
+    check rustReady["lanes"][0].getStr == "rust-lane"
+    for c in rustReady["components"]:
+      if c["name"].getStr in ["charon", "rustup", "lean"]:
+        check c["checked"].getBool
+        check c["status"].getStr == "OK"
+    let rustBlocked = buildPreflightDocumentWith(doc, "linux-x86_64", @["rust-lane"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "charon": ProbeResult(ran: true, code: 0,
+          output: "0.1.281 (cde1085a08aeb97c333e80cb6bec9155d826924f)")
+        elif kind == "rustup": ProbeResult(ran: true, code: 1,
+          output: "rustup toolchain nightly-2026-09-17 is missing component rustc-dev")
+        elif kind == "lean": ProbeResult(ran: false, code: 1, output: "")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
+    check not rustBlocked["ok"].getBool
+    check rustBlocked["status"].getStr == "NOT_READY"
+    var blocked: seq[string] = @[]
+    for b in rustBlocked["blockers"]:
+      blocked.add(b["component"].getStr(""))
+    check "charon" in blocked
+    check "rustup" in blocked
+    check "lean" in blocked
+    # Without a lane the Rust components are NOT_SELECTED and never block.
+    let noLane = buildPreflightDocumentWith(doc, "linux-x86_64", @[],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
+    check noLane["ok"].getBool
+    for c in noLane["components"]:
+      if c["name"].getStr in ["charon", "rustup", "lean"]:
+        check not c["checked"].getBool
+        check c["status"].getStr == "NOT_SELECTED"
 
 # ---------------------------------------------------------------------------
 # CLI surface (built binary, controlled PATH)
@@ -389,6 +536,129 @@ suite "P3 ax version --preflight CLI surface":
       if c["name"].getStr == "z3": z3Status = c["status"].getStr
     check z3Status == "OK"
     check nimStatus == "BLOCKED"
+
+  test "--preflight --lane rust-lane measures charon/rustup/lean and fails closed on identity/component":
+    let base = getTempDir() / ("axiom_rt_rust_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base / "home")
+    defer: removeDir(base)
+    proc writeExe(path, body: string) =
+      writeFile(path, body)
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    writeExe(base / "z3", "#!/bin/sh\necho 'Z3 version 4.13.3 - 64 bit'\n")
+    writeExe(base / "git", "#!/bin/sh\necho 'git version 2.43.0'\n")
+    writeExe(base / "ldconfig",
+      "#!/bin/sh\necho 'libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3'\n")
+    writeExe(base / "lake",
+      "#!/bin/sh\necho 'Lean (version 4.33.0, x86_64-unknown-linux-gnu)'\n")
+    let pinned = "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)"
+    let fakeCharon = base / "charon"
+    writeExe(fakeCharon, "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '" &
+      pinned & "'; exit 0; fi\nexit 2\n")
+    writeExe(base / "charon-driver", "#!/bin/sh\nexit 0\n")
+    let goodRustup = "#!/bin/sh\n" &
+      "if [ \"$1\" = \"toolchain\" ] && [ \"$2\" = \"list\" ]; then\n" &
+      "  echo 'nightly-2026-09-17-x86_64-unknown-linux-gnu (default)'\n  exit 0\nfi\n" &
+      "if [ \"$1\" = \"component\" ]; then\n" &
+      "  echo 'rustc-dev-x86_64-unknown-linux-gnu'\n" &
+      "  echo 'llvm-tools-x86_64-unknown-linux-gnu'\n" &
+      "  echo 'rust-src'\n  exit 0\nfi\n" &
+      "if [ \"$1\" = \"run\" ]; then\n" &
+      "  echo 'rustc 1.100.0-nightly (923c95cdf 2026-09-16)'\n  exit 0\nfi\n" &
+      "exit 1\n"
+    writeExe(base / "rustup", goodRustup)
+    let baseEnv = @[("PATH", base), ("HOME", base / "home"),
+                    ("AXIOM_CHARON_BIN", fakeCharon), ("AXIOM_Z3_PATH", "")]
+    let r = runAx(@["version", "--preflight", "--json", "--lane", "rust-lane"], baseEnv)
+    check r.code == 0
+    let doc = parseJson(r.output)
+    check doc["ok"].getBool
+    check doc["status"].getStr == "READY"
+    check doc["lanes"].len == 1
+    check doc["lanes"][0].getStr == "rust-lane"
+    var charonStatus, rustupStatus, leanStatus = ""
+    for c in doc["components"]:
+      case c["name"].getStr
+      of "charon": charonStatus = c["status"].getStr
+      of "rustup": rustupStatus = c["status"].getStr
+      of "lean": leanStatus = c["status"].getStr
+      else: discard
+    check charonStatus == "OK"
+    check rustupStatus == "OK"
+    check leanStatus == "OK"
+    # A symlinked charon resolves charon-driver next to the real binary.
+    createDir(base / "charon-real" / "bin")
+    writeExe(base / "charon-real" / "bin" / "charon",
+      "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '" & pinned &
+      "'; exit 0; fi\nexit 2\n")
+    writeExe(base / "charon-real" / "bin" / "charon-driver", "#!/bin/sh\nexit 0\n")
+    createSymlink(base / "charon-real" / "bin" / "charon", base / "charon-link")
+    let symRes = runAx(@["version", "--preflight", "--json", "--lane", "rust-lane"],
+      baseEnv & @[("AXIOM_CHARON_BIN", base / "charon-link")])
+    check symRes.code == 0
+    let symDoc = parseJson(symRes.output)
+    var symCharon = ""
+    for c in symDoc["components"]:
+      if c["name"].getStr == "charon": symCharon = c["status"].getStr
+    check symCharon == "OK"
+    # Wrong-commit charon identity must fail closed (exact-line, not substring).
+    writeExe(fakeCharon,
+      "#!/bin/sh\necho '0.1.281 (cde1085a08aeb97c333e80cb6bec9155d826924f)'\n")
+    let wrong = runAx(@["version", "--preflight", "--json", "--lane", "rust-lane"], baseEnv)
+    check wrong.code == 3
+    let wrongDoc = parseJson(wrong.output)
+    check not wrongDoc["ok"].getBool
+    var wrongCharon = ""
+    var wrongBlocker = false
+    for c in wrongDoc["components"]:
+      if c["name"].getStr == "charon": wrongCharon = c["status"].getStr
+    for b in wrongDoc["blockers"]:
+      if b["component"].getStr == "charon": wrongBlocker = true
+    check wrongCharon == "BLOCKED"
+    check wrongBlocker
+    # Missing sibling charon-driver must fail closed even with the right pin.
+    writeExe(fakeCharon, "#!/bin/sh\nif [ \"$1\" = \"version\" ]; then echo '" &
+      pinned & "'; exit 0; fi\nexit 2\n")
+    removeFile(base / "charon-driver")
+    let noDriver = runAx(@["version", "--preflight", "--json", "--lane", "rust-lane"], baseEnv)
+    check noDriver.code == 3
+    let noDriverDoc = parseJson(noDriver.output)
+    var noDriverCharon = ""
+    for c in noDriverDoc["components"]:
+      if c["name"].getStr == "charon": noDriverCharon = c["status"].getStr
+    check noDriverCharon == "BLOCKED"
+    writeExe(base / "charon-driver", "#!/bin/sh\nexit 0\n")
+    # Missing rustc-dev component must fail closed with a rustup blocker.
+    writeExe(base / "rustup", "#!/bin/sh\n" &
+      "if [ \"$1\" = \"toolchain\" ] && [ \"$2\" = \"list\" ]; then\n" &
+      "  echo 'nightly-2026-09-17-x86_64-unknown-linux-gnu (default)'\n  exit 0\nfi\n" &
+      "if [ \"$1\" = \"component\" ]; then\n" &
+      "  echo 'llvm-tools-x86_64-unknown-linux-gnu'\n  echo 'rust-src'\n  exit 0\nfi\n" &
+      "if [ \"$1\" = \"run\" ]; then\n" &
+      "  echo 'rustc 1.100.0-nightly (923c95cdf 2026-09-16)'\n  exit 0\nfi\n" &
+      "exit 1\n")
+    let noComp = runAx(@["version", "--preflight", "--json", "--lane", "rust-lane"], baseEnv)
+    check noComp.code == 3
+    let noCompDoc = parseJson(noComp.output)
+    var noCompRustup = ""
+    var noCompBlocker = false
+    for c in noCompDoc["components"]:
+      if c["name"].getStr == "rustup": noCompRustup = c["status"].getStr
+    for b in noCompDoc["blockers"]:
+      if b["component"].getStr == "rustup": noCompBlocker = true
+    check noCompRustup == "BLOCKED"
+    check noCompBlocker
+    # No lane: REQUIRED only; charon/rustup/lean stay NOT_SELECTED (non-Rust runs unaffected).
+    writeExe(base / "rustup", goodRustup)
+    let noLane = runAx(@["version", "--preflight", "--json"], baseEnv)
+    check noLane.code == 0
+    let noLaneDoc = parseJson(noLane.output)
+    check noLaneDoc["ok"].getBool
+    check noLaneDoc["lanes"].len == 0
+    for c in noLaneDoc["components"]:
+      if c["name"].getStr in ["charon", "rustup", "lean"]:
+        check not c["checked"].getBool
+        check c["status"].getStr == "NOT_SELECTED"
 
   test "--preflight with an unsupported platform id is NOT_READY with a platform blocker":
     # The compiled binary reports the host platform; simulate the contract not

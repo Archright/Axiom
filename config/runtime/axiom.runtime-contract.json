@@ -73,8 +73,8 @@
     {
       "name": "lean",
       "requirement": "CONDITIONAL",
-      "requiredFor": ["lean-kernel-verify", "claim-v2-replay"],
-      "condition": "any run whose lane performs Lean kernel verification or Lean proof replay (`lake env lean`, proofs/ workspace)",
+      "requiredFor": ["lean-kernel-verify", "claim-v2-replay", "rust-lane"],
+      "condition": "any run whose lane performs Lean kernel verification or Lean proof replay (`lake env lean`, proofs/ workspace), including the Rust lane reference extractor (`lake env lean --run IR/RustReferenceExtractor.lean`)",
       "expectedVersion": "4.33.0",
       "versionMatch": "output-contains",
       "probe": "lake --version or lean --version (resolved from PATH)",
@@ -86,6 +86,40 @@
         }
       ],
       "failureReason": "Lean 4.33.0 (lake/lean) is missing or reports another version: the Lean kernel lane cannot execute and the kernel claim is not established"
+    },
+    {
+      "name": "charon",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["rust-lane"],
+      "condition": "any run whose lane performs Rust extraction through the pinned charon (`ax prove --project <cargo crate>` / rust-lane)",
+      "expectedVersion": "0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)",
+      "versionMatch": "exact-line",
+      "probe": "charon version (resolved from AXIOM_CHARON_BIN, $HOME/.local/bin/charon, then PATH; sibling charon-driver required)",
+      "officialSource": "https://github.com/Archright/Axiom/releases/tag/supply-pins-charon-0.1.281-79801650",
+      "sha256": [
+        {
+          "asset": "charon-0.1.281-79801650-linux-x86_64.tar.gz",
+          "digest": "ff5054ce03d8ad8a93f05ca2ca8971ed8968b3ce3e6d3ec4b3bdf21013d7176c"
+        }
+      ],
+      "failureReason": "pinned charon 0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6) or its sibling charon-driver is missing or reports another identity: the Rust lane cannot extract the subject and no Rust verification claim can be established"
+    },
+    {
+      "name": "rustup",
+      "requirement": "CONDITIONAL",
+      "requiredFor": ["rust-lane"],
+      "condition": "any run whose lane performs Rust extraction through `charon cargo` (pinned nightly-2026-09-17 toolchain with rustc-dev, llvm-tools, rust-src)",
+      "expectedVersion": "nightly-2026-09-17",
+      "versionMatch": "rustup-toolchain",
+      "probe": "rustup toolchain list + rustup component list --installed --toolchain nightly-2026-09-17 + rustup run nightly-2026-09-17 rustc --version (resolved from PATH)",
+      "officialSource": "https://static.rust-lang.org/rustup/archive/1.29.4/x86_64-unknown-linux-gnu/rustup-init",
+      "sha256": [
+        {
+          "asset": "rustup-init (rustup 1.29.4 archive, x86_64-unknown-linux-gnu)",
+          "digest": "dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13"
+        }
+      ],
+      "failureReason": "rustup or the pinned nightly-2026-09-17 toolchain (with rustc-dev, llvm-tools, rust-src) is missing: the pinned charon cargo extraction cannot execute and the Rust verification claim cannot be established"
     },
     {
       "name": "jq",
