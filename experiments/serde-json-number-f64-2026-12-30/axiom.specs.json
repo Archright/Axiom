@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::number::Number::from_f64": {
+      "post": "is_finite(f)",
+      "conditions": [
+        "f: f64 -- Number::from_f64(f) returns Some(Number { n: N::Float(f) }) when f.is_finite() and None otherwise (serde_json v1.0.154 src/number.rs:183-200)",
+        "closed v1 spec grammar can state the f64 acceptance predicate is_finite(f) over the admitted f64 parameter; the Option<Number> payload is outside the closed grammar",
+        "f64-level model lemma: axiom_f64_probe::number_from_f64_is_some_f post result == is_finite(x) (v2.10)"
+      ]
+    },
+    "serde_json::number::Number::as_f64": {
+      "post": "as_f64(Number { n: N::Float(n) }) == Some(n) with the exact stored bit pattern; N::PosInt(n) => Some(n as f64); N::NegInt(n) => Some(n as f64) -- the closed v1 spec grammar cannot express the Option<f64> payload projection or runtime integer-to-f64 casts",
+      "conditions": [
+        "self: &serde_json::Number (serde_json v1.0.154 src/number.rs:162-170)",
+        "f64-level model lemma: axiom_f64_probe::number_as_f64_float_f post to_bits(result) == to_bits(x) (v2.10)",
+        "finite round-trip model lemma: axiom_f64_probe::number_from_f64_then_as_f64_f (v2.10)"
+      ]
+    }
+  }
+}
