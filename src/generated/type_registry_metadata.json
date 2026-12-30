@@ -13040,6 +13040,35 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Option RustLaneTargetSelection",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "batchTargetSelection",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[RustLaneTargetSelection]",
+      "smtSort": "(Option RustLaneTargetSelection)",
+      "typeCategory": "option"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "batchTargets",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[bool, string]",
       "module": "src/cli/rust_lane_cli.nim",
       "name": "bindRustFeatureRoots",
@@ -13497,19 +13526,18 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
+      "ignorable": false,
+      "leanType": "Result[RustLaneTargetSelection, RustLaneTargetError]",
       "module": "src/cli/rust_lane_cli.nim",
-      "name": "resolveRustLaneCandidates",
+      "name": "resolveRustLaneTargets",
       "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
+      "returnType": "Result[RustLaneTargetSelection, RustLaneTargetError]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -13629,6 +13657,87 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "rustLaneTargetRefusalMessage",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "rustLaneWorkspaceHint",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "rustLaneWorkspaceSubjectHint",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "selectionCandidates",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "RustLaneTargetSelectionKind",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "selectionKind",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "RustLaneTargetSelectionKind",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Int",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "selectionLen",
+      "resultConstraintTemplate": "(>= result 0)",
+      "returnType": "int",
+      "smtSort": "Int",
+      "typeCategory": "numeric"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SignatureStageDecode",
       "module": "src/cli/rust_lane_cli.nim",
       "name": "signatureStageDecode",
@@ -13667,6 +13776,35 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "singleTarget",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option RustLaneTargetSelection",
+      "module": "src/cli/rust_lane_cli.nim",
+      "name": "singleTargetSelection",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[RustLaneTargetSelection]",
+      "smtSort": "(Option RustLaneTargetSelection)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,

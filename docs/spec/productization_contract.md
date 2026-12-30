@@ -771,7 +771,11 @@ not this contract.
 **1. Batch scope = the declared manifest.**
 - `--target <name>` is unchanged v1 addressing: exactly one match; a declared target is
   issued, an undeclared target runs the declaration-free guard lane
-  (`rust_certified_subset.md` §4).
+  (`rust_certified_subset.md` §4). Target resolution is bound to the request: a single
+  `--target` that resolves to zero or more than one extraction target is refused
+  fail-closed (`INVALID_INPUT`, no report, no certificate) and is never substituted by the
+  declared batch manifest; an explicitly empty `--target ""` is likewise `INVALID_INPUT`
+  at the CLI boundary, never the omitted (batch) request (issue #1725).
 - Without `--target`, the candidate set is exactly the lock's `rust_targets`
   (`data/verification_scope.lock`, `rust_certified_subset.md` §2 scope lock), in declaration
   order. The lock IS the target manifest; no separate manifest file and no new CLI flag are

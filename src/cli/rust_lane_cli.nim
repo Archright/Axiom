@@ -1499,8 +1499,34 @@ func laneTargetCandidates*(declNames: seq[LlbcFunDeclNamePath];
         d.lastSegment == target:
       result.add(d.fullName)
 
+type
+  RustLaneTargetSelectionKind* = enum
+    rltsSingle, rltsBatch
+
+  RustLaneTargetSelection* = object
+    ## The target request mode and its candidate set are ONE value (issue
+    ## #1725). Constructed only through the module-private validated
+    ## constructors (`singleTargetSelection` / `batchTargetSelection`; the
+    ## batch branch refuses an empty declared manifest). The variant fields
+    ## are NOT exported, so callers cannot fabricate an empty batch selection
+    ## or rebind a single-target request to the batch manifest — they read
+    ## the value through `selectionKind` / `singleTarget` / `batchTargets`.
+    case kind: RustLaneTargetSelectionKind
+    of rltsSingle:
+      target: string        ## owner-qualified LLBC fullName (resolved)
+    of rltsBatch:
+      targets: seq[string]  ## declared `rust_targets` manifest (non-empty)
+
+  RustLaneTargetErrorKind* = enum
+    rlteEmptyTarget, rlteNotFound, rlteAmbiguous, rlteEmptyBatch
+
+  RustLaneTargetError* = object
+    kind*: RustLaneTargetErrorKind
+    target*: string
+    candidates*: seq[string]
+
 type RustLaneRunState = object
-  batchMode: bool
+  selection: RustLaneTargetSelection
   declaredModules: Table[string, string]
   log: seq[string]
   report: JsonNode
@@ -1540,7 +1566,7 @@ func rustLaneEntryFor(name, status, reason: string): JsonNode {.raises: [].} =
 func rustLaneDeclaredEntryFor(st: RustLaneRunState; name, status,
                              reason: string): JsonNode {.raises: [].} =
   result = rustLaneEntryFor(name, status, reason)
-  if st.batchMode:
+  if st.selection.kind == rltsBatch:
     result["module"] = %st.declaredModules.getOrDefault(name, "")
     result["irHash"] = %""
 proc finishRustLaneRun(st: var RustLaneRunState;
@@ -1560,7 +1586,7 @@ proc finishRustLaneRun(st: var RustLaneRunState;
   # mode takes the per-target branch (collected `batchSidecars`, one per
   # declared target) and adds no root identityBundleDigest.
   try:
-    if st.batchMode:
+    if st.selection.kind == rltsBatch:
       # section 10.8 section 3 - one section 6c sidecar per target under its own state root
       # (`targets/<sha256Hex(module || 0x00 || symbol)>/`). The aggregate
       # report's payload digest binds every sidecar to the SAME document.
@@ -1593,7 +1619,7 @@ proc finishRustLaneRun(st: var RustLaneRunState;
       else:
         st.log.add("[AXIOM][rust-lane] §6c identity sidecar skipped: " & identity.gap)
   except Exception as e:
-    if not st.batchMode and not st.report{"identityBundleDigest"}.isNil:
+    if st.selection.kind == rltsSingle and not st.report{"identityBundleDigest"}.isNil:
       st.report.delete("identityBundleDigest")
     st.log.add("[AXIOM][rust-lane] §6c identity sidecar failed (gap): " & e.msg)
   let exitCode = rustLaneExitCode(st.report,
@@ -1638,59 +1664,132 @@ func emitRustLaneUnreadableLlbc(st: var RustLaneRunState;
     "statusCounts": %*{"verified": %0, "failed": %0, "unknown": %0, "error": %declCount}
   }
 
-proc resolveRustLaneCandidates(target: string;
-    batchSymbols: seq[string]; declNames: seq[LlbcFunDeclNamePath]; projectAbs: string):
-    tuple[ok: bool, error: CliError, candidates: seq[string]] {.
-    raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  var candidates: seq[string] = @[]
-  if target.len > 0:
-    candidates = laneTargetCandidates(declNames, target)
-    if candidates.len == 0:
-      var msg =
-        "[AXIOM] --target " & target & " resolved to no extraction targets " &
-        "(NotFound or Ambiguous). The rust lane requires exactly one match; " &
-        "0 matches = NotFound, >1 = Ambiguous. Refusing an implicit " &
-        "verification run on an unresolved target."
-      # issue #1292 failure mode 3 — a workspace ROOT never pins the extracted
-      # package (`charon cargo` runs with no `-p`), so the LLBC can carry a
-      # default member (e.g. an examples binary) and this NotFound then hides
-      # the real cause. Name it; the refusal itself is unchanged (fail-closed).
-      let subjManifest = projectAbs / "Cargo.toml"
-      if fileExists(subjManifest):
-        var manText = ""
-        try:
-          manText = readFile(subjManifest)
-        except CatchableError:
-          manText = ""
-        if declaresWorkspaceTable(manText):
-          msg.add(" The subject root declares a [workspace] table: the " &
-            "extraction runs without a package selection, so the produced " &
-            "LLBC may carry a default member (e.g. an examples binary) " &
-            "instead of the crate that declares this target. v1 supports " &
-            "single-crate subjects only — a workspace root is not a " &
-            "supported subject root (issue #1292).")
-  if candidates.len > 1:
-    return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] --target " & target & " resolved to more than one extraction " &
-      "target (Ambiguous): " & candidates.join(", ") &
-      ". The rust lane requires exactly one match."), @[])
-  else:
-    candidates = batchSymbols
-  (true, CliError(), candidates)
+func singleTargetSelection(target: string): Option[RustLaneTargetSelection] {.raises: [].} =
+  if target.len == 0:
+    return none(RustLaneTargetSelection)
+  some(RustLaneTargetSelection(kind: rltsSingle, target: target))
 
-proc measureSingleRustLaneClaim(batchMode: bool; candidates: seq[string];
+func batchTargetSelection(targets: seq[string]): Option[RustLaneTargetSelection] {.raises: [].} =
+  ## THE only batch constructor: an empty declared manifest is not
+  ## representable as a batch selection (fail-closed).
+  if targets.len == 0:
+    return none(RustLaneTargetSelection)
+  some(RustLaneTargetSelection(kind: rltsBatch, targets: targets))
+
+func selectionKind*(sel: RustLaneTargetSelection): RustLaneTargetSelectionKind {.
+    raises: [].} =
+  sel.kind
+
+func singleTarget*(sel: RustLaneTargetSelection): string {.raises: [].} =
+  ## The resolved owner-qualified fullName; "" for a batch selection.
+  case sel.kind
+  of rltsSingle: sel.target
+  of rltsBatch: ""
+
+func batchTargets*(sel: RustLaneTargetSelection): seq[string] {.raises: [].} =
+  ## The declared manifest (non-empty by construction); @[] for a single
+  ## selection.
+  case sel.kind
+  of rltsSingle: @[]
+  of rltsBatch: sel.targets
+
+func selectionCandidates(sel: RustLaneTargetSelection): seq[string] {.raises: [].} =
+  case sel.kind
+  of rltsSingle: @[sel.target]
+  of rltsBatch: sel.targets
+
+func selectionLen(sel: RustLaneTargetSelection): int {.raises: [].} =
+  case sel.kind
+  of rltsSingle: 1
+  of rltsBatch: sel.targets.len
+
+func resolveRustLaneTargets*(req: Option[string]; batch: seq[string]; decls: seq[LlbcFunDeclNamePath]): Result[RustLaneTargetSelection, RustLaneTargetError]
+    {.raises: [], axiomDecision.} =
+  ## PURE target-resolution authority (issue #1725): LLBC names + the request +
+  ## the declared batch manifest decide the candidate set. The request mode is
+  ## the discriminant: an absent request (`none`) is the ONLY batch path; a
+  ## present request (`some`) must resolve to exactly one LLBC declaration and
+  ## can never fall back to `batch`. Diagnostics (workspace hint) are
+  ## projected at the CLI boundary, not here.
+  if req.isNone:
+    let batchSel = batchTargetSelection(batch)
+    if batchSel.isNone:
+      return err(RustLaneTargetError(kind: rlteEmptyBatch))
+    return ok(batchSel.get())
+  let requested = req.get()
+  if requested.len == 0:
+    return err(RustLaneTargetError(kind: rlteEmptyTarget, target: requested))
+  let matches = laneTargetCandidates(decls, requested)
+  if matches.len == 0:
+    return err(RustLaneTargetError(kind: rlteNotFound, target: requested))
+  if matches.len > 1:
+    return err(RustLaneTargetError(kind: rlteAmbiguous, target: requested,
+      candidates: matches))
+  let single = singleTargetSelection(matches[0])
+  if single.isNone:
+    return err(RustLaneTargetError(kind: rlteNotFound, target: requested))
+  ok(single.get())
+
+func rustLaneTargetRefusalMessage*(e: RustLaneTargetError;
+    lockPath: string = ""): string {.raises: [].} =
+  ## Pure refusal-text projection, byte-identical to the pre-refactor wording.
+  case e.kind
+  of rlteEmptyBatch:
+    "[AXIOM] rust lane batch mode (no --target) requires a non-empty " &
+      "declared rust_targets manifest (fail-closed): " &
+      (if lockPath.len > 0: lockPath else: "data/verification_scope.lock") &
+      " declares no batch targets"
+  of rlteEmptyTarget:
+    "[AXIOM] --target requires a non-empty symbol name (fail-closed)"
+  of rlteNotFound:
+    "[AXIOM] --target " & e.target & " resolved to no extraction targets " &
+      "(NotFound or Ambiguous). The rust lane requires exactly one match; " &
+      "0 matches = NotFound, >1 = Ambiguous. Refusing an implicit " &
+      "verification run on an unresolved target."
+  of rlteAmbiguous:
+    "[AXIOM] --target " & e.target & " resolved to more than one extraction " &
+      "target (Ambiguous): " & e.candidates.join(", ") &
+      ". The rust lane requires exactly one match."
+
+func rustLaneWorkspaceHint*(text: string): string {.raises: [].} =
+  ## Pure #1292 failure-mode-3 diagnostic text (diagnostic only; never widens
+  ## acceptance). "" when the manifest declares no [workspace] table.
+  if declaresWorkspaceTable(text):
+    " The subject root declares a [workspace] table: the extraction runs " &
+      "without a package selection, so the produced LLBC may carry a default " &
+      "member (e.g. an examples binary) instead of the crate that declares " &
+      "this target. v1 supports single-crate subjects only — a workspace root " &
+      "is not a supported subject root (issue #1292)."
+  else:
+    ""
+
+proc rustLaneWorkspaceSubjectHint(projectAbs: string): string {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Presentation-boundary I/O wrapper for the workspace hint: reads only the
+  ## subject Cargo.toml, never subject source. Best-effort diagnostic.
+  let subjManifest = projectAbs / "Cargo.toml"
+  if not fileExists(subjManifest):
+    return ""
+  var manText = ""
+  try:
+    manText = readFile(subjManifest)
+  except CatchableError:
+    return ""
+  rustLaneWorkspaceHint(manText)
+
+proc measureSingleRustLaneClaim(selection: RustLaneTargetSelection;
     declared: Table[string, JsonNode]; projectAbs, repoRoot: string;
     features: seq[string]): LaneClaimIdentity {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = LaneClaimIdentity(
     gapReason: "run ended before single-target claim measurement")
-  if batchMode or candidates.len != 1:
-    result.gapReason = "candidate count is " & $candidates.len &
+  if selection.kind != rltsSingle:
+    result.gapReason = "candidate count is " & $selectionLen(selection) &
       " — the §6c single-target claim scope is exactly one target"
     return
-  let name = candidates[0]
+  let name = selection.target
   if not declared.hasKey(name):
     result.gapReason = "target '" & name &
       "' is not declared in vks_rust (no spec identity to bind)"
@@ -1736,7 +1835,7 @@ proc prepareRustLaneCandidateIdentity(cfg: RustLaneSweepConfig;
   result.outcome = rustSubjectOutcomePrepared(
     cfg.preparedDoc, cfg.precomputedContract, name,
     rcheckExe = "", projectRoot = cfg.repoRoot, timeoutMs = 60_000)
-  if not st.batchMode and candLen == 1:
+  if st.selection.kind == rltsSingle:
     st.laneClaim.embedded = result.outcome.embeddedFiles
   # section 10.8 section 3 - measure THIS target's production-time claim identity with the
   # SAME primitive the single-target path uses, and collect its sidecar;
@@ -1744,7 +1843,7 @@ proc prepareRustLaneCandidateIdentity(cfg: RustLaneSweepConfig;
   # target: a gap writes no sidecar for this target (others are unaffected).
   result.batchIdentity = LaneIdentityMeasurement(
     gap: "batch target identity not measured")
-  if st.batchMode:
+  if st.selection.kind == rltsBatch:
     var tclaim = LaneClaimIdentity(
       gapReason: "batch target claim identity unmeasurable")
     if cfg.declared.hasKey(name):
@@ -2104,7 +2203,7 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
         "certificate issued to " & rec.certPath &
         " but vault manifest row could not be recorded (fail-closed, #247): " &
         manifestFailReason)
-      if st.batchMode and rec.irHash.len > 0:
+      if st.selection.kind == rltsBatch and rec.irHash.len > 0:
         entry["irHash"] = %rec.irHash
       st.entries.add(entry)
       inc st.errorCount
@@ -2114,7 +2213,7 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
   let (status, reason) = classifyIssuanceBlock(rec)
   var entry = rustLaneDeclaredEntryFor(st, name, status, reason)
   entry["blockStage"] = %rec.blockStage
-  if st.batchMode and rec.irHash.len > 0:
+  if st.selection.kind == rltsBatch and rec.irHash.len > 0:
     entry["irHash"] = %rec.irHash
   if rec.disproofCertPath.len > 0:
     entry["disproofCertPath"] = %rec.disproofCertPath
@@ -2134,10 +2233,10 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
       name & " -> " & rec.disproofCertPath)
 
 proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
-    st: var RustLaneRunState; candidates: seq[string]; idx: int; name: string) {.
+    st: var RustLaneRunState; selection: RustLaneTargetSelection; idx: int; name: string) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  let candLen = candidates.len
+  let candLen = selectionLen(selection)
   let prepared = prepareRustLaneCandidateIdentity(cfg, st, name, candLen)
   let outcome = prepared.outcome
   let batchIdentity = prepared.batchIdentity
@@ -2173,7 +2272,7 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
     let stage = if outcome.producer.ok: "extraction" else: "producer"
     let reasonTxt = stage & ": " & outcome.agreement.reason
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "unknown", reasonTxt))
-    if not st.batchMode and candLen == 1:
+    if st.selection.kind == rltsSingle:
       st.laneClaim.rejection = outcome.rejection
       st.laneClaim.leafReason = reasonTxt
     inc st.unknownCount
@@ -2185,7 +2284,7 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
   let declPrep = prepareDeclaredRustCandidate(cfg, st, name, outcome)
   if not declPrep.ok:
     return
-  if st.batchMode:
+  if st.selection.kind == rltsBatch:
     let targetIrHash = outcome.agreement.nimDigest
     let reuseRes = tryReuseBatchRustCertificate(cfg, st, name,
       declPrep.modulePath, outcome, declPrep.parsed, batchIdentity,
@@ -2209,14 +2308,14 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
     declPrep.sourceCode, outcome, declPrep.parsed, declPrep.loopContract,
     declPrep.callees)
 proc runRustLaneSweep(cfg: RustLaneSweepConfig; st: var RustLaneRunState;
-    candidates: seq[string]) {.
+    selection: RustLaneTargetSelection) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   st.entries = newJArray()
   st.vaultManifest = loadManifest(cfg.manifestPath)
   st.vaultManifestDirty = false
-  for idx, name in candidates:
-    processRustLaneCandidate(cfg, st, candidates, idx, name)
+  for idx, name in selectionCandidates(selection):
+    processRustLaneCandidate(cfg, st, selection, idx, name)
   if st.vaultManifestDirty:
     st.vaultManifest.atomicWriteManifest(cfg.manifestPath)
 func applyRustLaneReportSummary(st: var RustLaneRunState;
@@ -2306,16 +2405,30 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
     declared[entry{"symbol"}.getStr()] = entry
     declaredModules[entry{"symbol"}.getStr()] = entry{"module"}.getStr()
 
-  let batchMode = target.len == 0
-  st.batchMode = batchMode
+  let request = if target.len > 0: some(target) else: none(string)
   st.declaredModules = declaredModules
   let batchSymbols = declaredSymbolList(lockData)
-  if batchMode and batchSymbols.len == 0:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane batch mode (no --target) requires a non-empty " &
-      "declared rust_targets manifest (fail-closed): " &
-      stateRoot / "data" / "verification_scope.lock" &
-      " declares no batch targets"))
+  # The request mode is fixed before extraction (early extraction-failure rows
+  # and the section 6c sidecar branch read st.selection.kind). The batch branch
+  # is the ONLY path that may bind the declared manifest, and an empty manifest
+  # is not representable as a batch selection (fail-closed before any side
+  # effect — Suite 10 ordering).
+  var selection: RustLaneTargetSelection
+  if request.isNone:
+    let batchSel = batchTargetSelection(batchSymbols)
+    if batchSel.isNone:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        rustLaneTargetRefusalMessage(RustLaneTargetError(kind: rlteEmptyBatch),
+          stateRoot / "data" / "verification_scope.lock")))
+    selection = batchSel.get()
+  else:
+    let singleSel = singleTargetSelection(request.get())
+    if singleSel.isNone:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        rustLaneTargetRefusalMessage(RustLaneTargetError(
+          kind: rlteEmptyTarget, target: request.get()))))
+    selection = singleSel.get()
+  st.selection = selection
 
   let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
   let preflight = rustLanePreflight(lockData, projectAbs, repoRoot, charonExe, st.log)
@@ -2377,11 +2490,16 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
           (if depInfoPath.len > 0: depInfoPath
            else: "absent (legacy exact-set contract mode)"))
 
-  let candRes = resolveRustLaneCandidates(target, batchSymbols, declNames, projectAbs)
-  if not candRes.ok:
-    return err(candRes.error)
-  let candidates = candRes.candidates
-  st.laneClaim = measureSingleRustLaneClaim(batchMode, candidates, declared,
+  let selRes = resolveRustLaneTargets(request, batchSymbols, declNames)
+  if selRes.isErr:
+    let targetErr = selRes.error
+    var msg = rustLaneTargetRefusalMessage(targetErr)
+    if targetErr.kind == rlteNotFound:
+      msg.add(rustLaneWorkspaceSubjectHint(projectAbs))
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: msg))
+  let resolved = selRes.get()
+  st.selection = resolved
+  st.laneClaim = measureSingleRustLaneClaim(resolved, declared,
     projectAbs, repoRoot, features)
 
   let localLedgerDir = resolveEvidenceCasLocalDir()
@@ -2413,8 +2531,8 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   cfg.ledgerRepo = ledgerRepo
   cfg.manifestPath = vaultDir / "manifest.json"
   cfg.charonVersionLine = run.versionLine
-  runRustLaneSweep(cfg, st, candidates)
-  applyRustLaneReportSummary(st, candidates.len, rawDeclCount, declCoverage)
+  runRustLaneSweep(cfg, st, resolved)
+  applyRustLaneReportSummary(st, selectionLen(resolved), rawDeclCount, declCoverage)
   return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
 
 {.pop.}

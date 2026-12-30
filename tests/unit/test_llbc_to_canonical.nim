@@ -16,9 +16,10 @@
 ##   4. Fallback — when the probe file is absent, the inline fixture suites
 ##      below cover the same shapes without it (explicit skip, not failure).
 
-import std/[unittest, strutils, os, json]
+import std/[unittest, strutils, os, json, options]
 
 import cli/rust_lane_cli
+import core/results
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
 import verification/extraction_agreement
@@ -2994,4 +2995,81 @@ suite "issue #977 - signature-stage declared-spec decode attempt (v1.93)":
     let okComposed = signatureStageReason(bodyReason, "msg == msg",
       r.sigParams, r.sigRetType)
     check okComposed.contains("spec 'post' decoded (sort bool, prop)")
+
+suite "issue #1725 - rust lane target selection (mode-bound, no batch fallback)":
+
+  let paths = llbcFunDeclNamePaths(parseJson(readFile(ImplFixturePath)))
+  let batch = @["axiom_impl_probe::m1::Dog::speak",
+                "axiom_impl_probe::free_add_u8"]
+
+  test "batch request (none) binds the declared manifest verbatim":
+    let r = resolveRustLaneTargets(none(string), batch, paths)
+    check r.isOk
+    let sel = r.get()
+    check selectionKind(sel) == rltsBatch
+    check batchTargets(sel) == batch
+    check singleTarget(sel) == ""
+
+  test "empty declared manifest is not representable as a batch selection":
+    let r = resolveRustLaneTargets(none(string), @[], paths)
+    check r.isErr
+    check r.error.kind == rlteEmptyBatch
+    check rustLaneTargetRefusalMessage(r.error,
+      "state/data/verification_scope.lock").contains(
+        "batch mode (no --target) requires a non-empty declared rust_targets " &
+        "manifest (fail-closed): state/data/verification_scope.lock declares no batch targets")
+
+  test "explicit empty target is an INVALID_INPUT-class refusal, not batch":
+    let r = resolveRustLaneTargets(some(""), batch, paths)
+    check r.isErr
+    check r.error.kind == rlteEmptyTarget
+    check rustLaneTargetRefusalMessage(r.error).contains(
+      "--target requires a non-empty symbol name")
+
+  test "single request resolves exactly the requested declaration (never batchSymbols)":
+    let exact = resolveRustLaneTargets(some("axiom_impl_probe::m1::Dog::speak"),
+      batch, paths)
+    check exact.isOk
+    check selectionKind(exact.get()) == rltsSingle
+    check singleTarget(exact.get()) == "axiom_impl_probe::m1::Dog::speak"
+    check batchTargets(exact.get()).len == 0
+    let alias = resolveRustLaneTargets(some("axiom_impl_probe::m1::<impl>::speak"),
+      batch, paths)
+    check alias.isOk
+    check selectionKind(alias.get()) == rltsSingle
+    check singleTarget(alias.get()) == "axiom_impl_probe::m1::Dog::speak"
+    let bare = resolveRustLaneTargets(some("free_add_u8"), batch, paths)
+    check bare.isOk
+    check selectionKind(bare.get()) == rltsSingle
+    check singleTarget(bare.get()) == "axiom_impl_probe::free_add_u8"
+
+  test "ambiguous request refuses with every candidate named":
+    let r = resolveRustLaneTargets(some("speak"), batch, paths)
+    check r.isErr
+    check r.error.kind == rlteAmbiguous
+    check r.error.candidates == @["axiom_impl_probe::m1::Dog::speak",
+                                  "axiom_impl_probe::m2::Cat::speak"]
+    check rustLaneTargetRefusalMessage(r.error).contains(
+      "--target speak resolved to more than one extraction target (Ambiguous): " &
+      "axiom_impl_probe::m1::Dog::speak, axiom_impl_probe::m2::Cat::speak. " &
+      "The rust lane requires exactly one match.")
+
+  test "NotFound refuses with the canonical wording regardless of the batch manifest":
+    let manifests: seq[seq[string]] = @[@[], batch]
+    for manifest in manifests:
+      let r = resolveRustLaneTargets(some("no_such_decl"), manifest, paths)
+      check r.isErr
+      check r.error.kind == rlteNotFound
+      check r.error.target == "no_such_decl"
+      let msg = rustLaneTargetRefusalMessage(r.error)
+      check msg.contains("--target no_such_decl resolved to no extraction targets (NotFound or Ambiguous)")
+      check msg.contains("Refusing an implicit verification run on an unresolved target.")
+
+  test "workspace hint is pure diagnostic text":
+    check rustLaneWorkspaceHint("[workspace]\nmembers = [\"m\"]\n").contains(
+      "The subject root declares a [workspace] table")
+    check rustLaneWorkspaceHint("[workspace]\n").contains("issue #1292")
+    check rustLaneWorkspaceHint("[workspace.dependencies]\n").len > 0
+    check rustLaneWorkspaceHint("[package]\nname = \"x\"\n") == ""
+    check rustLaneWorkspaceHint("") == ""
 

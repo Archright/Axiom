@@ -192,6 +192,11 @@ proc generateParseFlagsProc(typeName: string; fields: seq[FieldMeta];
       lines.add("      i += 2")
     elif f.nimType == "string":
       lines.add("      if i + 1 >= args.len: return Result[" & typeName & ", string](ok: false, err: \"missing value: " & flagStr & "\")")
+      # `--target` is the one string flag whose empty value is NOT "absent":
+      # omitting `--target` selects batch mode, so an explicit empty value is
+      # rejected at the CLI boundary (issue #1725; no new flag/exit code).
+      if flagStr == "--target":
+        lines.add("      if args[i + 1].len == 0: return Result[" & typeName & ", string](ok: false, err: \"empty value: " & flagStr & "\")")
       lines.add("      result.value." & f.name & " = args[i + 1]")
       lines.add("      i += 2")
 
