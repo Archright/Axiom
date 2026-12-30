@@ -109,7 +109,7 @@
     "src/cli/cli_surface_generated.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "578931575cb3368576f802bc4ab832a77d295875"
+      "sha": "aea0204347ecb74faf4b7662f7e7f5b1f1f4519a"
     },
     "src/cli/cli_types.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3cb54a1c46664a8148a05f22a7e73c454a9596e7"
+      "sha": "01702d3270ec8468ee3b182a4ae54c5cdd9e7061"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
