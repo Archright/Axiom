@@ -9,6 +9,7 @@ import std/[json, os, osproc, strutils, times, unittest]
 
 import cli/proposition_intake
 import cli/report_cli
+import cli/rust_lane_cli
 import cli/cli_types
 import core/crypto/hash_kernel
 import core/results
@@ -795,3 +796,104 @@ suite "P2 ax report --ci-result CLI surface":
       check res.get.exitCode == 1
     finally:
       setCurrentDir(saved)
+
+# ---------------------------------------------------------------------------
+# External-subject scope lock commit binding (execution-bound path)
+# ---------------------------------------------------------------------------
+
+proc lockWithCommits(commits: seq[string]): JsonNode =
+  ## A schema v3 scope lock declaring one Rust target per commit. The
+  ## signatureHash/specRef are shape-valid here — this suite exercises the
+  ## commit binding only (signature binding is the lane's loadScopeLock job).
+  var targets = newJArray()
+  for i, c in commits:
+    targets.add(%*{
+      "commit": c,
+      "module": "src/lib.rs",
+      "symbol": "subset_crate::target_" & $i,
+      "signatureHash": "51cc668c47247e96be927c2dd35899223a48af2cb4347704e3087119162e2c70",
+      "specRef": "axiom.specs.json#subset_crate::target_" & $i,
+      "conditions": ["0 <= a"]
+    })
+  %*{
+    "schema_version": 3,
+    "kernel_total": 0,
+    "kernel_symbols": [],
+    "vksTotal": 0,
+    "kernel_exempt_symbols": [],
+    "rust_targets": targets,
+    "vksRust": commits.len
+  }
+
+suite "external-subject scope lock commit binding":
+  test "exact commit binds (declared == measured HEAD)":
+    let base = freshTempDir("lockexact")
+    let repo = subjectRepo(base)
+    let head = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let res = verifyRustTargetCommitBinding(repo, lockWithCommits(@[head]))
+    check res.checked
+    check res.ok
+    check res.relation == "exact"
+
+  test "ancestor commit binds (customer C1 lock / C2 HEAD layout)":
+    let base = freshTempDir("lockanc")
+    let repo = subjectRepo(base)
+    let c1 = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let c2 = commitAnother(repo, "lock")
+    check c1 != c2
+    let res = verifyRustTargetCommitBinding(repo, lockWithCommits(@[c1]))
+    check res.checked
+    check res.ok
+    check res.relation == "ancestor"
+
+  test "mixed exact and ancestor entries bind in declaration order":
+    let base = freshTempDir("lockmixed")
+    let repo = subjectRepo(base)
+    let c1 = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let c2 = commitAnother(repo, "lock")
+    let res = verifyRustTargetCommitBinding(repo, lockWithCommits(@[c2, c1]))
+    check res.ok
+    check res.relation == "exact,ancestor"
+
+  test "unrelated or absent commit fails closed":
+    let base = freshTempDir("lockbad")
+    let repo = subjectRepo(base)
+    let other = subjectRepo(base / "other")
+    # A descendant of the shared init commit (same content/timestamp can yield
+    # the same init hash): not an ancestor of this repo's measured HEAD.
+    let unrelated = commitAnother(other, "unrelated work")
+    let res = verifyRustTargetCommitBinding(repo, lockWithCommits(@[unrelated]))
+    check res.checked
+    check not res.ok
+    check "SUBJECT_MISMATCH" in res.reason
+    let absent = verifyRustTargetCommitBinding(repo, lockWithCommits(@[repeat('a', 40)]))
+    check absent.checked
+    check not absent.ok
+    check "SUBJECT_MISMATCH" in absent.reason
+
+  test "64-char commit-or-tree is refused (binding requires a commit)":
+    let base = freshTempDir("locktree")
+    let repo = subjectRepo(base)
+    let res = verifyRustTargetCommitBinding(repo, lockWithCommits(@[repeat('b', 64)]))
+    check res.checked
+    check not res.ok
+    check "40-char commit" in res.reason
+
+  test "empty rust_targets and legacy lock are not refused":
+    let base = freshTempDir("lockempty")
+    let repo = subjectRepo(base)
+    let empty = verifyRustTargetCommitBinding(repo, lockWithCommits(@[]))
+    check empty.checked
+    check empty.ok
+    let legacy = verifyRustTargetCommitBinding(repo, %*{"schema_version": 3})
+    check not legacy.checked
+    check legacy.ok
+
+  test "non-git project fails closed (measured HEAD unmeasurable)":
+    let base = freshTempDir("locknongit")
+    createDir(base / "plain")
+    let res = verifyRustTargetCommitBinding(base / "plain",
+      lockWithCommits(@[repeat('c', 40)]))
+    check res.checked
+    check not res.ok
+    check "unmeasurable" in res.reason

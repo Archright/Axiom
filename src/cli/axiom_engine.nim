@@ -5548,7 +5548,14 @@ proc setupAxiomEngineProjectContext(flags: AxProveFlags):
             logLines: kani.logLines,
             exitCode: kani.exitCode,
             emitJson: not isatty(stdout)))
-      let laneRes = runRustLaneCli(projectAbs, stateRoot, flags.target)
+      let bindingModeRes = resolveSubjectBindingMode(flags.subjectBinding)
+      if bindingModeRes.isErr():
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, false,
+          CliError(kind: CliOutcome.INVALID_INPUT, msg: bindingModeRes.error),
+          ProofReport())
+      let laneRes = runRustLaneCli(projectAbs, stateRoot, flags.target,
+        bindSubjectCommit = bindingModeRes.get() == sbmExecutionBound)
       if laneRes.isErr():
         return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
           true, false, laneRes.error, ProofReport())

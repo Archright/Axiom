@@ -124,6 +124,7 @@ import core/topology/node_filter  # rustSourcePolicy — the D1 `.rs` policy
 import core/utils/canonical_projection  # sortedCanonicalJson — THE canonical form
 import core/utils/constants  # axiomReportSchemaVersion + §6c v2 constants
 import core/utils/repo_root  # resolveRepoRoot — repo anchor for the Lean worker legs
+import verification/accounting/execution_context  # executionBoundClaimRelation — external-subject lock commit binding
 import verification/attestation_orchestrator  # currentUtcTimestamp
 import verification/cert_vault_role  # resolveVaultDirForWrite — DECISION-0622
 import verification/charon_runner
@@ -840,6 +841,58 @@ proc loadScopeLock(stateRoot: string; bindingRoots: openArray[string]):
         "[AXIOM] rust lane refuses a scope declaration whose signatureHash does " &
         "not bind to the declared signature (fail-closed): " & binding.reason))
   ok(lockData)
+
+type RustTargetCommitBinding* = object
+  ## External-subject scope lock commit binding outcome. `checked == false`
+  ## means the lock declares no rust_targets section (legacy Nim-only lock).
+  ## `relation` lists the per-target relation in declaration order
+  ## (`exact` / `ancestor`), comma-joined.
+  checked*: bool
+  ok*: bool
+  relation*: string
+  reason*: string
+
+proc verifyRustTargetCommitBinding*(projectAbs: string; lockData: JsonNode):
+    RustTargetCommitBinding {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## External-subject scope lock commit binding (fail-closed): every declared
+  ## `rust_targets[].commit` must name a commit that exists in the measured
+  ## subject repository and is either the measured HEAD (`exact`) or an
+  ## ancestor of it (`ancestor`) — the same relation discipline as the
+  ## execution-bound propositions claimRelation. A lock file committed in the
+  ## subject cannot declare the commit that adds the lock itself (hash cycle),
+  ## so exact-only would block every committed lock; an unrelated or absent
+  ## commit fails closed. A 64-char commit-or-tree is refused (a tree is not a
+  ## commit claim). Applied only on the external-subject path (execution-bound
+  ## subject binding): the repo-fixture lock keeps its historical fixture
+  ## commits on the existing path.
+  let targets = lockData{"rust_targets"}
+  if targets.isNil or targets.kind != JArray:
+    return RustTargetCommitBinding(checked: false, ok: true)
+  let measured = subjectGitIdentity(projectAbs).gitRef
+  if measured.len != 40:
+    return RustTargetCommitBinding(checked: true, ok: false,
+      reason: "measured subject HEAD is unmeasurable (not a git checkout or rev-parse failed)")
+  var relations: seq[string] = @[]
+  for i, entry in targets.elems:
+    let declared = entry{"commit"}.getStr("").toLowerAscii()
+    let sym = entry{"symbol"}.getStr("")
+    if declared.len != 40:
+      return RustTargetCommitBinding(checked: true, ok: false,
+        reason: "rust_targets[" & $i & "] (" & sym & ").commit '" & declared &
+          "' is not a 40-char commit; the external subject binding requires a " &
+          "commit, not a tree (fail-closed)")
+    var relationRes: Result[string, string]
+    try:
+      relationRes = executionBoundClaimRelation(projectAbs, declared, measured)
+    except Exception as e:
+      relationRes = Result[string, string](ok: false, err: e.msg)
+    if relationRes.isErr:
+      return RustTargetCommitBinding(checked: true, ok: false,
+        reason: "rust_targets[" & $i & "] (" & sym & "): " & relationRes.error)
+    relations.add(relationRes.get)
+  RustTargetCommitBinding(checked: true, ok: true,
+    relation: relations.join(","))
 
 proc resolveSpecsFile(specRefPath: string; projectAbs: string;
     repoRoot: string): Result[string, string] {.raises: [],
@@ -2387,11 +2440,16 @@ func applyRustLaneReportSummary(st: var RustLaneRunState;
   st.log.add("[AXIOM][rust-lane] done: verified=" & $st.verified & "/" & $total &
           " failed=" & $st.failed & " unknown=" & $st.unknownCount & " error=" & $st.errorCount)
 
-proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
+proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
+    bindSubjectCommit: bool = false):
     Result[RustLaneCliReport, CliError] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## THE lane. See the module docstring for the staged contract.
+  ## `bindSubjectCommit` is the external-subject path (execution-bound subject
+  ## binding): every rust_targets[].commit must bind to the measured subject
+  ## HEAD (exact or ancestor) before any extraction side effect. The
+  ## repo-fixture path keeps the historical fixture commits (default false).
   var st: RustLaneRunState
   let repoRoot = resolveRepoRoot()
 
@@ -2399,6 +2457,16 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string):
   if lockRes.isErr:
     return err(lockRes.error)
   let lockData = lockRes.get()
+  if bindSubjectCommit:
+    let commitBinding = verifyRustTargetCommitBinding(projectAbs, lockData)
+    if commitBinding.checked and not commitBinding.ok:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane refuses an external subject scope lock whose " &
+        "rust_targets[].commit does not bind to the measured subject " &
+        "(fail-closed): " & commitBinding.reason))
+    if commitBinding.checked:
+      st.log.add("[AXIOM][rust-lane] scope lock commit binding: targets=" &
+        $lockData{"rust_targets"}.len & " relations=" & commitBinding.relation)
   var declared = initTable[string, JsonNode]()
   var declaredModules = initTable[string, string]()
   for entry in lockData{"rust_targets"}.elems:
