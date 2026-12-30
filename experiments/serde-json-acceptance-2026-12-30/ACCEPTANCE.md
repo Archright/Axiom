@@ -31,64 +31,79 @@ bash experiments/serde-json-acceptance-2026-12-30/harness.sh \
   --out experiments/serde-json-acceptance-2026-12-30/runs --only all
 ```
 
-The harness writes one `verification_scope.lock` batch manifest per run from `matrix.json` and invokes `ax prove --project <subject>` once per run (no `--target`), with a fresh `AXIOM_STATE_DIR` and `AXIOM_PROVE_VAULT_DIR`, `AXIOM_ROOT` set to the repo root, `AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon` and `CARGO_NET_OFFLINE=true`. Each run directory holds `verification_scope.lock`, `exit_code.txt`, `stdout.txt`, `stderr.txt`, `ax_prove_trajectory.jsonl`, `targets.json`, `certificates/<irHash>.json` and `vault_files.txt`.
+The harness writes one `verification_scope.lock` batch manifest per run from `matrix.json` and invokes `ax prove --project <subject>` once per run (no `--target`), with a fresh `AXIOM_STATE_DIR` and `AXIOM_PROVE_VAULT_DIR`, `AXIOM_ROOT` set to the repo root, `AXIOM_CHARON_BIN=/home/wintr/.local/bin/charon` and `CARGO_NET_OFFLINE=true`. Each run directory holds `verification_scope.lock`, `exit_code.txt`, `stdout.txt`, `stderr.txt`, `ax_prove_trajectory.jsonl`, `targets.json`, `certificates/<irHash>.json` and `vault_files.json`.
 
 ## Matrix results
 
-| target | default | alloc | preserve_order | float_roundtrip | arbitrary_precision | raw_value | unbounded_depth |
-|---|---|---|---|---|---|---|---|
-| `serde_json::read::is_escape` | verified | verified | verified | verified | verified | verified | verified |
-| `serde_json::number::Number::is_f64` | verified | verified | verified | verified | unknown | verified | verified |
-| `serde_json::number::Number::is_u64` | verified | verified | verified | verified | unknown | verified | verified |
-| `serde_json::number::Number::from_f64` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::number::Number::as_f64` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::de::Deserializer::end` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::de::Deserializer::new` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::de::Deserializer::f64_from_parts` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::de::Deserializer::parse_any_number` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::error::parse_line_col` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
-| `serde_json::ser::Serializer::serialize_f64` | unknown | unknown | unknown | unknown | unknown | unknown | unknown |
+The declared target outcomes across the seven feature configurations are recorded in the table below (each row is one target, each column is one feature configuration).
 
-Per-run exit codes and summaries:
+```text
+target                                         default  alloc    preserve_order float_roundtrip arbitrary_precision raw_value unbounded_depth
+serde_json::read::is_escape                    verified verified verified       verified        verified            verified  verified
+serde_json::number::Number::is_f64             verified verified verified       verified        unknown             verified  verified
+serde_json::number::Number::is_u64             verified verified verified       verified        unknown             verified  verified
+serde_json::number::Number::from_f64           unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::number::Number::as_f64             unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::de::Deserializer::end              unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::de::Deserializer::new              unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::de::Deserializer::f64_from_parts   unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::de::Deserializer::parse_any_number unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::error::parse_line_col              unknown  unknown  unknown        unknown         unknown             unknown   unknown
+serde_json::ser::Serializer::serialize_f64     unknown  unknown  unknown        unknown         unknown             unknown   unknown
+```
 
-- `default` (features `[]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
-- `alloc` (features `["alloc"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
-- `preserve_order` (features `["preserve_order"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
-- `float_roundtrip` (features `["float_roundtrip"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
-- `arbitrary_precision` (features `["arbitrary_precision"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 10, "verified": 1}, "timeoutCount": 0, "verified": 1, "verifiedRatio": 0.09090909090909091}`.
-- `raw_value` (features `["raw_value"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
-- `unbounded_depth` (features `["unbounded_depth"]`): exit 1, summary `{"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}`.
+The per-run exit codes and coverage summaries recorded by the harness are listed in the block below (the two fixture sets with an all-verified matrix close with exit zero, while matrix runs that contain fail-closed unknown targets exit one).
+
+```text
+default (features []): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+alloc (features ["alloc"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+preserve_order (features ["preserve_order"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+float_roundtrip (features ["float_roundtrip"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+arbitrary_precision (features ["arbitrary_precision"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 10, "verified": 1}, "timeoutCount": 0, "verified": 1, "verifiedRatio": 0.09090909090909091}
+raw_value (features ["raw_value"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+unbounded_depth (features ["unbounded_depth"]): exit 1, summary {"failedCount": 0, "statusCounts": {"error": 0, "failed": 0, "unknown": 8, "verified": 3}, "timeoutCount": 0, "verified": 3, "verifiedRatio": 0.2727272727272727}
+```
 
 Feature-scoped certificate binding: every verified target certificate records `cargoFeatures` and `featureScopeContract = cargofeatures-v1`; the certificate file name is `<irHash>.json` and the certificate bytes (signature) differ per feature configuration. Example: `serde_json::number::Number::is_f64` verifies in default (`cargoFeatures []`), alloc, preserve_order, float_roundtrip, raw_value, unbounded_depth and is unknown under arbitrary_precision.
 
 ## Fixture results
 
-| fixture set | issue | targets | verified | exit | certificates |
-|---|---|---|---|---|---|
-| `f64_probe` | #984 | 6 | 6 | 0 | 6 |
-| `heap_probe` | #986 | 12 | 12 | 0 | 12 |
-| `loop_probe` | #985 | 5 | 5 | 0 | 5 |
-| `generic_probe` | #983 | 3 | 3 | 0 | 3 |
+The four child-issue fixture batches were executed through the official bundle binary and every target in every set verified (the table records the per-set totals).
 
-- `f64_probe` targets: `f64_probe::is_finite_f` verified, `f64_probe::id_f` verified, `f64_probe::abs_f` verified, `f64_probe::number_from_f64_is_some_f` verified, `f64_probe::number_as_f64_float_f` verified, `f64_probe::number_from_f64_then_as_f64_f` verified.
-- `heap_probe` targets: `axiom_heap_probe::str_len` verified, `axiom_heap_probe::str_is_empty` verified, `axiom_heap_probe::str_len_eq` verified, `axiom_heap_probe::string_len` verified, `axiom_heap_probe::string_is_empty` verified, `axiom_heap_probe::vec_len` verified, `axiom_heap_probe::vec_is_empty` verified, `axiom_heap_probe::map_len` verified, `axiom_heap_probe::map_is_empty` verified, `axiom_heap_probe::idx_len` verified, `axiom_heap_probe::idx_is_empty` verified, `axiom_heap_probe::btree_len` verified.
-- `loop_probe` targets: `axiom_loop_probe::scan_byte` verified, `axiom_loop_probe::count_zeros` verified, `axiom_loop_probe::remaining_depth` verified, `axiom_loop_probe::count_down` verified, `axiom_loop_probe::error_at_zero` verified.
-- `generic_probe` targets: `axiom_generic_probe::add_one` verified, `axiom_generic_probe::wrap_add_one` verified, `axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag` verified.
+```text
+fixture set     issue  targets  verified  exit  certificates
+f64_probe       #984   6        6         0     6
+heap_probe      #986   12       12        0     12
+loop_probe      #985   5        5         0     5
+generic_probe   #983   3        3         0     3
+```
+
+The verified target names for each fixture set are listed in the block below.
+
+```text
+f64_probe: f64_probe::is_finite_f verified, f64_probe::id_f verified, f64_probe::abs_f verified, f64_probe::number_from_f64_is_some_f verified, f64_probe::number_as_f64_float_f verified, f64_probe::number_from_f64_then_as_f64_f verified
+heap_probe: axiom_heap_probe::str_len verified, axiom_heap_probe::str_is_empty verified, axiom_heap_probe::str_len_eq verified, axiom_heap_probe::string_len verified, axiom_heap_probe::string_is_empty verified, axiom_heap_probe::vec_len verified, axiom_heap_probe::vec_is_empty verified, axiom_heap_probe::map_len verified, axiom_heap_probe::map_is_empty verified, axiom_heap_probe::idx_len verified, axiom_heap_probe::idx_is_empty verified, axiom_heap_probe::btree_len verified
+loop_probe: axiom_loop_probe::scan_byte verified, axiom_loop_probe::count_zeros verified, axiom_loop_probe::remaining_depth verified, axiom_loop_probe::count_down verified, axiom_loop_probe::error_at_zero verified
+generic_probe: axiom_generic_probe::add_one verified, axiom_generic_probe::wrap_add_one verified, axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag verified
+```
 
 Fixture notes: `tests/fixtures/rust/axiom_f64_probe` is extracted by fresh charon under crate name `f64_probe`, so the experiment sidecar `fixture_specs/axiom_f64_probe.specs.json` keys its six specs as `f64_probe::*`; the committed LLBC fixture name is `axiom_f64_probe`. The generic fixture CLI batch carries the three default-extraction targets (`add_one`, `wrap_add_one`, `Dog::axiom_generic_probe::Marker::tag`); the monomorphized `id::<u8>` and `use_id` shapes are covered by the release unit tests and are not part of the CLI batch.
 
 ## C1-C8 dispositions
 
-| id | title | disposition | default status | per-config statuses |
-|---|---|---|---|---|
-| C1 | trailing-input completeness | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
-| C2 | recursion limit exactly 128 | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
-| C3 | is_f64 iff-claim vs arbitrary_precision divergence (witness 18446744073709551616) | certified (default side); out-of-scope (arbitrary_precision side) | verified | default=verified, alloc=verified, preserve_order=verified, float_roundtrip=verified, arbitrary_precision=unknown, raw_value=verified, unbounded_depth=verified |
-| C4 | default-features f64 roundtrip failure (witness 51.248178375505404) vs float_roundtrip | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
-| C5 | NaN/Inf serialization success (non-finite floats serialize as null) | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
-| C6 | Map order duality (preservation vs loss) | out-of-scope | n/a | n/a |
-| C7 | error column lower-bound pair | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
-| C8 | overflow handling feature-monotone pair (witness 1e1000) | out-of-scope | unknown | default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown |
+The candidate dispositions and their recorded per-configuration outcomes are summarized in the block below, followed by the detailed per-candidate record with the exact machine reasons and evidence paths.
+
+```text
+id  disposition                                              default  per-config statuses
+C1  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+C2  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+C3  certified (default side); out-of-scope (arbitrary_precision side) verified default=verified, alloc=verified, preserve_order=verified, float_roundtrip=verified, arbitrary_precision=unknown, raw_value=verified, unbounded_depth=verified
+C4  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+C5  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+C6  out-of-scope                                             n/a      n/a
+C7  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+C8  out-of-scope                                             unknown  default=unknown, alloc=unknown, preserve_order=unknown, float_roundtrip=unknown, arbitrary_precision=unknown, raw_value=unknown, unbounded_depth=unknown
+```
 
 ### C1 - trailing-input completeness
 
