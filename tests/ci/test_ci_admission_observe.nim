@@ -360,6 +360,115 @@ suite "queue cycle":
     check "no merge-queue timeline events" in reason
 
 # ---------------------------------------------------------------------------
+# 5b. --pr resolution — pure, fail-closed, index-paired
+# ---------------------------------------------------------------------------
+
+suite "pr cohort resolution":
+  const
+    MergeShaA = "aaaa111122223333444455556666777788889999"
+    MergeShaB = "bbbb111122223333444455556666777788889999"
+    HeadShaA = "cccc111122223333444455556666777788889999"
+
+  func cyc(entered, merged: string; commit = ""): QueueCycle =
+    QueueCycle(enteredAt: entered, mergedAt: merged, mergeCommit: commit)
+
+  func mergedPr(sha: string; mergedAt = "2026-12-29T18:49:31Z"): JsonNode =
+    %*{"number": 1708, "state": "closed", "merged": true,
+       "merged_at": mergedAt, "merge_commit_sha": sha,
+       "head": {"sha": HeadShaA}}
+
+  func unmergedPr(): JsonNode =
+    %*{"number": 1714, "state": "open", "merged": false,
+       "merged_at": nil, "merge_commit_sha": nil,
+       "head": {"sha": HeadShaA}}
+
+  test "merged PR with a timeline merged event carrying merge_commit_sha resolves":
+    let cycles = @[cyc("2026-12-29T18:43:34Z", "2026-12-29T18:49:31Z", MergeShaA)]
+    let r = resolvePrCandidate(1708, mergedPr(MergeShaA), cycles)
+    check r.prNumber == 1708
+    check r.headSha == MergeShaA
+    check r.reason.len == 0
+
+  test "an unmerged PR is unresolved and never guesses the PR head sha":
+    let r = resolvePrCandidate(1714, unmergedPr(), @[])
+    check r.prNumber == 1714
+    check r.headSha.len == 0
+    check r.headSha != HeadShaA
+    check "not merged" in r.reason
+
+  test "a merged PR whose timeline carries no merged event is unresolved":
+    # Merged per the PR object, but the timeline never merged this commit.
+    let cycles = @[cyc("2026-12-29T18:43:34Z", "", "")]
+    let r = resolvePrCandidate(1708, mergedPr(MergeShaA), cycles)
+    check r.headSha.len == 0
+    check "no merge_group queue cycle binds merge_commit_sha" in r.reason
+    check "not merged yet" in r.reason
+
+  test "merge_commit_sha disagreeing with the timeline merged commit is unresolved":
+    let cycles = @[cyc("2026-12-29T18:43:34Z", "2026-12-29T18:49:31Z", MergeShaB)]
+    let r = resolvePrCandidate(1708, mergedPr(MergeShaA), cycles)
+    check r.headSha.len == 0
+    check "no merge_group queue cycle binds merge_commit_sha " & MergeShaA in r.reason
+    check "merged commit " & MergeShaB in r.reason
+
+  test "a merged PR with a null merge_commit_sha is unresolved":
+    var node = mergedPr(MergeShaA)
+    node["merge_commit_sha"] = newJNull()
+    let cycles = @[cyc("2026-12-29T18:43:34Z", "2026-12-29T18:49:31Z", MergeShaA)]
+    let r = resolvePrCandidate(1708, node, cycles)
+    check r.headSha.len == 0
+    check "no merge_commit_sha" in r.reason
+
+  test "an ambiguous timeline (two cycles merge the same commit) is unresolved":
+    let cycles = @[cyc("2026-12-29T17:00:00Z", "2026-12-29T17:10:00Z", MergeShaA),
+                   cyc("2026-12-29T18:43:34Z", "2026-12-29T18:49:31Z", MergeShaA)]
+    let r = resolvePrCandidate(1708, mergedPr(MergeShaA), cycles)
+    check r.headSha.len == 0
+    check "ambiguous" in r.reason
+
+  test "a non-object PR payload is unresolved, not a crash":
+    let r = resolvePrCandidate(1708, newJNull(), @[])
+    check r.prNumber == 1708
+    check r.headSha.len == 0
+    check "not an object" in r.reason
+
+  test "multiple PRs keep index pairing including an unresolved middle entry":
+    let probes = @[
+      PrProbe(prNumber: 1706, prNode: mergedPr(MergeShaA),
+              cycles: @[cyc("2026-12-29T18:00:00Z", "2026-12-29T18:10:00Z", MergeShaA)]),
+      PrProbe(prNumber: 1714, prNode: unmergedPr(), cycles: @[]),
+      PrProbe(prNumber: 1712, prNode: mergedPr(MergeShaB),
+              cycles: @[cyc("2026-12-29T19:00:00Z", "2026-12-29T19:10:00Z", MergeShaB)])]
+    let r = resolvePrCohort(probes)
+    check r.prNumbers == @[1706, 1714, 1712]
+    check r.headShas.len == 3
+    check r.reasons.len == 3
+    check r.headShas[0] == MergeShaA
+    check r.headShas[1].len == 0
+    check "not merged" in r.reasons[1]
+    check r.headShas[2] == MergeShaB
+    check r.reasons[0].len == 0
+    check r.reasons[2].len == 0
+
+  test "an I/O error on one PR keeps its slot unresolved with the error reason":
+    let probes = @[
+      PrProbe(prNumber: 999999, error: "pull request unavailable: gh api exited 1: Not Found"),
+      PrProbe(prNumber: 1708, prNode: mergedPr(MergeShaA),
+              cycles: @[cyc("2026-12-29T18:43:34Z", "2026-12-29T18:49:31Z", MergeShaA)])]
+    let r = resolvePrCohort(probes)
+    check r.prNumbers == @[999999, 1708]
+    check r.headShas.len == 2
+    check r.headShas[0].len == 0
+    check "pull request unavailable" in r.reasons[0]
+    check r.headShas[1] == MergeShaA
+
+  test "an empty probe list resolves to an empty aligned cohort":
+    let r = resolvePrCohort(@[])
+    check r.prNumbers.len == 0
+    check r.headShas.len == 0
+    check r.reasons.len == 0
+
+# ---------------------------------------------------------------------------
 # 6. Identifier reading
 # ---------------------------------------------------------------------------
 
