@@ -339,7 +339,7 @@
     "src/cli/version_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8e18a84b1f62b345ffcaebf41d89ca184d01b29e"
+      "sha": "565d913e90a4d5cb21dc7dbc6ccf73dfad0f5abd"
     },
     "src/cli/vkd_sync_cli.nim": {
       "mode": "100644",
