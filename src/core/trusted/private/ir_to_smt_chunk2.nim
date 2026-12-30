@@ -73,8 +73,13 @@ func containsU64Lit*(e: IRExpr): bool {.raises: [].} =
   of irIf:
     containsU64Lit(e.ifCond) or containsU64Lit(e.ifThen) or
       containsU64Lit(e.ifElse)
-  of irCall, irRecCall:
+  of irCall:
     for a in e.callArgs:
+      if containsU64Lit(a):
+        return true
+    false
+  of irRecCall:
+    for a in e.recArgs:
       if containsU64Lit(a):
         return true
     false
@@ -448,7 +453,7 @@ func collectExprDomainConstraints*(e: IRExpr, res: var seq[string]) {.raises: []
     for a in e.callArgs:
       collectExprDomainConstraints(a, res)
   of irRecCall:
-    for a in e.callArgs:
+    for a in e.recArgs:
       collectExprDomainConstraints(a, res)
   of irBinOp:
     collectExprDomainConstraints(e.binLhs, res)

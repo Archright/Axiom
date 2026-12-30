@@ -21,6 +21,7 @@ import std/[json, options, os, strutils, unittest]
 import core/crypto/hash_kernel
 import core/results
 import core/trusted/axiom_ir
+import core/trusted/ir_to_smt
 import core/trusted/rust_canonical
 import cli/rust_lane_cli
 import verification/llbc_to_canonical
@@ -386,3 +387,47 @@ suite "issue #985 v1.91 - induction obligation renders inside the family and the
     check rustTemplateInFamily(rend.leanSource)
     let kc = canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 180_000)
     check not kc.isOk
+
+suite "issue #980 - irRecCall type validation walks recArgs (regression)":
+  test "validateExprTypes accepts an irRecCall with typed recArgs":
+    let child = IRExpr(kind: irVar, varName: "n", varType: irTypeBitVec64(),
+      typ: irTypeBitVec64())
+    let call = IRExpr(kind: irRecCall, recArgs: @[child],
+      typ: irTypeBitVec64())
+    check validateExprTypes(call) == true
+
+  test "validateExprTypes rejects an irRecCall with an untyped recArg":
+    var badChild = IRExpr(kind: irVar, varName: "n", varType: irTypeBitVec64())
+    badChild.typ = nil
+    let call = IRExpr(kind: irRecCall, recArgs: @[badChild],
+      typ: irTypeBitVec64())
+    check validateExprTypes(call) == false
+
+  test "validateIrTypes accepts a function whose body is an irRecCall":
+    let child = IRExpr(kind: irVar, varName: "n", varType: irTypeBitVec64(),
+      typ: irTypeBitVec64())
+    let body = IRExpr(kind: irRecCall, recArgs: @[child],
+      typ: irTypeBitVec64())
+    let f = IRFuncDef(name: "depth",
+      params: @[IRFuncParam(name: "n", ty: irTypeBitVec64())],
+      retType: irTypeBitVec64(), body: body)
+    check validateIrTypes(f) == true
+
+  test "containsU64Lit walks irRecCall recArgs":
+    let lit = IRExpr(kind: irLit, litVal: 7, litU64: 7'u64,
+      typ: irTypeBitVec64())
+    let call = IRExpr(kind: irRecCall, recArgs: @[lit],
+      typ: irTypeBitVec64())
+    check containsU64Lit(call) == true
+    let plain = IRExpr(kind: irLit, litVal: 7, typ: irTypeBitVec64())
+    let callPlain = IRExpr(kind: irRecCall, recArgs: @[plain],
+      typ: irTypeBitVec64())
+    check containsU64Lit(callPlain) == false
+
+  test "collectExprDomainConstraints walks irRecCall recArgs":
+    let lit = IRExpr(kind: irLit, litVal: 1, typ: irTypeBitVec64())
+    let call = IRExpr(kind: irRecCall, recArgs: @[lit],
+      typ: irTypeBitVec64())
+    var res: seq[string] = @[]
+    collectExprDomainConstraints(call, res)
+    check res.len == 0
