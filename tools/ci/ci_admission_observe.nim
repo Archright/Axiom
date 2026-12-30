@@ -58,9 +58,13 @@
 ##        per-attempt edge is `GET /actions/runs/{id}/attempts/{n}/jobs`, whose
 ##        jobs carry `check_run_url` ending in the check-run id.
 ##     d. `GET /check-suites/{id}` does NOT expose `workflow_run_id`.
-##     e. `job.run_attempt` / `workflow_run.runAttempt` report the run's CURRENT
-##        counter, not the attempt that produced a given check-run — an attempt-1
-##        check-run reports runAttempt = 2 after a re-run. Never used here.
+##     e. The parent workflow run object's `run_attempt` / `runAttempt` report
+##        the run's CURRENT counter, not the attempt that produced a given
+##        check-run — an attempt-1 check-run reports runAttempt = 2 after a
+##        re-run, so the parent run counter is never used here. The job object
+##        returned by `GET /actions/runs/{id}/attempts/{n}/jobs`, by contrast,
+##        carries `run_attempt = n` (verified against the REST docs and live
+##        responses), which is what makes that job set attempt-exact.
 ##   Therefore a general context is OBSERVED only when its check-run id appears in
 ##   the attempt-exact job set of the merge-group run whose `path` is the context's
 ##   declared workflow. The App verdict context is OBSERVED only when its app id
@@ -1405,6 +1409,89 @@ func selectCycle*(cycles: seq[QueueCycle]; headSha: string):
   (false, last, "not merged yet (last queue cycle opened at " & last.enteredAt & ")")
 
 type
+  PrProbe* = object
+    ## Inputs of one `--pr` resolution: the parsed `GET /pulls/{n}` payload and
+    ## the PR's timeline queue cycles, or the I/O error that prevented reading
+    ## them. Pure resolution below never touches the network.
+    prNumber*: int
+    prNode*: JsonNode
+    cycles*: seq[QueueCycle]
+    error*: string
+
+  PrResolution* = object
+    ## `headSha` is empty whenever the PR cannot be bound fail-closed; `reason`
+    ## then carries the precise UNKNOWN cause. The PR head sha is never used.
+    prNumber*: int
+    headSha*: string
+    reason*: string
+
+func resolvePrCandidate*(prNumber: int; prNode: JsonNode;
+                         cycles: seq[QueueCycle]): PrResolution {.raises: [].} =
+  ## `--pr` resolution rule (pure, deterministic, fail-closed): the candidate
+  ## `head_sha` is the PR's `merge_commit_sha`, and ONLY when
+  ##   * the PR is merged (`merged_at` non-null, `merge_commit_sha` present),
+  ##   * the issue timeline has a merged event carrying that same `commit_id`,
+  ##   * and exactly one merge_group queue cycle binds it (`selectCycle`).
+  ## Anything else keeps the PR number with an empty head_sha; a PR head sha or
+  ## a different commit is never substituted.
+  if prNode.isNil or prNode.kind != JObject:
+    return PrResolution(prNumber: prNumber,
+                        reason: "pull request payload is not an object")
+  if jsonStr(prNode, "merged_at").len == 0:
+    return PrResolution(prNumber: prNumber,
+                        reason: "PR is not merged (merged_at is null or absent)")
+  let mergeSha = jsonStr(prNode, "merge_commit_sha")
+  if mergeSha.len == 0:
+    return PrResolution(prNumber: prNumber,
+                        reason: "PR is merged but has no merge_commit_sha")
+  let (found, _, reason) = selectCycle(cycles, mergeSha)
+  if not found:
+    return PrResolution(prNumber: prNumber,
+                        reason: "no merge_group queue cycle binds merge_commit_sha " &
+                                mergeSha & ": " & reason)
+  PrResolution(prNumber: prNumber, headSha: mergeSha, reason: "")
+
+func resolvePrCohort*(probes: seq[PrProbe]):
+    tuple[headShas: seq[string], prNumbers: seq[int], reasons: seq[string]]
+    {.raises: [].} =
+  ## Resolves a whole `--pr` list while keeping `prNumbers[i] <-> headShas[i]`
+  ## aligned. An unresolved PR keeps its slot with an empty head_sha and its
+  ## reason, so the candidate loop reports that entry UNKNOWN instead of
+  ## dropping it or shifting later candidates.
+  for probe in probes:
+    var res: PrResolution
+    if probe.error.len > 0:
+      res = PrResolution(prNumber: probe.prNumber, reason: probe.error)
+    else:
+      res = resolvePrCandidate(probe.prNumber, probe.prNode, probe.cycles)
+    result.prNumbers.add res.prNumber
+    result.headShas.add res.headSha
+    result.reasons.add res.reason
+
+proc fetchPrProbe(repo: string; prNumber: int): PrProbe
+    {.axiomEffect: IoEffect.} =
+  ## GET-only read for `--pr`: `GET /pulls/{n}` first; the timeline is read only
+  ## when the PR is merged with a merge commit, using the same fetchTimeline the
+  ## `--cohort-from` path uses.
+  result = PrProbe(prNumber: prNumber)
+  let (pok, pnode, perr) = ghGetJson("repos/" & repo & "/pulls/" & $prNumber)
+  if not pok:
+    result.error = "pull request unavailable: " & perr
+    return
+  if pnode.isNil or pnode.kind != JObject:
+    result.error = "pull request payload is not an object"
+    return
+  result.prNode = pnode
+  if jsonStr(pnode, "merged_at").len == 0 or
+     jsonStr(pnode, "merge_commit_sha").len == 0:
+    return
+  let (tok, cycles, terr) = fetchTimeline(repo, prNumber)
+  if not tok:
+    result.error = "timeline unavailable: " & terr
+    return
+  result.cycles = cycles
+
+type
   AttemptRun* = object
     runId*: string
     runAttempt*: int
@@ -1885,6 +1972,11 @@ proc usage*(): string {.raises: [].} =
   "  " & ToolName & " --help\n\n" &
   "--cohort-from consumes the entries tools/ci/ci_acceptance_collect already\n" &
   "selected (head_sha + pr_number), so both tools describe the SAME cohort.\n" &
+  "--pr resolves each PR number via GET pulls/<n> and the issue timeline: the\n" &
+  "candidate head_sha is the PR's merge_commit_sha ONLY when a timeline merged\n" &
+  "event carries that same commit_id and a merge_group queue cycle binds it.\n" &
+  "Unmerged or unresolvable PRs stay in the cohort with an empty head_sha and\n" &
+  "report UNKNOWN (the PR head sha is never substituted).\n" &
   "--ruleset <id> is REQUIRED: the live ruleset is the merge authority, and a\n" &
   "policy/ruleset context mismatch fails closed (exit 1).\n\n" &
   "Exit: 0 OBSERVED, 1 FAILED (authority or reconciliation), 2 INCOMPLETE.\n"
@@ -1935,6 +2027,7 @@ proc main() {.axiomEffect: IoEffect.} =
     die("policy has no usable required-context set: " & eerr)
 
   var cohort = Cohort(source: "explicit --pr")
+  var unresolvedReasons: seq[string] = @[]
   if cohortPath.len > 0:
     let (cok, cnode, cerr) = readFileJson(cohortPath)
     if not cok:
@@ -1950,14 +2043,21 @@ proc main() {.axiomEffect: IoEffect.} =
       cohort.prNumbers.add jsonInt(e, "pr_number")
     cohort.source = cohortPath
   else:
+    var probes: seq[PrProbe] = @[]
     for part in prArg.split(','):
       let t = part.strip()
       if t.len == 0:
         continue
+      var prNum = 0
       try:
-        cohort.prNumbers.add parseInt(t)
+        prNum = parseInt(t)
       except ValueError:
         die("--pr expects comma-separated integers, got '" & t & "'")
+      probes.add fetchPrProbe(repo, prNum)
+    let resolved = resolvePrCohort(probes)
+    cohort.headShas = resolved.headShas
+    cohort.prNumbers = resolved.prNumbers
+    unresolvedReasons = resolved.reasons
 
   if cohort.headShas.len == 0 and cohort.prNumbers.len == 0:
     die("cohort is empty")
@@ -1982,7 +2082,10 @@ proc main() {.axiomEffect: IoEffect.} =
     var cand = Candidate(prNumber: pr, headSha: sha, outcome: ocUnknown)
 
     if cand.headSha.len == 0:
+      let why = if idx < unresolvedReasons.len: unresolvedReasons[idx] else: ""
       cand.unknownReason = "cohort entry carries no head_sha"
+      if why.len > 0:
+        cand.unknownReason.add " (" & why & ")"
       candidates.add cand
       continue
 
