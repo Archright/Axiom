@@ -26,6 +26,7 @@ const
   runtimeContractSchemaVersion* = "axiom.runtime-contract.v1"
   runtimePreflightSchemaVersion* = "axiom.runtime-preflight.v1"
   runtimeContractRelPath* = "config/runtime/axiom.runtime-contract.json"
+  rustToolchainPin* = "nightly-2026-09-17"
 
 type
   ProbeResult* = object
@@ -162,6 +163,110 @@ proc probeLeanToolchain(): ProbeResult {.raises: [CatchableError].} =
       return r
   ProbeResult(ran: false, code: 1, output: "")
 
+proc isExecutableFile(path: string): bool {.raises: [].} =
+  if path.len == 0 or not fileExists(path):
+    return false
+  try:
+    fpUserExec in getFilePermissions(path)
+  except CatchableError:
+    false
+
+func charonCandidates(): seq[string] {.raises: [].} =
+  ## Candidate charon executables: AXIOM_CHARON_BIN override,
+  ## ~/.local/bin/charon, PATH.
+  result = @[]
+  let envPath = getEnv("AXIOM_CHARON_BIN", "").strip()
+  if envPath.len > 0:
+    result.add(envPath)
+  let home = try: getHomeDir() except CatchableError: ""
+  if home.len > 0:
+    result.add(home / ".local" / "bin" / "charon")
+  result.add("charon")
+
+proc charonDriverDirs(exe: string): seq[string] {.raises: [].} =
+  ## Directories where the sibling charon-driver may live: the invoked
+  ## binary's directory, plus the symlink-resolved directory (an install may
+  ## expose ~/.local/bin/charon -> <prefix>/bin/charon with charon-driver next
+  ## to the real binary).
+  result = @[parentDir(exe)]
+  try:
+    if symlinkExists(exe):
+      let target = expandSymlink(exe)
+      if target.len > 0:
+        let resolved = if isAbsolute(target): target
+                       else: parentDir(exe) / target
+        let dir = parentDir(resolved)
+        if dir.len > 0 and dir notin result:
+          result.add(dir)
+  except CatchableError:
+    discard
+
+proc probeCharon(): ProbeResult {.raises: [CatchableError].} =
+  ## charon runtime probe: resolve the binary (AXIOM_CHARON_BIN >
+  ## ~/.local/bin/charon > PATH), run `charon version` (charon rejects
+  ## `--version` with exit 2), and require an executable sibling
+  ## `charon-driver` in the same directory (or the symlink-resolved
+  ## directory). The exact-line identity match against expectedVersion
+  ## happens in evaluateComponent.
+  let exe = resolveFirstExe(charonCandidates())
+  if exe.len == 0:
+    return ProbeResult(ran: false, code: 1, output: "")
+  let r = runProbe(exe, @["version"])
+  if not r.ran or r.code != 0:
+    return r
+  var hasDriver = false
+  for dir in charonDriverDirs(exe):
+    if isExecutableFile(dir / "charon-driver"):
+      hasDriver = true
+      break
+  if not hasDriver:
+    return ProbeResult(ran: true, code: 1,
+      output: r.output & "\ncharon-driver missing or not executable next to " & exe)
+  r
+
+proc probeRustupToolchain(): ProbeResult {.raises: [CatchableError].} =
+  ## rustup runtime probe for the Rust lane: rustup exists, the pinned
+  ## toolchain is installed, rustc-dev / llvm-tools / rust-src are installed
+  ## for that toolchain, and `rustup run <pin> rustc --version` succeeds.
+  ## The first output line carries the pin so the manifest expectedVersion
+  ## check is not vacuous.
+  let exe = resolveFirstExe(@["rustup"])
+  if exe.len == 0:
+    return ProbeResult(ran: false, code: 1, output: "")
+  let list = runProbe(exe, @["toolchain", "list"])
+  if not list.ran or list.code != 0:
+    return ProbeResult(ran: list.ran, code: 1, output: "rustup toolchain list failed")
+  var hasToolchain = false
+  for line in list.output.splitLines():
+    if line.strip.startsWith(rustToolchainPin):
+      hasToolchain = true
+      break
+  if not hasToolchain:
+    return ProbeResult(ran: true, code: 1,
+      output: "rustup toolchain " & rustToolchainPin & " is not installed")
+  let comps = runProbe(exe,
+    @["component", "list", "--installed", "--toolchain", rustToolchainPin])
+  if not comps.ran or comps.code != 0:
+    return ProbeResult(ran: comps.ran, code: 1,
+      output: "rustup component list --installed --toolchain " &
+        rustToolchainPin & " failed")
+  for need in ["rustc-dev", "llvm-tools", "rust-src"]:
+    var found = false
+    for line in comps.output.splitLines():
+      if need in line.strip:
+        found = true
+        break
+    if not found:
+      return ProbeResult(ran: true, code: 1,
+        output: "rustup toolchain " & rustToolchainPin &
+          " is missing component " & need)
+  let rustc = runProbe(exe, @["run", rustToolchainPin, "rustc", "--version"])
+  if not rustc.ran or rustc.code != 0:
+    return ProbeResult(ran: rustc.ran, code: 1,
+      output: "rustup run " & rustToolchainPin & " rustc --version failed")
+  ProbeResult(ran: true, code: 0,
+    output: rustToolchainPin & " " & firstLineOf(rustc.output))
+
 proc probeLibpcre3(): ProbeResult {.raises: [CatchableError].} =
   ## Runtime dlopen dependency of the official ax binary: libpcre.so.3.
   ## Probe: `ldconfig -p` output membership; fallback to the canonical library
@@ -194,6 +299,13 @@ proc systemProbe(componentName, versionMatch: string): ProbeResult {.raises: [Ca
       probeLeanToolchain()
     else:
       probeSimple(componentName, @["--version"])
+  elif versionMatch == "exact-line":
+    if componentName == "charon":
+      probeCharon()
+    else:
+      probeSimple(componentName, @["--version"])
+  elif versionMatch == "rustup-toolchain":
+    probeRustupToolchain()
   elif versionMatch == "presence":
     probeSimple(componentName, @["--version"])
   elif versionMatch == "ldconfig-presence":
@@ -282,6 +394,18 @@ proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): J
   if checked:
     # case-converted: versionMatch (if/elif chain, same branch semantics).
     if versionMatch == "output-contains":
+      let p = probe(name, versionMatch)
+      present = p.ran and p.code == 0
+      observed = firstLineOf(p.output)
+      ok = present and expectedVersion.len > 0 and expectedVersion in observed
+      status = if ok: "OK" else: "BLOCKED"
+    elif versionMatch == "exact-line":
+      let p = probe(name, versionMatch)
+      present = p.ran and p.code == 0
+      observed = firstLineOf(p.output)
+      ok = present and expectedVersion.len > 0 and observed == expectedVersion
+      status = if ok: "OK" else: "BLOCKED"
+    elif versionMatch == "rustup-toolchain":
       let p = probe(name, versionMatch)
       present = p.ran and p.code == 0
       observed = firstLineOf(p.output)

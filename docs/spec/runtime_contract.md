@@ -58,12 +58,12 @@ Component record fields:
 
 | Field | Required | Meaning |
 |---|---|---|
-| `name` | yes | Component id (`z3`, `git`, `libpcre3`, `nim`, `lean`, `jq`). |
+| `name` | yes | Component id (`z3`, `git`, `libpcre3`, `nim`, `lean`, `charon`, `rustup`, `jq`). |
 | `requirement` | yes | Closed enum: `REQUIRED`, `CONDITIONAL`, `NOT_REQUIRED`. |
 | `requiredFor` | yes | Lanes (scopes) for which the component is required. For `REQUIRED`, implicitly always; for `CONDITIONAL`, the union of lanes selects it; for `NOT_REQUIRED`, empty. |
 | `condition` | CONDITIONAL only | Human-readable selection condition matching `requiredFor`. |
-| `expectedVersion` | REQUIRED/CONDITIONAL | Exact version string the probe output must contain (empty for presence-only probes). |
-| `versionMatch` | yes | Closed enum: `output-contains`, `presence`, `ldconfig-presence`, `not-required`. |
+| `expectedVersion` | REQUIRED/CONDITIONAL | Exact version/identity string the probe is judged against: for `output-contains` and `rustup-toolchain` the first probe output line must contain it; for `exact-line` the first non-empty probe output line must equal it exactly (empty for presence-only probes). |
+| `versionMatch` | yes | Closed enum: `output-contains`, `exact-line`, `rustup-toolchain`, `presence`, `ldconfig-presence`, `not-required`. |
 | `probe` | yes | The check method (exact command line). |
 | `officialSource` | yes | Official upstream URL or pinned asset URL. |
 | `sha256` | yes (may be `[]`) | `{asset, digest}` list of official asset digests where available. |
@@ -77,7 +77,9 @@ Component record fields:
 | `git` | REQUIRED | all | presence | `git --version` | git-scm.com | — |
 | `libpcre3` | REQUIRED | all | `2:8.39-15build1` (`ldconfig-presence`) | `ldconfig -p` contains `libpcre.so.3` (fallback canonical library paths) | Axiom supply-pin `.deb` | `libpcre3_8.39-15build1_amd64.deb` `62b2ea8d178a59495df00b777660377e0fb8d716be3fc552439796f77f515d43` |
 | `nim` | CONDITIONAL | `counterexample-replay`, `claim-v2-replay` | `2.2.10` (`output-contains`) | `nim --version` | nim-lang/nightlies `2026-04-24-version-2-2-bfeb3146` | `nim-2.2.10-linux_x64.tar.xz` `0a3a38752e97e9d44aa479b3a7b37336dfe0176daf22ee5b5218ad0991ecd211` |
-| `lean` | CONDITIONAL | `lean-kernel-verify`, `claim-v2-replay` | `4.33.0` (`output-contains`) | `lake --version` or `lean --version` | leanprover/lean4 `v4.33.0` | elan installer `elan-x86_64-unknown-linux-gnu.tar.gz` `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
+| `lean` | CONDITIONAL | `lean-kernel-verify`, `claim-v2-replay`, `rust-lane` | `4.33.0` (`output-contains`) | `lake --version` or `lean --version` | leanprover/lean4 `v4.33.0` | elan installer `elan-x86_64-unknown-linux-gnu.tar.gz` `797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4` |
+| `charon` | CONDITIONAL | `rust-lane` | `0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)` (`exact-line`) | `charon version` resolved from `AXIOM_CHARON_BIN`, `$HOME/.local/bin/charon`, then PATH; executable sibling `charon-driver` required in the same directory | Axiom supply-pin `supply-pins-charon-0.1.281-79801650` | `charon-0.1.281-79801650-linux-x86_64.tar.gz` `ff5054ce03d8ad8a93f05ca2ca8971ed8968b3ce3e6d3ec4b3bdf21013d7176c` |
+| `rustup` | CONDITIONAL | `rust-lane` | `nightly-2026-09-17` (`rustup-toolchain`) | `rustup toolchain list` contains `nightly-2026-09-17`; `rustup component list --installed --toolchain nightly-2026-09-17` contains `rustc-dev`, `llvm-tools`, `rust-src`; `rustup run nightly-2026-09-17 rustc --version` exits 0 (rustup resolved from PATH) | static.rust-lang.org rustup 1.29.4 archive | `rustup-init` (rustup 1.29.4 archive, x86_64-unknown-linux-gnu) `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` |
 | `jq` | NOT_REQUIRED | — | — | not probed | jqlang/jq `jq-1.7.1` | — |
 
 The `nim` entry pins the exact official 2.2.10 release archive from the
@@ -94,6 +96,37 @@ Platforms: `linux-x86_64` is listed in `supportedPlatforms`. `linux-aarch64`,
 `NOT_READY` with a `platform` blocker (fail-closed) until a contract revision
 adds a verified platform entry (new schema version when the shape changes;
 same `v1` id with a new `axiomVersion` when only the release binding changes).
+
+### 2.1.1 Rust lane (`--lane rust-lane`)
+
+The `rust-lane` scope selects `charon`, `rustup`, and `lean` in addition to
+every `REQUIRED` component. It is the preflight contract for
+`ax prove --project <cargo crate>` (Rust certified-subset lane), which runs
+`charon cargo` (requiring the pinned `charon` plus its sibling `charon-driver`
+and the pinned `nightly-2026-09-17` rustup toolchain with `rustc-dev`,
+`llvm-tools`, `rust-src`) and then `lake env lean --run
+IR/RustReferenceExtractor.lean` (Lean 4.33.0, proofs/ oleans shipped in the
+release bundle).
+
+- `charon` uses `versionMatch: "exact-line"`: the probe runs `charon version`
+  (upstream charon rejects `--version` with exit 2) on the first candidate that
+  resolves (`AXIOM_CHARON_BIN` > `$HOME/.local/bin/charon` > PATH), requires an
+  executable `charon-driver` next to it (or next to the symlink-resolved real
+  binary), and compares the first non-empty output line **exactly** to
+  `expectedVersion`. A same-version/different-commit identity such as
+  `0.1.281 (cde1085a...)` is BLOCKED; the pinned binary is Axiom's supply-pin
+  asset, not an upstream nightly tarball.
+- `rustup` uses `versionMatch: "rustup-toolchain"`: rustup must exist, list the
+  pinned toolchain, have `rustc-dev`, `llvm-tools`, and `rust-src` installed
+  for it, and `rustup run nightly-2026-09-17 rustc --version` must exit 0. The
+  probe output first line carries the pin so the `expectedVersion` check is not
+  vacuous.
+- `lean` remains `output-contains` `4.33.0` (lake first, then lean).
+- With no `--lane`, all three remain `NOT_SELECTED` and never block non-Rust
+  runs. A Rust-lane adapter calls `ax version --preflight --json --lane
+  rust-lane` and requires `lanes == ["rust-lane"]` and exit 0 before `ax
+  prove`; any unsatisfied component yields `NOT_READY` (exit 3) with a named
+  blocker carrying the manifest `failureReason`.
 
 ### 2.2 Release binding
 
@@ -128,7 +161,7 @@ ax version --preflight [--json] [--lane <lane>]...
 
 - `--lane <lane>` may be repeated. Lane vocabulary is closed: it is the union
   of `requiredFor` values declared by the contract (`counterexample-replay`,
-  `claim-v2-replay`, `lean-kernel-verify`, `claim-v2-replay`). An unknown lane
+  `claim-v2-replay`, `lean-kernel-verify`, `rust-lane`). An unknown lane
   is `exit 3` (`RUNTIME_PREFLIGHT_UNKNOWN_LANE`).
 - With no `--lane`, only `REQUIRED` components are checked; every
   `CONDITIONAL` component is reported `NOT_SELECTED` (checked=false,
@@ -177,6 +210,12 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
    verification verdict and must not be reported as one).
 2. Read `components[].requiredFor` / `requirement` to know which toolchains
    the selected lanes need; the adapter must not duplicate the version table.
+3. A Rust-lane adapter (`ax prove --project <cargo crate>`) calls
+   `ax version --preflight --json --lane rust-lane`, expects exit 0 and
+   `.lanes == ["rust-lane"]`, and provisions `charon` + sibling
+   `charon-driver` from the supply-pin asset, `rustup` with the pinned
+   `nightly-2026-09-17` toolchain/components, and Lean 4.33.0 using the
+   contract digests. Non-Rust runs call preflight without a lane.
 
 ## 5. Tests
 
@@ -185,9 +224,13 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
   contract-file structural invariants (every component has the required
   fields; pins match `tools/fetch_z3.nim` / `proofs/lean-toolchain` /
   `src/core/config/toolchain_config.nim`; `axiomVersion` equals
-  `axiom.nimble`), and CLI behavior through the compiled binary
+  `axiom.nimble`; `rust-lane` pins: supply-pin charon asset + rustup archive +
+  lean lane membership), and CLI behavior through the compiled binary
   (`ax version` unchanged first line; `--preflight` text and `--json`
-  shapes; unknown lane/option; missing contract dir; version mismatch).
+  shapes; unknown lane/option; missing contract dir; version mismatch;
+  `--lane rust-lane` fake-PATH probes: exact-line wrong-commit refusal,
+  missing `charon-driver`, missing `rustc-dev`, and no-lane
+  `NOT_SELECTED`).
 - `tests/unit/test_bundle_tool_scope_lock.nim` — `validateRuntimeContractRaw`
   pure binding (valid v1, wrong schema, malformed, version mismatch, empty
   components).
