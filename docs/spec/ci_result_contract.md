@@ -455,11 +455,11 @@ REQUIRED canonical unit (`ogrGenerated` eligibility):
 **Status → verdict mapping (VDA-decided; multi-target aggregation is the VDA
 precedence order).**
 
-| Lane `targets[].status` (REQUIRED units) | Canonical outcome | `runOutcome` | `exit` |
+| Lane status for REQUIRED units | Canonical outcome | Run outcome fields | Exit fields |
 |---|---|---|---|
 | all `verified` (no `failed`/`unknown`/`error`) | SATISFIED, FRESH (invocation witness) | `verdict=PASS`, `basis=PROVEN`, `gateVerdict=PASS`, completeness all `true` | `CONTINUE`, `exitCode=0` |
 | any `failed` (disproved) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
-| `unknown` only, or `verified`+`unknown` with no `failed` | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
+| only `unknown`, or `verified` plus `unknown` and no `failed` | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | any `error` (including `blockingFailure`) | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | no `targets[]` rows (empty universe) | zero REQUIRED units | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 
