@@ -5076,6 +5076,21 @@ v1 scope-out is recorded in `docs/adr/0051-rust-lane-scope-out-disposition.md`.
       type and initializer. The absent-line diagnostic names all three admitted kinds
       (`declares no 'fn|const|static <name>'`) instead of claiming a missing function, and
       it reports a declaration that exists but did not parse as a signature line;
+   - **External-subject lock commit binding (execution-bound path).** On the explicit
+     execution-bound external-subject path (`ax prove --project <checkout> --subject-binding
+     execution-bound`, where the Action seeds the subject-owned lock at
+     `$AXIOM_STATE_DIR/data/verification_scope.lock`), every `rust_targets[].commit` must
+     name a commit that exists in the measured subject repository and is either the
+     measured HEAD (`exact`) or an ancestor of it (`ancestor`) — the same relation
+     discipline as the execution-bound propositions `claimRelation`. A committed lock
+     cannot declare the commit that adds the lock itself (hash cycle: commit C1 carries the
+     crate, its signatures and specs; commit C2 adds the lock declaring C1), so exact-only
+     would refuse every committed lock. A 40-char commit is required (a 64-char
+     commit-or-tree is refused); an unrelated or absent commit fails closed with
+     `INVALID_INPUT` before any extraction side effect. The repo-fixture path (no
+     `--subject-binding execution-bound`) keeps its historical fixture commits unchanged.
+     `specRef` resolves against the subject root (`projectAbs`) when the subject owns the
+     spec file (e.g. `axiom.specs.json`);
    - the DECLARED `vksRust` integer is cross-checked against the count derived from the
      entries themselves (two independently derived values — not a tautology); a mismatch
      fails closed (lock regeneration refused, consistency check FAIL);
