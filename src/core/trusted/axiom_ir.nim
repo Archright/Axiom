@@ -628,7 +628,7 @@ func validateExprTypes*(e: IRExpr): bool {.raises: [].} =
     for a in e.callArgs:
       if not validateExprTypes(a): return false
   of irRecCall:
-    for a in e.callArgs:
+    for a in e.recArgs:
       if not validateExprTypes(a): return false
   of irBinOp:
     if not validateExprTypes(e.binLhs): return false
