@@ -12,6 +12,14 @@
 ##     total float, saving cap (criticalPathSeconds with this node weight set
 ##     to 0 subtracted from criticalPathSeconds), structural critical-path
 ##     membership, the canonical binding predecessor, and per-edge join slack.
+##   * Per attempt gating chain (§2.5.2, last-finisher attribution): the sink
+##     is the bucket with the latest completed_at and each step follows the
+##     need whose bucket completed last (ties by job id). Each step reports
+##     join wait, queue wait, and signed weight; the chain sum and the wall
+##     residue are reported and never absorbed. This is timestamp-grounded
+##     causal attribution. The §2.5 longest-path labels remain canonical DAG
+##     quantities, but when the longest path is a wait chain into a gather
+##     node they must not be read as causal attribution.
 ##   * Queue decomposition is inherited from the observer UNCHANGED:
 ##     first-batch queueing and dependency handoff are reported separately and
 ##     never summed (spec §2.3 rules 2 and 4).
@@ -111,6 +119,14 @@ type
     bindingPredecessor*: string  ## canonical DP predecessor on the best chain into n
     members*: seq[MemberProfile]
 
+  GatingStep* = object
+    ## §2.5.2 last-finisher attribution step (diagnostic, not §2.5 critical path).
+    jobId*: string
+    predecessor*: string         ## last-finishing need; "" for the chain source
+    joinWaitSeconds*: int        ## max(0, created_at(n) - completed_at(predecessor))
+    queueWaitSeconds*: int       ## max(0, started_at(n) - created_at(n))
+    weightSeconds*: int          ## w(n), signed §2.5 bucket interval
+
   AttemptProfile* = object
     runId*: string
     runAttempt*: int
@@ -132,6 +148,9 @@ type
     nodes*: seq[NodeProfile]
     edges*: seq[EdgeProfile]
     queue*: QueueReport
+    gatingChain*: seq[GatingStep]  ## §2.5.2 last-finisher chain, source -> sink
+    gatingChainSeconds*: int       ## sum of join + queue + weight over the chain; -1 unavailable
+    gatingResidueSeconds*: int     ## wallSeconds - gatingChainSeconds; 0 unavailable
 
   CohortStat* = object
     n*: int
@@ -400,6 +419,88 @@ func bestPath(p: Paths; order: seq[string]): seq[string] {.raises: [].} =
     cur = p.prev[cur]
   result.reverse()
 
+func computeGatingChain*(order: seq[string];
+                         needs: seq[tuple[jobId, need: string]];
+                         bOf: seq[Bucket]; weights: seq[int]):
+    tuple[ok: bool, chain: seq[GatingStep], seconds: int] {.raises: [].} =
+  ## §2.5.2 last-finisher attribution. Deterministic: the sink is the declared
+  ## job whose bucket has the latest completed_at (ties by job id); each step
+  ## follows the need whose bucket completed_at is latest (ties by job id).
+  ## Unobserved completion or created/started instant, or a cycle, makes the
+  ## chain unavailable: a partial chain is never emitted.
+  let n = order.len
+  if n == 0 or bOf.len != n or weights.len != n:
+    return (false, @[], 0)
+  var indexOf = initTable[string, int]()
+  for i, id in order:
+    indexOf[id] = i
+  var sink = -1
+  var sinkAt = low(int64)
+  for i in 0 ..< n:
+    let c = epochOf(bOf[i].completedAt)
+    if c < 0:
+      continue
+    if sink < 0 or c > sinkAt or (c == sinkAt and order[i] < order[sink]):
+      sink = i
+      sinkAt = c
+  if sink < 0:
+    return (false, @[], 0)
+  var revIdx: seq[int] = @[]
+  var seen = initTable[string, bool]()
+  var cur = sink
+  while true:
+    if seen.getOrDefault(order[cur], false):
+      return (false, @[], 0)
+    seen[order[cur]] = true
+    revIdx.add cur
+    var best = -1
+    var bestAt = low(int64)
+    var hasNeed = false
+    for e in needs:
+      if e.jobId != order[cur]:
+        continue
+      hasNeed = true
+      let p = indexOf.getOrDefault(e.need, -1)
+      if p < 0:
+        return (false, @[], 0)
+      let pc = epochOf(bOf[p].completedAt)
+      if pc < 0:
+        return (false, @[], 0)
+      if best < 0 or pc > bestAt or (pc == bestAt and order[p] < order[best]):
+        best = p
+        bestAt = pc
+    if not hasNeed:
+      break
+    if best < 0:
+      return (false, @[], 0)
+    cur = best
+  var chainIdx = revIdx
+  chainIdx.reverse()
+  var chain: seq[GatingStep] = @[]
+  var total = 0
+  for k, idx in chainIdx:
+    let created = epochOf(bOf[idx].createdAt)
+    let started = epochOf(bOf[idx].startedAt)
+    if created < 0 or started < 0:
+      return (false, @[], 0)
+    var joinWait = 0
+    var pred = ""
+    if k > 0:
+      let pidx = chainIdx[k - 1]
+      pred = order[pidx]
+      let pc = epochOf(bOf[pidx].completedAt)
+      if pc < 0:
+        return (false, @[], 0)
+      joinWait = max(0, int(created - pc))
+    let queueWait = max(0, int(started - created))
+    let w = weights[idx]
+    total += joinWait + queueWait + w
+    chain.add GatingStep(jobId: order[idx], predecessor: pred,
+                         joinWaitSeconds: joinWait,
+                         queueWaitSeconds: queueWait,
+                         weightSeconds: w)
+  (true, chain, total)
+
 func parityProblem*(dpMax: int; dpPath: seq[string]; dpLowerBound: bool;
                    canonicalSeconds: int; canonicalPath: seq[string];
                    canonicalLowerBound: bool): string {.raises: [].} =
@@ -479,6 +580,20 @@ func profileAttempt*(graph: WorkflowGraph; records: seq[JobRecord];
     result.criticalPathSeconds = 0
     result.criticalPath = @[]
     return
+
+  # §2.5.2 gating chain: timestamp-grounded last-finisher attribution. This is
+  # diagnostic and never changes the §2.5 DP quantities above.
+  let gc = computeGatingChain(order, graph.needs, bOf, weights)
+  if gc.ok:
+    result.gatingChain = gc.chain
+    result.gatingChainSeconds = gc.seconds
+    result.gatingResidueSeconds = result.wallSeconds - gc.seconds
+    if result.gatingResidueSeconds < 0:
+      result.anomalies.add "gating chain exceeds wall (negative residue)"
+  else:
+    result.gatingChain = @[]
+    result.gatingChainSeconds = -1
+    result.gatingResidueSeconds = 0
 
   # Suffix maximum: suf(v) = w(v) + max(0, max over v->s of (e(v,s) + suf(s))).
   var suf = newSeq[int](n)
@@ -822,6 +937,15 @@ func queueJson(q: QueueReport): JsonNode {.raises: [].} =
   %*{"status": q.status, "first_batch": fb, "handoff": ho,
      "anomalies": %q.anomalies}
 
+func gatingJson(a: AttemptProfile): JsonNode {.raises: [].} =
+  var arr = newJArray()
+  for s in a.gatingChain:
+    arr.add %*{"job_id": s.jobId, "predecessor": s.predecessor,
+               "join_wait_seconds": s.joinWaitSeconds,
+               "queue_wait_seconds": s.queueWaitSeconds,
+               "weight_seconds": s.weightSeconds}
+  arr
+
 func attemptJson(a: AttemptProfile): JsonNode {.raises: [].} =
   var nodes = newJArray()
   for n in a.nodes:
@@ -849,7 +973,10 @@ func attemptJson(a: AttemptProfile): JsonNode {.raises: [].} =
     "lower_bound": a.lowerBound,
     "nodes": nodes,
     "edges": edges,
-    "queue": queueJson(a.queue)
+    "queue": queueJson(a.queue),
+    "gating_chain": gatingJson(a),
+    "gating_chain_seconds": a.gatingChainSeconds,
+    "gating_residue_seconds": a.gatingResidueSeconds
   }
 
 func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
@@ -907,6 +1034,7 @@ func reportJson*(venue: Venue; workflowPath, repo, createdRange: string;
       "total_float_seconds": "criticalPathSeconds - dist(n) - (suf(n) - w(n))",
       "saving_cap_seconds": "criticalPathSeconds - criticalPathSeconds(with w(n) = 0)",
       "join_slack_seconds": "(dist(n) - w(n)) - (dist(p) + e(p -> n)); 0 = binding predecessor",
+      "gating_chain": "§2.5.2 last-finisher attribution: sink = latest bucket completed_at; each step follows the need with latest bucket completed_at (ties by job id); join_wait = max(0, created_at(n) - completed_at(pred)), queue_wait = max(0, started_at(n) - created_at(n)), weight = signed w(n); gating_chain_seconds = sum(join + queue + weight); gating_residue_seconds = wall - gating_chain_seconds (never absorbed; -1 chain seconds means unavailable); diagnostic only, does not replace criticalPathSeconds",
       "queue": "first_batch and handoff are separate; never summed; g(j) is not called queue wait",
       "queue_p95_floor": "first_batch/handoff and edge distributions use exact successful measured attempts; p95 is declared only when at least 20 DISTINCT RUNS contributed a sample",
       "venue": "one event per report; venues are never pooled",
@@ -1044,6 +1172,23 @@ func renderMarkdown*(venue: Venue; workflowPath, repo, createdRange: string;
     if a.queue.status.len > 0:
       result.add "- queue status: " & a.queue.status &
                  " (first batch and handoff reported separately)\n"
+    if a.gatingChain.len > 0:
+      var chainText = ""
+      for k, s in a.gatingChain:
+        if k > 0:
+          chainText.add " -> "
+        chainText.add "`" & s.jobId & "`"
+      result.add "- gating chain (last-finisher, §2.5.2): " & chainText &
+                 "; chain sum " & $a.gatingChainSeconds & "s; residue " &
+                 $a.gatingResidueSeconds & "s (never absorbed)\n"
+      result.add "\n| gating step | predecessor | join wait s | queue wait s | weight s |\n"
+      result.add "|---|---|---:|---:|---:|\n"
+      for s in a.gatingChain:
+        result.add "| `" & s.jobId & "` | `" & s.predecessor & "` | " &
+                   $s.joinWaitSeconds & " | " & $s.queueWaitSeconds & " | " &
+                   $s.weightSeconds & " |\n"
+    else:
+      result.add "- gating chain: unavailable (fail-closed; no partial chain emitted)\n"
     result.add "\n| job id | weight s | float s | saving cap s | critical | binding predecessor |\n"
     result.add "|---|---:|---:|---:|---|---|\n"
     for n in a.nodes:
