@@ -7,13 +7,17 @@
 
 import std/[json, os, osproc, strutils, times, unittest]
 
+import cli/axiom_engine
 import cli/proposition_intake
 import cli/report_cli
 import cli/rust_lane_cli
+import cli/verdict_display
+import cli/cli_outcome
 import cli/cli_types
 import core/crypto/hash_kernel
 import core/results
 import core/utils/constants
+import core/utils/decision_algebra
 import core/utils/repo_root
 import verification/report_engine
 import verification/accounting/execution_context
@@ -897,3 +901,253 @@ suite "external-subject scope lock commit binding":
     check res.checked
     check not res.ok
     check "unmeasurable" in res.reason
+
+# ---------------------------------------------------------------------------
+# P3 Rust subject-lane canonical proof-state mapping
+# (docs/spec/ci_result_contract.md §3.9)
+# ---------------------------------------------------------------------------
+
+proc rustLaneReport(rows: seq[tuple[name, status: string]]): JsonNode =
+  ## Minimal Rust lane report in the shape `finishRustLaneRun` produces.
+  var targets = newJArray()
+  for r in rows:
+    var row = %*{"name": r.name, "status": r.status, "reason": ""}
+    if r.status == "verified":
+      row["certPath"] = %("/tmp/rust-lane-cert-" & r.name & ".json")
+      row["irHash"] = %repeat('d', 64)
+    targets.add(row)
+  %*{
+    "schemaVersion": axiomReportSchemaVersion,
+    "subjectLane": "rust",
+    "targets": targets
+  }
+
+proc persistRustState(base, repo: string; report: JsonNode;
+    intake: PropositionIntake = PropositionIntake()): string {.
+    raises: [Exception, IOEffect].} =
+  let stateRoot = base / "state"
+  createDir(stateRoot)
+  let res = persistRustLaneCanonicalState(stateRoot, repo, report, intake)
+  doAssert res.isOk, res.error.msg
+  res.get
+
+proc rustProposalsJson(repo, commit: string): JsonNode =
+  %*{
+    "schema_version": 2,
+    "subject": {"repository": repo, "commit": commit},
+    "agent": {"id": "rust-lane-test", "version": "1.0.0"},
+    "propositions": [{
+      "id": "p1",
+      "target": "subset_crate::checked_add_u8",
+      "specId": fixtureSpecId,
+      "source_location": {"file": "src/lib.rs", "line": 1},
+      "explanation": "rust lane target"
+    }]
+  }
+
+suite "P3 Rust subject-lane canonical state mapping":
+  test "verified-only run persists PASS/PROVEN/CONTINUE and projects ci-result exit 0":
+    let base = freshTempDir("rustpass")
+    let repo = subjectRepo(base)
+    let head = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let statePath = persistRustState(base, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "verified")]))
+    let state = parseFile(statePath)
+    check state["schemaVersion"].getStr == axiomReportSchemaVersion
+    check state["runOutcome"]["verdict"].getStr == "PASS"
+    check state["runOutcome"]["basis"].getStr == "PROVEN"
+    check state["runOutcome"]["gateVerdict"].getStr == "PASS"
+    check state["runOutcome"]["planComplete"].getBool
+    check state["runOutcome"]["executionComplete"].getBool
+    check state["runOutcome"]["verificationComplete"].getBool
+    check state["runSubject"]["commit"].getStr == head
+    check state["executionIdentity"].kind == JObject
+    check state["canonicalRunDigest"].getStr.len == 64
+    check state["display"]["schemaVersion"].getStr == "rust-lane-display-v1"
+    check state["display"]["units"][0]["targetSymbol"].getStr ==
+      "subset_crate::checked_add_u8"
+    check state["display"]["units"][0]["status"].getStr == "verified"
+    check state["display"]["units"][0]["certPath"].getStr.endsWith(".json")
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 0
+    let doc = parseJson(repRes.get.outputJson)
+    check doc["runOutcome"]["verdict"].getStr == "PASS"
+    check doc["runOutcome"]["basis"].getStr == "PROVEN"
+    check doc["runOutcome"]["gateVerdict"].getStr == "PASS"
+    check doc["exit"]["axis"].getStr == OutcomeContinue
+    check doc["exit"]["exitCode"].getInt == 0
+    check doc["subjectStatus"]["matchesCurrent"].getBool
+    check doc["subject"]["commit"].getStr == head
+    check doc["subject"]["tree"].getStr == state["runSubject"]["tree"].getStr
+    check doc["diagnostics"]["items"][0]["unit"].getStr ==
+      "subset_crate::checked_add_u8"
+    check doc["diagnostics"]["items"][0]["code"].getStr == "unit.verified"
+    check doc["diagnostics"]["items"][0]["location"].kind == JNull
+
+  test "failed target persists FAIL/BLOCK and ci-result exit 1":
+    let base = freshTempDir("rustfail")
+    let repo = subjectRepo(base)
+    let statePath = persistRustState(base, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "failed")]))
+    let state = parseFile(statePath)
+    check state["runOutcome"]["verdict"].getStr == "FAIL"
+    check state["runOutcome"]["basis"].getStr == "NONE"
+    check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 1
+    let doc = parseJson(repRes.get.outputJson)
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["exit"]["axis"].getStr == OutcomeBlock
+    check doc["exit"]["exitCode"].getInt == 1
+
+  test "unknown-only target persists INCONCLUSIVE/UNRESOLVED and exit 1":
+    let base = freshTempDir("rustunknown")
+    let repo = subjectRepo(base)
+    let statePath = persistRustState(base, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "unknown")]))
+    let state = parseFile(statePath)
+    check state["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check state["runOutcome"]["basis"].getStr == "NONE"
+    check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 1
+    let doc = parseJson(repRes.get.outputJson)
+    check doc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check doc["exit"]["axis"].getStr == OutcomeUnresolved
+    check doc["exit"]["exitCode"].getInt == 1
+
+  test "error target persists INCONCLUSIVE (never PASS) and exit 1":
+    let base = freshTempDir("rusterror")
+    let repo = subjectRepo(base)
+    let statePath = persistRustState(base, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "error")]))
+    let state = parseFile(statePath)
+    check state["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 1
+
+  test "multi-target aggregation: failed outranks unknown; unknown taints verified":
+    let base = freshTempDir("rustmulti")
+    let repo = subjectRepo(base)
+    let mixedFail = persistRustState(base / "a", repo, rustLaneReport(@[
+      ("subset_crate::checked_add_u8", "verified"),
+      ("subset_crate::is_zero", "failed"),
+      ("subset_crate::add_f64", "unknown")]))
+    let failState = parseFile(mixedFail)
+    check failState["runOutcome"]["verdict"].getStr == "FAIL"
+    check failState["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    let mixedUnknown = persistRustState(base / "b", repo, rustLaneReport(@[
+      ("subset_crate::checked_add_u8", "verified"),
+      ("subset_crate::is_zero", "unknown")]))
+    let unknownState = parseFile(mixedUnknown)
+    check unknownState["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check unknownState["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    let allVerified = persistRustState(base / "c", repo, rustLaneReport(@[
+      ("subset_crate::checked_add_u8", "verified"),
+      ("subset_crate::is_zero", "verified")]))
+    let passState = parseFile(allVerified)
+    check passState["runOutcome"]["verdict"].getStr == "PASS"
+    check passState["runOutcome"]["basis"].getStr == "PROVEN"
+    check passState["display"]["units"].len == 2
+
+  test "empty target list never decides PASS (empty universe is INCONCLUSIVE)":
+    let base = freshTempDir("rustempty")
+    let repo = subjectRepo(base)
+    let statePath = persistRustState(base, repo,
+      %*{"schemaVersion": axiomReportSchemaVersion, "targets": []})
+    let state = parseFile(statePath)
+    check state["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check state["runOutcome"]["basis"].getStr == "NONE"
+    check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check state["display"]["units"].len == 0
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 1
+
+  test "proposals run persists subjectBinding/proposals/rollup and projects execution-bound ci-result":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("rustprops")
+    let repo = subjectRepo(base)
+    let head = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "ingest-state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(rustProposalsJson(fixtureSlug, head)))
+    let ingestRes = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check ingestRes.ok
+    let statePath = persistRustState(base, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "verified")]),
+      ingestRes.value)
+    let state = parseFile(statePath)
+    check state["subjectBinding"]["mode"].getStr == "execution-bound"
+    check state["subjectBinding"]["claimsBoundToMeasurement"].getBool
+    check state["subjectBinding"]["measured"]["commit"].getStr == head
+    check state["proposals"]["schemaVersion"].getStr == ciProposalsMetaSchemaVersion
+    check state["display"]["propositionRollupSchemaVersion"].getStr ==
+      propositionRollupSchemaVersion
+    check state["display"]["propositions"][0]["id"].getStr == "p1"
+    check state["display"]["propositions"][0]["verification"]["attempted"].getBool
+    check state["display"]["propositions"][0]["verification"]["verdict"].getStr ==
+      "NOT_DISPROVED"
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check repRes.isOk
+    check repRes.get.exitCode == 0
+    let doc = parseJson(repRes.get.outputJson)
+    check doc["runOutcome"]["verdict"].getStr == "PASS"
+    check doc["subjectStatus"]["matchesCurrent"].getBool
+    check doc["subject"]["commit"].getStr == head
+    check doc["subject"]["bindingMode"].getStr == "execution-bound"
+    check doc["subject"]["repository"].getStr == fixtureSlug
+    check doc["subject"]["subjectBinding"]["mode"].getStr == "execution-bound"
+    check doc["subject"]["subjectBinding"]["claimsBoundToMeasurement"].getBool
+    check doc["subject"]["subjectBinding"]["measured"]["commit"].getStr == head
+    check doc["subject"]["proposals"]["schemaVersion"].getStr ==
+      ciProposalsMetaSchemaVersion
+    # Moved checkout: the read path re-measures and demotes PASS -> exit 1.
+    check commitAnother(repo, "moved").len == 40
+    let movedRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", repo])
+    check movedRes.isOk
+    check movedRes.get.exitCode == 1
+    let movedDoc = parseJson(movedRes.get.outputJson)
+    check not movedDoc["subjectStatus"]["matchesCurrent"].getBool
+    check movedDoc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+
+  test "execution-bound persist fails closed SUBJECT_MISMATCH when the checkout moved after intake":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("rustmoved")
+    let repo = subjectRepo(base)
+    let head = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "ingest-state"
+    createDir(stateDir)
+    let propsPath = base / "propositions.json"
+    writeFile(propsPath, pretty(rustProposalsJson(fixtureSlug, head)))
+    let ingestRes = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir, bindingMode = sbmExecutionBound,
+      projectRoot = repo)
+    check ingestRes.ok
+    check commitAnother(repo, "moved after intake").len == 40
+    let outRoot = base / "out-state"
+    createDir(outRoot)
+    let res = persistRustLaneCanonicalState(outRoot, repo,
+      rustLaneReport(@[("subset_crate::checked_add_u8", "verified")]),
+      ingestRes.value)
+    check res.isErr
+    check res.error.kind == CliOutcome.INVALID_INPUT
+    check "SUBJECT_MISMATCH" in res.error.msg
+    check not fileExists(outRoot / "logs" / "ax_proof_state.json")

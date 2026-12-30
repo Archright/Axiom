@@ -105,3 +105,18 @@ The Architect approved the CI follow-up and the trusted-checker closure update
 in `docs/evidence/kani_c3_authority_approval_2026-12-11.md`. Local acceptance
 and CI evidence remain separate; the bounded C3 lane, its terminal, and the
 readiness non-flip are unchanged.
+
+## 7. Amendment note (2026-12-31)
+
+Decision 4's "no-`runOutcome` posture" of the default Charon lane is superseded
+in one respect: the engine (`persistRustLaneCanonicalState`,
+`src/cli/axiom_engine.nim`) now persists canonical proof state for in-contract
+default-lane runs (`$AXIOM_STATE_DIR/logs/ax_proof_state.json`), projecting the
+lane report's `targets[]` rows into canonical run accounting and letting VDA
+decide `runOutcome` (`evaluateRunOutcome`; verified-only → `PASS`, `failed` →
+`FAIL`, `unknown`/`error` → `INCONCLUSIVE`), as specified in
+`docs/spec/ci_result_contract.md` §3.9. The lane module itself still does not
+write `runOutcome.verdict`, and `DECISION-0830` (`axiom.rust-lane.exit.v1`)
+remains the prove exit contract; the persisted `runOutcome` agrees with it.
+This ADR's Kani decision (explicit `--backend kani` only, `FAIL`/`INCONCLUSIVE`
+only, never `PASS`, VDA as sole authority) is unchanged.

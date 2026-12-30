@@ -22,7 +22,9 @@ import cli/version
 import cli/version_cli
 import core/results
 import core/utils/constants
+import core/utils/decision_algebra
 import core/utils/repo_root
+import verification/accounting/execution_context
 
 const
   fixtureOverlay = repoRootConst() / "tests" / "fixtures" / "spec_overlays" /
@@ -256,11 +258,38 @@ suite "Phase C external-subject fixture E2E":
     let proveRes = runAxiomEngineCli(@["--proposals", propsPath, "--project", subject,
       "--subject-binding", "execution-bound", "--fresh"])
     check proveRes.isOk
-    check proveRes.get.exitCode in [0, 1]
+    # Missing charon is an in-contract extraction failure: the declared target
+    # row is `unknown` -> lane exit 1 and canonical verdict INCONCLUSIVE.
+    check proveRes.get.exitCode == 1
+    let statePath = stateDir / "logs" / "ax_proof_state.json"
+    check fileExists(statePath)
+    let state = parseFile(statePath)
+    check state["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check state["subjectBinding"]["mode"].getStr == "execution-bound"
+    check state["runSubject"]["commit"].getStr == c2
+    check state["proposals"]["schemaVersion"].getStr == ciProposalsMetaSchemaVersion
+    let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
+      "--subject-root", subject])
+    check repRes.isOk
+    check repRes.get.exitCode == 1
+    let doc = parseJson(repRes.get.outputJson)
+    check doc["schemaVersion"].getStr == ciResultSchemaVersion
+    check doc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check doc["exit"]["exitCode"].getInt == 1
+    check doc["exit"]["axis"].getStr == OutcomeUnresolved
+    check doc["subjectStatus"]["matchesCurrent"].getBool
+    check doc["subject"]["commit"].getStr == c2
+    check doc["subject"]["bindingMode"].getStr == "execution-bound"
+    check doc["subject"]["repository"].getStr == customerSlug
+    check doc["subject"]["subjectBinding"]["measured"]["commit"].getStr == c2
+    check doc["subject"]["subjectBinding"]["claimsBoundToMeasurement"].getBool
+    check doc["subjectStatus"]["current"]["schemaVersion"].getStr == runSubjectSchema
     # Negative: a lock declaring an unrelated commit fails closed BEFORE any
-    # lane side effect (no rust-lane namespace, no vault binding).
+    # lane side effect (no rust-lane namespace, no vault binding, no state).
     removeDir(stateDir / ".axiom")
     removeDir(base / "vault")
+    removeFile(statePath)
     writeFile(stateDir / "data" / "verification_scope.lock", customerLock(repeat('a', 40)))
     let badRes = runAxiomEngineCli(@["--proposals", propsPath, "--project", subject,
       "--subject-binding", "execution-bound", "--fresh"])
@@ -269,6 +298,7 @@ suite "Phase C external-subject fixture E2E":
     check "does not bind to the measured subject" in badRes.error.msg
     check "SUBJECT_MISMATCH" in badRes.error.msg
     check not dirExists(stateDir / ".axiom" / "rust-lane")
+    check not fileExists(statePath)
 
   test "runtime preflight: READY on the host contract, exit 0, legacy version line unchanged":
     let res = buildPreflightDocument(repoRootConst(), @[])
