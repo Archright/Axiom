@@ -1,0 +1,116 @@
+{
+  "schema_version": 3,
+  "kernel_total": 30,
+  "kernel_symbols": [
+    "src/core/vault/vault_manager_spec.nim::axiomSpecToJsonNode",
+    "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowDefines",
+    "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowAssertions",
+    "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry",
+    "src/core/topology/topology_dependency.nim::proximityScore",
+    "src/core/topology/topology_engine.nim::findTopologyMetricIndex",
+    "src/core/topology/topology_engine.nim::findTopologySymbolIndex",
+    "src/core/topology/topology_engine.nim::findTopologyNodeContext",
+    "src/verification/analyzer/analyzer_shared_cert.nim::cumulativeDefectSum",
+    "src/verification/analyzer/analyzer_shared_cert.nim::collectKnownFunctions",
+    "src/gate/gate_rules_normalization.nim::normalizedEntries",
+    "src/gate/gate_rules_module_classifier.nim::buildModulePathMap",
+    "src/gate/gate_rules_module_classifier.nim::buildQualifiedCallGraph",
+    "src/gate/gate_rules_module_classifier.nim::computeMaxCallDepth",
+    "src/verification/analyzer/analyzer_shared_json.nim::mergeStringEvidence",
+    "src/verification/analyzer/analyzer_shared_json.nim::firstBoolCore",
+    "src/verification/analyzer/analyzer_shared_json.nim::firstIntCore",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::clampTimeoutMs",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::timeoutDiagnosisForNode",
+    "src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore",
+    "src/core/orchestrator/orchestrator_vault.nim::stateHasVaultEntry",
+    "src/core/orchestrator/orchestrator_vault.nim::stateLookupVaultAxiom",
+    "src/core/orchestrator/orchestrator_vault.nim::stateCollectDependencyAxioms",
+    "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers",
+    "src/core/orchestrator/orchestrator_api.nim::enqueueParallelWorkItem",
+    "src/core/orchestrator/orchestrator_api.nim::prepareParallelInputs",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferLoopDepth",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferBranchDepth",
+    "src/core/json/json_scan_skip.nim::skipJsonValue"
+  ],
+  "vksTotal": 18,
+  "kernel_exempt_symbols": [
+    "src/verification/analyzer/analyzer_shared_cert.nim::cumulativeDefectSum",
+    "src/verification/analyzer/analyzer_shared_cert.nim::collectKnownFunctions",
+    "src/gate/gate_rules_module_classifier.nim::buildModulePathMap",
+    "src/gate/gate_rules_module_classifier.nim::buildQualifiedCallGraph",
+    "src/gate/gate_rules_module_classifier.nim::computeMaxCallDepth",
+    "src/verification/analyzer/analyzer_shared_json.nim::mergeStringEvidence",
+    "src/core/orchestrator/orchestrator_vault.nim::stateHasVaultEntry",
+    "src/core/orchestrator/orchestrator_vault.nim::stateLookupVaultAxiom",
+    "src/core/orchestrator/orchestrator_vault.nim::stateCollectDependencyAxioms",
+    "src/core/orchestrator/orchestrator_api.nim::prepareParallelInputs",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferLoopDepth",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferBranchDepth"
+  ],
+  "rust_targets": [
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::is_finite_f",
+      "signatureHash": "3bc5c2c00e861138794e5f8d1b0f2e02b5a310a3508000debbe9142650b7d8a1",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::is_finite_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::is_finite_f"
+      ]
+    },
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::id_f",
+      "signatureHash": "71b15282aa07960f202710b9a8c1d80893d14f609631047dfc3aab447e54cc84",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::id_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::id_f"
+      ]
+    },
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::abs_f",
+      "signatureHash": "25772bdfdd4d74a3a7e4ab049926e6722c4983c6f6c09ef51c7684e0d70ec330",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::abs_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::abs_f"
+      ]
+    },
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::number_from_f64_is_some_f",
+      "signatureHash": "9f6b160b3211c8cc68069f0f593f200f0c6988331114aa250056483f45150648",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_from_f64_is_some_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_from_f64_is_some_f"
+      ]
+    },
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::number_as_f64_float_f",
+      "signatureHash": "70b9f75627c9318cb67e2ac23cc84ae830045b6952798872d7501eb38f4831ba",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_as_f64_float_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_as_f64_float_f"
+      ]
+    },
+    {
+      "commit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "symbol": "f64_probe::number_from_f64_then_as_f64_f",
+      "signatureHash": "e7f2af781149447e955de07d6933e6418b7f2a7c9b0cf7a4cfd0706fb4055292",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_from_f64_then_as_f64_f",
+      "conditions": [
+        "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_from_f64_then_as_f64_f"
+      ]
+    }
+  ],
+  "vksRust": 6,
+  "last_updated": "2026-12-30",
+  "updated_by": "issue #980 acceptance harness"
+}

@@ -1,0 +1,18 @@
+[AXIOM][rust-lane] charon pinned='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' measured='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' ok=true
+[AXIOM][rust-lane] dep-info /tmp/axiom-980-harness/15168/heap_probe/state/.axiom/rust-lane/ea4ef89c2052d2cd/charon-target/x86_64-unknown-linux-gnu/debug/libaxiom_heap_probe.d
+[AXIOM][rust-lane] ledger transport armed (local-git '/tmp/axiom-980-harness/15168/heap_probe/state/.axiom/ledger/evidence-cas.git'); repo=Archright/Axiom
+[AXIOM][rust-lane] verified: axiom_heap_probe::str_len → /tmp/axiom-980-harness/15168/heap_probe/vault/158a98a4575b1fe48ad0a61333268a2400d9a5e742310d07e9af35b5297fff11.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::str_is_empty → /tmp/axiom-980-harness/15168/heap_probe/vault/7eaa12126aac255696ce3c85e8b5476bcc0869939b271863bebfd20123ee2e92.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::str_len_eq → /tmp/axiom-980-harness/15168/heap_probe/vault/e9a3fa6f193474b9df814fb2e1695bef6d8d2a0a2c76e6d203ae15bdf89750f2.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::string_len → /tmp/axiom-980-harness/15168/heap_probe/vault/158a98a4575b1fe48ad0a61333268a2400d9a5e742310d07e9af35b5297fff11.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::string_is_empty → /tmp/axiom-980-harness/15168/heap_probe/vault/7eaa12126aac255696ce3c85e8b5476bcc0869939b271863bebfd20123ee2e92.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::vec_len → /tmp/axiom-980-harness/15168/heap_probe/vault/9fd47002f27624c6ec5908a75babf81f999331483679efa3ecb23971d591a024.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::vec_is_empty → /tmp/axiom-980-harness/15168/heap_probe/vault/1bce9d9eefa2cbe80c1dc3649b2bfc15c77e1ce58419892b08f66dc39025b01d.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::map_len → /tmp/axiom-980-harness/15168/heap_probe/vault/5d4a379b56f8ec4dcef44f0f50fd63335edb2214897a1d8447b634c32c934990.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::map_is_empty → /tmp/axiom-980-harness/15168/heap_probe/vault/e963acaaced54b28a1b34ec3ba5154aacc713a6e6108a5e5856add26965f6060.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::idx_len → /tmp/axiom-980-harness/15168/heap_probe/vault/5d4a379b56f8ec4dcef44f0f50fd63335edb2214897a1d8447b634c32c934990.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::idx_is_empty → /tmp/axiom-980-harness/15168/heap_probe/vault/e963acaaced54b28a1b34ec3ba5154aacc713a6e6108a5e5856add26965f6060.json
+[AXIOM][rust-lane] verified: axiom_heap_probe::btree_len → /tmp/axiom-980-harness/15168/heap_probe/vault/5d4a379b56f8ec4dcef44f0f50fd63335edb2214897a1d8447b634c32c934990.json
+[AXIOM][rust-lane] coverage: total=47 addressable=12 guardAttempted=0 verified=12 unknown=0 error=0
+[AXIOM][rust-lane] addressability: named=29 skipped=18 (no-name-path=9, impl-owner-unaddressable=9)
+[AXIOM][rust-lane] done: verified=12/12 failed=0 unknown=0 error=0

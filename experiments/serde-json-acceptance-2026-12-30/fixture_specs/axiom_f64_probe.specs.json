@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "f64_probe::is_finite_f": {
+      "post": "result == is_finite(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "f64_probe::id_f": {
+      "post": "is_nan(result) || result == x",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "f64_probe::abs_f": {
+      "post": "is_nan(x) || result == abs(x) || result == x",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "f64_probe::number_from_f64_is_some_f": {
+      "post": "result == is_finite(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "f64_probe::number_as_f64_float_f": {
+      "post": "to_bits(result) == to_bits(x)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    },
+    "f64_probe::number_from_f64_then_as_f64_f": {
+      "post": "(is_finite(x) && to_bits(result) == to_bits(x)) || (!is_finite(x) && result == 0.0)",
+      "conditions": [
+        "0 <= x",
+        "x <= 18446744073709551615"
+      ]
+    }
+  }
+}

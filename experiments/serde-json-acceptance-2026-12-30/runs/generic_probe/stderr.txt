@@ -1,0 +1,9 @@
+[AXIOM][rust-lane] charon pinned='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' measured='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' ok=true
+[AXIOM][rust-lane] dep-info /tmp/axiom-980-harness/15168/generic_probe/state/.axiom/rust-lane/a9cad11e1490c7ff/charon-target/x86_64-unknown-linux-gnu/debug/libaxiom_generic_probe.d
+[AXIOM][rust-lane] ledger transport armed (local-git '/tmp/axiom-980-harness/15168/generic_probe/state/.axiom/ledger/evidence-cas.git'); repo=Archright/Axiom
+[AXIOM][rust-lane] verified: axiom_generic_probe::add_one → /tmp/axiom-980-harness/15168/generic_probe/vault/e3462e96b683f31c3c57c7a484d3ff6e27ddfb274a4c1263d34cbfca7be58515.json
+[AXIOM][rust-lane] verified: axiom_generic_probe::wrap_add_one → /tmp/axiom-980-harness/15168/generic_probe/vault/1c150672efe037311147b80d895f7d3cf97976ab5ec03fe838030b457f557587.json
+[AXIOM][rust-lane] verified: axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag → /tmp/axiom-980-harness/15168/generic_probe/vault/220eabf7a883b9423a7e29c2e38aeddd630c37dc5caab0d6c7a81da36e63327d.json
+[AXIOM][rust-lane] coverage: total=5 addressable=3 guardAttempted=0 verified=3 unknown=0 error=0
+[AXIOM][rust-lane] addressability: named=5 skipped=0
+[AXIOM][rust-lane] done: verified=3/3 failed=0 unknown=0 error=0

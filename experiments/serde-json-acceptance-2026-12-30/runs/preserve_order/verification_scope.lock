@@ -1,0 +1,199 @@
+{
+  "schema_version": 3,
+  "kernel_total": 30,
+  "kernel_symbols": [
+    "src/core/vault/vault_manager_spec.nim::axiomSpecToJsonNode",
+    "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowDefines",
+    "src/core/trusted/private/ir_to_smt_chunk3.nim::generateOverflowAssertions",
+    "src/core/sorter/sorter_core_index_table.nim::hasVaultEntry",
+    "src/core/topology/topology_dependency.nim::proximityScore",
+    "src/core/topology/topology_engine.nim::findTopologyMetricIndex",
+    "src/core/topology/topology_engine.nim::findTopologySymbolIndex",
+    "src/core/topology/topology_engine.nim::findTopologyNodeContext",
+    "src/verification/analyzer/analyzer_shared_cert.nim::cumulativeDefectSum",
+    "src/verification/analyzer/analyzer_shared_cert.nim::collectKnownFunctions",
+    "src/gate/gate_rules_normalization.nim::normalizedEntries",
+    "src/gate/gate_rules_module_classifier.nim::buildModulePathMap",
+    "src/gate/gate_rules_module_classifier.nim::buildQualifiedCallGraph",
+    "src/gate/gate_rules_module_classifier.nim::computeMaxCallDepth",
+    "src/verification/analyzer/analyzer_shared_json.nim::mergeStringEvidence",
+    "src/verification/analyzer/analyzer_shared_json.nim::firstBoolCore",
+    "src/verification/analyzer/analyzer_shared_json.nim::firstIntCore",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::clampTimeoutMs",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
+    "src/core/orchestrator/orchestrator_topology_worker.nim::timeoutDiagnosisForNode",
+    "src/core/orchestrator/orchestrator_vault.nim::safeSpeedupRatioCore",
+    "src/core/orchestrator/orchestrator_vault.nim::stateHasVaultEntry",
+    "src/core/orchestrator/orchestrator_vault.nim::stateLookupVaultAxiom",
+    "src/core/orchestrator/orchestrator_vault.nim::stateCollectDependencyAxioms",
+    "src/core/orchestrator/orchestrator_api.nim::normalizeMaxWorkers",
+    "src/core/orchestrator/orchestrator_api.nim::enqueueParallelWorkItem",
+    "src/core/orchestrator/orchestrator_api.nim::prepareParallelInputs",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferLoopDepth",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferBranchDepth",
+    "src/core/json/json_scan_skip.nim::skipJsonValue"
+  ],
+  "vksTotal": 18,
+  "kernel_exempt_symbols": [
+    "src/verification/analyzer/analyzer_shared_cert.nim::cumulativeDefectSum",
+    "src/verification/analyzer/analyzer_shared_cert.nim::collectKnownFunctions",
+    "src/gate/gate_rules_module_classifier.nim::buildModulePathMap",
+    "src/gate/gate_rules_module_classifier.nim::buildQualifiedCallGraph",
+    "src/gate/gate_rules_module_classifier.nim::computeMaxCallDepth",
+    "src/verification/analyzer/analyzer_shared_json.nim::mergeStringEvidence",
+    "src/core/orchestrator/orchestrator_vault.nim::stateHasVaultEntry",
+    "src/core/orchestrator/orchestrator_vault.nim::stateLookupVaultAxiom",
+    "src/core/orchestrator/orchestrator_vault.nim::stateCollectDependencyAxioms",
+    "src/core/orchestrator/orchestrator_api.nim::prepareParallelInputs",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferLoopDepth",
+    "src/verification/pipeline_lean_spec_inference_part1.nim::inferBranchDepth"
+  ],
+  "rust_targets": [
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/read.rs",
+      "symbol": "serde_json::read::is_escape",
+      "signatureHash": "839892a32bef5dd6124ffa75e46c6d18bc3089c7aa440b75a13d6c0e7140972c",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::read::is_escape",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::read::is_escape (is_escape)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::is_f64",
+      "signatureHash": "b37d4eac6f9f3f0b16584c8277f68294259eef5d66856100b81e3663de3a0c95",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::is_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::is_f64 (is_f64)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::is_u64",
+      "signatureHash": "9623b8a23a4b7cea3ec8f18c1827d78f9729ca1edaee4114712b68327e90cd80",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::is_u64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::is_u64 (is_u64)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::from_f64",
+      "signatureHash": "b087390fe50278f473a5753924aaa4e6ff44a80d29f5af45ad3031126b2ebff9",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::from_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::from_f64 (from_f64)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::as_f64",
+      "signatureHash": "c62628333228ee98de7adae22ddbc225805e3bf52321ed64e5351e105324ffcc",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::as_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::as_f64 (as_f64)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::end",
+      "signatureHash": "728b2c2590dfd9006f5118ea52faf4c2c79aaac868eba4a0ffcaac3e933d39ac",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::end",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::end (end)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::new",
+      "signatureHash": "d65af87b64082cb6db47e9c167f77364f510730b0375c5cf304600e78a415527",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::new",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::new (new)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::f64_from_parts",
+      "signatureHash": "ede5b32c72a12c1c2f0304690d5405d80e787545cf668c855442e0cb565b77e8",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::f64_from_parts",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::f64_from_parts (f64_from_parts)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::parse_any_number",
+      "signatureHash": "49f8be195056656d45c631d90a028bc1c220e922da2206b51002cfdabe53a7a1",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::parse_any_number",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::parse_any_number (parse_any_number)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/error.rs",
+      "symbol": "serde_json::error::parse_line_col",
+      "signatureHash": "48c4dc5b55757f7c444e8a6d0bf5fdaadd10f48791a6dea9df39484db7367851",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::error::parse_line_col",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::error::parse_line_col (parse_line_col)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+      "module": "src/ser.rs",
+      "symbol": "serde_json::ser::Serializer::serialize_f64",
+      "signatureHash": "e5dcbb8ee164fb888c76befb2a055a48e00cb3d08f02c77343f659f452adbd0e",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::ser::Serializer::serialize_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::ser::Serializer::serialize_f64 (serialize_f64)"
+      ],
+      "features": [
+        "preserve_order"
+      ]
+    }
+  ],
+  "vksRust": 11,
+  "last_updated": "2026-12-30",
+  "updated_by": "issue #980 acceptance harness"
+}

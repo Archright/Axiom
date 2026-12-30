@@ -1,0 +1,236 @@
+{
+  "schemaVersion": "axiom.c1-c8-dispositions.v1",
+  "issue": 980,
+  "subject": {
+    "name": "serde_json",
+    "version": "1.0.154",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+    "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3"
+  },
+  "generatedFrom": "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+  "candidates": [
+    {
+      "id": "C1",
+      "title": "trailing-input completeness",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: the target fails closed at the named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only); the closed v1 grammar has no Result<()> sort and the body reads the reader",
+      "targets": [
+        "serde_json::de::Deserializer::end"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json"
+      ],
+      "notes": "C1 stays fail-closed: no certificate is minted and no claim is made about trailing input. The outcome is a grammar-scope refusal, not a serde_json defect."
+    },
+    {
+      "id": "C2",
+      "title": "recursion limit exactly 128",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: the target fails closed at the named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "targets": [
+        "serde_json::de::Deserializer::new"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/loop_probe/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+        "experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md"
+      ],
+      "notes": "The closed-grammar mirror remaining_depth is verified in the v1.91 fixture (tests/fixtures/rust/axiom_loop_probe, matrix fixture set loop_probe). The serde_json C2 target stays fail-closed (experiments/serde-json-c2-recursion-limit-2026-12-28/ACCEPTANCE.md)."
+    },
+    {
+      "id": "C3",
+      "title": "is_f64 iff-claim vs arbitrary_precision divergence (witness 18446744073709551616)",
+      "disposition": "certified (default side); out-of-scope (arbitrary_precision side)",
+      "dispositionDetail": "default side: the declared tag predicate result == (self == 2) is verified (Lean-verified feature-scoped certificate, cargoFeatures []); arbitrary_precision side: signature-stage spec-decode attempt admits the signature (1 param[s], return bool) and decodes the post (sort bool, prop), then the body fails closed at rvalue kind 'Ref' outside the boolean Switch collapse (no certificate)",
+      "targets": [
+        "serde_json::number::Number::is_f64"
+      ],
+      "machineOutcome": {
+        "status": "verified",
+        "reason": "",
+        "certificate": "certificates/10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039.json"
+      },
+      "perConfigStatus": {
+        "default": "verified",
+        "alloc": "verified",
+        "preserve_order": "verified",
+        "float_roundtrip": "verified",
+        "arbitrary_precision": "unknown",
+        "raw_value": "verified",
+        "unbounded_depth": "verified"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/arbitrary_precision/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+        "experiments/serde-json-feature-pair-2026-12-28/feature-pairs.json"
+      ],
+      "notes": "Runtime witness recorded in experiments/serde-json-feature-pair-2026-12-28 (is_f64 true under default and float_roundtrip, false under arbitrary_precision). The feature-relative divergence is documented serde_json feature behavior, not a defect claim."
+    },
+    {
+      "id": "C4",
+      "title": "default-features f64 roundtrip failure (witness 51.248178375505404) vs float_roundtrip",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: both default and float_roundtrip sides fail closed at the named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "targets": [
+        "serde_json::de::Deserializer::f64_from_parts"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/float_roundtrip/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+        "experiments/serde-json-feature-pair-2026-12-28/feature-pairs.json"
+      ],
+      "notes": "Runtime witness recorded in experiments/serde-json-feature-pair-2026-12-28: input bits 40499fc44f1b2f60, default parse bits 40499fc44f1b2f61, float_roundtrip parse bits 40499fc44f1b2f60; documented feature behavior (float_roundtrip opt-in). Formal floating-point semantics of C4 remain tracked by the closed subset honest limits."
+    },
+    {
+      "id": "C5",
+      "title": "NaN/Inf serialization success (non-finite floats serialize as null)",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: the trait impl method target is unaddressable by the closed structured-name slice (the Serializer trait impl block is generic over W/F with a named lifetime and reference Self); the canonical producer reports function 'serde_json::ser::Serializer::serialize_f64' not found in fun_decls",
+      "targets": [
+        "serde_json::ser::Serializer::serialize_f64"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "producer: subject canonical producer failed: function 'serde_json::ser::Serializer::serialize_f64' not found in fun_decls",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json"
+      ],
+      "notes": "The closed v1 grammar has no Writer/Formatter/Result sort; no certificate is minted."
+    },
+    {
+      "id": "C6",
+      "title": "Map order duality (preservation vs loss)",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declared out-of-scope by the v1.83 heap-handle contract: the Map order duality is documented by distinct type identity (BTreeMap sorted key order vs IndexMap insertion order); the opaque heap handles model len/is_empty only and content projections, iteration, ordering and every other method stay fail closed",
+      "targets": [],
+      "machineOutcome": null,
+      "perConfigStatus": {},
+      "evidence": [
+        "docs/spec/rust_certified_subset.md (v1.83 Map order contract, section 1 detail)",
+        "experiments/serde-json-acceptance-2026-12-30/runs/preserve_order/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/heap_probe/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json"
+      ],
+      "notes": "The preserve_order feature configuration is exercised across the whole matrix (feature-scoped identity); the heap fixture batch verifies the Map/IndexMap len and is_empty handle contracts (matrix fixture set heap_probe). No iteration/content/order model exists in the closed subset; C6 is a declared scope-out, not a defect claim."
+    },
+    {
+      "id": "C7",
+      "title": "error column lower-bound pair",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: the signature is admitted (1 param[s], return adt core::option::Option<(usize, usize)>); the prose post is not expressible in the closed grammar (spec 'post' references unknown identifier 'parse_line_col') and the body fails closed at rvalue kind 'Ref' outside the boolean Switch collapse",
+      "targets": [
+        "serde_json::error::parse_line_col"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return adt core::option::Option<(usize, usize)>); spec 'post' NOT expressible in the closed grammar: spec 'post' references unknown identifier 'parse_line_col' (neither 'result' nor a declared subject parameter) - fail-closed; body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Ref' outside the boolean Switch collapse (Use/BinaryOp/Discriminant/UnaryOp)",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+        "docs/evidence/serde_json_c7_adjudication_closure_2026-11-03.md",
+        "experiments/serde-json-claim-2026-10-31/ACCEPTANCE.md"
+      ],
+      "notes": "Terminal Outcome SCOPE_LIMIT_CONFIRMED: experiments/serde-json-claim-2026-10-31/ACCEPTANCE.md and docs/evidence/serde_json_c7_adjudication_closure_2026-11-03.md (d4 canonical reproduction plus N1/N2/N3 negative controls). No serde_json defect is claimed."
+    },
+    {
+      "id": "C8",
+      "title": "overflow handling feature-monotone pair (witness 1e1000)",
+      "disposition": "out-of-scope",
+      "dispositionDetail": "declined: both default and arbitrary_precision sides fail closed at the named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "targets": [
+        "serde_json::de::Deserializer::parse_any_number"
+      ],
+      "machineOutcome": {
+        "status": "unknown",
+        "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+        "certificate": null
+      },
+      "perConfigStatus": {
+        "default": "unknown",
+        "alloc": "unknown",
+        "preserve_order": "unknown",
+        "float_roundtrip": "unknown",
+        "arbitrary_precision": "unknown",
+        "raw_value": "unknown",
+        "unbounded_depth": "unknown"
+      },
+      "evidence": [
+        "experiments/serde-json-acceptance-2026-12-30/runs/default/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/arbitrary_precision/targets.json",
+        "experiments/serde-json-acceptance-2026-12-30/runs/coverage_report.json",
+        "experiments/serde-json-feature-pair-2026-12-28/feature-pairs.json"
+      ],
+      "notes": "Runtime witness recorded in experiments/serde-json-feature-pair-2026-12-28: 1e1000 errors under default and float_roundtrip and returns an arbitrary-precision Number with as_f64() == None under arbitrary_precision; the predicate stays stated in prose."
+    }
+  ]
+}
