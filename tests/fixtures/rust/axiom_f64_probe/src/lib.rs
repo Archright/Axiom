@@ -659,3 +659,16 @@ pub fn neg_then_abs_then_neg_then_abs_then_neg_f(x: f64) -> f64 {
 pub fn neg_then_abs_then_abs_then_neg_f(x: f64) -> f64 {
     if x.is_finite() { x.neg().abs().abs().neg() } else { x }
 }
+
+
+pub fn number_from_f64_is_some_f(x: f64) -> bool {
+    x.is_finite()
+}
+
+pub fn number_as_f64_float_f(x: f64) -> f64 {
+    x
+}
+
+pub fn number_from_f64_then_as_f64_f(x: f64) -> f64 {
+    if x.is_finite() { x } else { 0.0 }
+}

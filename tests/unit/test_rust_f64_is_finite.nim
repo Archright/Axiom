@@ -12452,16 +12452,16 @@ if fixturePresent:
         check specs.hasKey("axiom_f64_probe::abs_const_recv_f")
         check specs["axiom_f64_probe::abs_const_recv_f"]["post"].getStr() ==
           "is_finite(result)"
-        check specs.fields.len == 141
+        check specs.fields.len == 144
 
-    test "every admitted fixture function has a sidecar spec (141 admitted of 142; the remaining one is the fail-closed control)":
+    test "every admitted fixture function has a sidecar spec (144 admitted of 145; the remaining one is the fail-closed control)":
       let f = parseLlbcFile(FixturePath)
       check f.ok
       let specsPath = FixturePath.parentDir() / "axiom.specs.json"
       if f.ok and fileExists(specsPath):
         let specs = parseJson(readFile(specsPath))["specs"]
         let names = fixtureFunNames(f.root)
-        check names.len == 142
+        check names.len == 145
         var admitted = 0
         var refused = 0
         for full in names:
@@ -12473,7 +12473,7 @@ if fixturePresent:
           else:
             inc refused
             check not specs.hasKey(full)
-        check admitted == 141
+        check admitted == 144
         check refused == 1
         let onlyRefused = llbcFunctionToCanonical(f.root,
           "axiom_f64_probe::f64_to_u32_param_f")
@@ -33644,3 +33644,224 @@ if fixturePresent:
       check not kernelCheck("next_down(x)", "!is_finite(x) || result == next_down(next_down(x))")
       check not kernelCheck("abs(abs(abs(x)))", "is_finite(x) || result == abs(abs(abs(x)))")
       check not kernelCheck("abs(x)", "!is_finite(x) || result == abs(x) && result == 1.0")
+
+
+# ---------------------------------------------------------------------------
+# Suite 850: v2.10 - serde_json Number f64 contract model (issue #984 AC2)
+#
+# Acceptance criterion 2 of #984 asks for a representative
+# `Number::as_f64` / `Number::from_f64` behavior stated as a spec (a narrow
+# lemma is allowed). The serde_json v1.0.154 source (src/number.rs:162-200)
+# has two f64-observable branches:
+#   - `from_f64(f)` returns `Some` exactly when `f.is_finite()` (finite guard;
+#     NaN and +/-infinity are not JSON numbers);
+#   - the `N::Float(n)` branch of `as_f64` returns the stored f64 unchanged
+#     (exact bit pattern, including NaN payloads and signed zero).
+# The three measured fixture subjects model those branches over the admitted
+# f64 token domain:
+#   - number_from_f64_is_some_f(x) = x.is_finite()       (from_f64 guard)
+#   - number_as_f64_float_f(x) = x                        (as_f64 Float branch)
+#   - number_from_f64_then_as_f64_f(x) = if x.is_finite() { x } else { 0.0 }
+#     (finite from_f64 -> as_f64 round-trip; non-finite models the None case)
+# The honest posts are bit-exact (`to_bits(result) == to_bits(x)`) so NaN
+# payloads and signed zero are preserved; IEEE equality `result == x` is
+# refused by the real Lean kernel on NaN, and the unguarded round-trip claim
+# is refused on the non-finite fallback. No producer, canonical, wire or
+# Lean source change is needed: all three shapes were already admitted.
+# ---------------------------------------------------------------------------
+
+if fixturePresent:
+  suite "issue #984 v2.10 - serde_json Number f64 contract model (from_f64 finite guard, as_f64 Float bit identity, finite round-trip)":
+
+    const
+      V210FromF64 = "axiom_f64_probe::number_from_f64_is_some_f"
+      V210AsF64 = "axiom_f64_probe::number_as_f64_float_f"
+      V210RoundTrip = "axiom_f64_probe::number_from_f64_then_as_f64_f"
+      V210FromF64Post = "result == is_finite(x)"
+      V210AsF64Post = "to_bits(result) == to_bits(x)"
+      V210RoundTripPost =
+        "(is_finite(x) && to_bits(result) == to_bits(x)) || (!is_finite(x) && result == 0.0)"
+
+    proc v210KernelAccepts(name, post: string): bool =
+      let f = parseLlbcFile(FixturePath)
+      doAssert f.ok
+      let r = llbcFunctionToCanonical(f.root, name)
+      doAssert r.ok, r.reason
+      let postE = parseClosedSpecPost(post,
+        @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+      doAssert postE.ok, post & ": " & postE.reason
+      let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+        postE.expr)
+      doAssert rend.ok, rend.reason
+      doAssert rustTemplateInFamily(rend.leanSource)
+      canonicalLeanKernelCheck(rend.leanSource, timeoutMs = 240_000).isOk
+
+    test "number_from_f64_is_some_f: producer -> rrvIsFinite, wire round-trip, INV-4 eaAgree":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, V210FromF64)
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyBool
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawFinite = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvIsFinite:
+            sawFinite = true
+        check sawFinite
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        if w.ok:
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+          if dec.ok:
+            check validateRustCanonical(dec.canonical) == rceNone
+            check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "number_as_f64_float_f: producer -> rrvUse identity, wire round-trip, INV-4 eaAgree":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, V210AsF64)
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawUse = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvUse and
+              s.rvalue.operand.kind == ropCopy and
+              s.rvalue.operand.place == "x":
+            sawUse = true
+        check sawUse
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        if w.ok:
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+          if dec.ok:
+            check validateRustCanonical(dec.canonical) == rceNone
+            check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "number_from_f64_then_as_f64_f: producer -> rexIte(rexIsFinite(x), x, 0.0), wire round-trip, INV-4 eaAgree":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      let r = llbcFunctionToCanonical(f.root, V210RoundTrip)
+      check r.ok
+      if not r.ok:
+        echo "    producer reason: ", r.reason
+      else:
+        check validateRustCanonical(r.canonical) == rceNone
+        check r.canonical.retType.kind == rtyFloat
+        check r.canonical.params.len == 1
+        if r.canonical.params.len == 1:
+          check r.canonical.params[0].ty.kind == rtyFloat
+        var sawIte = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvExpr and
+              s.rvalue.expr.kind == rexIte and
+              s.rvalue.expr.cond.kind == rexIsFinite and
+              s.rvalue.expr.thenExpr.kind == rexOperand and
+              s.rvalue.expr.thenExpr.operand.kind == ropCopy and
+              s.rvalue.expr.thenExpr.operand.place == "x" and
+              s.rvalue.expr.elseExpr.kind == rexOperand and
+              s.rvalue.expr.elseExpr.operand.kind == ropConstant and
+              s.rvalue.expr.elseExpr.operand.ty.kind == rtyFloat:
+            sawIte = true
+        check sawIte
+        let w = serializeCanonicalWire(r.canonical)
+        check w.ok
+        if w.ok:
+          let dec = deserializeCanonicalWire(w.bytes)
+          check dec.ok
+          if dec.ok:
+            check validateRustCanonical(dec.canonical) == rceNone
+            check serializeCanonicalWire(dec.canonical).bytes == w.bytes
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(r.canonical,
+            projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
+
+    test "the committed sidecar declares the three Number f64 contract posts":
+      let specsPath = FixturePath.parentDir() / "axiom.specs.json"
+      check fileExists(specsPath)
+      if fileExists(specsPath):
+        let specs = parseJson(readFile(specsPath))["specs"]
+        check specs.hasKey(V210FromF64)
+        check specs[V210FromF64]["post"].getStr() == V210FromF64Post
+        check specs.hasKey(V210AsF64)
+        check specs[V210AsF64]["post"].getStr() == V210AsF64Post
+        check specs.hasKey(V210RoundTrip)
+        check specs[V210RoundTrip]["post"].getStr() == V210RoundTripPost
+
+    test "closed-template renderer: the three Number f64 contract obligations render in the family":
+      let f = parseLlbcFile(FixturePath)
+      check f.ok
+      for (name, post) in [
+          (V210FromF64, V210FromF64Post),
+          (V210AsF64, V210AsF64Post),
+          (V210RoundTrip, V210RoundTripPost)]:
+        let r = llbcFunctionToCanonical(f.root, name)
+        check r.ok
+        if r.ok:
+          let postE = parseClosedSpecPost(post,
+            @[(name: "x", ty: r.canonical.params[0].ty)], r.canonical.retType)
+          check postE.ok
+          if postE.ok:
+            let rend = renderRustObligationLean(r.canonical, "0".repeat(64),
+              postE.expr)
+            check rend.ok
+            if rend.ok:
+              check rustTemplateInFamily(rend.leanSource)
+              check rustPropositionFromSource(rend.leanSource) ==
+                rend.proposition
+              check rend.leanSource.contains("def " & name.split("::")[^1] &
+                " : Int ")
+
+    test "real Lean kernel accepts the three honest Number f64 contract obligations":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      check v210KernelAccepts(V210FromF64, V210FromF64Post)
+      check v210KernelAccepts(V210AsF64, V210AsF64Post)
+      check v210KernelAccepts(V210RoundTrip, V210RoundTripPost)
+
+    test "real Lean kernel negative controls: wrong guard, IEEE equality on NaN, unguarded round-trip claims refused":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      check not v210KernelAccepts(V210FromF64, "result == true")
+      check not v210KernelAccepts(V210FromF64, "result == false")
+      check not v210KernelAccepts(V210FromF64, "is_finite(x)")
+      check not v210KernelAccepts(V210AsF64, "result == x")
+      check not v210KernelAccepts(V210AsF64, "is_finite(result)")
+      check not v210KernelAccepts(V210AsF64, "is_nan(result)")
+      check not v210KernelAccepts(V210RoundTrip, "to_bits(result) == to_bits(x)")
+      check not v210KernelAccepts(V210RoundTrip, "result == x")
+      check not v210KernelAccepts(V210RoundTrip, "result == 0.0")
+
+    test "real Lean kernel positive invariant: the Number float payload after from_f64 then as_f64 is always finite":
+      if not (lakePresent and leanProjectBuilt):
+        skip()
+      check v210KernelAccepts(V210RoundTrip, "is_finite(result)")
