@@ -199,7 +199,7 @@ proc charonDriverDirs(exe: string): seq[string] {.raises: [].} =
         if dir.len > 0 and dir notin result:
           result.add(dir)
   except CatchableError:
-    discard
+    discard  # axiom:best-effort(symlink probe is advisory; missing driver fails closed)
 
 proc probeCharon(): ProbeResult {.raises: [CatchableError].} =
   ## charon runtime probe: resolve the binary (AXIOM_CHARON_BIN >
