@@ -1321,3 +1321,114 @@ suite "queue decomposition":
       if "NO_LOG_SOURCE" in a:
         flagged = true
     check flagged
+
+# ---------------------------------------------------------------------------
+# 13. Query paths — narrow the merge_group scan, paginate the timeline
+# ---------------------------------------------------------------------------
+
+suite "query path builders":
+  test "merge_group runs path carries the official event and head_sha filters":
+    let p = mergeGroupRunsPagePath("Archright/Axiom", RunSha, 1)
+    check p == "repos/Archright/Axiom/actions/runs?event=merge_group&head_sha=" &
+               RunSha & "&per_page=100&page=1"
+    check "event=merge_group&head_sha=" & RunSha & "&per_page=100&page=3" in
+          mergeGroupRunsPagePath("Archright/Axiom", RunSha, 3)
+
+  test "timeline path carries per_page=100 and page":
+    check timelinePagePath("Archright/Axiom", 1708, 1) ==
+          "repos/Archright/Axiom/issues/1708/timeline?per_page=100&page=1"
+    check "per_page=100&page=4" in timelinePagePath("Archright/Axiom", 1708, 4)
+
+# ---------------------------------------------------------------------------
+# 14. --cohort-from loading — every collector entry keeps its aligned slot
+# ---------------------------------------------------------------------------
+
+suite "collector cohort loading":
+  test "keeps every entry in order including an empty head_sha":
+    let node = %*{"entries": [
+      {"pr_number": 1706, "head_sha": "aaaa"},
+      {"pr_number": 1714, "head_sha": ""},
+      {"pr_number": 1708, "head_sha": "bbbb"}
+    ]}
+    let r = cohortFromCollectorReport(node)
+    check r.ok
+    check r.err.len == 0
+    check r.headShas == @["aaaa", "", "bbbb"]
+    check r.prNumbers == @[1706, 1714, 1708]
+
+  test "an entry with a missing head_sha keeps its slot":
+    let r = cohortFromCollectorReport(%*{"entries": [
+      {"pr_number": 1}, {"pr_number": 2, "head_sha": "cccc"}]})
+    check r.ok
+    check r.headShas == @["", "cccc"]
+    check r.prNumbers == @[1, 2]
+
+  test "an empty entries array is an aligned empty cohort":
+    let r = cohortFromCollectorReport(%*{"entries": []})
+    check r.ok
+    check r.headShas.len == 0
+    check r.prNumbers.len == 0
+
+  test "a report without an entries array fails closed":
+    for node in [%*{}, %*{"entries": {}}, %*{"entries": "x"},
+                 %*{"entries": nil}, newJNull(), %*[]]:
+      let r = cohortFromCollectorReport(node)
+      check not r.ok
+      check r.err == "cohort report has no entries array"
+      check r.headShas.len == 0
+      check r.prNumbers.len == 0
+
+# ---------------------------------------------------------------------------
+# 15. Timeline pagination — accumulated events, identical cycle semantics
+# ---------------------------------------------------------------------------
+
+suite "timeline pagination":
+  func ev(kind, at: string; commit = ""): JsonNode =
+    result = %*{"event": kind, "created_at": at}
+    if commit.len > 0:
+      result["commit_id"] = %commit
+
+  test "cycles are built from accumulated events with unchanged semantics":
+    var events = newJArray()
+    events.add ev("added_to_merge_queue", "2026-12-29T18:00:00Z")
+    events.add ev("merged", "2026-12-29T18:10:00Z", "aaaa")
+    events.add ev("added_to_merge_queue", "2026-12-29T18:40:00Z")
+    events.add ev("merged", "2026-12-29T18:50:00Z", "bbbb")
+    let cycles = queueCyclesFromTimeline(events)
+    check cycles.len == 2
+    check cycles[0].enteredAt == "2026-12-29T18:00:00Z"
+    check cycles[0].mergedAt == "2026-12-29T18:10:00Z"
+    check cycles[0].mergeCommit == "aaaa"
+    check cycles[1].enteredAt == "2026-12-29T18:40:00Z"
+    check cycles[1].mergedAt == "2026-12-29T18:50:00Z"
+    check cycles[1].mergeCommit == "bbbb"
+    let (found, cyc, reason) = selectCycle(cycles, "bbbb")
+    check found
+    check cyc.mergeCommit == "bbbb"
+    check reason.len == 0
+
+  test "a merged event with no open cycle still adds a bindable cycle":
+    var events = newJArray()
+    events.add ev("merged", "2026-12-29T18:10:00Z", "aaaa")
+    let cycles = queueCyclesFromTimeline(events)
+    check cycles.len == 1
+    check cycles[0].enteredAt.len == 0
+    check cycles[0].mergeCommit == "aaaa"
+
+  test "non-object, timeless and unrelated events are ignored":
+    var events = newJArray()
+    events.add %"comment"
+    events.add %*{"event": "added_to_merge_queue"}
+    events.add %*{"event": "labeled", "created_at": "2026-12-29T18:00:00Z"}
+    events.add %*{"event": "merged", "created_at": "2026-12-29T18:10:00Z",
+                  "commit_id": "aaaa"}
+    let cycles = queueCyclesFromTimeline(events)
+    check cycles.len == 1
+    check cycles[0].mergeCommit == "aaaa"
+    check queueCyclesFromTimeline(newJNull()).len == 0
+
+  test "a full last page is truncated; a short page is complete":
+    check not timelinePageTruncated(1, 99)
+    check not timelinePageTruncated(MaxPages - 1, 100)
+    check not timelinePageTruncated(MaxPages, 0)
+    check timelinePageTruncated(MaxPages, 100)
