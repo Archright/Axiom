@@ -996,6 +996,8 @@ suite "rust lane product-CLI — unresolved target: --target nosuch":
       # target-RESOLUTION failures never produce a report: the lane returns
       # err before finish(), so not even a trajectory entry exists.
       check r.report.isNil
+      check not fileExists(r.stateDir / "logs" / "ax_prove_trajectory.jsonl")
+      check vaultCertCount(r.vaultDir) == 0
 
 # ── Suite 4: perfect-ASI lever ──────────────────────────────────────────────
 
@@ -1790,3 +1792,163 @@ suite "rust lane product-CLI — Rust feature scope":
       check parseFile(workDir / "skreport-identity.json"){"identity"}{"claim"}{"cargoFeatures"} == newJArray()
       declareFeatures(env, ["arbitrary_precision"])
       expectScopeRefusal(env, ProjectArg, flags)
+
+# ── Suite 11: issue #1725 — extraction-independent target-resolution guard ──
+#
+# A pinned-identity fake charon (version echo + committed fixture LLBC copy)
+# lets the product CLI reach target resolution without the real charon binary.
+# This is the regression guard that runs in charon-less CI (Suites 2/3/7 are
+# gated on extractionReady). It pins:
+#   - NotFound --target -> exit 3, canonical refusal, no report, zero certs;
+#   - unique --target -> exactly that target (never the declared batch);
+#   - ambiguous --target -> exit 3 naming every candidate;
+#   - workspace-root NotFound -> the #1292 diagnostic is reachable;
+#   - empty manifest + unresolved --target -> exit 3 (not a silent empty batch);
+#   - empty manifest + LLBC-resolvable undeclared in-subset target -> guard
+#     lane unknown with guardAttempted=1, zero certificates (declaration
+#     authority is NOT resolution authority);
+#   - empty manifest + out-of-subset undeclared target -> unknown with
+#     guardAttempted=0, zero certificates;
+#   - explicit empty --target -> INVALID_INPUT at the CLI boundary.
+
+proc fakePinnedCharonLlbc(base, name, fixtureLlbc: string): string =
+  let path = base / name
+  let script = "#!/bin/sh\n" &
+    "if [ \"$1\" = \"version\" ]; then\n" &
+    "  echo '" & PinnedCharonIdentity & "'\n" &
+    "  exit 0\n" &
+    "fi\n" &
+    "prev=\"\"\n" &
+    "dest=\"\"\n" &
+    "for a in \"$@\"; do\n" &
+    "  if [ \"$prev\" = \"--dest-file\" ]; then dest=\"$a\"; fi\n" &
+    "  prev=\"$a\"\n" &
+    "done\n" &
+    "if [ -n \"$dest\" ]; then\n" &
+    "  mkdir -p \"$(dirname \"$dest\")\"\n" &
+    "  cp \"" & fixtureLlbc & "\" \"$dest\"\n" &
+    "fi\n" &
+    "exit 0\n"
+  writeFile(path, script)
+  setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec,
+                            fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
+  path
+
+suite "rust lane product-CLI — issue #1725 target resolution (fake pinned charon)":
+  let fakeBase = getTempDir() / ("axrustlane_fake1725_" & $getCurrentProcessId())
+  removeDir(fakeBase)
+  createDir(fakeBase)
+  let fakeRustProbe = fakePinnedCharonLlbc(fakeBase, "fake-charon-rust-probe",
+    Repo / "tests" / "fixtures" / "rust" / "axiom_rust_probe" / "axiom_rust_probe.llbc")
+  let fakeImplProbe = fakePinnedCharonLlbc(fakeBase, "fake-charon-impl-probe",
+    Repo / "tests" / "fixtures" / "rust" / "axiom_impl_probe" / "axiom_impl_probe.llbc")
+
+  let notFound = runLane(Repo, AxBin, extraArgs = @["--target", "nosuch"],
+                         charonBin = fakeRustProbe)
+  test "NotFound --target exits 3 with the canonical refusal, no report, zero certificates":
+    check notFound.exitCode == 3
+    check notFound.stdOut.len == 0
+    check notFound.stdErr.contains(
+      "--target nosuch resolved to no extraction targets (NotFound or Ambiguous)")
+    check notFound.stdErr.contains(
+      "Refusing an implicit verification run on an unresolved target.")
+    check notFound.report.isNil
+    check vaultCertCount(notFound.vaultDir) == 0
+
+  let single = runLane(Repo, AxBin, extraArgs = @["--target", "is_zero"],
+                       charonBin = fakeRustProbe)
+  test "a unique --target runs exactly that target (never the declared batch)":
+    check single.exitCode == 1
+    check not single.report.isNil
+    check single.report{"targets"}.elems.len == 1
+    check single.report{"targets"}.elems[0]{"name"}.getStr().endsWith("::is_zero")
+    check single.report{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+    check single.report{"summary"}{"verified"}.getInt() == 0
+    check vaultCertCount(single.vaultDir) == 0
+
+  let ambiguous = runLane(Repo, AxBin, extraArgs = @["--target", "speak"],
+                         charonBin = fakeImplProbe,
+                         project = "tests/fixtures/rust/axiom_impl_probe")
+  test "ambiguous --target exits 3 naming every candidate, no report":
+    check ambiguous.exitCode == 3
+    check ambiguous.stdOut.len == 0
+    check ambiguous.stdErr.contains(
+      "--target speak resolved to more than one extraction target (Ambiguous)")
+    check ambiguous.stdErr.contains("axiom_impl_probe::m1::Dog::speak")
+    check ambiguous.stdErr.contains("axiom_impl_probe::m2::Cat::speak")
+    check ambiguous.report.isNil
+    check vaultCertCount(ambiguous.vaultDir) == 0
+
+  let wsProject = fakeBase / "ws_subject"
+  createDir(wsProject)
+  writeFile(wsProject / "Cargo.toml", "[workspace]\nmembers = [\"m\"]\n")
+  let workspaceHint = runLane(Repo, AxBin, extraArgs = @["--target", "nosuch"],
+                              charonBin = fakeRustProbe, project = wsProject)
+  test "workspace-root NotFound appends the #1292 diagnostic (reachable, not dead code)":
+    check workspaceHint.exitCode == 3
+    check workspaceHint.stdOut.len == 0
+    check workspaceHint.stdErr.contains(
+      "--target nosuch resolved to no extraction targets (NotFound or Ambiguous)")
+    check workspaceHint.stdErr.contains(
+      "The subject root declares a [workspace] table")
+    check workspaceHint.stdErr.contains("issue #1292")
+    check workspaceHint.report.isNil
+    check vaultCertCount(workspaceHint.vaultDir) == 0
+
+  let emptyEnvNotFound = freshLaneEnv(Repo)
+  writeFile(emptyEnvNotFound.stateDir / "data" / "verification_scope.lock",
+            "{\n  \"rust_targets\": [],\n  \"vksRust\": 0\n}\n")
+  let emptyNotFound = runLaneInEnv(Repo, AxBin, emptyEnvNotFound,
+    extraArgs = @["--target", "nosuch"], charonBin = fakeRustProbe)
+  test "empty manifest + unresolved --target is INVALID_INPUT (exit 3), not a silent empty batch":
+    check emptyNotFound.exitCode == 3
+    check emptyNotFound.stdOut.len == 0
+    check emptyNotFound.stdErr.contains(
+      "--target nosuch resolved to no extraction targets (NotFound or Ambiguous)")
+    check emptyNotFound.report.isNil
+    check vaultCertCount(emptyEnvNotFound.vaultDir) == 0
+
+  let emptyEnvUndeclared = freshLaneEnv(Repo)
+  writeFile(emptyEnvUndeclared.stateDir / "data" / "verification_scope.lock",
+            "{\n  \"rust_targets\": [],\n  \"vksRust\": 0\n}\n")
+  let undeclared = runLaneInEnv(Repo, AxBin, emptyEnvUndeclared,
+    extraArgs = @["--target", "is_zero"], charonBin = fakeRustProbe)
+  test "empty manifest + LLBC-resolvable undeclared target runs the guard lane (unknown, no certificate)":
+    check undeclared.exitCode == 1
+    check not undeclared.report.isNil
+    check undeclared.report{"targets"}.elems.len == 1
+    check undeclared.report{"targets"}.elems[0]{"status"}.getStr() == "unknown"
+    check undeclared.report{"summary"}{"verified"}.getInt() == 0
+    check undeclared.report{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+    check undeclared.report{"coverage"}{"addressable"}.getInt() == 1
+    check undeclared.report{"coverage"}{"guardAttempted"}.getInt() == 1
+    check vaultCertCount(emptyEnvUndeclared.vaultDir) == 0
+
+  let emptyEnvOutOfSubset = freshLaneEnv(Repo)
+  writeFile(emptyEnvOutOfSubset.stateDir / "data" / "verification_scope.lock",
+            "{\n  \"rust_targets\": [],\n  \"vksRust\": 0\n}\n")
+  let outOfSubset = runLaneInEnv(Repo, AxBin, emptyEnvOutOfSubset,
+    extraArgs = @["--target", "axiom_impl_probe::free_add_u8"],
+    charonBin = fakeImplProbe,
+    project = "tests/fixtures/rust/axiom_impl_probe")
+  test "empty manifest + out-of-subset undeclared target is unknown with zero guard attempts":
+    check outOfSubset.exitCode == 1
+    check not outOfSubset.report.isNil
+    check outOfSubset.report{"targets"}.elems.len == 1
+    check outOfSubset.report{"targets"}.elems[0]{"name"}.getStr() ==
+      "axiom_impl_probe::free_add_u8"
+    check outOfSubset.report{"targets"}.elems[0]{"status"}.getStr() == "unknown"
+    check outOfSubset.report{"summary"}{"verified"}.getInt() == 0
+    check outOfSubset.report{"summary"}{"statusCounts"}{"unknown"}.getInt() == 1
+    check outOfSubset.report{"coverage"}{"addressable"}.getInt() == 1
+    check outOfSubset.report{"coverage"}{"guardAttempted"}.getInt() == 0
+    check vaultCertCount(emptyEnvOutOfSubset.vaultDir) == 0
+
+  let emptyTarget = runLane(Repo, AxBin, extraArgs = @["--target", ""],
+                            charonBin = fakeRustProbe)
+  test "explicit empty --target is rejected as INVALID_INPUT (exit 3)":
+    check emptyTarget.exitCode == 3
+    check emptyTarget.stdOut.len == 0
+    check emptyTarget.stdErr.contains("empty value: --target")
+    check emptyTarget.report.isNil
+    check vaultCertCount(emptyTarget.vaultDir) == 0

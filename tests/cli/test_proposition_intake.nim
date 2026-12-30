@@ -76,6 +76,24 @@ suite "--proposals parser surface (cli_surface_generated)":
   test "help text mentions --proposals":
     check axProveFlagsHelp().contains("--proposals")
 
+suite "issue #1725 - --target parser surface (cli_surface_generated)":
+  test "omitted --target keeps the empty sentinel (batch)":
+    let res = parseAxProveFlags(@[])
+    check res.ok
+    check res.value.target == ""
+  test "explicit empty --target is rejected at the CLI boundary":
+    let res = parseAxProveFlags(@["--target", ""])
+    check not res.ok
+    check res.err == "empty value: --target"
+  test "missing --target value keeps the canonical message":
+    let res = parseAxProveFlags(@["--target"])
+    check not res.ok
+    check res.err == "missing value: --target"
+  test "non-empty --target parses verbatim":
+    let res = parseAxProveFlags(@["--target", "axiom_impl_probe::m1::Dog::speak"])
+    check res.ok
+    check res.value.target == "axiom_impl_probe::m1::Dog::speak"
+
 # ---------------------------------------------------------------------------
 # Suite 2 — closed-shape schema validation (pure)
 # ---------------------------------------------------------------------------

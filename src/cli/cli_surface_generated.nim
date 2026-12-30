@@ -60,6 +60,7 @@ proc parseAxProveFlags*(args: seq[string]): Result[AxProveFlags, string] {.raise
       inc i
     elif flag == apTarget:
       if i + 1 >= args.len: return Result[AxProveFlags, string](ok: false, err: "missing value: --target")
+      if args[i + 1].len == 0: return Result[AxProveFlags, string](ok: false, err: "empty value: --target")
       result.value.target = args[i + 1]
       i += 2
     elif flag == apProject:
