@@ -1,0 +1,110 @@
+{
+  "schemaVersion": "axiom.acceptance-run.v1",
+  "name": "generic_probe",
+  "kind": "fixture",
+  "project": "tests/fixtures/rust/axiom_generic_probe",
+  "exitCode": 0,
+  "reportPresent": true,
+  "summary": {
+    "verified": 3,
+    "failedCount": 0,
+    "timeoutCount": 0,
+    "verifiedRatio": 1.0,
+    "statusCounts": {
+      "verified": 3,
+      "failed": 0,
+      "unknown": 0,
+      "error": 0
+    }
+  },
+  "coverage": {
+    "enumerated": true,
+    "addressable": 3,
+    "guardAttempted": 0,
+    "verified": 3,
+    "failed": 0,
+    "unknown": 0,
+    "error": 0,
+    "total": 5
+  },
+  "targets": [
+    {
+      "name": "axiom_generic_probe::add_one",
+      "status": "verified",
+      "reason": "",
+      "module": "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+      "irHash": "e3462e96b683f31c3c57c7a484d3ff6e27ddfb274a4c1263d34cbfca7be58515",
+      "certFile": "certificates/e3462e96b683f31c3c57c7a484d3ff6e27ddfb274a4c1263d34cbfca7be58515.json",
+      "certSha256": "1787c7ddeb87dd9ab92a2f458ef5eb11164c1a179384ae2c22688c8cf4f6d703",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "2c0b7fab633b192b416ab2fa596015b7ab053691a1eb5d2072d5a03ad7222899",
+        "claimId": "881c9282bed5a9c682243773bc1ff8c4c1fbb2bae6feb9dfb00191d8da0d8137",
+        "evidenceId": "910be66dc024d1b4bec22c62824c4402c6429788cdb2ea54b11ea5d01ac2be8e",
+        "cargoFeatures": [],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "axiom_generic_probe::add_one",
+        "subjectCommit": "",
+        "leanSourceHash": "257d1e6e2d42e4359b5ac3a2adee245cf4748e5a988c8482a57f7b87646c42a5",
+        "propositionHash": "42b1bf0fbd561dfb20ba7b5fc1c26aaae1b2ff2bf8c585c038c5b6c1c3a4eedf",
+        "specificationId": "0cff10c332c2246761268b76db07799f513c59fb38e608d5538055d9f5a37f62",
+        "modulePath": "/home/wintr/axiom-980-matrix/tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    },
+    {
+      "name": "axiom_generic_probe::wrap_add_one",
+      "status": "verified",
+      "reason": "",
+      "module": "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+      "irHash": "1c150672efe037311147b80d895f7d3cf97976ab5ec03fe838030b457f557587",
+      "certFile": "certificates/1c150672efe037311147b80d895f7d3cf97976ab5ec03fe838030b457f557587.json",
+      "certSha256": "c339d497296538347f6db8ae5d17bb210f598067770e84b529f479567db394a3",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "151de1aa93a1a85952466df8e7a6b76039e9d08669050155bb6969f6c29e0b20",
+        "claimId": "740a9f7d47f78482fd90281084f298213e9bc3f11e94420a9ee1e5947c3d7852",
+        "evidenceId": "067f8bbe7028a419ff13baa12c4efdc158cfc77154f7fec03dec1b761ab1fba7",
+        "cargoFeatures": [],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "axiom_generic_probe::wrap_add_one",
+        "subjectCommit": "",
+        "leanSourceHash": "9e97a27857f4e3d36f9229fa6cb06707504932578088882a59c476ee142803c5",
+        "propositionHash": "a30da1ac92cb9eb2824dfa82c13543f92a7a946754240901f181981aedddf0d8",
+        "specificationId": "4efc997447a420807d8021ac0583ebddb069c3f7ffd4245a8c0943b4af77c72c",
+        "modulePath": "/home/wintr/axiom-980-matrix/tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    },
+    {
+      "name": "axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag",
+      "status": "verified",
+      "reason": "",
+      "module": "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+      "irHash": "220eabf7a883b9423a7e29c2e38aeddd630c37dc5caab0d6c7a81da36e63327d",
+      "certFile": "certificates/220eabf7a883b9423a7e29c2e38aeddd630c37dc5caab0d6c7a81da36e63327d.json",
+      "certSha256": "37aaf47359e906db97955bfe9d1d862fc441b1bc1fc180695065fde505dd3de2",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "e4e8d022e1b95683c00c7660cb359841abe8d15766fbcbdce431de712d06a084",
+        "claimId": "c67f72718dbeb4d61980880df48ecc6836ad29461ebc249033e8d34f4e3708ff",
+        "evidenceId": "eb778298d866e565b2d9220d6c66f5f40b0fb1d02d1435bc1208617593bc4449",
+        "cargoFeatures": [],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag",
+        "subjectCommit": "",
+        "leanSourceHash": "0a39b6979ebbacf71165cff5a902c244da27d1da5b7b6ec328a702becd1d3e80",
+        "propositionHash": "9ce745978a3f5cae89b0e6279a2c4b22f188a66c85153240bdcb2a7508c578c5",
+        "specificationId": "88b8689ceb39066a3d95f44ee1d8a8dd4ec058aeec00b7298e4338665b1791ed",
+        "modulePath": "/home/wintr/axiom-980-matrix/tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    }
+  ]
+}

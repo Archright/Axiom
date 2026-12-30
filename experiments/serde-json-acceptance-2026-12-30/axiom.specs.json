@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "specs": {
+    "serde_json::read::is_escape": {
+      "post": "result == (ch == 34 || ch == 92 || (including_control_characters && ch < 32))",
+      "conditions": [
+        "0 <= ch",
+        "ch < 256",
+        "0 <= including_control_characters",
+        "including_control_characters < 2"
+      ]
+    },
+    "serde_json::number::Number::is_f64": {
+      "post": "result == (self == 2)",
+      "conditions": [
+        "self is the anonymous shared-self tag: Stage 2B admits the measured Deref + Field 0 + Discriminant read only",
+        "default features only (arbitrary_precision absent)",
+        "Stage 2B variant-tag proof; no memory/aliasing claim"
+      ]
+    },
+    "serde_json::number::Number::is_u64": {
+      "post": "result == (self == 0)",
+      "conditions": [
+        "self is the erased serde_json N tag: 0 PosInt, 1 NegInt, 2 Float",
+        "default features only (arbitrary_precision absent)",
+        "tag-only claim; no payload/memory/aliasing claim",
+        "the measured Borrowck+UndefinedBehavior fallback is totalized to bool false (any value refines UB)"
+      ]
+    },
+    "serde_json::number::Number::from_f64": {
+      "post": "is_finite(f)",
+      "conditions": [
+        "f: f64 -- Number::from_f64(f) returns Some(Number { n: N::Float(f) }) when f.is_finite() and None otherwise (serde_json v1.0.154 src/number.rs:183-200)",
+        "closed v1 spec grammar can state the f64 acceptance predicate is_finite(f) over the admitted f64 parameter; the Option<Number> payload is outside the closed grammar",
+        "f64-level model lemma: axiom_f64_probe::number_from_f64_is_some_f post result == is_finite(x) (v2.10)"
+      ]
+    },
+    "serde_json::number::Number::as_f64": {
+      "post": "as_f64(Number { n: N::Float(n) }) == Some(n) with the exact stored bit pattern; N::PosInt(n) => Some(n as f64); N::NegInt(n) => Some(n as f64) -- the closed v1 spec grammar cannot express the Option<f64> payload projection or runtime integer-to-f64 casts",
+      "conditions": [
+        "self: &serde_json::Number (serde_json v1.0.154 src/number.rs:162-170)",
+        "f64-level model lemma: axiom_f64_probe::number_as_f64_float_f post to_bits(result) == to_bits(x) (v2.10)",
+        "finite round-trip model lemma: axiom_f64_probe::number_from_f64_then_as_f64_f (v2.10)"
+      ]
+    },
+    "serde_json::de::Deserializer::end": {
+      "post": "C1 trailing-input completeness (prose; the closed spec grammar cannot express Result<()>): Deserializer::end returns Ok(()) only when the input stream has no trailing non-whitespace characters after a fully deserialized value, and Err(TrailingCharacters) otherwise (serde_json v1.0.154 src/de.rs:146-151)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::end (serde_json 1.0.154, src/de.rs:146)",
+        "domain: JSON documents with trailing input after a complete value",
+        "the closed v1 spec grammar has no Result<()> return sort and the body reads the reader via parse_whitespace",
+        "formal proof of C1 stays fail-closed; this row records the machine outcome only"
+      ]
+    },
+    "serde_json::de::Deserializer::new": {
+      "post": "result.remaining_depth == 128 (C2 recursion limit initial value, src/de.rs:63; check_recursion! decrements at src/de.rs:1375 and returns Err(RecursionLimitExceeded) at src/de.rs:1376-1378, restores at src/de.rs:1384)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::new (serde_json 1.0.154, default features; remaining_depth init 128 at src/de.rs:63, the RecursionLimitExceeded path at src/de.rs:1372-1386)",
+        "spec is the C2 recursion-limit contract stated in prose: the closed spec grammar has no Result / variant / error-code sort and the target carries a named lifetime parameter, so the contract is not a closed-grammar predicate; the machine outcome of the declared target run is the lane fail-closed refusal",
+        "the admitted closed-grammar mirror of the same recursion-limit shape is the fixture remaining_depth (tests/fixtures/rust/axiom_loop_probe, v1.91, contract (128 <= n && result == 0) || (n < 128 && result + n == 128))"
+      ]
+    },
+    "serde_json::de::Deserializer::f64_from_parts": {
+      "post": "C4 float_roundtrip pair (prose; the closed spec grammar cannot express it): under the default feature set f64_from_parts computes the f64 result with the POW10 multiply/divide path and under float_roundtrip it delegates to lexical::parse_concise_float; for the JSON number literal 51.248178375505404 the input f64 bits are 40499fc44f1b2f60, the default parse returns bits 40499fc44f1b2f61 and the float_roundtrip parse returns bits 40499fc44f1b2f60 (src/de.rs:623-672 cfg-split bodies; the round-trip property is stated by serde_json tests/test.rs test_roundtrip_f64)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::f64_from_parts (serde_json 1.0.154, feature pair default vs float_roundtrip)",
+        "the named lifetime parameter in the impl block fails closed at the signature gate; the closed spec grammar has no f64 round-trip / parse-format relational predicate",
+        "formal floating-point semantics of the C4 round-trip claim remain tracked by issue #984; this pair records both lane outcomes only"
+      ]
+    },
+    "serde_json::de::Deserializer::parse_any_number": {
+      "post": "C8 overflow handling feature-monotone pair (prose; the closed spec grammar cannot express it): for the out-of-range JSON number literal 1e1000 the default feature set routes parse_any_number through parse_integer and rejects the value with NumberOutOfRange, while arbitrary_precision stores the exact text in ParserNumber::String and returns a Number whose as_f64() is None, so acceptance is monotone from default to arbitrary_precision (src/de.rs:932-953 cfg-split bodies; serde_json tests/test.rs test_value_as_f64)",
+      "conditions": [
+        "target: serde_json::de::Deserializer::parse_any_number (serde_json 1.0.154, feature pair default vs arbitrary_precision)",
+        "domain: out-of-range JSON number literals whose finite f64 conversion overflows, witness 1e1000",
+        "predicate: default Err(NumberOutOfRange) implies arbitrary_precision Ok(Number) with as_f64() == None (feature-monotone acceptance)",
+        "the named lifetime parameter in the impl block fails closed at the signature gate; the closed spec grammar has no Result / ParserNumber constructor sort",
+        "formal proof of the C8 predicate stays fail-closed; this pair records both lane outcomes only"
+      ]
+    },
+    "serde_json::error::parse_line_col": {
+      "post": "parse_line_col(msg) == Some((line, column)) implies line >= 1 and column >= 1 -- the error-position lower-bound pair invariant; the v1 closed spec grammar (result == additive over u8/u32/bool) cannot express this quantified relational claim over an Option<(usize, usize)> return; registered as the claim's formalization-intent, predicted to be refused at the out-of-subset signature gate (Ref input, Adt output)",
+      "conditions": [
+        "msg: &mut String -- arbitrary error message text re-parsed by this function",
+        "self-generated serde_json messages use 1-based line and column positions",
+        "domain: messages matching the ' at line X column Y' suffix grammar",
+        "witness class for the suspected divergence: crafted ' at line 0 column 0' style inputs"
+      ]
+    },
+    "serde_json::ser::Serializer::serialize_f64": {
+      "post": "C5 NaN/Inf serialization (prose; the closed spec grammar cannot express it): Serializer::serialize_f64 writes JSON null for FpCategory::Nan and FpCategory::Infinite and delegates finite values to Formatter::write_f64 (serde_json v1.0.154 src/ser.rs:168-180)",
+      "conditions": [
+        "target: serde_json::ser::Serializer::serialize_f64 (trait impl method, serde_json 1.0.154 src/ser.rs:168)",
+        "domain: f64 values including NaN, +/-infinity and finite numbers",
+        "the trait impl block is generic over W/F with named lifetime 'a and reference Self, so the structured name is unaddressable (closed monomorphic Self-only nominal slice)",
+        "the closed v1 spec grammar has no Writer/Formatter/Result sort; this row records the machine outcome only"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+[AXIOM][rust-lane] charon pinned='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' measured='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' ok=true
+[AXIOM][rust-lane] dep-info /tmp/axiom-980-harness/15168/f64_probe/state/.axiom/rust-lane/965864c8a2d7e617/charon-target/x86_64-unknown-linux-gnu/debug/libf64_probe.d
+[AXIOM][rust-lane] ledger transport armed (local-git '/tmp/axiom-980-harness/15168/f64_probe/state/.axiom/ledger/evidence-cas.git'); repo=Archright/Axiom
+[AXIOM][rust-lane] verified: f64_probe::is_finite_f → /tmp/axiom-980-harness/15168/f64_probe/vault/b3697cc75eb70c88e08cd8a0607f3420877d4e5c76fb52bb25b2efbdcce107bc.json
+[AXIOM][rust-lane] verified: f64_probe::id_f → /tmp/axiom-980-harness/15168/f64_probe/vault/5e7fb80989ae05e55da39c0d4efe0112e72632cc45ae520d2cf192d3f83c81a9.json
+[AXIOM][rust-lane] verified: f64_probe::abs_f → /tmp/axiom-980-harness/15168/f64_probe/vault/990aaa5dee664bc5950a58ba31aa30edce0157a86441b89b5e6b8cb9e221bc2c.json
+[AXIOM][rust-lane] verified: f64_probe::number_from_f64_is_some_f → /tmp/axiom-980-harness/15168/f64_probe/vault/b3697cc75eb70c88e08cd8a0607f3420877d4e5c76fb52bb25b2efbdcce107bc.json
+[AXIOM][rust-lane] verified: f64_probe::number_as_f64_float_f → /tmp/axiom-980-harness/15168/f64_probe/vault/5e7fb80989ae05e55da39c0d4efe0112e72632cc45ae520d2cf192d3f83c81a9.json
+[AXIOM][rust-lane] verified: f64_probe::number_from_f64_then_as_f64_f → /tmp/axiom-980-harness/15168/f64_probe/vault/1bdf2b675e3c39725f71e42549fb512b3904f010879c092d6fd7dcfa5b5b9a55.json
+[AXIOM][rust-lane] coverage: total=178 addressable=6 guardAttempted=0 verified=6 unknown=0 error=0
+[AXIOM][rust-lane] addressability: named=153 skipped=25 (impl-owner-unaddressable=25)
+[AXIOM][rust-lane] done: verified=6/6 failed=0 unknown=0 error=0

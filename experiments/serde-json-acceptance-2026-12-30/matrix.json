@@ -1,0 +1,453 @@
+{
+  "schemaVersion": "axiom.serde-json-acceptance-matrix.v1",
+  "issue": 980,
+  "subject": {
+    "name": "serde_json",
+    "version": "1.0.154",
+    "commit": "f51fa15a7015c7d02817a46d2db44c899a0016e8",
+    "tree": "a428bd2128316e398abdf3eec298a208833adf3c",
+    "cargoLockSha256": "719920f508de4069881e9d4aa6015bfdd603ebe68a4ebd9124e70c08d13ef3e3"
+  },
+  "specFile": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json",
+  "targets": [
+    {
+      "id": "is_escape",
+      "module": "src/read.rs",
+      "symbol": "serde_json::read::is_escape",
+      "signatureHash": "839892a32bef5dd6124ffa75e46c6d18bc3089c7aa440b75a13d6c0e7140972c",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::read::is_escape",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::read::is_escape (is_escape)"
+      ],
+      "candidates": [
+        "baseline",
+        "matrix"
+      ]
+    },
+    {
+      "id": "is_f64",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::is_f64",
+      "signatureHash": "b37d4eac6f9f3f0b16584c8277f68294259eef5d66856100b81e3663de3a0c95",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::is_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::is_f64 (is_f64)"
+      ],
+      "candidates": [
+        "C3"
+      ]
+    },
+    {
+      "id": "is_u64",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::is_u64",
+      "signatureHash": "9623b8a23a4b7cea3ec8f18c1827d78f9729ca1edaee4114712b68327e90cd80",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::is_u64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::is_u64 (is_u64)"
+      ],
+      "candidates": [
+        "baseline"
+      ]
+    },
+    {
+      "id": "from_f64",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::from_f64",
+      "signatureHash": "b087390fe50278f473a5753924aaa4e6ff44a80d29f5af45ad3031126b2ebff9",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::from_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::from_f64 (from_f64)"
+      ],
+      "candidates": [
+        "AC2"
+      ]
+    },
+    {
+      "id": "as_f64",
+      "module": "src/number.rs",
+      "symbol": "serde_json::number::Number::as_f64",
+      "signatureHash": "c62628333228ee98de7adae22ddbc225805e3bf52321ed64e5351e105324ffcc",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::number::Number::as_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::number::Number::as_f64 (as_f64)"
+      ],
+      "candidates": [
+        "AC2"
+      ]
+    },
+    {
+      "id": "end",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::end",
+      "signatureHash": "728b2c2590dfd9006f5118ea52faf4c2c79aaac868eba4a0ffcaac3e933d39ac",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::end",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::end (end)"
+      ],
+      "candidates": [
+        "C1"
+      ]
+    },
+    {
+      "id": "new",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::new",
+      "signatureHash": "d65af87b64082cb6db47e9c167f77364f510730b0375c5cf304600e78a415527",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::new",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::new (new)"
+      ],
+      "candidates": [
+        "C2"
+      ]
+    },
+    {
+      "id": "f64_from_parts",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::f64_from_parts",
+      "signatureHash": "ede5b32c72a12c1c2f0304690d5405d80e787545cf668c855442e0cb565b77e8",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::f64_from_parts",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::f64_from_parts (f64_from_parts)"
+      ],
+      "candidates": [
+        "C4"
+      ]
+    },
+    {
+      "id": "parse_any_number",
+      "module": "src/de.rs",
+      "symbol": "serde_json::de::Deserializer::parse_any_number",
+      "signatureHash": "49f8be195056656d45c631d90a028bc1c220e922da2206b51002cfdabe53a7a1",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::de::Deserializer::parse_any_number",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::de::Deserializer::parse_any_number (parse_any_number)"
+      ],
+      "candidates": [
+        "C8"
+      ]
+    },
+    {
+      "id": "parse_line_col",
+      "module": "src/error.rs",
+      "symbol": "serde_json::error::parse_line_col",
+      "signatureHash": "48c4dc5b55757f7c444e8a6d0bf5fdaadd10f48791a6dea9df39484db7367851",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::error::parse_line_col",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::error::parse_line_col (parse_line_col)"
+      ],
+      "candidates": [
+        "C7"
+      ]
+    },
+    {
+      "id": "serialize_f64",
+      "module": "src/ser.rs",
+      "symbol": "serde_json::ser::Serializer::serialize_f64",
+      "signatureHash": "e5dcbb8ee164fb888c76befb2a055a48e00cb3d08f02c77343f659f452adbd0e",
+      "specRef": "experiments/serde-json-acceptance-2026-12-30/axiom.specs.json#serde_json::ser::Serializer::serialize_f64",
+      "conditions": [
+        "issue #980 acceptance matrix target serde_json::ser::Serializer::serialize_f64 (serialize_f64)"
+      ],
+      "candidates": [
+        "C5"
+      ]
+    }
+  ],
+  "featureConfigs": [
+    {
+      "name": "default",
+      "features": []
+    },
+    {
+      "name": "alloc",
+      "features": [
+        "alloc"
+      ]
+    },
+    {
+      "name": "preserve_order",
+      "features": [
+        "preserve_order"
+      ]
+    },
+    {
+      "name": "float_roundtrip",
+      "features": [
+        "float_roundtrip"
+      ]
+    },
+    {
+      "name": "arbitrary_precision",
+      "features": [
+        "arbitrary_precision"
+      ]
+    },
+    {
+      "name": "raw_value",
+      "features": [
+        "raw_value"
+      ]
+    },
+    {
+      "name": "unbounded_depth",
+      "features": [
+        "unbounded_depth"
+      ]
+    }
+  ],
+  "fixturePinCommit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+  "fixtureSets": [
+    {
+      "id": "f64_probe",
+      "issue": "#984",
+      "project": "tests/fixtures/rust/axiom_f64_probe",
+      "module": "tests/fixtures/rust/axiom_f64_probe/src/lib.rs",
+      "specFile": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json",
+      "crate": "f64_probe",
+      "note": "the committed fixture LLBC renames the crate ident to axiom_f64_probe; a fresh CLI extraction keeps the measured crate name f64_probe, so the experiment-owned sidecar specs use f64_probe:: keys",
+      "targets": [
+        {
+          "symbol": "f64_probe::is_finite_f",
+          "signatureHash": "3bc5c2c00e861138794e5f8d1b0f2e02b5a310a3508000debbe9142650b7d8a1",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::is_finite_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::is_finite_f"
+          ]
+        },
+        {
+          "symbol": "f64_probe::id_f",
+          "signatureHash": "71b15282aa07960f202710b9a8c1d80893d14f609631047dfc3aab447e54cc84",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::id_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::id_f"
+          ]
+        },
+        {
+          "symbol": "f64_probe::abs_f",
+          "signatureHash": "25772bdfdd4d74a3a7e4ab049926e6722c4983c6f6c09ef51c7684e0d70ec330",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::abs_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::abs_f"
+          ]
+        },
+        {
+          "symbol": "f64_probe::number_from_f64_is_some_f",
+          "signatureHash": "9f6b160b3211c8cc68069f0f593f200f0c6988331114aa250056483f45150648",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_from_f64_is_some_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_from_f64_is_some_f"
+          ]
+        },
+        {
+          "symbol": "f64_probe::number_as_f64_float_f",
+          "signatureHash": "70b9f75627c9318cb67e2ac23cc84ae830045b6952798872d7501eb38f4831ba",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_as_f64_float_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_as_f64_float_f"
+          ]
+        },
+        {
+          "symbol": "f64_probe::number_from_f64_then_as_f64_f",
+          "signatureHash": "e7f2af781149447e955de07d6933e6418b7f2a7c9b0cf7a4cfd0706fb4055292",
+          "specRef": "experiments/serde-json-acceptance-2026-12-30/fixture_specs/axiom_f64_probe.specs.json#f64_probe::number_from_f64_then_as_f64_f",
+          "conditions": [
+            "issue #980 fixture acceptance f64_probe (#984) target f64_probe::number_from_f64_then_as_f64_f"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "heap_probe",
+      "issue": "#986",
+      "project": "tests/fixtures/rust/axiom_heap_probe",
+      "module": "tests/fixtures/rust/axiom_heap_probe/src/lib.rs",
+      "specFile": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json",
+      "crate": "axiom_heap_probe",
+      "targets": [
+        {
+          "symbol": "axiom_heap_probe::str_len",
+          "signatureHash": "fdbf98d3f4bc203387e779ac07839236b44319cef71ab243839dea2558374d98",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::str_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::str_len"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::str_is_empty",
+          "signatureHash": "79690e7ec187cb7f59a8b1300c6b2d8169238a21f0ea8a9398a8b8ca9c66142d",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::str_is_empty",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::str_is_empty"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::str_len_eq",
+          "signatureHash": "2d7bc9fd0268ae575994c6eac14d3c5f23b34c984ebeed0c48692bcdb17cd40d",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::str_len_eq",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::str_len_eq"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::string_len",
+          "signatureHash": "b19562266458a9371408dfd0ecb188459bb174e71888483b5737c9a8c1073580",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::string_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::string_len"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::string_is_empty",
+          "signatureHash": "d38bd48af6aa733fb37d5f88d3f2da45d357a0702b9ecbb0e1293c9b82681dbc",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::string_is_empty",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::string_is_empty"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::vec_len",
+          "signatureHash": "ebd9d0cce86d38cb8807530cf5ca3c97db23372f5336591b092f6047bf2d8c93",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::vec_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::vec_len"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::vec_is_empty",
+          "signatureHash": "bfab2a2b10ba6694daaad0d2366082c3257d1028af676765e3c6b32d7a5df48e",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::vec_is_empty",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::vec_is_empty"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::map_len",
+          "signatureHash": "17e2d2320f662e197a40a80ba32a031f74cb190ae58a7fc54170b25a347bd2a7",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::map_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::map_len"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::map_is_empty",
+          "signatureHash": "07299c99c74406c30d9942619f65e18b288e3ebe98610aa39b60384253fca52e",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::map_is_empty",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::map_is_empty"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::idx_len",
+          "signatureHash": "e9aed720cf817a2caa1fc88c65740448ac49256daa36a214acc57418575a39a5",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::idx_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::idx_len"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::idx_is_empty",
+          "signatureHash": "3abcd1d58ee84d04020108d2b933d1f0f4aa35039aca93fe52eb36b72b63db7e",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::idx_is_empty",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::idx_is_empty"
+          ]
+        },
+        {
+          "symbol": "axiom_heap_probe::btree_len",
+          "signatureHash": "6227b8cd263027a9555c3e291cac29b1ca62eb116a5068c0c024dea7cd6462b5",
+          "specRef": "tests/fixtures/rust/axiom_heap_probe/axiom.specs.json#axiom_heap_probe::btree_len",
+          "conditions": [
+            "issue #980 fixture acceptance heap_probe (#986) target axiom_heap_probe::btree_len"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "loop_probe",
+      "issue": "#985",
+      "project": "tests/fixtures/rust/axiom_loop_probe",
+      "module": "tests/fixtures/rust/axiom_loop_probe/src/lib.rs",
+      "specFile": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json",
+      "crate": "axiom_loop_probe",
+      "targets": [
+        {
+          "symbol": "axiom_loop_probe::scan_byte",
+          "signatureHash": "f03aa606464f2ee1f28607fd2aaa52a3a75779eda2f08d91e2233141a8edf034",
+          "specRef": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json#axiom_loop_probe::scan_byte",
+          "conditions": [
+            "issue #980 fixture acceptance loop_probe (#985) target axiom_loop_probe::scan_byte"
+          ]
+        },
+        {
+          "symbol": "axiom_loop_probe::count_zeros",
+          "signatureHash": "c711a2753650e63aed582e48637df596bb226ef36a9de5ef05a0fa2d0f626c23",
+          "specRef": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json#axiom_loop_probe::count_zeros",
+          "conditions": [
+            "issue #980 fixture acceptance loop_probe (#985) target axiom_loop_probe::count_zeros"
+          ]
+        },
+        {
+          "symbol": "axiom_loop_probe::remaining_depth",
+          "signatureHash": "1b7b7635ee9fd4c2656ebba7eadcdb44d037d174f32d9b4b12193f5986c13cff",
+          "specRef": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json#axiom_loop_probe::remaining_depth",
+          "conditions": [
+            "issue #980 fixture acceptance loop_probe (#985) target axiom_loop_probe::remaining_depth"
+          ]
+        },
+        {
+          "symbol": "axiom_loop_probe::count_down",
+          "signatureHash": "c1ff2612bb5984bd95ecae5ea2ad9f27cea78fc8b1d8078ce419aea9b4e2b9ea",
+          "specRef": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json#axiom_loop_probe::count_down",
+          "conditions": [
+            "issue #980 fixture acceptance loop_probe (#985) target axiom_loop_probe::count_down"
+          ]
+        },
+        {
+          "symbol": "axiom_loop_probe::error_at_zero",
+          "signatureHash": "35dbdaddb488c9a3ca12cff8c6e51ce8993b84ed798694e63862e6155bd76724",
+          "specRef": "tests/fixtures/rust/axiom_loop_probe/axiom.specs.json#axiom_loop_probe::error_at_zero",
+          "conditions": [
+            "issue #980 fixture acceptance loop_probe (#985) target axiom_loop_probe::error_at_zero"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "generic_probe",
+      "issue": "#983",
+      "project": "tests/fixtures/rust/axiom_generic_probe",
+      "module": "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
+      "specFile": "tests/fixtures/rust/axiom_generic_probe/axiom.specs.json",
+      "crate": "axiom_generic_probe",
+      "note": "default extraction targets; the monomorphized targets axiom_generic_probe::id::<u8> and use_id need rustMonomorphize and are exercised by the unit suite at the release SHA",
+      "targets": [
+        {
+          "symbol": "axiom_generic_probe::add_one",
+          "signatureHash": "b7e07a5f642005776dbb8b5131b97f5c4b3c197cc65e93e691ee132fb95d5688",
+          "specRef": "tests/fixtures/rust/axiom_generic_probe/axiom.specs.json#axiom_generic_probe::add_one",
+          "conditions": [
+            "issue #980 fixture acceptance generic_probe (#983) target axiom_generic_probe::add_one"
+          ]
+        },
+        {
+          "symbol": "axiom_generic_probe::wrap_add_one",
+          "signatureHash": "781ece6f48362c792a637205e74838c2c6aa8807e525c7d40d8d68728b8ef479",
+          "specRef": "tests/fixtures/rust/axiom_generic_probe/axiom.specs.json#axiom_generic_probe::wrap_add_one",
+          "conditions": [
+            "issue #980 fixture acceptance generic_probe (#983) target axiom_generic_probe::wrap_add_one"
+          ]
+        },
+        {
+          "symbol": "axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag",
+          "signatureHash": "8da2a2b07fb98faef1cfd084b6982be291b4ed585a77beb0f1a7b960f4a3b900",
+          "specRef": "tests/fixtures/rust/axiom_generic_probe/axiom.specs.json#axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag",
+          "conditions": [
+            "issue #980 fixture acceptance generic_probe (#983) target axiom_generic_probe::Dog::axiom_generic_probe::Marker::tag"
+          ]
+        }
+      ]
+    }
+  ]
+}

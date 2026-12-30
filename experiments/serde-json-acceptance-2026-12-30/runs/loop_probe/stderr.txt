@@ -1,0 +1,11 @@
+[AXIOM][rust-lane] charon pinned='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' measured='0.1.281 (798016509139eb51f0d764645f76d068d34ba5f6)' ok=true
+[AXIOM][rust-lane] dep-info /tmp/axiom-980-harness/15168/loop_probe/state/.axiom/rust-lane/ed4f413c3e96d678/charon-target/x86_64-unknown-linux-gnu/debug/libaxiom_loop_probe.d
+[AXIOM][rust-lane] ledger transport armed (local-git '/tmp/axiom-980-harness/15168/loop_probe/state/.axiom/ledger/evidence-cas.git'); repo=Archright/Axiom
+[AXIOM][rust-lane] verified: axiom_loop_probe::scan_byte → /tmp/axiom-980-harness/15168/loop_probe/vault/9f5214d3a4ebe2ec1fedf3348912d13aa5c631a1f27f05f3324abd6047e23174.json
+[AXIOM][rust-lane] verified: axiom_loop_probe::count_zeros → /tmp/axiom-980-harness/15168/loop_probe/vault/905a856b1d5116c128f328f2fa2c2ef1391849dabb199587c601d086115d748d.json
+[AXIOM][rust-lane] verified: axiom_loop_probe::remaining_depth → /tmp/axiom-980-harness/15168/loop_probe/vault/303fc6152ef8496ca0d244e6a97c1c55a1fa97464abe5b5e41e50d44d7fadb54.json
+[AXIOM][rust-lane] verified: axiom_loop_probe::count_down → /tmp/axiom-980-harness/15168/loop_probe/vault/697cdb929f9a67bc6bbbc8b02a13357cbeaa42cf938a63744f5a12d73399c602.json
+[AXIOM][rust-lane] verified: axiom_loop_probe::error_at_zero → /tmp/axiom-980-harness/15168/loop_probe/vault/61210bb4fda16973a36dfd2615038efa13d1036ca24f0ed33f8f921f5e725909.json
+[AXIOM][rust-lane] coverage: total=8 addressable=5 guardAttempted=0 verified=5 unknown=0 error=0
+[AXIOM][rust-lane] addressability: named=8 skipped=0
+[AXIOM][rust-lane] done: verified=5/5 failed=0 unknown=0 error=0

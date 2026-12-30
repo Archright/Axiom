@@ -1,0 +1,196 @@
+{
+  "schemaVersion": "axiom.acceptance-run.v1",
+  "name": "raw_value",
+  "kind": "matrix",
+  "project": "/tmp/axiom-serde-json",
+  "exitCode": 1,
+  "reportPresent": true,
+  "summary": {
+    "verified": 3,
+    "failedCount": 0,
+    "timeoutCount": 0,
+    "verifiedRatio": 0.2727272727272727,
+    "statusCounts": {
+      "verified": 3,
+      "failed": 0,
+      "unknown": 8,
+      "error": 0
+    }
+  },
+  "coverage": {
+    "enumerated": true,
+    "addressable": 11,
+    "guardAttempted": 0,
+    "verified": 3,
+    "failed": 0,
+    "unknown": 8,
+    "error": 0,
+    "total": 2369
+  },
+  "targets": [
+    {
+      "name": "serde_json::read::is_escape",
+      "status": "verified",
+      "reason": "",
+      "module": "src/read.rs",
+      "irHash": "39dacdaedb5f19cd96fdcd989256bb00878bf6f5ba3eb25d5e78f136ebdb0f7c",
+      "certFile": "certificates/39dacdaedb5f19cd96fdcd989256bb00878bf6f5ba3eb25d5e78f136ebdb0f7c.json",
+      "certSha256": "a675a80c673e5f63b604ab4f1ca2099d530fddbd9921466a371e1ae88a0b2115",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "b4ac8419c1027d0dcdbaa91721b408c66a15d235cf2617c01faa5f47a1f58f01",
+        "claimId": "c1e2615e481fcd2d58a964b77d541081d72ebcc23c0cbf7a5ee1737a247f545b",
+        "evidenceId": "47f294319cb62e31ac5753365cc2cc345ed355c3b9e90a0325374a0da9bc7119",
+        "cargoFeatures": [
+          "raw_value"
+        ],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "serde_json::read::is_escape",
+        "subjectCommit": "",
+        "leanSourceHash": "a02f54f9198f8cb6fa0a5622ffc60f407913f0e43b1b34a6061baa747352416b",
+        "propositionHash": "b782686f5e472094358f8871338b08a258efa36df316ebe80267cb32c2bf251f",
+        "specificationId": "5e29a421fe8ff92d309b7d6845af3e4f9246ba024c24a5f2bb6bfa2d840a91c4",
+        "modulePath": "/tmp/axiom-serde-json/src/read.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    },
+    {
+      "name": "serde_json::number::Number::is_f64",
+      "status": "verified",
+      "reason": "",
+      "module": "src/number.rs",
+      "irHash": "10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039",
+      "certFile": "certificates/10de965fc10678a31e22b765dc27739f50f4b88acf7de649ae512ba531428039.json",
+      "certSha256": "519e85ac9fedbfb7917daddbdbd2957f6fd57e4ec41d4162351f901b4389ec55",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "7773fc82c6623b253dbdf27dfbf868ee37f399106afab24b1215c42206b9472c",
+        "claimId": "53a61432306df74728a9ca3dd0b21431f32ab27e9023b9dae4be713799993000",
+        "evidenceId": "a25cb8838b7a977650247b6bc7a19025548a90599cd98e122d90f140e354ef2a",
+        "cargoFeatures": [
+          "raw_value"
+        ],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "serde_json::number::Number::is_f64",
+        "subjectCommit": "",
+        "leanSourceHash": "12c6f4ce77fba20f05400e3d5da2b719c721760e89965d2f05641718ca907934",
+        "propositionHash": "3e732ab7aea46a54a520e68d5daa3684936c0379ed885bc64df9f4adcc959a5f",
+        "specificationId": "8820e4207e4b51933da7dbf6b574c5a838551c18fd11bb9578c9fe9aaf26b12a",
+        "modulePath": "/tmp/axiom-serde-json/src/number.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    },
+    {
+      "name": "serde_json::number::Number::is_u64",
+      "status": "verified",
+      "reason": "",
+      "module": "src/number.rs",
+      "irHash": "a00f077bedac3a4f936b2826dd2e2b44cd280d01e735f4053172cc561037ac49",
+      "certFile": "certificates/a00f077bedac3a4f936b2826dd2e2b44cd280d01e735f4053172cc561037ac49.json",
+      "certSha256": "b02f038c74ff2086e1156078ee3ca81e0fcdcc9f6df99078a5ab6a783f060a6e",
+      "certificate": {
+        "status": "certLeanVerified",
+        "verificationTier": "lean-verified",
+        "kernel": true,
+        "identityDigest": "2b3c74edf1ea2e4c8e9430c769c2cdb0b3123fd664a2d8760388afafac68cb07",
+        "claimId": "a914d6b68ea6927d7841d7ec13bd6827c5c8af3aba8d0e5b6548eb3bc6cd8086",
+        "evidenceId": "b43ecea8866cb21091ed56343e94aa66d4ca2114b8dedeb0b82e45826ade1959",
+        "cargoFeatures": [
+          "raw_value"
+        ],
+        "featureScopeContract": "cargofeatures-v1",
+        "functionName": "serde_json::number::Number::is_u64",
+        "subjectCommit": "",
+        "leanSourceHash": "39dc794ddd0a9acc20a85d569ae76ff12d3cf338a8410171c340c72bd6bce641",
+        "propositionHash": "07ad771a82ad3e9e5abd22bf48b88e33cc98604f8ac81f900f72c8eea09dc5a9",
+        "specificationId": "7245505217d2008e54613fb72514e1e1e59a8dfb946b5ef1da8d5d8d41cf9c63",
+        "modulePath": "/tmp/axiom-serde-json/src/number.rs",
+        "schemaVersion": "axiom.certificate.v3"
+      }
+    },
+    {
+      "name": "serde_json::number::Number::from_f64",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return adt core::option::Option<serde_json::number::Number>); spec 'post' decoded (sort bool, prop); body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Aggregate' outside the boolean Switch collapse (Use/BinaryOp/Discriminant/UnaryOp)",
+      "module": "src/number.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::number::Number::as_f64",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return adt core::option::Option<f64>); spec 'post' NOT expressible in the closed grammar: spec 'post' references unknown identifier 'as_f64' (neither 'result' nor a declared subject parameter) - fail-closed; body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): place kind 'Projection' outside the closed v1 grammar (plain locals only outside the checked-add pattern)",
+      "module": "src/number.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::de::Deserializer::end",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "module": "src/de.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::de::Deserializer::new",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "module": "src/de.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::de::Deserializer::f64_from_parts",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "module": "src/de.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::de::Deserializer::parse_any_number",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): named lifetime parameter ''de' outside the closed v1 grammar (anonymous regions only)",
+      "module": "src/de.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::error::parse_line_col",
+      "status": "unknown",
+      "reason": "out-of-subset grammar (fail-closed): signature-stage spec-decode attempt: signature admitted (1 param[s], return adt core::option::Option<(usize, usize)>); spec 'post' NOT expressible in the closed grammar: spec 'post' references unknown identifier 'parse_line_col' (neither 'result' nor a declared subject parameter) - fail-closed; body: out-of-scope subject grammar \u2014 fail-closed UNKNOWN (not verified, not an internal error): rvalue kind 'Ref' outside the boolean Switch collapse (Use/BinaryOp/Discriminant/UnaryOp)",
+      "module": "src/error.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    },
+    {
+      "name": "serde_json::ser::Serializer::serialize_f64",
+      "status": "unknown",
+      "reason": "producer: subject canonical producer failed: function 'serde_json::ser::Serializer::serialize_f64' not found in fun_decls",
+      "module": "src/ser.rs",
+      "irHash": "",
+      "certFile": null,
+      "certSha256": null,
+      "certificate": null
+    }
+  ]
+}

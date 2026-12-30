@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "axiom.acceptance-bundle-record.v1",
+  "issue": 980,
+  "release": {
+    "tag": "v0.10.0",
+    "name": "v0.10.0",
+    "url": "https://github.com/Archright/Axiom/releases/tag/v0.10.0",
+    "publishedAt": "2026-12-30T08:28:29Z",
+    "targetCommitish": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+    "workflowRunId": 52710246073,
+    "workflowRunUrl": "https://github.com/Archright/Axiom/actions/runs/52710246073"
+  },
+  "manifest": {
+    "schemaVersion": "axiom.release-bundle.manifest.v1",
+    "product": "axiom",
+    "version": "0.10.0",
+    "tag": "v0.10.0",
+    "platform": "linux-x86_64",
+    "sourceRepository": "Archright/Axiom",
+    "sourceCommit": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+    "buildSha": "b7e4aa3b34b37770fa2c43084d62371a61336f13",
+    "binarySha256": "1a0871ca398262abe357dd9e82c7f6627577b8bf99787f60fdee82efd4823da9",
+    "evidenceVerifierSha256": "991ad8fff90d0ce7dac581a32becd0704e8f632b7668c197e3e88020a6d4a262",
+    "bundlePath": "axiom-bundle-v0.10.0-linux-x86_64.tar.gz",
+    "bundleSha256": "608817d9307299a8e52bb32d97898437836db20de3f106074bd0ea9013ef4ac8",
+    "proofsPayloadSha256": "d4c01ee60b7a39121027030c963743047e24932d281dd5c09d285fb686444406",
+    "runtimeContractSha256": "d270d2383500fa84a99329474cdeb8fa96ced7c7534bc3639081e3a2b3f781a6",
+    "verifierBuildId": "5e8f96969c93ca6edb04bc96b0b4c40e4fb28eb80f05537d1bf858f5ce8d2bf3"
+  },
+  "assets": {
+    "axiom-bundle-v0.10.0-linux-x86_64.tar.gz": {
+      "sha256": "608817d9307299a8e52bb32d97898437836db20de3f106074bd0ea9013ef4ac8",
+      "size": 7593083
+    },
+    "manifest.json": {
+      "sha256": "eaa0def22e53559fa92b2092d3654b0d09d7435d79cd913dcbb175199242b82c",
+      "size": 919
+    },
+    "SHA256SUMS": {
+      "sha256": "3f8805380e16afad98ca4b3443801e1550f0668e4bbdf1f1c71d75b00f3641a2",
+      "size": 187
+    },
+    "attestation-bundle.jsonl": {
+      "sha256": "ab9b3f02f6dea047437e838cd220c289f15446baf89035268d91c3a08a9b15b2",
+      "size": 10663
+    }
+  },
+  "sha256sumsCheck": {
+    "command": "sha256sum -c SHA256SUMS",
+    "exitCode": 0,
+    "output": "axiom-bundle-v0.10.0-linux-x86_64.tar.gz: OK\nmanifest.json: OK"
+  },
+  "binary": {
+    "pathInBundle": "ax",
+    "sha256": "1a0871ca398262abe357dd9e82c7f6627577b8bf99787f60fdee82efd4823da9",
+    "manifestBinarySha256": "1a0871ca398262abe357dd9e82c7f6627577b8bf99787f60fdee82efd4823da9",
+    "sha256MatchesManifest": true,
+    "axVersion": "v0.10.0",
+    "provenance": {
+      "command": "bundle ax copied to repo bin/ax (sha256 unchanged); AXIOM_ROOT=<repo root> ./bin/ax --check-provenance",
+      "exitCode": 0,
+      "output": "AXIOM_PROVENANCE: OK \u2014 embedded BuildSourceHash == live src tree (vs1-tree-hash/1:5703210930502015223)",
+      "outOfTreeCheck": {
+        "command": "AXIOM_ROOT=<repo root> <bundle>/ax --check-provenance",
+        "exitCode": 1,
+        "output": "[FATAL] SourceCoherence FAIL: binary is not the canonical bin/ax (self=/tmp/axiom-bundle-v0.10.0/extracted/axiom-v0.10.0-linux-x86_64/ax canonical=/home/wintr/axiom-980-matrix/bin/ax)",
+        "note": "SourceCoherence requires the canonical repo bin/ax path; the canonical-placement check above is the provenance verification."
+      }
+    }
+  }
+}
