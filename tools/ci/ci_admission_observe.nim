@@ -1341,21 +1341,37 @@ type
     mergedAt*: string
     mergeCommit*: string
 
-proc fetchTimeline(repo: string; pr: int):
-    tuple[ok: bool, value: seq[QueueCycle], err: string] {.axiomEffect: IoEffect.} =
-  ## `added_to_merge_queue` and `merged` are issue-timeline events. A PR may be
-  ## re-queued after being removed, and each queue cycle is a SEPARATE candidate
-  ## with its own merge-group SHA. Merging is bound by `commit_id`, never by
-  ## "the last merged event": the same PR number can carry several SHAs in one
-  ## cohort (measured: 402 and 400 each appear twice post-boundary).
-  let (ok, node, err) = ghGetJson("repos/" & repo & "/issues/" & $pr &
-                                  "/timeline?per_page=100")
-  if not ok:
-    return (false, @[], err)
-  if node.kind != JArray:
-    return (false, @[], "timeline payload is not an array")
+func timelinePagePath*(repo: string; pr, page: int): string {.raises: [].} =
+  ## GET /repos/{owner}/{repo}/issues/{issue_number}/timeline. The official REST
+  ## docs support `per_page` (max 100) and `page`; page 1 alone can miss the
+  ## `added_to_merge_queue` / `merged` events of a busy PR.
+  "repos/" & repo & "/issues/" & $pr & "/timeline?per_page=100&page=" & $page
+
+func mergeGroupRunsPagePath*(repo, headSha: string; page: int): string
+    {.raises: [].} =
+  ## GET /repos/{owner}/{repo}/actions/runs with the official `head_sha` and
+  ## `event` query filters. The docs state `head_sha` "Only returns workflow runs
+  ## that are associated with the specified head_sha", so the candidate's runs
+  ## (one per workflow) come back in a single page instead of scanning the whole
+  ## repository merge_group history.
+  "repos/" & repo & "/actions/runs?event=merge_group&head_sha=" & headSha &
+    "&per_page=100&page=" & $page
+
+func timelinePageTruncated*(page, chunkLen: int): bool {.raises: [].} =
+  ## True when the last allowed page is still full: more events exist beyond
+  ## MaxPages, so the caller must fail closed instead of returning a partial
+  ## timeline.
+  page >= MaxPages and chunkLen >= 100
+
+func queueCyclesFromTimeline*(events: JsonNode): seq[QueueCycle] {.raises: [].} =
+  ## Builds queue cycles from issue-timeline events in the chronological order
+  ## the API returns them. `added_to_merge_queue` opens a cycle; `merged` closes
+  ## the last open cycle by `commit_id`, or adds one when no cycle is open.
+  ## Non-object events and events without `created_at` are skipped.
+  if events.isNil or events.kind != JArray:
+    return @[]
   var cycles: seq[QueueCycle] = @[]
-  for e in items(node):
+  for e in items(events):
     if e.kind != JObject:
       continue
     let kind = jsonStr(e, "event")
@@ -1378,7 +1394,37 @@ proc fetchTimeline(repo: string; pr: int):
         cycles.add QueueCycle(mergedAt: at, mergeCommit: commit)
     else:
       discard
-  (true, cycles, "")
+  cycles
+
+proc fetchTimeline(repo: string; pr: int):
+    tuple[ok: bool, value: seq[QueueCycle], err: string] {.axiomEffect: IoEffect.} =
+  ## `added_to_merge_queue` and `merged` are issue-timeline events. A PR may be
+  ## re-queued after being removed, and each queue cycle is a SEPARATE candidate
+  ## with its own merge-group SHA. Merging is bound by `commit_id`, never by
+  ## "the last merged event": the same PR number can carry several SHAs in one
+  ## cohort (measured: 402 and 400 each appear twice post-boundary).
+  ##
+  ## The timeline endpoint is paginated (official REST docs: `per_page` max 100
+  ## and `page`). A PR with more than 100 timeline events (comments, commits,
+  ## labels, queue events, merged) can carry its queue/merge events beyond page
+  ## 1, so every page is accumulated until a short page. If all MaxPages pages
+  ## are still full the timeline is truncated and the answer is UNKNOWN
+  ## (fail-closed), never a partial cycle set.
+  var events = newJArray()
+  for page in 1 .. MaxPages:
+    let (ok, node, err) = ghGetJson(timelinePagePath(repo, pr, page))
+    if not ok:
+      return (false, @[], err)
+    if node.kind != JArray:
+      return (false, @[], "timeline payload is not an array on page " & $page)
+    for e in items(node):
+      events.add e
+    if node.len < 100:
+      break
+    if timelinePageTruncated(page, node.len):
+      return (false, @[], "timeline pagination exceeded " & $MaxPages &
+                          " pages for PR " & $pr & " (fail-closed)")
+  (true, queueCyclesFromTimeline(events), "")
 
 func selectCycle*(cycles: seq[QueueCycle]; headSha: string):
     tuple[found: bool, cycle: QueueCycle, reason: string] {.raises: [].} =
@@ -1468,6 +1514,27 @@ func resolvePrCohort*(probes: seq[PrProbe]):
     result.headShas.add res.headSha
     result.reasons.add res.reason
 
+func cohortFromCollectorReport*(node: JsonNode):
+    tuple[ok: bool, headShas: seq[string], prNumbers: seq[int], err: string]
+    {.raises: [].} =
+  ## `--cohort-from` must describe the SAME cohort `ci_acceptance_collect`
+  ## selected, so EVERY `entries` element keeps its aligned
+  ## `(head_sha, pr_number)` slot. An entry with an empty `head_sha` is NOT
+  ## dropped: the candidate loop reports it UNKNOWN ("cohort entry carries no
+  ## head_sha"), so cohort size and indices match the collector report. A report
+  ## without an `entries` array fails closed.
+  if node.isNil or node.kind != JObject:
+    return (false, @[], @[], "cohort report has no entries array")
+  let entries = at(node, "entries")
+  if entries.isNil or entries.kind != JArray:
+    return (false, @[], @[], "cohort report has no entries array")
+  var headShas: seq[string] = @[]
+  var prNumbers: seq[int] = @[]
+  for e in items(entries):
+    headShas.add jsonStr(e, "head_sha")
+    prNumbers.add jsonInt(e, "pr_number")
+  (true, headShas, prNumbers, "")
+
 proc fetchPrProbe(repo: string; prNumber: int): PrProbe
     {.axiomEffect: IoEffect.} =
   ## GET-only read for `--pr`: `GET /pulls/{n}` first; the timeline is read only
@@ -1504,10 +1571,17 @@ proc fetchMergeGroupRuns(repo: string; headSha: string):
   ## Candidate runs are identified by `head_sha` (the stable identifier), the
   ## `merge_group` event, and the documented `gh-readonly-queue/` ref prefix.
   ## The `pr-<n>-<base_sha>` suffix is NOT documented and is never required.
+  ##
+  ## The query uses the official `head_sha` filter of
+  ## GET /repos/{owner}/{repo}/actions/runs ("Only returns workflow runs that are
+  ## associated with the specified head_sha"), so the candidate's runs (one per
+  ## workflow) are returned in one page instead of scanning the repository's
+  ## whole merge_group history. The local `head_sha` and ref-prefix filters stay
+  ## as defense. A full page at MaxPages is a fail-closed error, never a silent
+  ## truncation.
   var runs: seq[AttemptRun] = @[]
   for page in 1 .. MaxPages:
-    let (ok, node, err) = ghGetJson("repos/" & repo &
-      "/actions/runs?event=merge_group&per_page=100&page=" & $page)
+    let (ok, node, err) = ghGetJson(mergeGroupRunsPagePath(repo, headSha, page))
     if not ok:
       return (false, @[], err)
     if node.kind != JObject or not node.hasKey("workflow_runs"):
@@ -1529,6 +1603,9 @@ proc fetchMergeGroupRuns(repo: string; headSha: string):
         createdAt: jsonStr(r, "created_at"))
     if chunk.len < 100:
       break
+    if page == MaxPages:
+      return (false, @[], "merge_group runs pagination exceeded " & $MaxPages &
+                          " pages for head_sha " & headSha & " (fail-closed)")
   (true, runs, "")
 
 proc selectAttemptRun*(runs: seq[AttemptRun]; workflowPath: string):
@@ -1972,6 +2049,7 @@ proc usage*(): string {.raises: [].} =
   "  " & ToolName & " --help\n\n" &
   "--cohort-from consumes the entries tools/ci/ci_acceptance_collect already\n" &
   "selected (head_sha + pr_number), so both tools describe the SAME cohort.\n" &
+  "Every entry keeps its slot: an empty head_sha reports UNKNOWN, never dropped.\n" &
   "--pr resolves each PR number via GET pulls/<n> and the issue timeline: the\n" &
   "candidate head_sha is the PR's merge_commit_sha ONLY when a timeline merged\n" &
   "event carries that same commit_id and a merge_group queue cycle binds it.\n" &
@@ -2032,15 +2110,11 @@ proc main() {.axiomEffect: IoEffect.} =
     let (cok, cnode, cerr) = readFileJson(cohortPath)
     if not cok:
       die("cannot read cohort report: " & cerr)
-    let entries = at(cnode, "entries")
-    if entries.isNil or entries.kind != JArray:
-      die("cohort report has no entries array")
-    for e in items(entries):
-      let h = jsonStr(e, "head_sha")
-      if h.len == 0:
-        continue
-      cohort.headShas.add h
-      cohort.prNumbers.add jsonInt(e, "pr_number")
+    let (eok, headShas, prNumbers, eerr) = cohortFromCollectorReport(cnode)
+    if not eok:
+      die(eerr)
+    cohort.headShas = headShas
+    cohort.prNumbers = prNumbers
     cohort.source = cohortPath
   else:
     var probes: seq[PrProbe] = @[]
