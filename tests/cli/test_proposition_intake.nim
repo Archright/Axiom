@@ -17,6 +17,7 @@ import cli/cli_surface_generated
 import cli/cli_types
 import cli/external_subject_registry
 import cli/proposition_intake
+import cli/verdict_display
 import core/results
 import core/utils/repo_root
 
@@ -551,6 +552,54 @@ suite "claim-form typed IR capability reasons":
     check intake.incapableSeeds == @[("prop-1", pcrUnsupportedLogic)]
     check $intake.incapableSeeds[0].reason == "UNSUPPORTED_LOGIC"
 
+  test "documented canonical axiom-ir-v1 examples never classify as MALFORMED_CLAIM_IR":
+    # docs/spec/byo_agent_proposition_contract.md section 14 canonical examples:
+    # a comparison Bool term and the always-true / always-false equalities.
+    for expr in [claimIrCanonicalExample, claimIrCanonicalTrueExample,
+                 "BIN(boEq,L(0),L(1))"]:
+      let intake = intakeClaim("axiom-ir-v1", expr, "doc_" & expr)
+      check intake.incapableSeeds == @[("prop-1", pcrClaimLaneNotEquipped)]
+      check $intake.incapableSeeds[0].reason != "MALFORMED_CLAIM_IR"
+      check intake.incapableDetails.len == 0
+
+  test "MALFORMED_CLAIM_IR diagnostic carries grammar pointer and offending token":
+    let bareTrue = intakeClaim("axiom-ir-v1", "true", "malformed_true")
+    check bareTrue.incapableSeeds == @[("prop-1", pcrMalformedClaimIr)]
+    check bareTrue.incapableDetails.len == 1
+    let detail = incapableDetail(bareTrue, "prop-1")
+    check detail.contains("MALFORMED_CLAIM_IR")
+    check detail.contains(claimIrGrammarPointer)
+    check detail.contains("docs/spec/byo_agent_proposition_contract.md#14")
+    check detail.contains(claimIrCanonicalExample)
+    check detail.contains("got=\"true\" at offset 0")
+    check detail.contains("bare true/false is not in the grammar")
+    let trailing = intakeClaim("axiom-ir-v1",
+      "BIN(boEq,V(n:BV64),L(5)) trailing", "malformed_trailing")
+    check trailing.incapableSeeds == @[("prop-1", pcrMalformedClaimIr)]
+    check incapableDetail(trailing, "prop-1").contains("got=\"trailing\"")
+    # L(n) is a BV64 integer literal; L(true) is not a Bool literal.
+    let ltrue = intakeClaim("axiom-ir-v1", "L(true)", "malformed_ltrue")
+    check ltrue.incapableSeeds == @[("prop-1", pcrMalformedClaimIr)]
+    check incapableDetail(ltrue, "prop-1").contains("got=\"true\" at offset 2")
+
+  test "capability rollup serializes malformed detail without changing closed reason":
+    let intake = intakeClaim("axiom-ir-v1", "true", "rollup_detail")
+    var rollup: seq[PropositionRollupDisplay] = @[]
+    for seed in intake.incapableSeeds:
+      rollup.add(PropositionRollupDisplay(
+        id: seed.id,
+        capabilityStatus: propositionCapabilityIncapableSpelling,
+        capabilityReason: $seed.reason,
+        capabilityDetail: incapableDetail(intake, seed.id),
+        attempted: false, verdict: ""))
+    let j = propositionsToJson(rollup)
+    check j[0]{"capability"}{"status"}.getStr("") == "INCAPABLE"
+    check j[0]{"capability"}{"reason"}.getStr("") == "MALFORMED_CLAIM_IR"
+    check j[0]{"capability"}{"detail"}.getStr("").contains(
+      "docs/spec/byo_agent_proposition_contract.md#14")
+    check j[0]{"verification"}{"attempted"}.getBool() == false
+    check j[0]{"verification"}{"verdict"}.kind == JNull
+
 
 suite "structured claim IR (axiom-claim-ir-v1) reason codes":
   proc intakeExpr(expression, caseName: string): PropositionIntake {.raises: [CatchableError].} =
@@ -581,6 +630,36 @@ suite "structured claim IR (axiom-claim-ir-v1) reason codes":
     check intake.incapableSeeds == @[("prop-1", pcrClaimLaneNotEquipped)]
     check $intake.incapableSeeds[0].reason == "CLAIM_LANE_NOT_EQUIPPED"
     check intake.overlaySpecRelPaths.len == 0
+    check intake.incapableDetails.len == 0
+
+  test "documented structured claim example never classifies as MALFORMED_CLAIM_IR":
+    # docs/spec/byo_agent_proposition_contract.md section 14.1 canonical example.
+    let expr = "{\"version\":1,\"targets\":[\"fixture_gate_subject::gateAccept\"]," &
+      "\"post\":[\"BIN(boEq,V(n:BV64),L(5))\"]}"
+    let intake = intakeExpr(expr, "doc_structured")
+    check intake.incapableSeeds == @[("prop-1", pcrClaimLaneNotEquipped)]
+    check intake.incapableDetails.len == 0
+
+  test "structured MALFORMED_CLAIM_IR diagnostic carries grammar pointer and token":
+    let extra = structuredExpr(%*{
+      "version": 1,
+      "targets": ["fixture_gate_subject::gateAccept"],
+      "post": ["BIN(boEq,V(n:BV64),L(5))"], "extra": true})
+    let extraIntake = intakeExpr(extra, "malformed_extra_detail")
+    check extraIntake.incapableSeeds == @[("prop-1", pcrMalformedClaimIr)]
+    let extraDetail = incapableDetail(extraIntake, "prop-1")
+    check extraDetail.contains("docs/spec/byo_agent_proposition_contract.md#14.1")
+    check extraDetail.contains("got=key \"extra\"")
+    let invalidIntake = intakeExpr("{", "malformed_json_detail")
+    check incapableDetail(invalidIntake, "prop-1").contains("invalid JSON")
+    let badClause = structuredExpr(%*{
+      "version": 1,
+      "targets": ["fixture_gate_subject::gateAccept"],
+      "post": ["true"]})
+    let badClauseIntake = intakeExpr(badClause, "malformed_clause_detail")
+    let clauseDetail = incapableDetail(badClauseIntake, "prop-1")
+    check clauseDetail.contains("docs/spec/byo_agent_proposition_contract.md#14.1")
+    check clauseDetail.contains("got=\"true\" at offset 0 in post[0]")
 
   test "multi-target and target-mismatch claims get specific target reasons":
     let multi = structuredExpr(%*{
@@ -804,8 +883,10 @@ suite "structured claim IR v2 (axiom-claim-ir-v2) reason codes":
     badFixture["fixture"] = %*{"w": true}
     check intakeClaimV2($badFixture, "badfixture").incapableSeeds ==
       @[("prop-1", pcrClaimTypeMismatch)]
-    check intakeClaimV2("{", "badjson").incapableSeeds ==
-      @[("prop-1", pcrMalformedClaimIr)]
+    let badJson = intakeClaimV2("{", "badjson")
+    check badJson.incapableSeeds == @[("prop-1", pcrMalformedClaimIr)]
+    check incapableDetail(badJson, "prop-1").contains(
+      "docs/spec/byo_agent_proposition_contract.md#14.2")
     check intakeClaimV2($base & " trailing", "trailing").incapableSeeds ==
       @[("prop-1", pcrMalformedClaimIr)]
     var missingPost = base.copy()

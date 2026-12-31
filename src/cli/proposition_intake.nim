@@ -152,6 +152,11 @@ type
       ## an unresolvable specId; claim-form uses a specific syntax/theory or
       ## dispatch reason). LANE_NOT_EQUIPPED is decided at display-build time
       ## (dispatch-winner absence) and never appears here.
+    incapableDetails*: seq[tuple[id: string; detail: string]]
+      ## Actionable diagnostics for intake-incapable propositions that carry
+      ## more than the closed reason token (currently MALFORMED_CLAIM_IR):
+      ## stable code, grammar pointer, expected canonical shape, offending
+      ## token. Deterministic and ordered like incapableSeeds.
     claimOutputs*: seq[JsonNode]
       ## Structured claim IR v2 outputs (docs/spec/byo_agent_proposition_contract.md
       ## section 14.2), one deterministic JSON record per admitted claim-form
@@ -520,6 +525,192 @@ const
   claimV2RuleVersion = "v2"
   claimV2SemanticProfileId = "claim-ir-v2-qfbv-z3"
   claimV2PolicyId = "apV1"
+
+const
+  claimIrGrammarPointer* = "docs/spec/byo_agent_proposition_contract.md#14"
+  claimIrStructuredV1GrammarPointer* =
+    "docs/spec/byo_agent_proposition_contract.md#14.1"
+  claimIrStructuredV2GrammarPointer* =
+    "docs/spec/byo_agent_proposition_contract.md#14.2"
+  claimIrCanonicalExample* = "BIN(boEq,V(n:BV64),L(5))"
+  claimIrCanonicalTrueExample* = "BIN(boEq,L(0),L(0))"
+
+func irTokenAt(text: string; pos: int): string {.raises: [].} =
+  ## Deterministic short offending-token projection for diagnostics: skip
+  ## whitespace, stop at structural delimiters, cap at 32 characters.
+  var i = pos
+  if i < 0 or i >= text.len:
+    i = 0
+  while i < text.len and text[i] in {' ', '\t', '\n', '\r'}:
+    inc i
+  if i >= text.len:
+    return "<empty>"
+  var j = i
+  while j < text.len and j - i < 32 and
+      text[j] notin {' ', '\t', '\n', '\r', ',', '(', ')', '[', ']'}:
+    inc j
+  if j == i:
+    inc j
+  text[i ..< j]
+
+func irMalformedTokenAndOffset(text: string):
+    tuple[token: string; offset: int] {.raises: [].} =
+  var pos = 0
+  let expr = parseIRExpr(text, pos)
+  if expr.isNil:
+    if pos > 0 and pos < text.len:
+      return (irTokenAt(text, pos), pos)
+    return (irTokenAt(text, 0), 0)
+  if pos != text.len:
+    let off = if pos >= 0 and pos < text.len: pos else: 0
+    return (irTokenAt(text, off), off)
+  (irTokenAt(text, 0), 0)
+
+func typedIrMalformedDiagnostic(text: string): string {.raises: [].} =
+  ## Stable one-line MALFORMED_CLAIM_IR diagnostic for axiom-ir-v1: closed
+  ## grammar pointer, expected canonical Bool IRExpr shape, offending token.
+  let t = irMalformedTokenAndOffset(text)
+  "MALFORMED_CLAIM_IR: grammar=" & claimIrGrammarPointer &
+    " expected=canonical Bool IRExpr (e.g. " & claimIrCanonicalExample &
+    "; Bool terms are comparisons/boolean ops such as " &
+    claimIrCanonicalTrueExample &
+    "; L(n) is a BV64 integer literal; bare true/false is not in the grammar)" &
+    " got=\"" & t.token & "\" at offset " & $t.offset
+
+func jsonScalarToken(node: JsonNode): string {.raises: [].} =
+  ## Deterministic short token for a JSON value in diagnostics.
+  if node.isNil:
+    return "<missing>"
+  case node.kind
+  of JString:
+    "\"" & node.getStr("").replace("\"", "'") & "\""
+  of JInt, JBool, JFloat:
+    $node
+  of JNull:
+    "null"
+  of JObject:
+    "{...}"
+  of JArray:
+    "[...]"
+
+proc structuredMalformedDiagnostic(p: PropositionInput): string {.raises: [].} =
+  ## Stable one-line MALFORMED_CLAIM_IR diagnostic for the closed structured
+  ## claim schemas: grammar pointer, expected shape, first offending token/key.
+  let isV2 = p.logic == structuredClaimLogicV2
+  let grammar = if isV2: claimIrStructuredV2GrammarPointer
+                else: claimIrStructuredV1GrammarPointer
+  let expected = if isV2:
+      "closed JSON object {version:2,targets,functions?,pre?,post,fixture?} " &
+        "with canonical Bool IRExpr clauses (e.g. " &
+        claimIrCanonicalExample & ")"
+    else:
+      "closed JSON object {version:1,targets,pre?,post?} with canonical " &
+        "Bool IRExpr clauses (e.g. " & claimIrCanonicalExample & ")"
+  let text = p.expression
+  var got = "\"" & irTokenAt(text, 0).replace("\"", "'") & "\""
+  var note = ""
+  if text.strip().len == 0:
+    got = "\"<empty>\""
+  else:
+    var raw: JsonNode = nil
+    var parsed = true
+    try:
+      raw = parseJson(text)
+    except CatchableError:
+      parsed = false
+    if not parsed:
+      note = " (invalid JSON)"
+    elif raw.isNil or raw.kind != JObject:
+      note = " (expected JSON object)"
+    else:
+      let allowed = if isV2:
+          @["version", "targets", "functions", "pre", "post", "fixture"]
+        else:
+          @["version", "targets", "pre", "post"]
+      var unknownKey = ""
+      for key, _ in raw.pairs:
+        if key notin allowed:
+          unknownKey = key
+          break
+      if unknownKey.len > 0:
+        got = "key \"" & unknownKey & "\""
+      else:
+        let version = raw.getOrDefault("version")
+        if version.isNil or version.kind != JInt:
+          got = "version=" & jsonScalarToken(version)
+        else:
+          let targets = raw.getOrDefault("targets")
+          if targets.isNil or targets.kind != JArray or targets.len == 0:
+            got = "targets=" & jsonScalarToken(targets)
+          else:
+            var targetToken = ""
+            for t in targets.items:
+              if t.kind != JString or t.getStr("").len == 0:
+                targetToken = jsonScalarToken(t)
+                break
+            if targetToken.len > 0:
+              got = "targets entry " & targetToken
+            else:
+              var clauseDetail = ""
+              for field in ["pre", "post"]:
+                let clauses = raw.getOrDefault(field)
+                if clauses.isNil:
+                  continue
+                if clauses.kind != JArray:
+                  clauseDetail = field & "=" & jsonScalarToken(clauses)
+                  break
+                for i in 0 ..< clauses.len:
+                  let c = clauses[i]
+                  if c.kind != JString or c.getStr("").len == 0:
+                    clauseDetail = field & "[" & $i & "]=" & jsonScalarToken(c)
+                    break
+                  if classifyTypedIrExpr(c.getStr("")) == pcrMalformedClaimIr:
+                    let t = irMalformedTokenAndOffset(c.getStr(""))
+                    clauseDetail = "\"" & t.token & "\" at offset " &
+                      $t.offset & " in " & field & "[" & $i & "]"
+                    break
+                if clauseDetail.len > 0:
+                  break
+              if clauseDetail.len > 0:
+                got = clauseDetail
+              elif not isV2:
+                var clauseCount = 0
+                for field in ["pre", "post"]:
+                  let clauses = raw.getOrDefault(field)
+                  if clauses != nil and clauses.kind == JArray:
+                    clauseCount += clauses.len
+                if clauseCount == 0:
+                  got = "clauses (missing pre/post)"
+              else:
+                let functions = raw.getOrDefault("functions")
+                if not functions.isNil and functions.kind != JArray:
+                  got = "functions=" & jsonScalarToken(functions)
+                else:
+                  let post = raw.getOrDefault("post")
+                  if post.isNil or post.kind != JArray or post.len == 0:
+                    got = "post=" & jsonScalarToken(post)
+                  else:
+                    let fixture = raw.getOrDefault("fixture")
+                    if not fixture.isNil and fixture.kind != JObject:
+                      got = "fixture=" & jsonScalarToken(fixture)
+  "MALFORMED_CLAIM_IR: grammar=" & grammar & " expected=" & expected &
+    " got=" & got & note
+
+proc malformedClaimIrDiagnostic(p: PropositionInput): string {.raises: [].} =
+  ## Stable one-line diagnostic for an intake MALFORMED_CLAIM_IR seed.
+  if p.logic == typedClaimLogic:
+    return typedIrMalformedDiagnostic(p.expression)
+  if p.logic == structuredClaimLogic or p.logic == structuredClaimLogicV2:
+    return structuredMalformedDiagnostic(p)
+  ""
+
+func incapableDetail*(intake: PropositionIntake; id: string): string {.raises: [].} =
+  ## Actionable diagnostic for an intake-incapable proposition ("" when the
+  ## seed carries only the closed reason token).
+  for d in intake.incapableDetails:
+    if d.id == id:
+      return d.detail
+  ""
 
 type
   ClaimV2Sort = enum
@@ -1631,11 +1822,21 @@ proc ingestPropositionsFile*(path: string;
         break
     if matched:
       claimOutputs.add(evaluateClaimV2(proposition, entry.draft, evalDoc))
+  var incapableDetails: seq[tuple[id: string; detail: string]] = @[]
+  for seed in resolution.incapableSeeds:
+    if seed.reason == pcrMalformedClaimIr:
+      for p in doc.propositions:
+        if p.id == seed.id and p.form == pfClaim:
+          let detail = malformedClaimIrDiagnostic(p)
+          if detail.len > 0:
+            incapableDetails.add((seed.id, detail))
+          break
   ok(PropositionIntake(
     subjectRepository: doc.subjectRepository, subjectCommit: doc.subjectCommit,
     agentId: doc.agentId, agentVersion: doc.agentVersion,
     target: distinctTargets[0], overlaySpecRelPaths: installedRes.get,
     propositions: doc.propositions, incapableSeeds: resolution.incapableSeeds,
+    incapableDetails: incapableDetails,
     claimOutputs: claimOutputs,
     documentSha256: sha256Hex(rawText),
     subjectBindingMode: bindingMode,
