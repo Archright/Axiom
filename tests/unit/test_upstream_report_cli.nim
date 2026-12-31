@@ -52,6 +52,7 @@ import std/[base64, json, options, os, sequtils, strutils, unittest]
 import ../../src/cli/upstream_report_cli
 import ../../src/core/crypto/hash_kernel
 import ../../src/core/results
+import ../../src/core/utils/repo_root
 
 # ---------------------------------------------------------------------------
 # Fixtures (the committed bytesview overlay family, trimmed to its DATA)
@@ -146,6 +147,21 @@ proc makeStateMalformedMachineFlag*(attribution: string; verdict: string): JsonN
 
 proc unitOf(state: JsonNode): JsonNode =
   state{"reportJson"}{"display"}{"units"}[0]
+
+proc makeMeasuredShapeState*(): JsonNode =
+  ## The persisted-display shape of the replay-confirmed DISPROVED states
+  ## (#1753): bugAttribution=Unknown, requirementSourceStatus=unknown, no
+  ## grounds record, complete findingEvidence replay quartet.
+  result = makeState("Unknown", "DISPROVED")
+  let u = unitOf(result)
+  u["requirementSourceStatus"] = %"unknown"
+  u["groundsValidation"] = %"grounds: absent; grounds: absent"
+  u["groundsRefs"] = newJArray()
+
+proc makeStateWithOwnershipUnrecorded*(state: JsonNode): JsonNode =
+  result = state
+  unitOf(result)["groundsValidation"] =
+    %"ownership: unrecorded; grounds: absent; grounds: absent"
 
 proc expectedFindingKey*(): string =
   composeFindingKey("iftech/nim-libp2p",
@@ -859,6 +875,251 @@ suite "state/display parsing — fail-closed findingEvidence consumption":
     check selectReportableUnits(flat).isOk
 
 # ---------------------------------------------------------------------------
+# Pure: reportability diagnosis (#1753 — Design B: gate unchanged, diagnostic
+# names the real blocking inputs; replay quartet is M corroboration only)
+# ---------------------------------------------------------------------------
+
+suite "reportability diagnosis — isReportableUnit inputs + authority-gate reasons":
+  test "Unknown + DISPROVED with grounds absent names the attribution gate, not the verdict":
+    let explained = explainDisplayReportability(makeMeasuredShapeState())
+    check explained.isOk
+    let e = explained.get()
+    check e.totalUnits == 1
+    check e.reportableCount == 0
+    let u = e.units[0]
+    check u.targetSymbol == TARGET_SYMBOL
+    check u.bugAttribution == "Unknown"
+    check u.propositionVerdict == "DISPROVED"
+    check u.requirementSourceStatus == "unknown"
+    check not u.reportable
+    check u.groundsRecordPath == "data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json"
+    check u.blockedBy.len == 2
+    check u.blockedBy[0].contains("bugAttribution=\"Unknown\"")
+    check u.blockedBy[0].contains("propositionVerdict=\"DISPROVED\"")
+    check u.blockedBy[0].contains("fails isReportableUnit")
+    check u.blockedBy[1].contains(
+      "attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check u.blockedBy[1].contains("never auto-derived from the replay quartet")
+    check u.detail.contains("the block is the attribution gate, not the proposition verdict")
+    check u.detail.contains("M corroboration only")
+    check u.findingEvidence{"present"}.getBool(false)
+    check u.findingEvidence{"claimOutcome"}.getStr == "DISPROVED"
+    check u.findingEvidence{"machineEstablished"}.getBool(false)
+    check u.findingEvidence{"counterExampleLines"}.getInt == 1
+    check u.findingEvidence{"inputBindings"}.getInt == 1
+    check u.findingEvidence{"blockedReason"}.getStr == ""
+    check u.findingEvidence{"role"}.getStr.contains("corroboration-only (M)")
+
+  test "reportability JSON exposes exact inputs/conjuncts deterministically":
+    let e1 = explainDisplayReportability(makeMeasuredShapeState()).get()
+    let e2 = explainDisplayReportability(makeMeasuredShapeState()).get()
+    let j1 = reportabilityExplanationToJson(e1)
+    let j2 = reportabilityExplanationToJson(e2)
+    check $j1 == $j2
+    check j1{"schemaVersion"}.getStr == upstreamReportabilitySchemaVersion
+    check j1{"schemaVersion"}.getStr == "upstream-reportability-v1"
+    check j1{"totalUnits"}.getInt == 1
+    check j1{"reportableCount"}.getInt == 0
+    let u = j1{"units"}[0]
+    check u{"reportable"}.getBool(true) == false
+    check u{"readyEligible"}.getBool(true) == false
+    check u{"isReportableUnit"}{"inputs"}{"bugAttribution"}.getStr == "Unknown"
+    check u{"isReportableUnit"}{"inputs"}{"propositionVerdict"}.getStr == "DISPROVED"
+    check u{"isReportableUnit"}{"conjuncts"}{"attributionIsBugFoundOrBugSuspected"}.getBool(true) == false
+    check u{"isReportableUnit"}{"conjuncts"}{"propositionVerdictIsDisproved"}.getBool(false) == true
+    check u{"isReportableUnit"}{"satisfied"}.getBool(true) == false
+    check u{"evidenceGate"}{"passes"}.getBool(false) == true
+    check u{"evidenceGate"}{"blockedReason"}.getStr == ""
+    check u{"attribution"}{"requirementSourceStatus"}.getStr == "unknown"
+    check u{"attribution"}{"groundsValidation"}.getStr == "grounds: absent; grounds: absent"
+    check u{"attribution"}{"groundsRefs"}.len == 0
+    check u{"attribution"}{"groundsRecordPath"}.getStr ==
+      "data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json"
+    check u{"blockedBy"}[1].getStr.contains(
+      "attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check u{"conclusion"}.getStr.contains("M corroboration only")
+    check u{"findingEvidence"}{"machineEstablished"}.getBool(false) == true
+    check u{"findingEvidence"}{"inputBindings"}.getInt == 1
+
+  test "unowned overlay (stew shape) surfaces ownership=unrecorded too":
+    let explained = explainDisplayReportability(
+      makeStateWithOwnershipUnrecorded(makeMeasuredShapeState())).get()
+    check explained.reportableCount == 0
+    let u = explained.units[0]
+    check u.blockedBy.len == 3
+    check u.blockedBy[1].contains("ownership=unrecorded")
+    check u.blockedBy[1].contains("claimOwnership")
+    check u.blockedBy[2].contains(
+      "attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check u.groundsValidation.contains("ownership: unrecorded")
+
+  test "reportable unit: predicate satisfied, evidence gate passes, readyEligible":
+    let e = explainDisplayReportability(makeState("BUG_SUSPECTED", "DISPROVED")).get()
+    check e.reportableCount == 1
+    let u = e.units[0]
+    check u.reportable
+    check u.blockedBy.len == 0
+    check u.detail.contains("isReportableUnit satisfied")
+    check u.detail.contains("§11 findingEvidence gate passes")
+    let j = reportabilityExplanationToJson(e)
+    let ju = j{"units"}[0]
+    check ju{"reportable"}.getBool(false) == true
+    check ju{"readyEligible"}.getBool(false) == true
+    check ju{"isReportableUnit"}{"satisfied"}.getBool(false) == true
+    check ju{"isReportableUnit"}{"conjuncts"}{"attributionIsBugFoundOrBugSuspected"}.getBool(false) == true
+    check ju{"isReportableUnit"}{"conjuncts"}{"propositionVerdictIsDisproved"}.getBool(false) == true
+    check ju{"attribution"}{"requirementSourceStatus"}.getStr == "recordedBinding"
+    check ju{"evidenceGate"}{"passes"}.getBool(false) == true
+
+  test "no-reportable error is accurate and never says UNKNOWN/NOT_DISPROVED":
+    let msg = buildNoReportableFindingError(makeMeasuredShapeState())
+    check msg.contains("no reportable finding")
+    check msg.contains("bugAttribution=\"Unknown\"")
+    check msg.contains("propositionVerdict=\"DISPROVED\"")
+    check msg.contains("attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check msg.contains("data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json")
+    check msg.contains("requirementSourceStatus=\"unknown\"")
+    check msg.contains("grounds: absent")
+    check "UNKNOWN/NOT_DISPROVED" notin msg
+    # selectReportableUnits uses exactly this wording (gate unchanged, exit-3 path)
+    let selected = selectReportableUnits(makeMeasuredShapeState())
+    check selected.isErr
+    check selected.error == msg
+    check "UNKNOWN/NOT_DISPROVED" notin selected.error
+    # historical fixtures keep the fail-closed prefix without the old paraphrase
+    for s in @[makeState("UNKNOWN", "DISPROVED"),
+               makeState("BUG_FOUND", "NOT_DISPROVED"),
+               makeState("BUG_SUSPECTED", "UNKNOWN"),
+               makeState("INCAPABLE", "")]:
+      let errText = selectReportableUnits(s).error
+      check errText.contains("no reportable finding")
+      check "UNKNOWN/NOT_DISPROVED" notin errText
+
+  test "--explain lines show inputs, blocked reasons, and findingEvidence":
+    let e = explainDisplayReportability(makeMeasuredShapeState()).get()
+    let lines = renderReportabilityExplanationLines(e)
+    let text = lines.join("\n")
+    check lines[0].contains("0 of 1 unit(s) satisfy isReportableUnit")
+    check text.contains("NOT REPORTABLE")
+    check text.contains(
+      "isReportableUnit inputs: bugAttribution=Unknown, propositionVerdict=DISPROVED")
+    check text.contains(
+      "attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check text.contains("findingEvidence: present=true, machineEstablished=true")
+    check text.contains("§11 gate=pass")
+
+  test "negative control: DISPROVED unit with an incomplete quartet stays unreportable":
+    # (1) grounds absent AND the quartet incomplete: still unreportable, and the
+    # diagnosis shows BOTH concrete gate facts (never a fabricated record).
+    var incomplete = makeMeasuredShapeState()
+    incomplete{"findingEvidence"}{TARGET_SYMBOL}["counterExample"] =
+      %*["exact commit: deadbeef"]
+    let e = explainDisplayReportability(incomplete).get()
+    check e.reportableCount == 0
+    check not e.units[0].reportable
+    check e.units[0].findingEvidence{"inputBindings"}.getInt == 0
+    check e.units[0].findingEvidence{"blockedReason"}.getStr == blockedEvidenceEmpty
+    let ji = reportabilityExplanationToJson(e){"units"}[0]
+    check ji{"evidenceGate"}{"passes"}.getBool(true) == false
+    check ji{"readyEligible"}.getBool(true) == false
+    check selectReportableUnits(incomplete).error.contains("no reportable finding")
+    # (2) even a persisted display claiming BUG_SUSPECTED + DISPROVED cannot
+    # reach READY with an incomplete quartet: the §11 gate blocks it before any
+    # gh call (no auto-conversion of replay evidence into grounds).
+    let suspectIncomplete = makeStateEmptyCounterexample("BUG_SUSPECTED", "DISPROVED")
+    let e2 = explainDisplayReportability(suspectIncomplete).get()
+    check e2.reportableCount == 1
+    check e2.units[0].detail.contains("blocks READY: counterexample-empty")
+    check reportabilityExplanationToJson(e2){"units"}[0]{"readyEligible"}.getBool(true) == false
+    let (dir, ledgerDir) = makeFixture(suspectIncomplete)
+    let m = MockGh()
+    m.on("auth status", 0, "ok")
+    let res = runPipe(suspectIncomplete, dir, ledgerDir, true, m)
+    check res.isOk
+    check res.get()[0].status == ursBlocked
+    check res.get()[0].blockedReason == blockedEvidenceEmpty
+    check m.calls.len == 0
+    check fileCount(ledgerDir) == 0
+    # (3) missing findingEvidence: present=false, missing gate reason, never ready
+    let missing = makeStateWithoutEvidence("Unknown", "DISPROVED")
+    let e3 = explainDisplayReportability(missing).get()
+    check e3.reportableCount == 0
+    check e3.units[0].findingEvidence{"present"}.getBool(true) == false
+    check e3.units[0].findingEvidence{"blockedReason"}.getStr == blockedEvidenceMissing
+    check reportabilityExplanationToJson(e3){"units"}[0]{"readyEligible"}.getBool(true) == false
+
+  test "CLI: --explain is read-only; zero-reportable --json emits structured diagnosis":
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    putEnv("AXIOM_ROOT", repoRootConst())
+    let tempDir = getTempDir() / ("axiom-explain-cli-" & $getCurrentProcessId())
+    createDir(tempDir)
+    let statePath = tempDir / "state.json"
+    let measured = makeMeasuredShapeState()
+    writeFile(statePath, $measured)
+    try:
+      # plain --explain (text): exit 3, per-unit inputs on stdout, no stderr error
+      let textRes = runUpstreamReportCli(@["--upstream", "--dry-run",
+        "--explain", "--state-file", statePath], statePath)
+      check textRes.isOk
+      check textRes.get().exitCode == 3
+      check not textRes.get().emitJson
+      check textRes.get().outputJson.len == 0
+      let text = textRes.get().logLines.join("\n")
+      check text.contains("0 of 1 unit(s) satisfy isReportableUnit")
+      check text.contains("bugAttribution=Unknown, propositionVerdict=DISPROVED")
+      check text.contains("attribution=Unknown: no grounds record (sourceStatus=unknown)")
+      # --explain --json: structured upstream-reportability-v1 document, exit 3
+      let expJsonRes = runUpstreamReportCli(@["--upstream", "--dry-run",
+        "--explain", "--json", "--state-file", statePath], statePath)
+      check expJsonRes.isOk
+      check expJsonRes.get().exitCode == 3
+      check expJsonRes.get().emitJson
+      let expDoc = parseJson(expJsonRes.get().outputJson)
+      check expDoc{"schemaVersion"}.getStr == "upstream-reportability-v1"
+      check expDoc{"dryRun"}.getBool(false) == true
+      check expDoc{"reportableCount"}.getInt == 0
+      check expDoc{"units"}[0]{"isReportableUnit"}{"inputs"}{"bugAttribution"}.getStr == "Unknown"
+      check expDoc{"units"}[0]{"isReportableUnit"}{"inputs"}{"propositionVerdict"}.getStr == "DISPROVED"
+      check expDoc{"units"}[0]{"attribution"}{"requirementSourceStatus"}.getStr == "unknown"
+      # zero-reportable --dry-run --json: structured stdout (not empty), exit 3,
+      # results=[] and the v2 schema identity preserved for existing consumers
+      let jsonRes = runUpstreamReportCli(@["--upstream", "--dry-run",
+        "--json", "--state-file", statePath], statePath)
+      check jsonRes.isOk
+      check jsonRes.get().exitCode == 3
+      check jsonRes.get().emitJson
+      let doc = parseJson(jsonRes.get().outputJson)
+      check doc{"schemaVersion"}.getStr == "upstream-report-cli-result-v2"
+      check doc{"dryRun"}.getBool(false) == true
+      check doc{"results"}.len == 0
+      check doc{"reportability"}{"schemaVersion"}.getStr == "upstream-reportability-v1"
+      check doc{"reportability"}{"reportableCount"}.getInt == 0
+      check doc{"reportability"}{"units"}[0]{"isReportableUnit"}{"inputs"}{"propositionVerdict"}.getStr == "DISPROVED"
+      check doc{"error"}.getStr.contains("attribution=Unknown: no grounds record (sourceStatus=unknown)")
+      # plain --dry-run: fail-closed error carries the same accurate diagnosis
+      let plainRes = runUpstreamReportCli(@["--upstream", "--dry-run",
+        "--state-file", statePath], statePath)
+      check plainRes.isErr
+      check plainRes.error.contains("no reportable finding")
+      check plainRes.error.contains("attribution=Unknown: no grounds record (sourceStatus=unknown)")
+      check "UNKNOWN/NOT_DISPROVED" notin plainRes.error
+      # --explain over a reportable unit: exit 0, still no gh call or write
+      let goodPath = tempDir / "good.json"
+      writeFile(goodPath, $makeState("BUG_SUSPECTED", "DISPROVED"))
+      let goodRes = runUpstreamReportCli(@["--upstream", "--dry-run",
+        "--explain", "--json", "--state-file", goodPath], goodPath)
+      check goodRes.isOk
+      check goodRes.get().exitCode == 0
+      let goodDoc = parseJson(goodRes.get().outputJson)
+      check goodDoc{"reportableCount"}.getInt == 1
+      check goodDoc{"units"}[0]{"reportable"}.getBool(false) == true
+      check goodDoc{"units"}[0]{"readyEligible"}.getBool(false) == true
+    finally:
+      removeDir(tempDir)
+      if savedRoot.len > 0: putEnv("AXIOM_ROOT", savedRoot)
+      else: delEnv("AXIOM_ROOT")
+
+# ---------------------------------------------------------------------------
 # Pure: issue body / title contract
 # ---------------------------------------------------------------------------
 
@@ -949,6 +1210,11 @@ suite "CLI flags + exit codes":
     check full.get().dryRun
     check full.get().emitJson
     check full.get().stateFilePath == "/x/y.json"
+    let explained = parseUpstreamFlags(@["--upstream", "--explain", "--json"])
+    check explained.isOk
+    check explained.get().explain
+    check explained.get().emitJson
+    check not parseUpstreamFlags(@["--upstream", "--dry-run"]).get().explain
     check parseUpstreamFlags(@["--upstream", "--wat"]).isErr
     check parseUpstreamFlags(@["--upstream", "--state-file"]).isErr
   test "exit 0 only for terminal-success statuses":
