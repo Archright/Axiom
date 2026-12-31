@@ -5657,3 +5657,86 @@ suite "adjudicateRotation -- Amendment A49 rotation companions (#1736 scalar con
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+suite "adjudicateRotation -- Amendment A50 rotation companions (#1752 submitted spec binding)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/cli/axiom_engine.nim",
+    "100644 blob b02\tsrc/cli/cert_cli.nim",
+    "100644 blob b03\tsrc/cli/external_subject_registry.nim",
+    "100644 blob b04\tsrc/cli/merge_cli.nim",
+    "100644 blob b05\tsrc/cli/proposition_intake.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/cli/axiom_engine.nim",
+    "100644 blob a02\tsrc/cli/cert_cli.nim",
+    "100644 blob a03\tsrc/cli/external_subject_registry.nim",
+    "100644 blob a04\tsrc/cli/merge_cli.nim",
+    "100644 blob a05\tsrc/cli/proposition_intake.nim")
+  let a50Companions = @[
+    "docs/spec/nim_stew_base36_sidecar_contract.md"]
+  let a50Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/byo_agent_proposition_contract.md",
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/schemas/axiom.ci-result.v1.schema.json",
+    "src/cli/axiom_engine.nim",
+    "src/cli/cert_cli.nim",
+    "src/cli/external_subject_registry.nim",
+    "src/cli/merge_cli.nim",
+    "src/cli/proposition_intake.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_cert_cli.nim",
+    "tests/cli/test_ci_contract.nim",
+    "tests/cli/test_proposition_intake.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_external_subject_registry.nim"] & a50Companions
+
+  test "the measured A50 submission-binding delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a50Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A50 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/nim_stew_base36_sidecar_contract.md.bak",
+      "docs/spec/nim_stew_base36_sidecar_contract_v2.md",
+      "src/cli/axiom_engine.nim.bak",
+      "src/cli/cert_cli_v2.nim",
+      "src/cli/external_subject_registry.nim.bak",
+      "src/cli/proposition_intake_v2.nim",
+      "tests/cli/test_ci_contract_v2.nim",
+      "tests/unit/test_external_subject_registry_v2.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a50Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A50 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a50Companions & @["docs/spec/nim_stew_base36_sidecar_contract_v2.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A50 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a50Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
