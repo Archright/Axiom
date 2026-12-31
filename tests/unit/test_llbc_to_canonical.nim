@@ -54,6 +54,8 @@ let
   lakePresent = findExe("lake").len > 0
   leanProjectBuilt = fileExists(RepoRoot / "proofs" / ".lake" / "build" /
     "lib" / "lean" / "IR" / "AxiomIRExpr.olean")
+  leanExtractorBuilt = leanProjectBuilt and fileExists(RepoRoot / "proofs" /
+    ".lake" / "build" / "lib" / "lean" / "IR" / "RustReferenceExtractor.olean")
 
 if not probePresent:
   echo "SKIP: real probe not found at " & ProbePath &
@@ -3715,19 +3717,20 @@ suite "issue #1725 - rust lane target selection (mode-bound, no batch fallback)"
 
 
 
-# ─── issue #1731: typed read-only field projection (v2.20) ─────────────────
+# ─── issue #1731: typed read-only field projection (v2.21) ─────────────────
 
 proc fieldReadDoc(fieldIdx = 1; nested = false; fieldScalar = "U64";
                   mutability = "Shared"; stepKind = "Field";
                   variantFirst = false; ownerKind = "Struct";
                   positional = false; genericOwner = false;
-                  resultMismatch = false; multiField = false): JsonNode =
+                  resultMismatch = false; multiField = false;
+                  ownerAdtId = 0): JsonNode =
   ## Synthetic LLBC for the measured rustls accessor shape
   ##   Assign _0 <- Use(Copy Projection(Projection(Local self, Deref),
   ##                                    Field [null, k]))
   ## against a typed owner struct in `type_decls` (fields head: u64,
   ## processed: <fieldScalar>, discard: u64).
-  let structRef = opaqueTypeValue(50, adtPayload(0, @[], newJNull()))
+  let structRef = opaqueTypeValue(50, adtPayload(ownerAdtId, @[], newJNull()))
   let recvRef = opaqueTypeValue(51, %*{
     "Ref": [newJNull(), structRef, mutability]})
   let fieldTy =
@@ -3774,13 +3777,25 @@ proc fieldReadDoc(fieldIdx = 1; nested = false; fieldScalar = "U64";
     f0.add %*{"name": "discard", "is_positional": false,
               "ty": opaqueTypeValue(56, unsignedScalarPayload("U64"))}
   let ownerName = if genericOwner: "State<T>" else: "State"
-  doc["translated"]["type_decls"] = %*[
-    {"def_id": 0, "item_meta": {"name": [
+  var tdecls = %*[]
+  for j in 0 ..< ownerAdtId:
+    tdecls.add %*{
+      "def_id": j,
+      "item_meta": {"name": [
+        {"Ident": ["synth", 0]}, {"Ident": ["Dummy" & $j, 0]}]},
+      "generics": {"regions": [], "types": [], "const_generics": [],
+                   "trait_clauses": []},
+      "kind": {"Struct": [
+        {"name": "x", "is_positional": false,
+         "ty": opaqueTypeValue(70 + j, unsignedScalarPayload("U64"))}]}}
+  tdecls.add %*{
+    "def_id": ownerAdtId,
+    "item_meta": {"name": [
       {"Ident": ["synth", 0]}, {"Ident": [ownerName, 0]}]},
-     "generics": {"regions": [], "types": [], "const_generics": [],
-                  "trait_clauses": []},
-     "kind": {"Struct": f0}}
-  ]
+    "generics": {"regions": [], "types": [], "const_generics": [],
+                 "trait_clauses": []},
+    "kind": {ownerKind: f0}}
+  doc["translated"]["type_decls"] = tdecls
   doc["translated"]["fun_decls"] = %*[
     opaqueFunDecl("read_field", recvRef, fieldTyRef, "self", stmts)]
   doc
@@ -3825,9 +3840,9 @@ proc fieldReadDocG(ownerGeneric = false): JsonNode =
     opaqueFunDecl("read_field", recvRef, fieldTy, "self", stmts)]
   doc
 
-suite "issue #1731 - typed read-only field projection (v2.20)":
+suite "issue #1731 - typed read-only field projection (v2.21)":
 
-  test "straight-line &State field read canonicalizes to the typed selector":
+  test "straight-line &State field read canonicalizes to the structured typed selector":
     let r = llbcFunctionToCanonical(fieldReadDoc(), "synth::read_field")
     check r.ok
     check r.error == rceNone
@@ -3843,25 +3858,50 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check rv.kind == rrvFieldRead
     check rv.fieldReadOperand.kind == ropCopy
     check rv.fieldReadOperand.place == "self"
-    check rv.fieldReadOwner == "synth::State"
-    check rv.fieldReadName == "processed"
-    check rv.fieldReadIndex == 1
+    # structured identity derived from the LLBC type tables
+    let id = rv.fieldReadIdentity
+    check id.ownerType.kind == rtyAdt
+    check id.ownerType.widthBits == 64
+    check id.ownerType.signedness == rsgUnsigned
+    check id.ownerType.typeTag == "synth::State"
+    check id.receiverType.kind == rtyRef
+    check id.receiverType.widthBits == 64
+    check id.receiverType.signedness == rsgUnsigned
+    check id.receiverType.typeTag == "&synth::State"
+    check id.ownerAdtId == 0
+    check id.fieldName == "processed"
+    check id.fieldPath == @[1]
+    check id.fieldType.kind == rtyInt
+    check id.fieldType.widthBits == 64
+    check id.fieldType.signedness == rsgUnsigned
+    check id.fieldType.typeTag == ""
     check rv.fieldReadRetType.kind == rtyInt
     check rv.fieldReadRetType.widthBits == 64
-    check rustFieldSelectorOwnerSupported(rv.fieldReadOwner)
-    check rustFieldSelectorFieldSupported(rv.fieldReadName)
+    check rv.fieldReadRetType.signedness == rsgUnsigned
+    check rustFieldSelectorOwnerSupported(id.ownerType.typeTag)
+    check rustFieldSelectorFieldSupported(id.fieldName)
     check rustFieldSelectorKeySupported(
-      rustFieldSelectorKey(rv.fieldReadOwner, rv.fieldReadName))
-    # wire round-trip keeps the typed identity and the result sort
+      rustFieldSelectorKey(id.ownerType.typeTag, id.fieldName))
+    # wire round-trip keeps every structured identity component
+    check rwFieldReadStructured == 0x55'u8
+    check rwFieldRead == 0x54'u8
+    check rwFieldReadStructured != rwFieldRead
     let w = serializeCanonicalWire(r.canonical)
     check w.ok
     let decoded = deserializeCanonicalWire(w.bytes)
     check decoded.ok
     check validateRustCanonical(decoded.canonical) == rceNone
+    let did = decoded.canonical.body[1].rvalue.fieldReadIdentity
     check decoded.canonical.body[1].rvalue.kind == rrvFieldRead
-    check decoded.canonical.body[1].rvalue.fieldReadOwner == "synth::State"
-    check decoded.canonical.body[1].rvalue.fieldReadName == "processed"
-    check decoded.canonical.body[1].rvalue.fieldReadIndex == 1
+    check did.ownerType.kind == rtyAdt
+    check did.ownerType.typeTag == "synth::State"
+    check did.receiverType.kind == rtyRef
+    check did.receiverType.typeTag == "&synth::State"
+    check did.ownerAdtId == 0
+    check did.fieldName == "processed"
+    check did.fieldPath == @[1]
+    check did.fieldType.kind == rtyInt
+    check did.fieldType.widthBits == 64
     check decoded.canonical.body[1].rvalue.fieldReadRetType.kind == rtyInt
     # Nim-leg IR image: the typed selector application over the receiver
     let ir = rustCanonicalToIr(r.canonical)
@@ -3871,13 +3911,41 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check ir.body.callArgs.len == 1
     check ir.body.callArgs[0].kind == irVar
     check ir.body.callArgs[0].varName == "self"
-    # renderer: the selector key is bound as an explicit Int -> Int function
-    let spec = parseClosedSpecPost("result == field(self, processed)",
-      @[(name: "self", ty: r.canonical.params[0].ty)], r.canonical.retType)
+    # text spec selector `self.processed` matches the admitted body-read identity
+    let env = @[(name: "self", ty: r.canonical.params[0].ty)]
+    let admitted = specAdmittedFieldReads(r.canonical)
+    check admitted.len == 1
+    check admitted[0].receiver == "self"
+    check admitted[0].identity.ownerAdtId == 0
+    check admitted[0].identity.fieldName == "processed"
+    check admitted[0].identity.fieldPath == @[1]
+    let term = parseClosedSpecPost("self.processed", env,
+      r.canonical.retType, admitted)
+    check term.ok
+    check term.sort.kind == rtyInt
+    check term.sort.widthBits == 64
+    check not term.isProp
+    let spec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, admitted)
     check spec.ok
     check spec.expr.kind == irBinOp
     check spec.expr.binRhs.kind == irCall
     check spec.expr.binRhs.callName == "fieldSel|synth::State|processed"
+    check spec.expr.binRhs.callArgs.len == 1
+    check spec.expr.binRhs.callArgs[0].kind == irVar
+    check spec.expr.binRhs.callArgs[0].varName == "self"
+    # the legacy field(self, processed) term requires the same admission
+    let legacyNoAdmit = parseClosedSpecPost(
+      "result == field(self, processed)", env, r.canonical.retType)
+    check not legacyNoAdmit.ok
+    check legacyNoAdmit.reason.contains("does not match any admitted body-read identity")
+    let legacy = parseClosedSpecPost("result == field(self, processed)", env,
+      r.canonical.retType, admitted)
+    check legacy.ok
+    check legacy.expr.kind == irBinOp
+    check legacy.expr.binRhs.kind == irCall
+    check legacy.expr.binRhs.callName == "fieldSel|synth::State|processed"
+    # renderer: the selector key is bound as an explicit Int -> Int function
     let rendered = renderRustObligationLean(r.canonical, "0".repeat(64),
       spec.expr)
     check rendered.ok
@@ -3898,21 +3966,65 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check rendered.templateHash in rustBoundedTemplateFamilyHashes()
     check rustPropositionFromSource(rendered.leanSource) ==
       rendered.proposition
+    let renderedLegacy = renderRustObligationLean(r.canonical, "0".repeat(64),
+      legacy.expr)
+    check renderedLegacy.ok
+    check renderedLegacy.leanSource == rendered.leanSource
 
-  test "bool field read keeps the closed family shape":
+  test "owner type_decls index, path and declared field type are real LLBC identity":
+    let r = llbcFunctionToCanonical(
+      fieldReadDoc(ownerAdtId = 1, multiField = true), "synth::read_field")
+    check r.ok
+    check validateRustCanonical(r.canonical) == rceNone
+    let id = r.canonical.body[1].rvalue.fieldReadIdentity
+    check id.ownerAdtId == 1
+    check id.ownerType.kind == rtyAdt
+    check id.ownerType.typeTag == "synth::State"
+    check id.receiverType.kind == rtyRef
+    check id.receiverType.typeTag == "&synth::State"
+    check id.fieldName == "processed"
+    check id.fieldPath == @[1]
+    check id.fieldType.kind == rtyInt
+    check id.fieldType.widthBits == 64
+    let w = serializeCanonicalWire(r.canonical)
+    check w.ok
+    let decoded = deserializeCanonicalWire(w.bytes)
+    check decoded.ok
+    check decoded.canonical.body[1].rvalue.fieldReadIdentity.ownerAdtId == 1
+    check decoded.canonical.body[1].rvalue.fieldReadIdentity.fieldPath == @[1]
+    # def_id != type_decls index (Q11 pin violated) fails closed
+    let q11 = fieldReadDoc(ownerAdtId = 1, multiField = true)
+    q11["translated"]["type_decls"].elems[1]["def_id"] = %*0
+    let q11R = llbcFunctionToCanonical(q11, "synth::read_field")
+    check not q11R.ok
+    check q11R.reason.contains("Q11 pin violated")
+
+  test "bool field read keeps the closed family shape and typed bool selector sort":
     let r = llbcFunctionToCanonical(
       fieldReadDoc(fieldScalar = "Bool"), "synth::read_field")
     check r.ok
     check validateRustCanonical(r.canonical) == rceNone
     let rv = r.canonical.body[1].rvalue
-    check rv.fieldReadName == "processed"
+    check rv.fieldReadIdentity.fieldName == "processed"
+    check rv.fieldReadIdentity.fieldType.kind == rtyBool
+    check rv.fieldReadIdentity.fieldType.widthBits == 1
     check rv.fieldReadRetType.kind == rtyBool
     let ir = rustCanonicalToIr(r.canonical)
     check ir.ok
     check ir.body.callName == "fieldSel|synth::State|processed"
-    let spec = parseClosedSpecPost("result == field(self, processed)",
-      @[(name: "self", ty: r.canonical.params[0].ty)], r.canonical.retType)
+    let env = @[(name: "self", ty: r.canonical.params[0].ty)]
+    let admitted = specAdmittedFieldReads(r.canonical)
+    let term = parseClosedSpecPost("self.processed", env,
+      r.canonical.retType, admitted)
+    check term.ok
+    check term.sort.kind == rtyBool
+    check not term.isProp
+    let spec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, admitted)
     check spec.ok
+    check spec.expr.kind == irBinOp
+    check spec.expr.binRhs.kind == irCall
+    check spec.expr.binRhs.callName == "fieldSel|synth::State|processed"
     let rendered = renderRustObligationLean(r.canonical, "0".repeat(64),
       spec.expr)
     check rendered.ok
@@ -3925,13 +4037,15 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
       "synth::read_field")
     check r.ok
     check r.canonical.body[1].rvalue.kind == rrvFieldRead
-    check r.canonical.body[1].rvalue.fieldReadIndex == 1
-    check r.canonical.body[1].rvalue.fieldReadName == "processed"
-    check r.canonical.body[1].rvalue.fieldReadOwner == "synth::State"
+    check r.canonical.body[1].rvalue.fieldReadIdentity.fieldPath == @[1]
+    check r.canonical.body[1].rvalue.fieldReadIdentity.fieldName == "processed"
+    check r.canonical.body[1].rvalue.fieldReadIdentity.ownerType.typeTag ==
+      "synth::State"
     # field index 0 in the same owner is a DISTINCT typed identity
     var other = r.canonical
-    other.body[1].rvalue.fieldReadName = "head"
-    other.body[1].rvalue.fieldReadIndex = 0
+    other.body[1].rvalue.fieldReadIdentity.fieldName = "head"
+    other.body[1].rvalue.fieldReadIdentity.fieldPath = @[0]
+    check validateRustCanonical(other) == rceNone
     let irA = rustCanonicalToIr(r.canonical)
     let irB = rustCanonicalToIr(other)
     check irA.ok and irB.ok
@@ -3939,7 +4053,7 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check irB.body.callName == "fieldSel|synth::State|head"
     check irA.body.callName != irB.body.callName
 
-  test "selector-key grammar and canonical validation fail closed":
+  test "selector-key grammar and structured canonical validation fail closed":
     check not rustFieldSelectorOwnerSupported("")
     check not rustFieldSelectorOwnerSupported("State")
     check not rustFieldSelectorOwnerSupported("synth::")
@@ -3955,32 +4069,76 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check rustFieldSelectorKeySupported("fieldSel|synth::State|processed")
     let r = llbcFunctionToCanonical(fieldReadDoc(), "synth::read_field")
     check r.ok
-    var badOwner = r.canonical
-    badOwner.body[1].rvalue.fieldReadOwner = "State"
-    check validateRustCanonical(badOwner) == rceUnsupportedGrammar
-    var badName = r.canonical
-    badName.body[1].rvalue.fieldReadName = "pro-cessed"
-    check validateRustCanonical(badName) == rceUnsupportedGrammar
-    var badIdx = r.canonical
-    badIdx.body[1].rvalue.fieldReadIndex = 64
-    check validateRustCanonical(badIdx) == rceUnsupportedGrammar
-    var badIdxNeg = r.canonical
-    badIdxNeg.body[1].rvalue.fieldReadIndex = -1
-    check validateRustCanonical(badIdxNeg) == rceUnsupportedGrammar
-    var badSort = r.canonical
-    badSort.body[1].rvalue.fieldReadRetType = rustRefType("&synth::State")
-    check validateRustCanonical(badSort) == rceUnsupportedGrammar
-    var badConst = r.canonical
-    badConst.body[1].rvalue.fieldReadOperand = RustOperand(kind: ropConstant,
+    # owner / receiver type identity checks
+    var bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.ownerType = rustAdtType("State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.ownerType = rustRefType("&synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.ownerType.typeTag = "synth::Other"
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.receiverType = rustAdtType("synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.receiverType =
+      rustRefType("&mut synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.receiverType.typeTag = "&synth::Other"
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    # type_decls id cap
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.ownerAdtId = -1
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.ownerAdtId = 1_000_001
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    # field name / layout path / path depth caps
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldName = "pro-cessed"
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldPath = @[64]
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldPath = @[-1]
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldPath = @[1, 0]
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    # declared field type / result sort agreement
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldType = rustRefType("&synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadIdentity.fieldType = rustBoolType()
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadRetType = rustRefType("&synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadRetType = rustBoolType()
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.body[1].rvalue.fieldReadOperand = RustOperand(kind: ropConstant,
       value: 0, ty: rustU64Type())
-    check validateRustCanonical(badConst) == rceUnsupportedGrammar
-    # IR derivation refuses a receiver whose tag is not the declared owner
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    # receiver parameter declared type must carry the identity receiver tag
+    bad = r.canonical
+    bad.params[0].ty = rustRefType("&synth::Other")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    bad = r.canonical
+    bad.params[0].ty = rustAdtType("synth::State")
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    # IR derivation refuses a mismatched identity as well
     var mism = r.canonical
-    mism.body[1].rvalue.fieldReadOwner = "synth::Other"
-    check validateRustCanonical(mism) == rceNone
+    mism.body[1].rvalue.fieldReadIdentity.ownerType.typeTag = "synth::Other"
+    check validateRustCanonical(mism) == rceUnsupportedGrammar
     let ir = rustCanonicalToIr(mism)
     check not ir.ok
-    check ir.error.contains("receiver is not the shared reference")
 
   test "producer negative controls: &mut, Index, nested chain, variant downcast, owner":
     let mutR = llbcFunctionToCanonical(
@@ -4048,11 +4206,13 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check wr.error == rceUnsupportedGrammar
     check wr.reason.contains("place kind 'Projection'")
 
-  test "spec term field(param, field) parses and fails closed":
-    let refTy = rustRefType("&synth::State")
-    let env = @[(name: "self", ty: refTy)]
-    let okSpec = parseClosedSpecPost("result == field(self, processed)", env,
-      rustU64Type())
+  test "spec selector self.<field> / self.<a>.<b> is admitted only against body identities":
+    let r = llbcFunctionToCanonical(fieldReadDoc(), "synth::read_field")
+    check r.ok
+    let env = @[(name: "self", ty: r.canonical.params[0].ty)]
+    let admitted = specAdmittedFieldReads(r.canonical)
+    let okSpec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, admitted)
     check okSpec.ok
     check okSpec.sort.kind == rtyBool
     check okSpec.expr.kind == irBinOp
@@ -4061,43 +4221,127 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
     check okSpec.expr.binRhs.callArgs.len == 1
     check okSpec.expr.binRhs.callArgs[0].kind == irVar
     check okSpec.expr.binRhs.callArgs[0].varName == "self"
-    # bootstrapping a legal spec is also admitted (field(self, processed) == 0)
-    let cmpSpec = parseClosedSpecPost("field(self, processed) == 0", env,
-      rustU64Type())
-    check cmpSpec.ok
-    # negative controls
-    let nonParam = parseClosedSpecPost("result == field(other, processed)", env,
-      rustU64Type())
+    let term = parseClosedSpecPost("self.processed", env,
+      r.canonical.retType, admitted)
+    check term.ok
+    check term.sort.kind == rtyInt
+    check term.sort.widthBits == 64
+    check not term.isProp
+    # no admitted body identity -> parse-time rejection (no looser input)
+    let noAdmit = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType)
+    check not noAdmit.ok
+    check noAdmit.reason.contains("does not match any admitted body-read identity")
+    let legacyNoAdmit = parseClosedSpecPost("result == field(self, processed)",
+      env, r.canonical.retType)
+    check not legacyNoAdmit.ok
+    check legacyNoAdmit.reason.contains("does not match any admitted body-read identity")
+    # wrong field names are parse-time rejected (not just kernel-declined)
+    for wrong in ["self.head", "self.read_seq", "self.device"]:
+      let p = parseClosedSpecPost("result == " & wrong, env,
+        r.canonical.retType, admitted)
+      check not p.ok
+      check p.reason.contains("does not match any admitted body-read identity")
+    let envDevice = env & @[(name: "device", ty: rustU64Type())]
+    let deviceSpec = parseClosedSpecPost("device == self.read_seq", envDevice,
+      r.canonical.retType, admitted)
+    check not deviceSpec.ok
+    check deviceSpec.reason.contains("does not match any admitted body-read identity")
+    # tag mismatch: receiver env tag differs from admitted body-read identity
+    let otherEnv = @[(name: "self", ty: rustRefType("&synth::Other"))]
+    let tagMismatch = parseClosedSpecPost("result == self.processed", otherEnv,
+      r.canonical.retType, admitted)
+    check not tagMismatch.ok
+    check tagMismatch.reason.contains("does not match any admitted body-read identity")
+    # &mut receiver and value receiver fail closed
+    let mutEnv = @[(name: "self", ty: rustRefType("&mut synth::State"))]
+    let mutSpec = parseClosedSpecPost("result == self.processed", mutEnv,
+      r.canonical.retType, admitted)
+    check not mutSpec.ok
+    check mutSpec.reason.contains("shared reference &Owner")
+    let valEnv = @[(name: "self", ty: rustAdtType("synth::State"))]
+    let valSpec = parseClosedSpecPost("result == self.processed", valEnv,
+      r.canonical.retType, admitted)
+    check not valSpec.ok
+    check valSpec.reason.contains("shared reference &Owner")
+    # non-parameter receiver
+    let nonParam = parseClosedSpecPost("result == other.processed", env,
+      r.canonical.retType, admitted)
     check not nonParam.ok
     check nonParam.reason.contains("not a declared subject parameter")
-    let nonShared = parseClosedSpecPost("result == field(x, processed)",
-      @[(name: "x", ty: rustU64Type())], rustU64Type())
-    check not nonShared.ok
-    check nonShared.reason.contains("shared reference &Owner")
-    let mutParam = parseClosedSpecPost("result == field(x, processed)",
-      @[(name: "x", ty: rustRefType("&mut synth::State"))], rustU64Type())
-    check not mutParam.ok
-    check mutParam.reason.contains("shared reference &Owner")
+    # two-segment nested selector parses as the closed grammar but fails the
+    # single-step body-read path cap; deeper paths fail the closed grammar
+    let nested = parseClosedSpecPost("result == self.a.b", env,
+      r.canonical.retType, admitted)
+    check not nested.ok
+    check nested.reason.contains("single-step")
+    let tooDeep = parseClosedSpecPost("result == self.a.b.c", env,
+      r.canonical.retType, admitted)
+    check not tooDeep.ok
+    check tooDeep.reason.contains("at most two segments")
+    let dangling = parseClosedSpecPost("result == self.", env,
+      r.canonical.retType, admitted)
+    check not dangling.ok
+    let badSeg = parseClosedSpecPost("result == self.1processed", env,
+      r.canonical.retType, admitted)
+    check not badSeg.ok
+    # index/path/type mismatches in the admitted identity fail closed
+    var badIdx = admitted
+    badIdx[0].identity.fieldPath = @[64]
+    let idxSpec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, badIdx)
+    check not idxSpec.ok
+    check idxSpec.reason.contains("does not match any admitted body-read identity")
+    var badPath = admitted
+    badPath[0].identity.fieldPath = @[0, 1]
+    let pathSpec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, badPath)
+    check not pathSpec.ok
+    var badType = admitted
+    badType[0].identity.fieldType = rustBoolType()
+    let typeSpec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, badType)
+    check not typeSpec.ok
+    # conflicting admitted identities for the same selector fail closed
+    var conflicting = admitted & admitted
+    conflicting[1].identity.ownerAdtId = 1
+    let ambSpec = parseClosedSpecPost("result == self.processed", env,
+      r.canonical.retType, conflicting)
+    check not ambSpec.ok
+    check ambSpec.reason.contains("conflicting admitted body-read identities")
+    # the legacy field(...) term keeps its named refusal boundaries
+    let nonParamF = parseClosedSpecPost("result == field(other, processed)", env,
+      r.canonical.retType, admitted)
+    check not nonParamF.ok
+    check nonParamF.reason.contains("not a declared subject parameter")
+    let nonSharedF = parseClosedSpecPost("result == field(x, processed)",
+      @[(name: "x", ty: rustU64Type())], r.canonical.retType, admitted)
+    check not nonSharedF.ok
+    check nonSharedF.reason.contains("shared reference &Owner")
+    let mutParamF = parseClosedSpecPost("result == field(x, processed)",
+      @[(name: "x", ty: rustRefType("&mut synth::State"))],
+      r.canonical.retType, admitted)
+    check not mutParamF.ok
+    check mutParamF.reason.contains("shared reference &Owner")
     let badField = parseClosedSpecPost("result == field(self, 1processed)", env,
-      rustU64Type())
+      r.canonical.retType, admitted)
     check not badField.ok
     let missingComma = parseClosedSpecPost("result == field(self processed)", env,
-      rustU64Type())
+      r.canonical.retType, admitted)
     check not missingComma.ok
     check missingComma.reason.contains("expected ','")
     let missingClose = parseClosedSpecPost("result == field(self, processed",
-      env, rustU64Type())
+      env, r.canonical.retType, admitted)
     check not missingClose.ok
     check missingClose.reason.contains("expected ')'")
-    # `field` with no paren falls through to the unknown-identifier refusal
-    let bare = parseClosedSpecPost("result == field", env, rustU64Type())
+    let bare = parseClosedSpecPost("result == field", env,
+      r.canonical.retType, admitted)
     check not bare.ok
 
   test "typed field-selector canonical agrees on BOTH INV-4 differential legs":
-    if not (lakePresent and leanProjectBuilt):
-      echo "  [SKIP] typed field-selector INV-4 differential (lake or " &
-        "proofs/.lake unavailable) - environment skip, not a failure"
-    else:
+    check lakePresent
+    check leanExtractorBuilt
+    if lakePresent and leanExtractorBuilt:
       for scalar in ["U64", "Bool"]:
         let r = llbcFunctionToCanonical(
           fieldReadDoc(fieldScalar = scalar), "synth::read_field")
@@ -4107,11 +4351,14 @@ suite "issue #1731 - typed read-only field projection (v2.20)":
         check verdict.verdict == eaAgree
         check verdict.nimDigest.len == 64
         check verdict.nimDigest == verdict.leanDigest
-      # negative control: a selector key outside the closed grammar is
+      # negative controls: a selector/identity outside the closed grammar is
       # refused by the Nim leg (INV-4 legs agree on the refusal boundary)
       let r0 = llbcFunctionToCanonical(fieldReadDoc(), "synth::read_field")
       check r0.ok
       var bad = r0.canonical
-      bad.body[1].rvalue.fieldReadName = "bad-field"
+      bad.body[1].rvalue.fieldReadIdentity.fieldName = "bad-field"
       let irBad = rustCanonicalToIr(bad)
       check not irBad.ok
+      var badPath = r0.canonical
+      badPath.body[1].rvalue.fieldReadIdentity.fieldPath = @[1, 0]
+      check validateRustCanonical(badPath) == rceUnsupportedGrammar

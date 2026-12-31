@@ -169,6 +169,15 @@ inductive RExpr where
   | recCall_ (args : List RExpr) (measureParam : Nat)
   deriving BEq, Repr, Inhabited
 
+structure RFieldIdentity where
+  ownerType : RType
+  receiverType : RType
+  ownerAdtId : Nat
+  fieldName : String
+  fieldPath : List Nat
+  fieldType : RType
+  deriving BEq, Repr, Inhabited
+
 inductive RRvalue where
   | use (op : ROperand)
   | binaryOp (form : RBinOpForm) (lhs : ROperand) (rhs : ROperand)
@@ -196,8 +205,7 @@ inductive RRvalue where
   | heapLen (op : ROperand)
   | heapIsEmpty (op : ROperand)
   | call (callee : String) (args : List ROperand) (retTy : RType)
-  | fieldRead (op : ROperand) (owner : String) (field : String) (idx : Nat)
-      (retTy : RType)
+  | fieldRead (op : ROperand) (identity : RFieldIdentity) (retTy : RType)
   deriving BEq, Repr, Inhabited
 
 /-- v1.95 (issue #983): the closed structured callee-key grammar an
@@ -345,6 +353,41 @@ def fieldReadRetSupported (rt : RType) : Bool :=
   | .int w s => (w == 8 || w == 32 || w == 64) && !s
   | .boolT => true
   | _ => false
+
+def fieldSelectorMaxOwnerDeclId : Nat := 1000000
+
+def fieldSelectorMaxFieldPathDepth : Nat := 1
+
+/-- The owner type of one field identity must be a closed rtyAdt whose nominal
+    path satisfies the selector owner grammar; returns the owner path. -/
+def fieldReadOwnerPath (t : RType) : Option String :=
+  match t with
+  | .adtT owner => if fieldSelectorOwnerSupported owner then some owner else none
+  | _ => none
+
+/-- The receiver type of one field identity must be the SHARED reference
+    `&<owner>` of the declared owner path. -/
+def fieldReadReceiverMatches (rt : RType) (owner : String) : Bool :=
+  match rt with
+  | .refT tag => fieldReadReceiverTag tag owner
+  | _ => false
+
+/-- v2.21 (issue #1731): full typed validation of a structured field identity:
+    owner rtyAdt path, shared receiver reference tag, bounded type_decls id,
+    closed field name, single-step layout path within the index cap, closed
+    scalar declared field type and valid selector key. Returns the owner path. -/
+def fieldReadIdentitySupported (id : RFieldIdentity) : Option String :=
+  match fieldReadOwnerPath id.ownerType with
+  | none => none
+  | some owner =>
+    if !fieldReadReceiverMatches id.receiverType owner then none
+    else if id.ownerAdtId > fieldSelectorMaxOwnerDeclId then none
+    else if !fieldSelectorFieldSupported id.fieldName then none
+    else if id.fieldPath.length != fieldSelectorMaxFieldPathDepth then none
+    else if id.fieldPath.any (fun k => k > fieldSelectorMaxFieldIndex) then none
+    else if !fieldReadRetSupported id.fieldType then none
+    else if !fieldSelectorKeySupported (fieldSelectorKey owner id.fieldName) then none
+    else some owner
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent wire decoder (8-byte aligned; own reading of the layout doc)
@@ -736,6 +779,20 @@ private partial def readRExpr (data : ByteArray) (offset : Nat) : Option (RExpr 
                 else some (RExpr.recCall_ args mp.toNat, off3)
     | _ => none
 
+private def readFieldPath (data : ByteArray) (n : Nat) (offset : Nat) :
+    Option (List Nat × Nat) :=
+  match n with
+  | 0 => some ([], offset)
+  | n + 1 =>
+    match readU64 data offset with
+    | none => none
+    | some (k, off1) =>
+      if k > UInt64.ofNat fieldSelectorMaxFieldIndex then none
+      else
+        match readFieldPath data n off1 with
+        | none => none
+        | some (rest, off2) => some (k.toNat :: rest, off2)
+
 private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × Nat) :=
   match readTag data offset with
   | none => none
@@ -934,30 +991,56 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
                   match readRType data off3 with
                   | some (rt, off4) => some (RRvalue.call callee args rt, off4)
                   | none => none
-    -- 0x54 FieldRead (v2.20, issue #1731): operand (the receiver place) +
-    -- String owner nominal path + String field identifier + UInt64 LLBC field
-    -- index + result type. The full typed grammar is re-checked at lowering
-    -- against the receiver's declared tag and the result sort.
-    | 0x54 =>
+    -- 0x55 FieldRead (v2.21, issue #1731): additive tag for the structured
+    -- field identity (the legacy v2.20 tag 0x54 is reserved and rejected by
+    -- the v2.21 decoder, fail-closed). Payload = operand (the receiver place) +
+    -- RType ownerType + RType receiverType + UInt64 ownerAdtId + String
+    -- fieldName + UInt64 pathLen + pathLen * UInt64 layout indices + RType
+    -- fieldType + RType retType. The full typed identity is re-checked at
+    -- lowering against the receiver's declared tag and the result sort.
+    | 0x55 =>
         match readROperand data off0 with
         | none => none
         | some (op, off1) =>
-          match readString data off1 with
+          match readRType data off1 with
           | none => none
-          | some (owner, off2) =>
-            match readString data off2 with
+          | some (ownerTy, off2) =>
+            match readRType data off2 with
             | none => none
-            | some (field, off3) =>
+            | some (receiverTy, off3) =>
               match readU64 data off3 with
               | none => none
-              | some (idxRaw, off4) =>
-                if idxRaw > UInt64.ofNat fieldSelectorMaxFieldIndex then none
+              | some (adtIdRaw, off4) =>
+                if adtIdRaw > UInt64.ofNat fieldSelectorMaxOwnerDeclId then none
                 else
-                  match readRType data off4 with
-                  | some (rt, off5) =>
-                      some (RRvalue.fieldRead op owner field idxRaw.toNat rt,
-                            off5)
+                  match readString data off4 with
                   | none => none
+                  | some (field, off5) =>
+                    if field.isEmpty || field.length > fieldSelectorMaxFieldLen then none
+                    else
+                      match readU64 data off5 with
+                      | none => none
+                      | some (pathLenRaw, off6) =>
+                        if pathLenRaw == 0 || pathLenRaw > 4 then none
+                        else
+                          match readFieldPath data pathLenRaw.toNat off6 with
+                          | none => none
+                          | some (path, off7) =>
+                            match readRType data off7 with
+                            | none => none
+                            | some (fieldTy, off8) =>
+                              match readRType data off8 with
+                              | none => none
+                              | some (retTy, off9) =>
+                                if path.length != fieldSelectorMaxFieldPathDepth then none
+                                else
+                                  some (RRvalue.fieldRead op
+                                    { ownerType := ownerTy,
+                                      receiverType := receiverTy,
+                                      ownerAdtId := adtIdRaw.toNat,
+                                      fieldName := field,
+                                      fieldPath := path,
+                                      fieldType := fieldTy } retTy, off9)
     | _ => none
 
 private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) :=
@@ -2108,27 +2191,33 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
         match go args [] with
         | none => none
         | some argEs => some (IRExpr.call callee argEs, retTy)
-  | .fieldRead op owner field idx retTy =>
-      -- v2.20 (issue #1731): typed read-only field projection. The receiver
-      -- operand must be a place of the SHARED reference `&<owner>` matching
-      -- the declared owner nominal path, the (owner, field) identity must
-      -- satisfy the closed selector grammar, the index the closed layout cap,
-      -- and the result sort must be a closed scalar (u8/u32/u64/bool). The IR
-      -- image is the typed selector application
-      -- `fieldSel|<owner>|<field>(receiver)`, identical to the Nim leg's
-      -- fieldReadRvalueArm (INV-4 byte agreement).
-      if !fieldSelectorKeySupported (fieldSelectorKey owner field) then none
-      else if idx > fieldSelectorMaxFieldIndex then none
-      else if !fieldReadRetSupported retTy then none
-      else
-        match operandExpr env op with
-        | none => none
-        | some (oe, ot) =>
-          match ot with
-          | .refT tag =>
-              if !fieldReadReceiverTag tag owner then none
-              else some (IRExpr.call (fieldSelectorKey owner field) [oe],
-                          retTy)
+  | .fieldRead op identity retTy =>
+      -- v2.21 (issue #1731): typed read-only field projection. Every typed
+      -- component of the structured identity is re-checked (owner rtyAdt
+      -- path, shared receiver reference tag, bounded type_decls id, closed
+      -- field name, single-step layout path within the index cap, closed
+      -- scalar declared field type equal to the result sort). The receiver
+      -- operand must be a place of the declared shared reference; the IR
+      -- image is `fieldSel|<owner>|<field>(receiver)`, identical to the Nim
+      -- leg's fieldReadRvalueArm (INV-4 byte agreement).
+      match fieldReadIdentitySupported identity with
+      | none => none
+      | some owner =>
+        if identity.fieldType != retTy then none
+        else
+          match identity.fieldPath with
+          | [step] =>
+            if step > fieldSelectorMaxFieldIndex then none
+            else
+              match operandExpr env op with
+              | none => none
+              | some (oe, ot) =>
+                match ot, identity.receiverType with
+                | .refT tag, .refT rtag =>
+                    if tag != rtag then none
+                    else some (IRExpr.call (fieldSelectorKey owner identity.fieldName) [oe],
+                                retTy)
+                | _, _ => none
           | _ => none
 
 /-- Bindings fold outermost-first in statement order (first binding = the

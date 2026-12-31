@@ -1504,34 +1504,63 @@ func callRvalueArm(env: RustTypeEnv; rv: RustRvalue):
 
 func fieldReadRvalueArm(env: RustTypeEnv; rv: RustRvalue):
     tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
-  ## v2.20 (issue #1731): the rrvFieldRead arm of rvalueExpr. The receiver
-  ## operand must be a place of the typed shared reference `&<owner>` matching
-  ## the declared owner nominal path, the field must satisfy the closed
-  ## identifier grammar and the index the closed layout cap, and the result
-  ## sort must be a closed scalar (u8/u32/u64/bool). The IR image is the
-  ## typed selector application `fieldSel|<owner>|<field>(receiver)`; the
-  ## Lean leg builds the identical irCall (INV-4 byte agreement). Distinct
+  ## v2.21 (issue #1731): the rrvFieldRead arm of rvalueExpr. Every typed
+  ## component of the structured identity is re-checked here against the
+  ## receiver place: the receiver operand must be a place of the SHARED
+  ## reference `&<owner>` whose type tag equals the identity's receiverType
+  ## and the owner type tag; the owner type must be a closed rtyAdt, the
+  ## receiver type the shared rtyRef of that owner, the type_decls id bounded,
+  ## the field name/path/index within the closed grammar and caps, the declared
+  ## field type a closed scalar equal to the result sort. The IR image is the
+  ## typed selector application `fieldSel|<owner>|<field>(receiver)`; the Lean
+  ## leg builds the identical irCall (INV-4 byte agreement). Distinct
   ## (owner, field) selectors are distinct functions in the record model; no
   ## address, aliasing, mutation or UnsafeCell meaning exists.
   let o = operandExpr(env, rv.fieldReadOperand)
   if not o.ok: return o
-  if o.ty.kind != rtyRef or o.ty.typeTag != "&" & rv.fieldReadOwner:
+  let id = rv.fieldReadIdentity
+  if id.ownerType.kind != rtyAdt or not isSupportedRustType(id.ownerType):
     return (false, nil, rv.fieldReadRetType,
-      "field read receiver is not the shared reference &<owner> of the " &
-      "declared owner type")
+      "field read owner type is not a closed rtyAdt nominal type")
+  if not rustFieldSelectorOwnerSupported(id.ownerType.typeTag):
+    return (false, nil, rv.fieldReadRetType,
+      "field read owner nominal path outside the closed selector grammar")
+  if id.receiverType.kind != rtyRef or not isSupportedRustType(id.receiverType):
+    return (false, nil, rv.fieldReadRetType,
+      "field read receiver type is not a closed shared reference rtyRef")
+  if id.receiverType.typeTag != rustRefTypeTag(false, id.ownerType.typeTag):
+    return (false, nil, rv.fieldReadRetType,
+      "field read receiver type tag does not match the owner type tag")
+  if id.ownerAdtId < 0 or id.ownerAdtId > rustFieldSelectorMaxOwnerDeclId:
+    return (false, nil, rv.fieldReadRetType,
+      "field read owner type_decls id outside the closed cap")
+  if not rustFieldSelectorFieldSupported(id.fieldName):
+    return (false, nil, rv.fieldReadRetType,
+      "field read field name outside the closed selector grammar")
+  if id.fieldPath.len != rustFieldSelectorMaxFieldPathDepth:
+    return (false, nil, rv.fieldReadRetType,
+      "field read field path depth outside the closed single-step cap")
+  if id.fieldPath[0] < 0 or id.fieldPath[0] > rustFieldSelectorMaxFieldIndex:
+    return (false, nil, rv.fieldReadRetType,
+      "field read field index outside the closed layout cap")
+  if id.fieldType.kind notin {rtyInt, rtyBool} or
+      not isSupportedRustType(id.fieldType):
+    return (false, nil, rv.fieldReadRetType,
+      "field read declared field type is not a closed scalar")
+  if id.fieldType.kind != rv.fieldReadRetType.kind or
+      id.fieldType.widthBits != rv.fieldReadRetType.widthBits or
+      id.fieldType.signedness != rv.fieldReadRetType.signedness:
+    return (false, nil, rv.fieldReadRetType,
+      "field read result sort does not match the declared field type")
   if not rustFieldSelectorKeySupported(rustFieldSelectorKey(
-      rv.fieldReadOwner, rv.fieldReadName)):
+      id.ownerType.typeTag, id.fieldName)):
     return (false, nil, rv.fieldReadRetType,
       "field read owner/field outside the closed selector grammar")
-  if rv.fieldReadIndex < 0 or
-      rv.fieldReadIndex > rustFieldSelectorMaxFieldIndex:
+  if o.ty.kind != rtyRef or o.ty.typeTag != id.receiverType.typeTag:
     return (false, nil, rv.fieldReadRetType,
-      "field read index outside the closed layout cap")
-  if rv.fieldReadRetType.kind notin {rtyInt, rtyBool} or
-      not isSupportedRustType(rv.fieldReadRetType):
-    return (false, nil, rv.fieldReadRetType,
-      "field read result sort outside the closed scalar set")
-  (true, irCall(rustFieldSelectorKey(rv.fieldReadOwner, rv.fieldReadName),
+      "field read receiver place type is not the shared reference of the " &
+      "declared owner type")
+  (true, irCall(rustFieldSelectorKey(id.ownerType.typeTag, id.fieldName),
     @[o.expr], rustIrType(rv.fieldReadRetType)), rv.fieldReadRetType, "")
 
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =

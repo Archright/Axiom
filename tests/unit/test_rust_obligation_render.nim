@@ -18,6 +18,7 @@
 
 import std/[json, os, options, strutils, unittest]
 
+import cli/rust_lane_cli
 import core/crypto/hash_kernel
 import core/results
 import core/trusted/axiom_ir
@@ -39,6 +40,10 @@ const ProbePath = "/tmp/axiom-rust-probe/axiom_rust_probe.llbc"
 
 let probePresent = fileExists(ProbePath)
 let lakePresent = findExe("lake").len > 0
+proc renderTestRepoRoot(): string =
+  absolutePath("../..", currentSourcePath().parentDir)
+let leanProjectBuilt = fileExists(renderTestRepoRoot() / "proofs" / ".lake" /
+  "build" / "lib" / "lean" / "IR" / "RustReferenceExtractor.olean")
 
 if not probePresent:
   echo "SKIP: real probe not found at " & ProbePath &
@@ -473,9 +478,21 @@ suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
     check rustDisproofClaim(truncated, offsetSpec).isNone
 
 
-# ─── issue #1731: typed field-selector binder + kernel controls (v2.20) ────
+# ─── issue #1731: typed field-selector binder + kernel controls (v2.21) ────
 
 suite "rust_obligation_render — typed field-selector binder (issue #1731)":
+
+  proc fieldSelIdentity(fieldName = "processed"; fieldIdx = 1;
+                        scalar = "U64"; owner = "synth::State"):
+      RustFieldReadIdentity =
+    let fieldTy = if scalar == "Bool": rustBoolType() else: rustU64Type()
+    RustFieldReadIdentity(
+      ownerType: rustAdtType(owner),
+      receiverType: rustRefType("&" & owner),
+      ownerAdtId: 0,
+      fieldName: fieldName,
+      fieldPath: @[fieldIdx],
+      fieldType: fieldTy)
 
   proc fieldSelCanonical(fieldName = "processed"; fieldIdx = 1;
                          scalar = "U64"; owner = "synth::State"): RustCanonical =
@@ -493,24 +510,37 @@ suite "rust_obligation_render — typed field-selector binder (issue #1731)":
         RustStmt(kind: rskAssign, dest: "_0",
           rvalue: RustRvalue(kind: rrvFieldRead,
             fieldReadOperand: RustOperand(kind: ropCopy, place: "self"),
-            fieldReadOwner: owner, fieldReadName: fieldName,
-            fieldReadIndex: fieldIdx, fieldReadRetType: retTy)),
+            fieldReadIdentity: fieldSelIdentity(fieldName, fieldIdx, scalar,
+              owner),
+            fieldReadRetType: retTy)),
         RustStmt(kind: rskReturn)])
 
   let digest = sha256Hex("issue-1731-typed-field-read-render")
   let canonical = fieldSelCanonical()
+  let env = @[(name: "self", ty: canonical.params[0].ty)]
+  let admitted = specAdmittedFieldReads(canonical)
   let selKey = "fieldSel|synth::State|processed"
   let binder = "fieldSel_synth__State_processed"
   let readTerm = irCall(selKey, @[irVar("self", irTypeBitVec64())],
                         irTypeBitVec64())
   let specEq = irEq(irVar("result", irTypeBitVec64()), readTerm)
-  let specZero = irEq(irVar("result", irTypeBitVec64()), irLit(0))
   let otherKey = "fieldSel|synth::State|head"
   let otherTerm = irCall(otherKey, @[irVar("self", irTypeBitVec64())],
                          irTypeBitVec64())
   let specWrongField = irEq(irVar("result", irTypeBitVec64()), otherTerm)
 
   test "typed selector renders a deterministic named Int -> Int binder":
+    check validateRustCanonical(canonical) == rceNone
+    check canonical.body[0].rvalue.fieldReadIdentity.ownerType.kind == rtyAdt
+    check canonical.body[0].rvalue.fieldReadIdentity.ownerType.typeTag ==
+      "synth::State"
+    check canonical.body[0].rvalue.fieldReadIdentity.receiverType.kind == rtyRef
+    check canonical.body[0].rvalue.fieldReadIdentity.receiverType.typeTag ==
+      "&synth::State"
+    check canonical.body[0].rvalue.fieldReadIdentity.ownerAdtId == 0
+    check canonical.body[0].rvalue.fieldReadIdentity.fieldName == "processed"
+    check canonical.body[0].rvalue.fieldReadIdentity.fieldPath == @[1]
+    check canonical.body[0].rvalue.fieldReadIdentity.fieldType.kind == rtyInt
     check rustFieldSelectorKey("synth::State", "processed") == selKey
     let r = renderRustObligationLean(canonical, digest, specEq)
     check r.ok
@@ -529,6 +559,57 @@ suite "rust_obligation_render — typed field-selector binder (issue #1731)":
     # deterministic across repeated renders
     let again = renderRustObligationLean(canonical, digest, specEq)
     check again.ok and again.leanSource == r.leanSource
+
+  test "text selector result == self.processed parses to the body identity and renders":
+    let parsed = parseClosedSpecPost("result == self.processed", env,
+      canonical.retType, admitted)
+    check parsed.ok
+    check parsed.expr.kind == irBinOp
+    check parsed.expr.binRhs.kind == irCall
+    check parsed.expr.binRhs.callName == selKey
+    check parsed.expr.binRhs.callArgs.len == 1
+    check parsed.expr.binRhs.callArgs[0].kind == irVar
+    check parsed.expr.binRhs.callArgs[0].varName == "self"
+    let r = renderRustObligationLean(canonical, digest, parsed.expr)
+    check r.ok
+    check r.leanSource.contains("((read_field " & binder & " self) = (" &
+      binder & " self))")
+    check rustTemplateSkeleton(r.leanSource) ==
+      "def;fun;thm;prop;intro;unfold;omega"
+    check rustTemplateInFamily(r.leanSource)
+    # wrong-field text specs are parse-time rejected (no admitted identity)
+    for wrong in ["self.head", "self.read_seq"]:
+      let p = parseClosedSpecPost("result == " & wrong, env, canonical.retType,
+        admitted)
+      check not p.ok
+      check p.reason.contains("does not match any admitted body-read identity")
+    let envDevice = env & @[(name: "device", ty: rustU64Type())]
+    let devWrong = parseClosedSpecPost("device == self.read_seq", envDevice,
+      canonical.retType, admitted)
+    check not devWrong.ok
+    check devWrong.reason.contains("does not match any admitted body-read identity")
+    # tag mismatch: receiver env tag differs from admitted identity
+    let tagWrong = parseClosedSpecPost("result == self.processed",
+      @[(name: "self", ty: rustRefType("&synth::Other"))], canonical.retType,
+      admitted)
+    check not tagWrong.ok
+    check tagWrong.reason.contains("does not match any admitted body-read identity")
+    # &mut receiver fails closed
+    let mutWrong = parseClosedSpecPost("result == self.processed",
+      @[(name: "self", ty: rustRefType("&mut synth::State"))],
+      canonical.retType, admitted)
+    check not mutWrong.ok
+    check mutWrong.reason.contains("shared reference &Owner")
+    # two-segment nested selector parses as closed grammar and is rejected
+    let nested = parseClosedSpecPost("result == self.a.b", env,
+      canonical.retType, admitted)
+    check not nested.ok
+    check nested.reason.contains("single-step")
+    # absent admitted body identity fails closed (no looser input)
+    let noAdmit = parseClosedSpecPost("result == self.processed", env,
+      canonical.retType)
+    check not noAdmit.ok
+    check noAdmit.reason.contains("does not match any admitted body-read identity")
 
   test "two distinct fields get two independent binders":
     let bodyOnly = renderRustObligationLean(canonical, digest,
@@ -549,7 +630,7 @@ suite "rust_obligation_render — typed field-selector binder (issue #1731)":
     check rustTemplateSkeleton(r.leanSource) ==
       "def;fun;thm;prop;intro;unfold;omega"
 
-  test "bool field read keeps the closed family shape":
+  test "bool field read keeps the closed family shape and typed bool selector":
     let bc = fieldSelCanonical(scalar = "Bool")
     let r = renderRustObligationLean(bc, digest, specEq)
     check r.ok
@@ -557,18 +638,49 @@ suite "rust_obligation_render — typed field-selector binder (issue #1731)":
       " self)")
     check rustTemplateSkeleton(r.leanSource) ==
       "def;fun;thm;prop;intro;unfold;omega"
+    let benv = @[(name: "self", ty: bc.params[0].ty)]
+    let badmitted = specAdmittedFieldReads(bc)
+    let bterm = parseClosedSpecPost("self.processed", benv, bc.retType,
+      badmitted)
+    check bterm.ok
+    check bterm.sort.kind == rtyBool
+    check not bterm.isProp
+    let bspec = parseClosedSpecPost("result == self.processed", benv,
+      bc.retType, badmitted)
+    check bspec.ok
+    let br = renderRustObligationLean(bc, digest, bspec.expr)
+    check br.ok
+    check br.leanSource.contains("fun " & binder & " self => (" & binder &
+      " self)")
+    check rustTemplateSkeleton(br.leanSource) ==
+      "def;fun;thm;prop;intro;unfold;omega"
 
   test "kernel control: same-field contract accepted, wrong-field and " &
       "constant claims declined":
-    if not lakePresent:
-      echo "  SKIP: lake not on PATH (field-selector kernel controls skipped)"
-    else:
+    check lakePresent
+    check leanProjectBuilt
+    if lakePresent and leanProjectBuilt:
       let okRender = renderRustObligationLean(canonical, digest, specEq)
       check okRender.ok
       let okCheck = canonicalLeanKernelCheck(okRender.leanSource,
                                              timeoutMs = 120_000)
       check okCheck.isOk
-      let badRender = renderRustObligationLean(canonical, digest, specZero)
+      # end-to-end text selector through the real Lean kernel
+      let textSpec = parseClosedSpecPost("result == self.processed", env,
+        canonical.retType, admitted)
+      check textSpec.ok
+      let textRender = renderRustObligationLean(canonical, digest,
+        textSpec.expr)
+      check textRender.ok
+      let textCheck = canonicalLeanKernelCheck(textRender.leanSource,
+                                               timeoutMs = 120_000)
+      check textCheck.isOk
+      # constant claim is parseable but kernel-declined
+      let zeroSpec = parseClosedSpecPost("result == 0", env,
+        canonical.retType, admitted)
+      check zeroSpec.ok
+      let badRender = renderRustObligationLean(canonical, digest,
+        zeroSpec.expr)
       check badRender.ok
       let badCheck = canonicalLeanKernelCheck(badRender.leanSource,
                                               timeoutMs = 120_000)
