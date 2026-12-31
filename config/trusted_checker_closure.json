@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8c0d515a900c7d256de8afd2b1ce9c05715520e9"
+      "sha": "5ba6cec704a36f4bf4ff2057c9803d71c99d696d"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
