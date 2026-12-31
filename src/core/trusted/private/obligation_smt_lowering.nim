@@ -701,7 +701,7 @@ func smtTermFor*(e: IRExpr; logic: SmtLogic): string {.axiomDecision.} =
 type
   ImplBinding = object
     defLine*: string    ## `(define-fun <name>_impl ((p sort) ...) ret <body>)`
-    letPair*: string    ## `(result (<name>_impl p1 .. pn))` — the let pair
+    letPair*: string    ## `(result (<name>_impl p1 .. pn))` for 1+ params, `(result <name>_impl)` for zero params — the let pair
 
 func planImplBinding(funcDef: IRFuncDef; logic: SmtLogic;
                      declaredUniverse: seq[string]): Option[ImplBinding] {.axiomDecision, raises: [].} =
@@ -723,15 +723,18 @@ func planImplBinding(funcDef: IRFuncDef; logic: SmtLogic;
   if bodySmt.len == 0:
     return none(ImplBinding)
   var defLine = "(define-fun " & implName & " ("
-  var implCall = "(" & implName
+  var implCall = implName
   for i, p in funcDef.params:
-    if i > 0:
+    if i == 0:
+      implCall = "(" & implName
+    else:
       defLine.add(" ")
       implCall.add(" ")
     defLine.add("(" & p.name & " " & inferVarSort(p.name, p.ty) & ")")
     implCall.add(" " & p.name)
   defLine.add(") " & inferVarSort(implName, funcDef.retType) & "\n  " & bodySmt & ")")
-  implCall.add(")")
+  if funcDef.params.len > 0:
+    implCall.add(")")
   some(ImplBinding(defLine: defLine, letPair: "(result " & implCall & ")"))
 
 # ---------------------------------------------------------------------------

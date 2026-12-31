@@ -981,6 +981,7 @@ func witnessEnvelopeProblem(payload: seq[string]): string {.raises: [].} =
   let sep = target.value.find("::")
   if sep <= 0 or sep + 2 >= target.value.len:
     return "witness.target must be <module>::<symbol>"
+  let targetSymbol = target.value[sep + 2 .. ^1]
   let call = witnessPayloadValue(payload, "witness.call")
   if not call.found or call.duplicate or call.value.len == 0 or
       not call.value.endsWith(")"):
@@ -999,7 +1000,8 @@ func witnessEnvelopeProblem(payload: seq[string]): string {.raises: [].} =
         return "input.<param>=<value> has an empty or duplicate parameter"
       seenInputs.add(name)
       inputCount.inc
-  if inputCount == 0: return "witness has no input.<param>=<value> valuation"
+  if inputCount == 0 and call.value != targetSymbol & "()":
+    return "witness has no input.<param>=<value> valuation"
   let property = witnessPayloadValue(payload, "propertyViolated")
   if not property.found or property.duplicate or property.value.strip().len == 0:
     return "propertyViolated is missing or empty"

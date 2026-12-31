@@ -149,6 +149,12 @@ suite "rust_symbolic_test_synth — literal projection and exact-input gate":
     check h.contains("println!(\"{}\", add_u8(5, 3));")
     check h.contains("println!(\"AXIOM_REPLAY_END\");")
 
+  test "zero-parameter harness synthesis: bare path, never a call expression":
+    let h = renderRustReplayHarness("/tmp/ax/subject.rs", "SIGN_MASK", @[])
+    check h.contains("include!(\"/tmp/ax/subject.rs\");")
+    check h.contains("println!(\"{}\", SIGN_MASK);")
+    check not h.contains("SIGN_MASK()")
+
   test "build command template is rustc (not nim c -r), profile pinned":
     let cmd = rustBuildCommand("rustc", "/h/replay_harness.rs", "/h/bin")
     check cmd.contains("rustc")
@@ -187,6 +193,9 @@ proc makeSubjectFixture(dirName: string; source: string; gitBind: bool = true): 
 const RustSubject = """fn add_u8(a: u8, b: u8) -> u8 {
     a + b
 }
+"""
+
+const ZeroParamSubject = """pub const SIGN_MASK: u32 = 2147483648u32;
 """
 
 suite "rust_replay_adapter — harness end-to-end (real rustc)":
@@ -249,6 +258,22 @@ suite "rust_replay_adapter — harness end-to-end (real rustc)":
     check payload.contains("replay.repoFootprintPre=" & record.repoFootprintPre)
     check payload.contains("replay.repoFootprintPost=" & record.repoFootprintPost)
     check inputLiteralsPayload(@["a", "b"], @["5", "3"]) == @["input.a=5", "input.b=3"]
+
+  test "zero-parameter const replay: false postcondition agrees on the real toolchain":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
+    let root = makeSubjectFixture("ax_rust_replay_zero_const", ZeroParamSubject)
+    let cfg = RustReplayConfig(
+      subjectRepoRoot: root,
+      subjectModulePath: root / "subject.rs",
+      funcName: "SIGN_MASK",
+      paramNames: @[],
+      inputLiterals: @[],
+      postconditions: @[irEq(irVar("result", bv64), irLit(1))])
+    let record = runRustCounterexampleReplay(cfg)
+    check record.verdict == rvAgree
+    check record.outcome == rroAgree
+    check record.exitCode == 0
+    check record.observedOutput.contains("2147483648")
 
   test "property actually holds on observed result → rvDisagree (fail-closed input)":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
@@ -455,6 +480,43 @@ suite "rust_replay_adapter — replayConfirmedRustDisproof (pipeline entry)":
     check replay.payload.len == 0
     check replay.diagnostics ==
       "rvUnavailable:model does not bind parameter 'b' (exact-input required)"
+
+  test "zero-parameter const: agreement reaches schema-valid PROPOSITION_DISPROVED with no inputs":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
+    let root = makeSubjectFixture("ax_rust_replay_entry_zero_const",
+                                  ZeroParamSubject)
+    let zeroFunc = IRFuncDef(
+      name: "SIGN_MASK",
+      params: @[],
+      retType: bv64,
+      body: irLit(2147483648'i64),
+      postConditions: @[irEq(irVar("result", bv64), irLit(1))],
+      symbolTable: SymbolTable(symbols: @[], nameIndex: initTable[string, int]()))
+    let replay = replayConfirmedRustDisproof(root, "subject.rs", zeroFunc,
+                                             "sat\n")
+    check replay.agreed
+    check replay.payload.contains("witness.target=subject.rs::SIGN_MASK")
+    check replay.payload.contains("witness.call=SIGN_MASK()")
+    check not replay.payload.anyIt(it.startsWith("input."))
+    check replay.payload.anyIt(it == "replay.verdict=rvAgree")
+    check propositionDisprovedPayloadProblem(replay.payload) == ""
+
+  test "zero-parameter const control: true postcondition disagrees (fail-closed)":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")
+    let root = makeSubjectFixture("ax_rust_replay_entry_zero_const_control",
+                                  ZeroParamSubject)
+    let zeroFunc = IRFuncDef(
+      name: "SIGN_MASK",
+      params: @[],
+      retType: bv64,
+      body: irLit(2147483648'i64),
+      postConditions: @[irEq(irVar("result", bv64), irLit(2147483648'i64))],
+      symbolTable: SymbolTable(symbols: @[], nameIndex: initTable[string, int]()))
+    let replay = replayConfirmedRustDisproof(root, "subject.rs", zeroFunc,
+                                             "sat\n")
+    check not replay.agreed
+    check replay.payload.len == 0
+    check replay.diagnostics.startsWith("rvDisagree")
 
   test "panic replay → NOT agreed (a panic never confirms a disproof)":
     putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_rust_replay_state")

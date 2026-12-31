@@ -198,6 +198,9 @@ suite "rust_obligation_render — zero-parameter const family (issue #1731)":
     check rustBoundedClaimRefusal(claim, digest, r.proposition,
                                   r.leanSource) == ""
     check rustKernelClaim(canonical, specTrue).isSome
+    let disproof = rustDisproofClaim(canonical, specFalse)
+    check disproof.isSome
+    check disproof.get().outcome == clDisproved
 
   test "zero-parameter template without a def reference has no unfold":
     let specClosed = irEq(irLit(48), irLit(48))

@@ -12,7 +12,7 @@
 ##
 ## Custom main() pattern per tests/unit/ast_to_ir_test.nim precedent.
 
-import std/[strutils, sequtils, json, options]
+import std/[strutils, sequtils, json, options, os, osproc]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/obligation_smt_lowering
@@ -20,6 +20,26 @@ import core/trusted/semantic_fact_types
 import core/trusted/binding_inventory
 import verification/obligation/semantic_environment
 import core/logic/smt_logic
+
+proc resolveZ3(): string =
+  let fromEnv = getEnv("AXIOM_Z3", "")
+  if fromEnv.len > 0 and fileExists(fromEnv):
+    return fromEnv
+  let home = getHomeDir() / ".local" / "bin" / "z3"
+  if fileExists(home):
+    return home
+  "z3"
+
+proc runZ3(z3Bin: string; script, tag: string):
+    tuple[outText: string, exitCode: int] =
+  let path = getTempDir() / ("wpj2_cde_" & tag & ".smt2")
+  writeFile(path, script)
+  defer: removeFile(path)
+  try:
+    let res = execCmdEx(z3Bin & " " & quoteShell(path))
+    (res.output, res.exitCode)
+  except OSError:
+    ("Z3_UNAVAILABLE", -1)
 
 proc main() =
   var passed = 0
@@ -348,6 +368,29 @@ proc main() =
     doAssert bad.facts.len == 0
     doAssert bad.boundaryRecords.anyIt(
       it.symbol == "W" and it.reason == "source-binder-value-mismatch")
+
+  # =========================================================================
+  # Zero-parameter funcDef body binding (issue #1764)
+  # =========================================================================
+  echo "=== zero-parameter funcDef body binding (issue #1764) ==="
+
+  check "zero-parameter funcDef body binding uses the bare impl identifier":
+    var ctx = SmtLoweringContext(logic: smtLogic, rlimit: 10000,
+                                 obligationKind: "wpj2_cde")
+    ctx.funcDef = some(irFuncDef("SIGN_MASK", @[], irTypeBitVec64(),
+                                 irLit(2147483648'i64)))
+    let prop = irEq(irVar("result", irTypeBitVec64()), irLit(1))
+    let lowered = lowerObligationToSmt(prop, ctx)
+    doAssert not lowered.empty, "zero-param lowering must not be empty: " &
+      lowered.errorMsg
+    doAssert lowered.smtScript.contains(
+      "(define-fun SIGN_MASK_impl () (_ BitVec 64)")
+    doAssert lowered.smtScript.contains("(let ((result SIGN_MASK_impl))")
+    doAssert not lowered.smtScript.contains("(SIGN_MASK_impl)")
+    let r = runZ3(resolveZ3(), lowered.smtScript, "zero_param_impl")
+    doAssert r.exitCode == 0, "z3 rejected zero-param script: " & r.outText
+    doAssert not r.outText.contains("(error")
+    doAssert r.outText.strip() == "sat", "expected sat, got: " & r.outText
 
   # =========================================================================
   # Summary
