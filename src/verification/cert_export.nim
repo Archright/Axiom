@@ -3379,11 +3379,19 @@ func isLowerHex64(s: string): bool {.raises: [].} =
   true
 
 func certCasKey(node: JsonNode): string {.raises: [].} =
-  ## The certificate's own content-address key: `irHash` for UAP/IR certs,
-  ## `subjectId` for subject-continuity certs.
+  ## The certificate's own address key: the composite vault key (#1731) for a
+  ## UAP/IR cert that carries a certificateVaultContract marker, `irHash` for
+  ## pre-#1731 UAP certs (the legacy `<irHash>.json` address), and `subjectId`
+  ## for subject-continuity certs. Two UAP targets with the same canonical body
+  ## hash therefore have two distinct address keys and never collide.
   if node.isNil or node.kind != JObject: return ""
   let ir = safeStr(node, "irHash")
-  if ir.len > 0: return ir
+  if ir.len > 0:
+    if certificateHasVaultKeyMarker(node):
+      let key = certificateVaultKey(node)
+      if key.len == 64: return key
+      return ""
+    return ir
   safeStr(node, "subjectId")
 
 func leanEvidencePresent(node: JsonNode): bool {.raises: [].} =

@@ -10,6 +10,7 @@ import ../../src/verification/obligation/kernel_acceptance_authority
 import ../../src/verification/obligation/verification_decision_authority
 import ../../src/verification/obligation/identity
 import ../../src/verification/cert_writer
+import verification/certificate_identity
 import ../../src/verification/cert_promotion
 import ../../src/verification/cert_vault_role
 import ../../src/verification/judgment_cas
@@ -111,7 +112,7 @@ proc main() =
 
   # Stage 5: Verify the persisted certificate is honest and internally consistent
   echo "[Stage 5] Verify Persisted Certificate"
-  let certFileName = irHash & ".json"
+  let certFileName = certificateVaultKeyForTarget(irHash, "test_d2_persist", D2GoldenTheoremName) & ".json"
   let certPath = certDir / certFileName
   if not fileExists(certPath):
     echo "FATAL: certificate file not found at " & certPath

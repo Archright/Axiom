@@ -148,6 +148,7 @@ import verification/rust_replay_adapter
 import verification/rust_rust_pipeline
 import verification/unified_trajectory  # logStage/skReport — the trajectory SSOT the engine's report stage uses
 import verification/vault_manifest      # loadManifest / mergeResult / atomicWriteManifest (#247)
+import verification/certificate_identity  # certificateVaultKey (#1731)
 
 # ---------------------------------------------------------------------------
 # Types
@@ -2286,7 +2287,19 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
     tuple[reuse: bool, failClosedReason: string, targetCertPath: string] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  result.targetCertPath = cfg.vaultDir / (targetIrHash & ".json")
+  # Vault key (#1731): the composite subject key H(irHash || modulePath ||
+  # functionName), so two targets sharing one canonical body hash never reuse
+  # or overwrite each other's file. A pre-#1731 vault (`<irHash>.json`) is
+  # still readable in the dual-read window; the identity checks below refuse a
+  # legacy file that belongs to another target.
+  let targetModule = cfg.declaredModules.getOrDefault(name, "")
+  let compositeKey = certificateVaultKeyForTarget(targetIrHash, modulePath, name)
+  let legacyPath = cfg.vaultDir / (targetIrHash & ".json")
+  let compositePath = cfg.vaultDir / (compositeKey & ".json")
+  result.targetCertPath =
+    if fileExists(compositePath): compositePath
+    elif fileExists(legacyPath): legacyPath
+    else: compositePath
   result.reuse = false
   result.failClosedReason = ""
   if fileExists(result.targetCertPath):
@@ -2296,6 +2309,12 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
         result.failClosedReason = "existing certificate has an unrecognized " &
           "schemaVersion (fail-closed): '" &
           cert{"schemaVersion"}.getStr() & "'"
+      elif result.targetCertPath == legacyPath and compositeKey != targetIrHash and
+          cert.getOrDefault("certificateVaultContract").getStr("").len > 0:
+        # The legacy-named file carries a vault-key-contract marker: it is not
+        # the canonical address of this target any more (a misnamed projection).
+        # Re-prove instead of reusing a file whose address disagrees.
+        result.reuse = false
       else:
         let rendered = renderRustObligationLean(
           outcome.producer.canonical, targetIrHash, parsed.expr,
@@ -2395,7 +2414,7 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
         certNode.getOrDefault("modulePath").getStr(modulePath),
         rec.irHash,
         certNode.getOrDefault("status").getStr("certLeanVerified"),
-        "smLean")
+        "smLean", vaultKey = certificateVaultKey(certNode))
       st.vaultManifestDirty = true
     except CatchableError as e:
       manifestSynced = false

@@ -21,6 +21,7 @@ import verification/canonical_json
 import verification/attestation_orchestrator
 import infrastructure/certificate_attestation
 import verification/certificate_verifier
+import verification/certificate_identity
 from verification/state_persistence import AttemptReceipt, selectedWrite, attemptScopeDigest
 import verification/obligation/identity
 
@@ -428,6 +429,12 @@ else:
 # Whole-vault atomic materialization
 # ---------------------------------------------------------------------------
 
+func probeIrHash(node: JsonNode): string {.raises: [].} =
+  ## Body irHash for diagnostics; "" when absent or not a string.
+  if node.isNil or node.kind != JObject: return ""
+  let v = node.getOrDefault("irHash")
+  if v.kind == JString: v.getStr("") else: ""
+
 proc materializeReferenceVault*(
   journalBaseDir: string;
   sourceSnapshot: Table[string, string];
@@ -499,7 +506,11 @@ proc materializeReferenceVault*(
           try: removeFile(tmpPath)
           except CatchableError: discard  # axiom:best-effort(temp file cleanup is best-effort; canonical outcome already decided)
 
-      let targetPath = referenceVaultDir / (proj.value.certificateIdentity & ".json")
+      let vaultKey = certificateVaultKey(parseJson(canonicalStr))
+      if vaultKey.len == 0:
+        return err(ProjectionError(
+          message: "materialize: certificate vault key unmeasurable for " & fp))
+      let targetPath = referenceVaultDir / (vaultKey & ".json")
       replacements.add (targetPath, canonicalStr)
 
   # 5. Atomic replacement of all cert files via renameat2(RENAME_EXCHANGE).
@@ -579,8 +590,16 @@ proc listDefinitionOutcomes*(
 
     # case-converted: proj.value.outcome
     if proj.value.outcome == poResolved:
-      let oldCertPath = referenceVaultDir / (proj.value.certificateIdentity & ".json")
-      let oldCertId = if fileExists(oldCertPath): proj.value.certificateIdentity else: ""
+      # Diagnostics only: find the existing vault file for this projection
+      # under either its canonical vault key or the legacy irHash name (#1731).
+      var oldCertId = ""
+      block findOld:
+        let probed = parseJson(bytesToString(proj.value.bytes))
+        let newKey = certificateVaultKey(probed)
+        for cand in [newKey, probeIrHash(probed)]:
+          if cand.len > 0 and fileExists(referenceVaultDir / (cand & ".json")):
+            oldCertId = cand
+            break findOld
       outcomes.add DefinitionOutcome(
         definitionKey: fp,
         outcome: poResolved,
@@ -624,6 +643,7 @@ type
       bytes*: seq[byte]           ## canonical RFC 8785 bytes of the NEW canonical certificate
       journalCommitId*: string    ## RecordLocator — the journal commit backing the current evidence
       certificateDigest*: string  ## identityDigest of the new certificate
+      vaultKey*: string           ## certificate vault key (#1731) of the NEW canonical certificate
     of rpoAmbiguousEvidence:
       variantCount*: int          ## number of NC1+NC3+NC2-valid candidate variants (deterministic)
     else:
@@ -941,6 +961,7 @@ proc projectReferenceCertificate*(
     if reconRes.isErr():
       return err(ProjectionError(message: "projectReferenceCertificate: reconstruction failed: " & reconRes.error.message))
 
+    let newVaultKey = certificateVaultKey(parseJson(bytesToString(reconRes.value)))
     return ok(ReferenceCertProjection(
       trackedCertId: trackedIrHash,
       trackedCertName: trackedCertName,
@@ -948,7 +969,8 @@ proc projectReferenceCertificate*(
       outcome: rpoResolved,
       bytes: reconRes.value,
       journalCommitId: chosen.bound.commitId,
-      certificateDigest: chosen.claim.getOrDefault("identityDigest").getStr("")))
+      certificateDigest: chosen.claim.getOrDefault("identityDigest").getStr(""),
+      vaultKey: newVaultKey))
 
   if validCandidates.len > 1:
     # Genuine variants under RejectMultiple: variantCount counts only the
@@ -999,7 +1021,6 @@ else:
 import std/options
 import core/trusted/env_types
 import core/trusted/completeness_binding
-import verification/certificate_identity
 import infrastructure/evidence_artifact_io
 import verification/obligation/canonical_verification
 import verification/obligation/lean_kernel_boundary

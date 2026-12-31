@@ -5,6 +5,7 @@ axiomLayer "infrastructure"
 
 import std/json
 import std/options
+import std/os
 import std/strutils
 import core/crypto/hash_kernel
 import core/trusted/fingerprint_generator
@@ -351,6 +352,68 @@ func v3IdentityFromJson*(cert: JsonNode): string =
     languageTarget: (if cert.getOrDefault("languageIdentityContract").getStr("") == LanguageIdentityContractV1:
       cert.getOrDefault("languageTarget").getStr("") else: "")
   ))
+
+const CertificateVaultKeyContractV1* = "certvault-v1"
+
+func certificateVaultKeyForTarget*(irHash, modulePath, functionName: string): string {.raises: [].} =
+  ## Certificate vault key of a logical target (#1731): the flattened
+  ## certificate namespace inside a vault and inside the runtime manifest.
+  ##
+  ## The certificate's semantic identity is its `identityDigest` (the v3
+  ## projection of schemaVersion, modulePath, functionName, sourceHash, irHash,
+  ## the proposition, status, digests, evidenceId and the optional contract
+  ## extensions). That identity is per-certificate; it was never collision-free
+  ## as a *file namespace* because the historical vault filename used only the
+  ## canonical body hash `irHash`. Two different targets whose canonical body
+  ## literal is identical (rustls `ALLOWED_CONSECUTIVE_EMPTY_FRAGMENTS_MAX` and
+  ## `TrafficTemperCounters::MAX_CONSECUTIVE_HANDSHAKE_MESSAGES`, both literal
+  ## 32) share one `irHash` and overwrote one file.
+  ##
+  ## The vault key binds the body hash to the LOGICAL TARGET:
+  ##     vaultKey = SHA-256(irHash || modulePath || functionName)
+  ## (raw concatenation, the same convention `inputHash` uses for the input
+  ## tuple; all three components are fixed-shape for every Axiom-produced
+  ## certificate and each of irHash/modulePath/functionName is already a
+  ## signed/identity field of the body). `irHash` itself is NEVER redefined:
+  ## proof fingerprint, replay inputs, and export keep it byte-for-byte.
+  ##
+  ## Empty irHash yields "" (fail-closed: the caller refuses to key the body).
+  ## modulePath/functionName are hashed verbatim, including when empty, so the
+  ## key is a total deterministic function of the three fields.
+  if irHash.len == 0:
+    return ""
+  sha256Hex(irHash & modulePath & functionName)
+
+func certificateHasVaultKeyMarker*(cert: JsonNode): bool {.raises: [].} =
+  ## True when a certificate body was produced under the #1731 vault-key
+  ## contract (writer stamps `certificateVaultContract == "certvault-v1"` and
+  ## `certificateVaultKey == certificateVaultKey(cert)`). Legacy bodies (no
+  ## marker) keep their pre-#1731 `<irHash>.json` address readable in the
+  ## dual-read window.
+  not cert.isNil and cert.kind == JObject and
+    cert.getOrDefault("certificateVaultContract").getStr("") == CertificateVaultKeyContractV1
+
+func certificateVaultKey*(cert: JsonNode): string {.raises: [].} =
+  ## Certificate vault key of a certificate body: derived from the body's own
+  ## irHash, modulePath, and functionName fields (the same three fields the
+  ## writer has when it persists the body). "" for a non-object or empty irHash.
+  if cert.isNil or cert.kind != JObject:
+    return ""
+  certificateVaultKeyForTarget(
+    cert.getOrDefault("irHash").getStr(""),
+    cert.getOrDefault("modulePath").getStr(""),
+    cert.getOrDefault("functionName").getStr(""))
+
+func certificateVaultFileName*(cert: JsonNode): string {.raises: [].} =
+  ## Vault filename of a certificate body: `<certificateVaultKey>.json`, or ""
+  ## when the body cannot be keyed (fail-closed).
+  let key = certificateVaultKey(cert)
+  if key.len == 0: "" else: key & ".json"
+
+func certificateVaultPath*(certDir: string; cert: JsonNode): string {.raises: [].} =
+  ## Vault path of a certificate body within `certDir`, or "" when unkeyable.
+  let name = certificateVaultFileName(cert)
+  if name.len == 0: "" else: certDir / name
 
 func reuseIdentityFromCert*(cert: JsonNode): Option[WorkUnitIdentity] {.axiomDecision.} =
   ## Read the signed full WorkUnitIdentity extension. Returns none for every

@@ -812,16 +812,16 @@ jobs:
             local state="$1"
             local vault="$state/src/verification/certificates"
             local seed="$state/.vault-seed"
-            local irhash
+            local vaultkey
             mkdir -p "$vault" "$seed"
             cp -a "$REF_VAULT"/. "$vault"/
-            irhash="$(jq -r --arg m "$MODULE" --arg f "$FN" \
-              '[.entries[] | select(.modulePath==$m and .functionName==$f) | .irHash] | .[0] // empty' \
+            vaultkey="$(jq -r --arg m "$MODULE" --arg f "$FN" \
+              '[.entries[] | select(.modulePath==$m and .functionName==$f) | (.vaultKey // .irHash)] | .[0] // empty' \
               "$vault/manifest.json")"
-            [ -n "$irhash" ] || fail "reference manifest has no entry for $MODULE::$FN"
-            [ -f "$vault/$irhash.json" ] || fail "reference vault is missing $irhash.json"
-            jq --arg h "$POISON" '.sourceHash = $h' "$vault/$irhash.json" > "$vault/$irhash.json.tmp"
-            mv "$vault/$irhash.json.tmp" "$vault/$irhash.json"
+            [ -n "$vaultkey" ] || fail "reference manifest has no entry for $MODULE::$FN"
+            [ -f "$vault/$vaultkey.json" ] || fail "reference vault is missing $vaultkey.json"
+            jq --arg h "$POISON" '.sourceHash = $h' "$vault/$vaultkey.json" > "$vault/$vaultkey.json.tmp"
+            mv "$vault/$vaultkey.json.tmp" "$vault/$vaultkey.json"
             # The snapshot is what cycle 2 restores; taken AFTER the poison so
             # both cycles start from byte-identical inputs.
             cp -a "$vault"/. "$seed"/
@@ -868,9 +868,23 @@ jobs:
           # STALE certificate. The certificate that actually admits the unit is the
           # one whose sourceHash is no longer the poison value (the ledger's
           # RECOVERED classification already proves such a certificate exists).
-          mapfile -t CANDIDATES < <(jq -r --arg m "$MODULE" --arg f "$FN" \
-            '[.entries[] | select(.modulePath==$m and .functionName==$f) | .irHash] | .[]' \
-            "$VAULT1/manifest.json")
+          # #1731 dual-read: a manifest row may name the composite vault key
+          # explicitly, or be a legacy row (no vaultKey) whose certificate was
+          # re-minted under the derived composite key H(irHash || module || fn),
+          # or still live at the legacy <irHash>.json address.
+          mapfile -t CANDIDATES < <(
+            jq -r --arg m "$MODULE" --arg f "$FN" \
+              '.entries[] | select(.modulePath==$m and .functionName==$f) |
+               [(.vaultKey // ""), (.irHash // "")] | join("|")' \
+              "$VAULT1/manifest.json" |
+            while IFS='|' read -r vkey ikey; do
+              [ -n "$vkey" ] && printf '%s\n' "$vkey"
+              if [ -n "$ikey" ]; then
+                printf '%s\n' "$ikey"
+                printf '%s\n' "$(printf '%s' "$ikey$MODULE$FN" | sha256sum | cut -d' ' -f1)"
+              fi
+            done
+          )
           [ "${#CANDIDATES[@]}" -gt 0 ] || fail "recovered vault has no manifest entry for $MODULE::$FN"
           CERT1=""
           for h in "${CANDIDATES[@]}"; do
@@ -882,7 +896,9 @@ jobs:
           done
           [ -n "$CERT1" ] ||
             fail "no re-minted certificate for $MODULE::$FN (every candidate still carries the seeded stale sourceHash)"
-          bin/ax cert verify --kernel "$VAULT1/$CERT1.json" > "$LOGS/cycle1-kernel.out" 2>&1 ||
+          CERT1_IRHASH="$(jq -r '.irHash // ""' "$VAULT1/$CERT1.json")"
+          [ -n "$CERT1_IRHASH" ] || fail "recovered certificate $VAULT1/$CERT1.json has no irHash"
+          AXIOM_STATE_DIR="$STATE1" bin/ax cert verify --kernel "$VAULT1/$CERT1.json" > "$LOGS/cycle1-kernel.out" 2>&1 ||
             { cat "$LOGS/cycle1-kernel.out"; fail "kernel replay rejected the recovered certificate"; }
           cat "$LOGS/cycle1-kernel.out"
           cp "$VAULT1/$CERT1.json" "$LOGS/cycle1-certificate.json"
@@ -926,7 +942,7 @@ jobs:
             --arg scopeSha "$SCOPE_SHA" \
             --arg baselineSha "$BASELINE_SHA_BEFORE" \
             --arg identityDigest "$DIGEST1" \
-            --arg certificateIrHash "$CERT1" \
+            --arg certificateIrHash "$CERT1_IRHASH" \
             --arg certificateSha "$(sha256sum "$LOGS/cycle1-certificate.json" | cut -d' ' -f1)" \
             --arg kernelOut "$(tr '\n' ' ' < "$LOGS/cycle1-kernel.out")" \
             '{schemaVersion: "axiom.pr-e2-vkd-recovery-observation.v1",

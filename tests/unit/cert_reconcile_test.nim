@@ -939,7 +939,8 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
       check mixedApply.code == 0
       check "RESOLVED" in mixedApply.output
       check "Result: MATERIALIZATION_DEFINED" in mixedApply.output
-      let mixedProjectedPath = vault / "ir-hash-preclass-cli-mixed-valid.json"
+      let mixedProjectedPath = vault / (certificateVaultKeyForTarget(
+        "ir-hash-preclass-cli-mixed-valid", mixedModule, mixedFn) & ".json")
       check fileExists(mixedProjectedPath)
       check not fileExists(mixedTrackedPath)
       let mixedMaterialized = parseJson(readFile(mixedProjectedPath))
@@ -1740,7 +1741,8 @@ suite "CertReconcile WP4-g deterministic reference-vault materializer":
     check runCertCli(@["reconcile", "--apply", "--cert", targetTrackedName]) == 0
 
     check not fileExists(targetPath)
-    let newTargetPath = vault / (targetIrHash & ".json")
+    let newTargetPath = vault / (certificateVaultKeyForTarget(
+      targetIrHash, targetModule, targetFunction) & ".json")
     check fileExists(newTargetPath)
     let appliedBytes = readFile(newTargetPath)
     check appliedBytes != originalTarget

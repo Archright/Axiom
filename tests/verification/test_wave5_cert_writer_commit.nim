@@ -10,6 +10,7 @@ import core/trusted/claim_authority
 import core/trusted/trust_commit
 import core/types/certificate_types
 import verification/cert_writer
+import verification/certificate_identity
 import verification/proof_state_builder
 
 template withHermeticJournalRoot(dir: string; body: untyped) =
@@ -60,7 +61,8 @@ proc main() =
       semanticProfileId = "SPV1")
   expect(ok, "Wave 5 writer succeeds: " & logLines.join("; "))
 
-  let certPath = repo / ".axiom" / "vault" / "wave5ir.json"
+  let certPath = repo / ".axiom" / "vault" /
+    (certificateVaultKeyForTarget("wave5ir", "src/mod.nim", "f") & ".json")
   expect(fileExists(certPath), "Wave 5 writer raw JSON exists")
   let certNode = parseFile(certPath)
   expect(certNode["modulePath"].getStr == "src/mod.nim", "raw JSON modulePath")

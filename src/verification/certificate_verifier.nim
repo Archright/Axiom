@@ -515,6 +515,40 @@ proc verifyCertificateClosureNode*(
       status: ccsIdentityDigestMismatch,
       detail: "identityDigest recompute mismatch (stored: '" & storedDigest & "')")
 
+  # Certificate vault key binding (#1731). The certificate's semantic identity
+  # is identityDigest (recomputed above); its ADDRESS identity in a vault is
+  # the composite vault key H(irHash || modulePath || functionName). A body
+  # produced under the vault-key contract (marker certificateVaultContract ==
+  # certvault-v1) must declare exactly that key and must live under
+  # `<key>.json` whenever the origin is a vault address (64-hex basename). A
+  # pre-#1731 body (no marker) is read in the dual-read window: its legacy
+  # `<irHash>.json` name and the composite name are both accepted; any other
+  # vault address fails closed. The content itself binds modulePath and
+  # functionName either way, so a wrong-target substitution still fails the
+  # deep-verify/identity checks above and below.
+  let irHashField = certNode.getOrDefault("irHash").getStr("")
+  let hasMarker = certificateHasVaultKeyMarker(certNode)
+  if irHashField.len > 0 or hasMarker:
+    let canonicalVaultKey = certificateVaultKey(certNode)
+    if canonicalVaultKey.len == 0:
+      return CertClosureResult(status: ccsIdentityDigestMismatch,
+        detail: "certificate vault key is unmeasurable (fail-closed)")
+    if hasMarker:
+      let declaredKey = certNode.getOrDefault("certificateVaultKey").getStr("")
+      if declaredKey != canonicalVaultKey:
+        return CertClosureResult(status: ccsIdentityDigestMismatch,
+          detail: "certificateVaultKey does not match the canonical composite key of this certificate")
+    let fileName = extractFilename(certPath)
+    if fileName.endsWith(".json"):
+      let stem = fileName[0 ..< fileName.len - 5]
+      if stem.len == 64 and isCanonicalSha256Hex(stem):
+        let addressOk =
+          if hasMarker: stem == canonicalVaultKey
+          else: stem == irHashField or stem == canonicalVaultKey
+        if not addressOk:
+          return CertClosureResult(status: ccsIdentityDigestMismatch,
+            detail: "certificate vault filename does not match the certificate identity (fail-closed)")
+
   # Attestation stage: an Ed25519 signature over the deterministic payload
   # (RFC 8785 canonical JSON minus the attestation block) MUST verify when an
   # attestation block is present; absent attestation passes for legacy certs

@@ -156,7 +156,8 @@ proc main() =
       semanticProfileId = "SPV1")
     doAssert ok, "writeCertificateFromUapResult(claim) must succeed, logs: " & logLines.join("; ")
 
-    let certNode = parseFile(tmp / "irhash123.json")
+    let certNode = parseFile(tmp / certificateVaultFileName(%*{
+      "irHash": "irhash123", "modulePath": "src/mod.nim", "functionName": "f"}))
     doAssert certNode["status"].getStr == "certNoObligation"
     doAssert certNode["claim"]["status"].getStr == certNode["status"].getStr()
     doAssert certNode["verificationTier"].getStr == "z3-verified"
@@ -209,7 +210,9 @@ proc main() =
     # v3 provenance contract: the writer emits the canonical certificate projection
     # file (provenance_contract_v3.md — journal = ledger, certificate = projection);
     # the TrustCommit journal above remains the authoritative SSOT.
-    doAssert fileExists(tmp / "irhash123.json"), "v3 canonical certificate projection emitted"
+    doAssert fileExists(tmp / certificateVaultFileName(%*{
+      "irHash": "irhash123", "modulePath": "src/mod.nim", "functionName": "f"})),
+      "v3 canonical certificate projection emitted"
     doAssert foundUapCommit, "journal includes batch-uap-loop commit"
     doAssert foundV2Commit, "journal includes v2-verified commit"
   echo "  OK: claim-authoritative status + TrustCommit journal"
@@ -261,7 +264,9 @@ proc main() =
       irHash = "neghash123", verifiedClaim = some(dclaim),
       semanticProfileId = "SPV1", counterExample = negPayload)
     doAssert wrote, "clDisproved with counterExample must write"
-    let negCert = parseFile(negTmp / "neghash123.json")
+    let negCertPath = negTmp / certificateVaultFileName(%*{
+      "irHash": "neghash123", "modulePath": "src/mod.nim", "functionName": "f"})
+    let negCert = parseFile(negCertPath)
     doAssert negCert["status"].getStr == "certRed"
     doAssert negCert["counterExample"].kind == JArray
     doAssert negCert["counterExample"].len == negPayload.len
@@ -281,7 +286,7 @@ proc main() =
       # axiom:best-effort(temp dir creation; assertion below catches failure)
       discard
     writeFile(negTmp / "src" / "mod.nim", "func f(x:int):int = x")
-    let negPath = negTmp / "neghash123.json"
+    let negPath = negCertPath
     let validVerify = verifyCertificateClosure(negPath, negTmp, requireJournal = false)
     doAssert validVerify.status == ccsPass,
       "schema-valid certRed must pass independent verification, got " &
@@ -424,7 +429,8 @@ proc main() =
       logLines = solLog, irHash = "solverok", verifiedClaim = some(sclaim),
       semanticProfileId = "SPV1")
     doAssert solOk, "solver-only clProved with executed unsat must write: " & solLog.join("; ")
-    let solCert = parseFile(solTmp / "solverok.json")
+    let solCert = parseFile(solTmp / certificateVaultFileName(%*{
+      "irHash": "solverok", "modulePath": "src/mod.nim", "functionName": "f"}))
     doAssert solCert["status"].getStr == "certZ3Candidate",
       "solver-only clProved must project to certZ3Candidate, got " & solCert["status"].getStr
     doAssert solCert["status"].getStr != "certZ3Verified"
@@ -484,7 +490,8 @@ proc main() =
     doAssert written.wroteOk, "shared negative cert helper must write: " & tgtLog.join("; ")
     doAssert written.modulePath == "src/other.nim"
     doAssert written.functionName == "g"
-    let tgtPath = tgtTmp / (written.irHash & ".json")
+    let tgtPath = tgtTmp / (certificateVaultKeyForTarget(
+      written.irHash, written.modulePath, written.functionName) & ".json")
     doAssert fileExists(tgtPath), "target certificate must persist: " & tgtPath
     let tgtCert = parseFile(tgtPath)
     doAssert tgtCert["modulePath"].getStr == "src/other.nim"

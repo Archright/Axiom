@@ -540,3 +540,115 @@ suite "admission evidence export — ax cert export / verify-export":
       "--json"]) == 0
     check runCertExportCli(@["--json"]) == 2
     check runCertVerifyExportCli(@[]) == 2
+
+suite "certificate vault identity (#1731) - export CAS key and dual-read":
+
+  proc freshRoot(name: string): string =
+    result = getTempDir() / ("ax_cert_export_1731_" & name & "_" & $getCurrentProcessId())
+    removeDir(result)
+    createDir(result)
+
+  const SharedBody = KeyA
+  const ModA = "src/targets_a.rs"
+  const FnA = "crate::targets::ALPHA"
+  const ModB = "src/targets_b.rs"
+  const FnB = "crate::targets::BETA"
+
+  proc markedBody(irHash, modulePath, functionName, proposition, leanName: string;
+                  axioms: JsonNode): JsonNode =
+    ## A #1731 vault-key-contract body: it declares certvault-v1 and the
+    ## composite key H(irHash || modulePath || functionName).
+    result = uapCert(irHash, modulePath, functionName, "certGreen", leanName, axioms)
+    result["leanProposition"] = %proposition
+    result["certificateVaultContract"] = %CertificateVaultKeyContractV1
+    result["certificateVaultKey"] = %certificateVaultKeyForTarget(
+      irHash, modulePath, functionName)
+
+  test "two targets sharing one canonical body hash export as two distinct certificate files and verify":
+    let base = freshRoot("vault-collide")
+    let src = base / "vault-src"
+    createDir(src)
+    let bodyA = markedBody(SharedBody, ModA, FnA, "(ALPHA = 32)",
+      "alpha_32", %["propext"])
+    let bodyB = markedBody(SharedBody, ModB, FnB, "(BETA = 32)",
+      "beta_32", %["propext"])
+    let keyA = certificateVaultKeyForTarget(SharedBody, ModA, FnA)
+    let keyB = certificateVaultKeyForTarget(SharedBody, ModB, FnB)
+    check keyA != keyB
+    check bodyA["irHash"].getStr() == bodyB["irHash"].getStr()
+    writeFile(src / (keyA & ".json"), $bodyA)
+    writeFile(src / (keyB & ".json"), $bodyB)
+    writeRuntimeManifest(src, @[
+      manifestEntry(ModA, FnA, "certGreen", SharedBody),
+      manifestEntry(ModB, FnB, "certGreen", SharedBody)
+    ])
+    let outRoot = base / "out"
+    let exp = exportToDir(src, outRoot)
+    check exp.ok
+    if not exp.ok: echo "export codes: ", exp.codes, " detail: ", exp.detail
+    check exp.certCount == 2
+    let bundle = outRoot / "vault"
+    check fileExists(bundle / (keyA & ".json"))
+    check fileExists(bundle / (keyB & ".json"))
+    check not fileExists(bundle / (SharedBody & ".json"))
+    let man = loadManifest(bundle)
+    var files: seq[string] = @[]
+    for e in man["entries"]:
+      if e["certificateFile"].kind == JString:
+        files.add e["certificateFile"].getStr()
+    check (keyA & ".json") in files
+    check (keyB & ".json") in files
+    let ver = verifyBundle(bundle)
+    check ver.ok
+    if not ver.ok: echo "verify reason: ", ver.reasonCode, " ", ver.detail
+
+  test "a marker-bearing body under the legacy irHash name is refused by export (fail-closed)":
+    let base = freshRoot("vault-marked-legacy")
+    let src = base / "vault-src"
+    createDir(src)
+    let bodyA = markedBody(SharedBody, ModA, FnA, "(ALPHA = 32)",
+      "alpha_32", %["propext"])
+    # New-contract body at the legacy `<irHash>.json` address: the CAS key
+    # expects the composite name, so export must fail closed.
+    writeFile(src / (SharedBody & ".json"), $bodyA)
+    writeRuntimeManifest(src, @[
+      manifestEntry(ModA, FnA, "certGreen", SharedBody)])
+    let exp = exportToDir(src, base / "out")
+    check not exp.ok
+    check "CERT_INVENTORY_MISMATCH" in exp.codes
+    check "CAS key" in exp.detail
+
+  test "a legacy body (no vault-key marker) at its irHash name still exports and verifies (dual-read)":
+    let base = freshRoot("vault-legacy-read")
+    let src = base / "vault-src"
+    createDir(src)
+    let legacy = uapCert(SharedBody, ModA, FnA, "certGreen",
+      "alpha_32", %["propext"])
+    legacy["leanProposition"] = %"(ALPHA = 32)"
+    writeFile(src / (SharedBody & ".json"), $legacy)
+    writeRuntimeManifest(src, @[
+      manifestEntry(ModA, FnA, "certGreen", SharedBody)])
+    let outRoot = base / "out"
+    let exp = exportToDir(src, outRoot)
+    check exp.ok
+    if not exp.ok: echo "export codes: ", exp.codes, " detail: ", exp.detail
+    let ver = verifyBundle(outRoot / "vault")
+    check ver.ok
+    if not ver.ok: echo "verify reason: ", ver.reasonCode, " ", ver.detail
+
+  test "a legacy body cannot be substituted for another target through a manifest row alone":
+    # The body says target A (modulePath/functionName in the body); the
+    # manifest claims target B at the same shared body hash. Export indexes
+    # by modulePath::functionName and must not match B to A's body.
+    let base = freshRoot("vault-cross-target")
+    let src = base / "vault-src"
+    createDir(src)
+    let legacyA = uapCert(SharedBody, ModA, FnA, "certGreen",
+      "alpha_32", %["propext"])
+    legacyA["leanProposition"] = %"(ALPHA = 32)"
+    writeFile(src / (SharedBody & ".json"), $legacyA)
+    writeRuntimeManifest(src, @[
+      manifestEntry(ModB, FnB, "certGreen", SharedBody)])
+    let exp = exportToDir(src, base / "out")
+    check not exp.ok
+    check "CERT_BODY_MISSING" in exp.codes
