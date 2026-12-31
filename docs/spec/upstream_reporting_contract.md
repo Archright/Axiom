@@ -143,6 +143,15 @@ evidenceDigest = SHA-256( canonicalJson({
 
 공용 4요소(bug_verdict_glossary.md §2.2)는 모든 보고의 전제다 — 결측 시 어느 귀속이든 `READY`에 도달하지 못한다.
 
+### 11.1 진단 표면 — 왜 보고되지 않는가 (게이트 불변, 2027-01-01 추가)
+
+게이트는 약화되지 않는다: `isReportableUnit(bugAttribution, propositionVerdict)` = `(bugAttribution ∈ {BUG_FOUND, BUG_SUSPECTED}) ∧ propositionVerdict == DISPROVED` 그대로이며, 공용 4요소(`findingEvidence`) 전제도 그대로다. 보고 대상이 0개일 때 `ax report --upstream`은 종전처럼 exit 3(fail-closed)으로 끝나되, 진단은 실제 차단 입력을 명시한다 — 더 이상 "`UNKNOWN/NOT_DISPROVED`"로 뭉뚱그리지 않는다.
+
+- **오류 문구 (text 모드)**: 각 유닛의 `targetSymbol`, `bugAttribution`, `propositionVerdict`, `requirementSourceStatus`, `groundsValidation`, 근거 기록 경로(`data/bug_attribution/<SPEC-ID>.json`)와 차단 사유를 나열한다. 근거 기록이 없어 `bugAttribution=Unknown`인 DISPROVED 유닛은 `attribution=Unknown: no grounds record (sourceStatus=<x>)`를 포함한다. 소유권 미기록(overlay `claimOwnership` 부재)은 `ownership=unrecorded`로 별도 표기한다. `replay` 사분위가 존재해도 M 보강일 뿐 C-carried 근거 기록을 대체하지 못한다(glossary §2.4a·§2.4c).
+- **`--explain` (읽기 전용)**: `gh` 호출·receipt 쓰기 없이 각 유닛의 `isReportableUnit` 입력(`bugAttribution`, `propositionVerdict`), 귀속 문맥(`requirementSourceStatus`, `groundsValidation`, `groundsRefs`, 근거 기록 경로, `ruleJudgment`), `blockedBy`, `findingEvidence` 요약(§11 전제 통과/차단 사유 포함)을 출력한다. exit code는 `isReportableUnit`을 만족하는 유닛이 1개 이상이면 0, 없으면 3이다. `--json`과 함께 쓰면 `upstream-reportability-v1` 문서를 stdout으로 낸다.
+- **`--json` 확장**: `upstream-report-cli-result-v2` 결과 문서에 결정론적 `reportability` 멤버(`upstream-reportability-v1`)를 추가한다(기존 `schemaVersion`/`dryRun`/`results` 필드는 불변). 각 유닛은 `reportable`, `readyEligible`, `isReportableUnit.{inputs,conjuncts,predicate,satisfied}`, `evidenceGate.{passes,blockedReason}`, `attribution.*`, `blockedBy`, `conclusion`, `findingEvidence`를 담는다. 보고 대상이 0개이면 `results: []` + `reportability` + `error`를 stdout으로 내고 exit 3이다(빈 stdout이 아니다).
+- **근거 기록은 replay에서 파생되지 않는다**: `findingEvidence`의 replay 사분위는 M 보강이며 C-carried 근거 기록을 대체하지 못하고, 기계 상태 ↔ 기록 필드의 교차 유도는 금지된다(glossary §2.4a·§2.4c). persisted display의 `bugAttribution`을 `BUG_SUSPECTED`/`BUG_FOUND`로 올리는 길은 별도 저작 단계 — `data/bug_attribution/<SPEC-ID>.json`(bug_attribution_grounds_file.md) + 유효한 `claimOwnership`을 갖춘 overlay — 이며, 표시 투영이 그 기록을 읽어 재계산되고(prove-time) 보고는 갱신된 display를 소비한다. `--explain`은 그 경로와 현재 차단 입력을 보여줄 뿐, 기록을 대신 저작하거나 `requirementSourceStatus`를 조작하지 않는다.
+
 ## 12. Non-claims
 
 - NOT a claim of exactly-once delivery — 순차적 멱등성만 제공한다(§6).

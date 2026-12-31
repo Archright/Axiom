@@ -12,6 +12,8 @@
 
 grounds 파일은 upstream 귀속 판정의 **근거 기록(canonical record)**이다. 표시 라벨("Bug Confirmed" / "Bug Suspected" / "Axiom-Defined Rule Violated")은 **저장하지 않는다** — 라벨은 투영 계층이 기록 필드로부터 **유도**하는 것이며(§2.4b 우선순위), 기계 상태 ↔ 기록 필드의 교차 유도는 금지된다(glossary §2.4c). 닫힌 키 집합(closed key set)이 저장된 라벨을 검증 오류로 거부한다.
 
+- **별도 저작 단계 (HARD RULE)**: 이 파일은 기계 상태/replay 증거로부터 자동 생성되지 않는다. `findingEvidence`의 replay 사분위는 M 보강(corroboration)일 뿐이며 C-carried 재현 요건과 근거 기록을 결코 대체하지 못한다(glossary §2.4a). 따라서 replay로 확인된 `DISPROVED` 유닛이라도 이 기록이 없으면 `bugAttribution=Unknown`으로 남고 upstream 보고 대상이 되지 않는다 — `ax report --upstream`은 이를 `attribution=Unknown: no grounds record (sourceStatus=<x>)`로 진단한다(upstream_reporting_contract.md §11.1). 기록이 추가되면 표시 투영이 이를 검증(`validateGroundsFile`·`validateClaimOwnership`)한 뒤 귀속을 재계산한다. 기록은 specId별로 `data/bug_attribution/<SPEC-ID>.json`에 저작·커밋한다.
+
 ## 2. 스키마 (`bug-attribution-grounds-v1`, 닫힌 키 집합)
 
 | 키 | 형 | 의미 |

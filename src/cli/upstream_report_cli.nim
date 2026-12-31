@@ -33,6 +33,7 @@ axiomLayer "presentation"
 
 import std/[algorithm, base64, json, options, os, osproc, strutils, times]
 import cli/cli_types
+import cli/cli_outcome
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/parsers/safe_parsers
@@ -46,6 +47,8 @@ export report_engine.bugVerdictDisplaySchemaVersionV3
 export report_engine.upstreamReceiptSchemaVersionV1
 export report_engine.upstreamReceiptSchemaVersion
 export report_engine.upstreamResultSchemaVersion
+export report_engine.upstreamReportabilitySchemaVersion
+export report_engine.groundsDirRelative
 export report_engine.ledgerDirRelative
 export report_engine.defaultIssueSections
 export report_engine.blocked403, report_engine.blocked403RateLimited
@@ -64,6 +67,11 @@ export report_engine.FindingEvidence, report_engine.FindingIdentity
 export report_engine.ReportableUnit, report_engine.OverlayFacts
 export report_engine.UpstreamRunConfig, report_engine.UpstreamUnitOutcome
 export report_engine.UpstreamCliFlags
+export report_engine.UnitReportability, report_engine.ReportabilityExplanation
+export report_engine.explainDisplayReportability
+export report_engine.unitReportabilityToJson
+export report_engine.reportabilityExplanationToJson
+export report_engine.buildNoReportableFindingError
 export report_engine.shellQuote, report_engine.excerptOf, report_engine.allIn
 export report_engine.jsonSeqOfStrings, report_engine.extractOwnerRepo
 export report_engine.safeSpecRelPath, report_engine.extractInputBindings
@@ -663,8 +671,12 @@ func carryForwardReceiptEvidence*(fresh: var UpstreamReceipt;
 # ---------------------------------------------------------------------------
 
 func parseUpstreamFlags*(args: seq[string]): Result[UpstreamCliFlags, string] {.raises: [].} =
-  ## `ax report --upstream [--state-file <path>] [--dry-run] [--json]` —
-  ## fail-closed on unknown options (never silently ignored).
+  ## `ax report --upstream [--state-file <path>] [--dry-run] [--json]
+  ## [--explain]` — fail-closed on unknown options (never silently ignored).
+  ## `--explain` is read-only: it prints every display unit's
+  ## `isReportableUnit` inputs (bugAttribution, propositionVerdict) and the
+  ## attribution context (requirementSourceStatus, groundsValidation, grounds
+  ## record path, findingEvidence summary) without any `gh` call or write.
   var flags = UpstreamCliFlags()
   var i = 0
   while i < args.len:
@@ -676,6 +688,9 @@ func parseUpstreamFlags*(args: seq[string]): Result[UpstreamCliFlags, string] {.
     elif args[i] == "--dry-run":
       flags.dryRun = true
       inc i
+    elif args[i] == "--explain":
+      flags.explain = true
+      inc i
     elif args[i] == "--state-file":
       if i + 1 >= args.len:
         return err("--state-file requires a path argument")
@@ -684,6 +699,40 @@ func parseUpstreamFlags*(args: seq[string]): Result[UpstreamCliFlags, string] {.
     else:
       return err("unknown option for `ax report --upstream`: " & args[i])
   ok(flags)
+
+func renderReportabilityExplanationLines*(e: ReportabilityExplanation): seq[string] {.raises: [].} =
+  ## Human-readable `--explain` lines (also used when the JSON result carries
+  ## the reportability block).
+  result = @[]
+  result.add("upstream reportability: " & $e.reportableCount & " of " &
+    $e.totalUnits & " unit(s) satisfy isReportableUnit " &
+    "(bugAttribution in {BUG_FOUND, BUG_SUSPECTED} and propositionVerdict == DISPROVED)")
+  for u in e.units:
+    var name = if u.targetSymbol.len > 0: u.targetSymbol else: "<unnamed>"
+    var spec = ""
+    if u.specId.len > 0: spec = " [" & u.specId & "]"
+    result.add("  unit '" & name & "'" & spec & ": " &
+      (if u.reportable: "REPORTABLE" else: "NOT REPORTABLE"))
+    result.add("    isReportableUnit inputs: bugAttribution=" &
+      u.bugAttribution & ", propositionVerdict=" & u.propositionVerdict)
+    result.add("    requirementSourceStatus=" & u.requirementSourceStatus &
+      ", groundsValidation=\"" & u.groundsValidation & "\", ruleJudgment=\"" &
+      u.ruleJudgment & "\"")
+    if u.groundsRecordPath.len > 0:
+      result.add("    grounds record path: " & u.groundsRecordPath)
+    for b in u.blockedBy:
+      result.add("    blocked by: " & b)
+    result.add("    conclusion: " & u.detail)
+    let ev = u.findingEvidence
+    if not ev.isNil and ev.kind == JObject:
+      let blocked = ev{"blockedReason"}.getStr("")
+      result.add("    findingEvidence: present=" &
+        (if ev{"present"}.getBool(false): "true" else: "false") &
+        ", machineEstablished=" &
+        (if ev{"machineEstablished"}.getBool(false): "true" else: "false") &
+        ", counterExampleLines=" & $ev{"counterExampleLines"}.getInt(0) &
+        ", inputBindings=" & $ev{"inputBindings"}.getInt(0) &
+        (if blocked.len > 0: ", §11 gate=" & blocked else: ", §11 gate=pass"))
 
 func unitOutcomeToJson*(o: UpstreamUnitOutcome): JsonNode {.raises: [].} =
   var issue: JsonNode = newJNull()
@@ -1471,7 +1520,50 @@ proc runUpstreamReportCli*(args: seq[string]; stateFilePath: string):
   let stateRes = loadReportProofState(statePath)
   if stateRes.isErr:
     return err("upstream report: " & stateRes.error)
-  let outcomesRes = runUpstreamReport(stateRes.get(), cfg, liveGhAdapter, systemClock)
+  let stateJson = stateRes.get()
+  let explainRes = explainDisplayReportability(stateJson)
+
+  # `--explain`: read-only per-unit reportability inspection. No gh call, no
+  # receipt write. Exit 0 only when at least one unit satisfies
+  # isReportableUnit; otherwise the same fail-closed exit 3 as reporting.
+  if flags.explain:
+    if explainRes.isErr:
+      return err("upstream report: " & explainRes.error)
+    let explanation = explainRes.get()
+    var outputJson = ""
+    if flags.emitJson:
+      var doc = reportabilityExplanationToJson(explanation)
+      doc["dryRun"] = %flags.dryRun
+      outputJson = $doc
+    return ok(AxCommandCliResult(
+      outputJson: outputJson,
+      logLines: renderReportabilityExplanationLines(explanation),
+      exitCode: (if explanation.reportableCount > 0: 0
+                 else: exitCode(CliOutcome.INVALID_INPUT)),
+      emitJson: flags.emitJson))
+
+  # No reportable unit: the gate stays fail-closed (exit 3), but the
+  # diagnosis now names the real blocking inputs instead of blaming
+  # "UNKNOWN/NOT_DISPROVED". With --json the structured reportability block
+  # is emitted on stdout (the per-unit isReportableUnit inputs); without
+  # --json the detailed error goes through the error logger as before.
+  if explainRes.isOk and explainRes.get().reportableCount == 0:
+    let explanation = explainRes.get()
+    if flags.emitJson:
+      let doc = %*{
+        "schemaVersion": upstreamResultSchemaVersion,
+        "dryRun": flags.dryRun,
+        "results": newJArray(),
+        "reportability": reportabilityExplanationToJson(explanation),
+        "error": buildNoReportableFindingError(stateJson)}
+      return ok(AxCommandCliResult(
+        outputJson: $doc,
+        logLines: renderReportabilityExplanationLines(explanation),
+        exitCode: exitCode(CliOutcome.INVALID_INPUT),
+        emitJson: true))
+    return err("upstream report: " & buildNoReportableFindingError(stateJson))
+
+  let outcomesRes = runUpstreamReport(stateJson, cfg, liveGhAdapter, systemClock)
   if outcomesRes.isErr:
     return err(outcomesRes.error)
   let outcomes = outcomesRes.get()
@@ -1490,10 +1582,13 @@ proc runUpstreamReportCli*(args: seq[string]; stateFilePath: string):
     var arr = newJArray()
     for o in outcomes:
       arr.add(unitOutcomeToJson(o))
-    outputJson = $(%*{
+    var doc = %*{
       "schemaVersion": upstreamResultSchemaVersion,
       "dryRun": flags.dryRun,
-      "results": arr})
+      "results": arr}
+    if explainRes.isOk:
+      doc["reportability"] = reportabilityExplanationToJson(explainRes.get())
+    outputJson = $doc
   ok(AxCommandCliResult(
     outputJson: outputJson,
     logLines: logLines,
