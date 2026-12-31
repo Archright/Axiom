@@ -33,7 +33,12 @@ Out of scope (explicitly not built):
   interface and is not exposed to customers.
 - No new exit-code meaning for `ax prove`/`ax report`; preflight is not a
   verification verdict. `ax version --preflight` exits 0 (READY) or 3
-  (INVALID_INPUT-class: NOT_READY or contract/input failure).
+  (INVALID_INPUT-class: NOT_READY or contract/input failure). `ax prove` also
+  runs the same preflight evaluation internally for its execution intent and
+  fails closed with exit 3 (INVALID_INPUT, `RUNTIME_PREFLIGHT_NOT_READY` or
+  `RUNTIME_PREFLIGHT_UNAVAILABLE`) before any verification wave or replay when
+  a selected prerequisite is absent; that is an environment/lookup refusal, not
+  a verification verdict.
 
 ## 2. Contract manifest (`axiom.runtime-contract.v1`)
 
@@ -122,8 +127,12 @@ release bundle).
   probe output first line carries the pin so the `expectedVersion` check is not
   vacuous.
 - `lean` remains `output-contains` `4.33.0` (lake first, then lean).
-- With no `--lane`, all three remain `NOT_SELECTED` and never block non-Rust
-  runs. A Rust-lane adapter calls `ax version --preflight --json --lane
+- With no `--lane`, all three remain `NOT_APPLICABLE` (not needed on that
+  execution path, ok=true) and never block non-Rust runs. `NOT_SELECTED` is
+  reserved for a CONDITIONAL component that IS required by the run's
+  execution-intent lanes but was not selected into the execution plan; that
+  status fails closed (ok=false, NOT_READY) and never reads as a pass.
+  A Rust-lane adapter calls `ax version --preflight --json --lane
   rust-lane` and requires `lanes == ["rust-lane"]` and exit 0 before `ax
   prove`; any unsatisfied component yields `NOT_READY` (exit 3) with a named
   blocker carrying the manifest `failureReason`.
@@ -164,8 +173,14 @@ ax version --preflight [--json] [--lane <lane>]...
   `claim-v2-replay`, `lean-kernel-verify`, `rust-lane`). An unknown lane
   is `exit 3` (`RUNTIME_PREFLIGHT_UNKNOWN_LANE`).
 - With no `--lane`, only `REQUIRED` components are checked; every
-  `CONDITIONAL` component is reported `NOT_SELECTED` (checked=false,
-  ok=true).
+  `CONDITIONAL` component is reported `NOT_APPLICABLE` (checked=false,
+  ok=true): its condition is not triggered on this execution path.
+- `NOT_SELECTED` (checked=false, ok=false) is the fail-closed status of a
+  `CONDITIONAL` component whose `requiredFor` intersects the run's
+  execution-intent lanes (`intentLanes`) but which is not selected into the
+  execution plan (`lanes`). `ax version --preflight` has no run intent and
+  passes no intent lanes, so it never emits `NOT_SELECTED`; `ax prove` derives
+  the intent lanes for its frozen selection (section 3.4).
 - Closed option set: any other argument is `exit 3` (usage error).
 - Without `--preflight`, `ax version` output is unchanged (first line is
   `ax v<version>` — the release bundle runtime check depends on it).
@@ -179,11 +194,12 @@ ax version --preflight [--json] [--lane <lane>]...
 | `platform` | `{os, arch, id}` — `id` is the normalized `<os>-<arch>` tag. |
 | `contract` | `{schemaVersion, axiomVersion, path}` of the loaded contract. |
 | `supportedPlatform` | boolean: `platform.id` is in `supportedPlatforms`. |
-| `lanes` | Echo of requested lanes (may be empty). |
+| `lanes` | Echo of requested/selected lanes, sorted and deduplicated (may be empty). |
+| `intentLanes` | Execution-intent lanes derived for the run (sorted; empty for `ax version --preflight` and for non-replay runs). |
 | `status` | `READY` or `NOT_READY`. |
 | `ok` | `status == "READY"`. |
-| `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `NOT_SELECTED`, `NOT_REQUIRED`, `BLOCKED`). |
-| `blockers` | Array of `{component, reason}`: one `platform` blocker when unsupported; one per checked component that is not `ok` (reason = manifest `failureReason`). |
+| `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `NOT_SELECTED`, `NOT_APPLICABLE`, `NOT_REQUIRED`, `BLOCKED`). `NOT_APPLICABLE` = condition not triggered on this path (ok=true, honest skip). `NOT_SELECTED` = applicable to the execution intent but not selected into the plan (ok=false, fail-closed). |
+| `blockers` | Array of `{component, status, expectedVersion, reason}`: one `platform` blocker when unsupported; one per component that is not `ok` (checked and unsatisfied, or `NOT_SELECTED` intent component). `reason` is the manifest `failureReason` for checked components and the intent-not-selected explanation for `NOT_SELECTED`. |
 
 ### 3.3 Exit codes and fail-closed behavior
 
@@ -199,6 +215,38 @@ Preflight never returns a verification verdict and never writes to the subject
 tree. A spawn failure of a probe binary is a non-running (absent) probe, never
 an exception escaping the CLI.
 
+### 3.4 Execution-authority preflight in `ax prove`
+
+The runtime prerequisite for a replay is chosen from the run's frozen execution
+intent, not from an adapter or a hardcoded lane/spec id:
+
+- Intent authority: a selected/eligible carrier whose frozen
+  `SubjectParseBoundComponents.replayHarnessTemplate` is non-empty (a replay
+  harness template stamped by the registry-driven synthesis sites). The
+  registry entry's `replay` declaration is the only source; no spec id or lane
+  id is special-cased in Core.
+- Intent lane derivation: the manifest component that carries the replay
+  harness requirement (`nim`) contributes the lane from its own `requiredFor`
+  graph with the fewest additional CONDITIONAL components
+  (`laneForComponent` -> `counterexample-replay`). `replayIntentLanes(contract,
+  hasStampedReplay)` yields that lane only when a stamped replay carrier is
+  selected; `runPreflightLanes` unions it with any explicit lanes, sorted and
+  deduplicated.
+- `buildPreflightDocumentForRun(root, hasStampedReplay, explicitLanes)` builds
+  the preflight document with those lanes and the derived `intentLanes`, and
+  names its intent blockers through `intentPreflightBlockedReason(doc)`
+  (component, expectedVersion, status, reason).
+- Gate placement: `prepareProofRun` evaluates it after the frozen selection
+  basis is fixed and BEFORE selection state is persisted or any verification
+  wave/replay starts. A non-empty intent blocker fails closed with
+  `RUNTIME_PREFLIGHT_NOT_READY: ...` naming the component and expected version
+  (for example `nim (expected 2.2.10) [BLOCKED]`); an unresolved root or
+  contract/probe lookup failure fails closed with
+  `RUNTIME_PREFLIGHT_UNAVAILABLE: ...`. Both are exit 3 (`INVALID_INPUT`), no
+  state is written, and the subject tree is untouched.
+- Non-replay runs derive no intent lane (`intentLanes == []`) and keep the
+  previous behavior; replay-only components report `NOT_APPLICABLE`.
+
 ## 4. Adapter consumption recipe
 
 A GitHub Actions adapter that ships the official `ax` binary may call, before
@@ -207,7 +255,13 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
 1. `ax version --preflight --json --lane <lanes used by the run>` and require
    exit 0 before invoking `ax prove` (or pass the document through as a
    precondition diagnostic; an exit 3 is an environment/lookup failure, not a
-   verification verdict and must not be reported as one).
+   verification verdict and must not be reported as one). Core enforces the
+   same prerequisite from the run's frozen execution intent inside `ax prove`
+   (section 3.4), so a replay-stamping run whose Nim prerequisite is absent
+   fails closed naming `nim` instead of surfacing a later `rvUnavailable`. An
+   adapter must still pass its declared lanes; a lane-less preflight document
+   reports replay-only components `NOT_APPLICABLE`, and extra fields such as
+   `intentLanes` are additive.
 2. Read `components[].requiredFor` / `requirement` to know which toolchains
    the selected lanes need; the adapter must not duplicate the version table.
 3. A Rust-lane adapter (`ax prove --project <cargo crate>`) calls
@@ -230,7 +284,16 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
   shapes; unknown lane/option; missing contract dir; version mismatch;
   `--lane rust-lane` fake-PATH probes: exact-line wrong-commit refusal,
   missing `charon-driver`, missing `rustc-dev`, and no-lane
-  `NOT_SELECTED`).
+  `NOT_APPLICABLE`; replay execution intent derivation selects the manifest
+  `nim` lane with no hardcoded lane id; execution-intent `NOT_SELECTED`
+  blocker shape; fixture where the replay lane is selected but Nim is absent
+  -> `NOT_READY` naming `nim` with expected `2.2.10`; `--preflight` with a
+  fake PATH reaching READY only when Nim `2.2.10` is present).
+- `tests/integration/test_ci_contract_e2e.nim` -- `ax prove` replay execution
+  intent E2E: a proposal selecting the committed replay-stamping ticket-wait
+  spec with the real pinned subject module bytes fails closed at preflight
+  naming `nim` and `2.2.10` when Nim is absent from PATH or is the wrong
+  version, writes no proof state, and leaves the subject checkout untouched.
 - `tests/unit/test_bundle_tool_scope_lock.nim` — `validateRuntimeContractRaw`
   pure binding (valid v1, wrong schema, malformed, version mismatch, empty
   components).

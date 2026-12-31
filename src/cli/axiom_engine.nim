@@ -5,7 +5,7 @@ import core/trusted/verification_result_types as vrt
 import gate/semantic_alias_mapper
 import verification/accounting/run_accounting except VerificationOutcome
 import engine/proof_certificate
-import cli/[cli_surface_generated, cli_outcome, cli_types, config_loader, external_subject_registry, lean_verify_cmd, payload_bridge, proof_gate, proposition_intake, queue_limit, kani_lane_cli, rust_lane_cli, verdict_display, shared/baseline_snapshot_core, selection_state, frontier_selection, topology_cli, wf_render, wf_runners, wf_runners_common, wf_state]
+import cli/[cli_surface_generated, cli_outcome, cli_types, config_loader, external_subject_registry, lean_verify_cmd, payload_bridge, proof_gate, proposition_intake, queue_limit, kani_lane_cli, rust_lane_cli, verdict_display, version_cli, shared/baseline_snapshot_core, selection_state, frontier_selection, topology_cli, wf_render, wf_runners, wf_runners_common, wf_state]
 import core/[axiom_pragmas, types/asi_types, types/universe_types, domain_types, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, proof/proof_budget, proof/proof_integrity, results, parsers/safe_parsers, sorter/sorter_core, telemetry/metrics, topology/symbol_interning, topology/verified_set, topology/topology_engine, trusted/axiom_ir, trusted/axiom_ir_helpers, trusted/semantic_fact_types, trusted/specification_artifact, trusted/claim_authority, trusted/assurance_profile, deterministic_cas_key, trusted/fingerprint_generator, trusted/env_access, trusted/env_types, types/refactor_task_types, types/verification_tier, types/obligation_evidence, types/execution_plan, json/json_utils, crypto/hash_kernel, types/pipeline_core_types, context/run_context, utils/constants, utils/repo_root, json/std_redirect, parser_utils, trusted/pnode_to_canon, trusted/ast_to_ir]
 import std/[algorithm, json, monotimes, options, os, osproc, sets, strutils, tables, terminal, typedthreads, times]
 import verification/[batch_uap/ir_pipeline_runner, cert_writer, state_persistence, obligation/candidate_eligibility, obligation/verification_decision_authority, obligation/identity, obligation/lean_kernel_boundary, obligation/kernel_acceptance_authority, obligation/canonical_verification, counterexample_replay, selection/selection_digests, accounting/execution_context, cert_vault_role, certificate_manager, pipeline_state_types, unified_trajectory, universal_pipeline, vault_manifest, global_symbol_graph]
@@ -4894,6 +4894,47 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
     else: getCurrentDir() / BaselineDataDir / BaselineFileName)
   prepared.verifiedFuncsInitial = collectVerifiedFuncNames(prepared.verifiedSet,
     prepared.internSnapshot, bundle.analysis.state.nodes)
+
+  # ── Execution-authority runtime prerequisite preflight (#1746) ───────────
+  # The frozen execution intent is known here, BEFORE any wave/replay runs: a
+  # selected/eligible carrier that stamps a replay harness template
+  # (SubjectParseBoundComponents.replayHarnessTemplate, populated at the
+  # registry-driven synthesis sites in this file) makes the replay harness
+  # toolchain applicable to THIS run. The runtime contract manifest is the sole
+  # authority for the required component/version; the intent lane(s) come from
+  # the manifest's own requiredFor graph (replayIntentLanes, never a hardcoded
+  # lane id or spec id) and the probe is measured now. A missing or
+  # wrong-version prerequisite fails closed (INVALID_INPUT, exit 3) naming the
+  # component and its expected version, instead of degrading later to a silent
+  # rvUnavailable replay. Non-replay runs derive no intent lane and are
+  # unaffected (replay-only components report NOT_APPLICABLE).
+  var hasStampedReplay = false
+  for candidate in prepared.census.eligible:
+    if candidate.parseBound.replayHarnessTemplate.len > 0:
+      hasStampedReplay = true
+      break
+  if hasStampedReplay:
+    let preflightRootRes = findRepoRootStrict()
+    if preflightRootRes.isErr():
+      return err(documentRefusal(
+        "RUNTIME_PREFLIGHT_UNAVAILABLE: Axiom root unresolved (fail-closed): " &
+        preflightRootRes.error))
+    let preflightRes = buildPreflightDocumentForRun(
+      preflightRootRes.get(), hasStampedReplay)
+    if preflightRes.isErr():
+      return err(documentRefusal(
+        "RUNTIME_PREFLIGHT_UNAVAILABLE: " & preflightRes.error))
+    let preflightDoc = preflightRes.get()
+    let intentBlocked = intentPreflightBlockedReason(preflightDoc)
+    if intentBlocked.len > 0:
+      return err(documentRefusal(
+        "RUNTIME_PREFLIGHT_NOT_READY: " & intentBlocked))
+    var intentLaneList: seq[string] = @[]
+    for lane in preflightDoc{"intentLanes"}:
+      intentLaneList.add(lane.getStr(""))
+    logInfo("axiom_engine",
+      "runtime preflight: READY for execution intent lane(s) [" &
+      intentLaneList.join(", ") & "] (stamped replay carrier selected)")
 
   let ranked = loadRankedSelectionState()
   (prepared.selState, prepared.cacheDir) = (ranked.state, ranked.cacheDir)

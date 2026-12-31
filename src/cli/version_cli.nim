@@ -12,9 +12,18 @@ axiomLayer "presentation"
 ## against the current machine and prints a machine-readable
 ## `axiom.runtime-preflight.v1` document. Fail-closed: an unknown contract
 ## schema version, an axiom version not bound to this Core build, an unknown
-## lane, or any unsatisfied REQUIRED / selected CONDITIONAL component yields
-## exit 3 (INVALID_INPUT — never a verification verdict). Without
-## `--preflight` the legacy version output is unchanged.
+## lane, or any unsatisfied REQUIRED / selected / intent-required CONDITIONAL
+## component yields exit 3 (INVALID_INPUT -- never a verification verdict).
+## Without `--preflight` the legacy version output is unchanged.
+##
+## Status vocabulary (closed): OK, BLOCKED, NOT_REQUIRED, NOT_APPLICABLE,
+## NOT_SELECTED. NOT_APPLICABLE = the component's condition is not triggered on
+## this execution path (honest skip, ok=true, checked=false). NOT_SELECTED =
+## the component IS required by the run's execution-intent lanes but was not
+## selected into the execution plan (fail-closed: ok=false -> NOT_READY).
+## `ax prove` derives the replay execution-intent lanes from its frozen
+## execution plan / replay-stamping registry entries and fails closed with a
+## named blocker when the selected replay prerequisite is absent.
 
 import std/[algorithm, json, os, osproc, strutils, streams]
 import cli/version
@@ -350,6 +359,82 @@ func selectComponents*(contract: JsonNode; lanes: seq[string]): seq[string] =
           result.add(comp{"name"}.getStr(""))
           break
 
+func laneForComponent*(contract: JsonNode; componentName: string): string {.
+    raises: [].} =
+  ## The contract lane that selects `componentName` with the fewest additional
+  ## CONDITIONAL components (lexicographic tie-break). The manifest's own
+  ## `requiredFor` graph is the sole authority: no lane id or component id is
+  ## hardcoded in the selection rule. Empty string when the component declares
+  ## no selectable lane.
+  result = ""
+  let components = contract{"components"}
+  if components.isNil or components.kind != JArray:
+    return
+  var requiredFor: seq[string] = @[]
+  for comp in components:
+    if comp.isNil or comp.kind != JObject:
+      continue
+    if comp{"name"}.getStr("") == componentName:
+      let rfNode = comp{"requiredFor"}
+      if not rfNode.isNil and rfNode.kind == JArray:
+        for r in rfNode:
+          if r.kind == JString and r.getStr("") notin requiredFor:
+            requiredFor.add(r.getStr(""))
+      break
+  if requiredFor.len == 0:
+    return
+  requiredFor.sort()
+  var bestLane = ""
+  var bestCost = high(int)
+  for lane in requiredFor:
+    var cost = 0
+    for comp in components:
+      if comp.isNil or comp.kind != JObject:
+        continue
+      if comp{"requirement"}.getStr("") != "CONDITIONAL":
+        continue
+      let rfNode = comp{"requiredFor"}
+      if rfNode.isNil or rfNode.kind != JArray:
+        continue
+      for r in rfNode:
+        if r.kind == JString and r.getStr("") == lane:
+          inc cost
+          break
+    if cost < bestCost:
+      bestCost = cost
+      bestLane = lane
+  return bestLane
+
+func replayIntentLanes*(contract: JsonNode; hasStampedReplay: bool): seq[string] {.
+    raises: [].} =
+  ## Derive the execution-intent lanes for a run whose frozen selection stamps
+  ## a replay harness template (`SubjectParseBoundComponents.replayHarnessTemplate`
+  ## on an eligible selected carrier): the replay harness toolchain component
+  ## (`nim`) becomes applicable to the run, so the manifest lane that selects it
+  ## becomes an intent lane. The lane id comes from the manifest's own
+  ## `requiredFor` graph (laneForComponent), never from a hardcoded lane id or
+  ## spec id. No stamped replay carrier -> no intent lane.
+  result = @[]
+  if not hasStampedReplay:
+    return
+  let lane = laneForComponent(contract, "nim")
+  if lane.len > 0:
+    result.add(lane)
+
+func runPreflightLanes*(contract: JsonNode; explicitLanes: seq[string];
+    hasStampedReplay: bool): seq[string] {.raises: [].} =
+  ## The selected lanes for a run: the caller's explicit lanes unioned with the
+  ## execution-intent lanes derived for a stamped replay carrier, sorted and
+  ## deduplicated (deterministic). Non-replay runs keep the explicit lanes.
+  result = @[]
+  for lane in explicitLanes:
+    if lane notin result:
+      result.add(lane)
+  for lane in replayIntentLanes(contract, hasStampedReplay):
+    if lane notin result:
+      result.add(lane)
+  result.sort()
+
 func componentChecked(requirement: string; requiredFor: seq[string];
     lanes: seq[string]): bool {.raises: [].} =
   if requirement == "REQUIRED":
@@ -360,11 +445,16 @@ func componentChecked(requirement: string; requiredFor: seq[string];
         return true
   false
 
-proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): JsonNode {.
+proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc;
+    intentLanes: seq[string] = @[]): JsonNode {.
     raises: [CatchableError].} =
   ## Evaluate one manifest component: checked set from requirement/requiredFor,
   ## measured probe from the manifest's versionMatch rule, `ok` from the
   ## manifest's expectedVersion. Never infers satisfaction from a count.
+  ## A CONDITIONAL component not selected into `lanes` is NOT_SELECTED
+  ## (ok=false: applicable to the run's execution intent but not in the plan)
+  ## when its requiredFor intersects `intentLanes`, and NOT_APPLICABLE
+  ## (ok=true: not needed on this execution path, honest skip) otherwise.
   let name = comp{"name"}.getStr("")
   let requirement = comp{"requirement"}.getStr("")
   let condition = comp{"condition"}.getStr("")
@@ -427,7 +517,19 @@ proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): J
       ok = false
       status = "BLOCKED"
   elif requirement == "CONDITIONAL":
-    status = "NOT_SELECTED"
+    var intended = false
+    for r in requiredFor:
+      if r in intentLanes:
+        intended = true
+        break
+    if intended:
+      # Applicable to the run's execution intent but not selected into the
+      # execution plan: fail closed, never read as a pass.
+      ok = false
+      status = "NOT_SELECTED"
+    else:
+      # Not needed on this execution path: honest skip, never blocks.
+      status = "NOT_APPLICABLE"
   %*{
     "name": name,
     "requirement": requirement,
@@ -479,7 +581,8 @@ proc loadRuntimeContract*(root: string): Result[JsonNode, string] {.
   ok(doc)
 
 proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
-    lanes: seq[string]; probe: ProbeProc): JsonNode {.raises: [CatchableError].} =
+    lanes: seq[string]; probe: ProbeProc;
+    intentLanes: seq[string] = @[]): JsonNode {.raises: [CatchableError].} =
   ## Pure evaluation of a loaded contract against a platform id and a probe
   ## source. Domain-only; called by buildPreflightDocument after load.
   let components = contract{"components"}
@@ -499,17 +602,35 @@ proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
         $platformsNode & ") (fail-closed)"
     })
   for comp in components:
-    let evaluated = evaluateComponent(comp, lanes, probe)
+    let evaluated = evaluateComponent(comp, lanes, probe, intentLanes)
     componentDocs.add(evaluated)
-    if evaluated{"checked"}.getBool(false) and not evaluated{"ok"}.getBool(false):
+    if not evaluated{"ok"}.getBool(false):
       okFlag = false
+      let evalStatus = evaluated{"status"}.getStr("")
+      var reason = evaluated{"failureReason"}.getStr("")
+      if evalStatus == "NOT_SELECTED":
+        var intentHit: seq[string] = @[]
+        let rfNode = evaluated{"requiredFor"}
+        if not rfNode.isNil and rfNode.kind == JArray:
+          for r in rfNode:
+            if r.kind == JString and r.getStr("") in intentLanes:
+              intentHit.add(r.getStr(""))
+        reason = "component '" & evaluated{"name"}.getStr("") &
+          "' is required by execution intent lane(s) [" & intentHit.join(", ") &
+          "] but was not selected into the execution plan (selected lanes: [" &
+          lanes.join(", ") & "]) (fail-closed)"
       blockers.add(%*{
         "component": evaluated{"name"}.getStr(""),
-        "reason": evaluated{"failureReason"}.getStr("")
+        "status": evalStatus,
+        "expectedVersion": evaluated{"expectedVersion"}.getStr(""),
+        "reason": reason
       })
   var lanesJson = newJArray()
   for lane in lanes:
     lanesJson.add(%lane)
+  var intentLanesJson = newJArray()
+  for lane in intentLanes:
+    intentLanesJson.add(%lane)
   var osPart = platformId
   var archPart = ""
   let dash = platformId.find('-')
@@ -527,13 +648,15 @@ proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
     },
     "supportedPlatform": supported,
     "lanes": lanesJson,
+    "intentLanes": intentLanesJson,
     "status": (if okFlag: "READY" else: "NOT_READY"),
     "ok": okFlag,
     "components": componentDocs,
     "blockers": blockers
   }
 
-proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode, string] {.
+proc buildPreflightDocument*(root: string; lanes: seq[string];
+    intentLanes: seq[string] = @[]): Result[JsonNode, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Evaluate the committed runtime contract for the requested lanes.
@@ -541,6 +664,10 @@ proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode,
   ## not bound to this build, malformed manifest, unknown lane); an
   ## unsatisfied component or unsupported platform is a NOT_READY document
   ## (ok=false), because it is an environment observation, not a lookup error.
+  ## `intentLanes` are the run's execution-intent lanes (see
+  ## buildPreflightDocumentForRun): a CONDITIONAL component required by an
+  ## intent lane but not selected into `lanes` is a fail-closed NOT_SELECTED
+  ## blocker (`ax version --preflight` has no run intent, so it passes none).
   let contractRes = loadRuntimeContract(root)
   if contractRes.isErr:
     return err(contractRes.error)
@@ -550,10 +677,91 @@ proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode,
     if lane notin knownLanes:
       return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
         "' is not a declared lane (known: " & knownLanes.join(", ") & ")")
+  for lane in intentLanes:
+    if lane notin knownLanes:
+      return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
+        "' is not a declared lane (known: " & knownLanes.join(", ") & ")")
   try:
-    ok(buildPreflightDocumentWith(contract, hostPlatformTag(), lanes, systemProbe))
+    ok(buildPreflightDocumentWith(contract, hostPlatformTag(), lanes, systemProbe,
+      intentLanes))
   except CatchableError as e:
     err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
+
+proc buildPreflightDocumentForRun*(root: string; hasStampedReplay: bool;
+    explicitLanes: seq[string] = @[]): Result[JsonNode, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Runtime preflight for a run whose replay execution intent is known BEFORE
+  ## the replay executes (`ax prove` hands its frozen selection truth here):
+  ## a stamped replay carrier derives the intent lane(s) from the manifest's
+  ## own requiredFor graph. The intent lanes are unioned with the explicit
+  ## lanes (sorted, deterministic) so an intent-required prerequisite is always
+  ## selected/measured and can never read as NOT_SELECTED or NOT_APPLICABLE. A
+  ## missing or wrong-version component is a named blocker carrying its
+  ## manifest expectedVersion. A non-replay run derives no intent lane, so
+  ## replay-only components remain NOT_APPLICABLE (ok=true, never blocking).
+  let contractRes = loadRuntimeContract(root)
+  if contractRes.isErr:
+    return err(contractRes.error)
+  let contract = contractRes.get
+  let knownLanes = knownLanesOf(contract)
+  let intentLanes = replayIntentLanes(contract, hasStampedReplay)
+  let lanes = runPreflightLanes(contract, explicitLanes, hasStampedReplay)
+  for lane in lanes:
+    if lane notin knownLanes:
+      return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
+        "' is not a declared lane (known: " & knownLanes.join(", ") & ")")
+  try:
+    ok(buildPreflightDocumentWith(contract, hostPlatformTag(), lanes, systemProbe,
+      intentLanes))
+  except CatchableError as e:
+    err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
+
+func intentPreflightBlockedReason*(doc: JsonNode): string {.raises: [].} =
+  ## Named fail-closed reason for execution-intent components that are not
+  ## satisfied in a preflight document. Empty when the document is READY or
+  ## when every intent-required component is satisfied (base REQUIRED
+  ## components and unrelated lanes do not gate the replay prerequisite here).
+  ## A platform blocker is always relevant when intent lanes exist (the
+  ## prerequisite cannot be measured, fail closed). NOT_SELECTED intent
+  ## components are included: planned intent must never read as a pass.
+  result = ""
+  if doc.isNil or doc.kind != JObject:
+    return "runtime preflight document missing (fail-closed)"
+  var intentLanes: seq[string] = @[]
+  for l in doc{"intentLanes"}:
+    intentLanes.add(l.getStr(""))
+  if intentLanes.len == 0:
+    return ""
+  var parts: seq[string] = @[]
+  for b in doc{"blockers"}:
+    let comp = b{"component"}.getStr("")
+    var relevant = comp == "platform"
+    if not relevant:
+      for c in doc{"components"}:
+        if c{"name"}.getStr("") != comp:
+          continue
+        for r in c{"requiredFor"}:
+          if r.kind == JString and r.getStr("") in intentLanes:
+            relevant = true
+            break
+        break
+    if not relevant:
+      continue
+    let expected = b{"expectedVersion"}.getStr("")
+    var label = comp
+    if expected.len > 0:
+      label.add(" (expected " & expected & ")")
+    let st = b{"status"}.getStr("")
+    if st.len > 0:
+      label.add(" [" & st & "]")
+    let why = b{"reason"}.getStr("")
+    if why.len > 0:
+      label.add(": " & why)
+    parts.add(label)
+  if parts.len > 0:
+    result = "execution intent lane(s) [" & intentLanes.join(", ") &
+      "] not satisfied: " & parts.join("; ") & " (fail-closed)"
 
 func preflightTextLines(doc: JsonNode): seq[string] =
   result = @[]

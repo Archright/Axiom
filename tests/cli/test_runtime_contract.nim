@@ -301,13 +301,20 @@ suite "P3 runtime contract pure binding":
     check not jqEv["checked"].getBool
     check jqEv["ok"].getBool
     check jqEv["status"].getStr == "NOT_REQUIRED"
-    # CONDITIONAL not selected -> NOT_SELECTED, never blocks
+    # CONDITIONAL not selected and not intent-required -> NOT_APPLICABLE (honest skip)
     let nim = compByName(doc, "nim")
     let nimEv = evaluateComponent(nim, @[], proc(kind, target: string): ProbeResult =
       ProbeResult(ran: false, code: 1, output: ""))
     check not nimEv["checked"].getBool
     check nimEv["ok"].getBool
-    check nimEv["status"].getStr == "NOT_SELECTED"
+    check nimEv["status"].getStr == "NOT_APPLICABLE"
+    # CONDITIONAL required by the run's execution intent but not selected into
+    # the execution plan -> NOT_SELECTED, fail-closed (never a pass).
+    let nimIntended = evaluateComponent(nim, @[], proc(kind, target: string): ProbeResult =
+      ProbeResult(ran: false, code: 1, output: ""), @["counterexample-replay"])
+    check not nimIntended["checked"].getBool
+    check not nimIntended["ok"].getBool
+    check nimIntended["status"].getStr == "NOT_SELECTED"
 
   test "exact-line charon identity: exact match OK, wrong commit / probe failure BLOCKED":
     let doc = loadContract()
@@ -331,12 +338,12 @@ suite "P3 runtime contract pure binding":
       ProbeResult(ran: true, code: 1, output: pinned & "\ncharon-driver missing"))
     check not noDriver["ok"].getBool
     check noDriver["status"].getStr == "BLOCKED"
-    # Lane not selected -> NOT_SELECTED and never blocks.
-    let notSelected = evaluateComponent(charon, @[], proc(kind, target: string): ProbeResult =
+    # Lane not needed on this path -> NOT_APPLICABLE and never blocks.
+    let notApplicable = evaluateComponent(charon, @[], proc(kind, target: string): ProbeResult =
       ProbeResult(ran: false, code: 1, output: ""))
-    check not notSelected["checked"].getBool
-    check notSelected["status"].getStr == "NOT_SELECTED"
-    check notSelected["ok"].getBool
+    check not notApplicable["checked"].getBool
+    check notApplicable["status"].getStr == "NOT_APPLICABLE"
+    check notApplicable["ok"].getBool
 
   test "rustup-toolchain probe: pinned toolchain OK, missing toolchain/component BLOCKED":
     let doc = loadContract()
@@ -356,10 +363,10 @@ suite "P3 runtime contract pure binding":
         output: "rustup toolchain nightly-2026-09-17 is missing component rustc-dev"))
     check not missComp["ok"].getBool
     check missComp["status"].getStr == "BLOCKED"
-    let notSelected = evaluateComponent(rustup, @[], proc(kind, target: string): ProbeResult =
+    let notApplicable = evaluateComponent(rustup, @[], proc(kind, target: string): ProbeResult =
       ProbeResult(ran: false, code: 1, output: ""))
-    check not notSelected["checked"].getBool
-    check notSelected["status"].getStr == "NOT_SELECTED"
+    check not notApplicable["checked"].getBool
+    check notApplicable["status"].getStr == "NOT_APPLICABLE"
 
   test "buildPreflightDocument with a probe override: READY / NOT_READY blockers":
     let doc = loadContract()
@@ -433,7 +440,8 @@ suite "P3 runtime contract pure binding":
     check "charon" in blocked
     check "rustup" in blocked
     check "lean" in blocked
-    # Without a lane the Rust components are NOT_SELECTED and never block.
+    # Without a lane or execution intent the CONDITIONAL components are
+    # NOT_APPLICABLE and never block; the document carries intentLanes=[].
     let noLane = buildPreflightDocumentWith(doc, "linux-x86_64", @[],
       proc(kind, target: string): ProbeResult =
         if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
@@ -441,10 +449,120 @@ suite "P3 runtime contract pure binding":
           output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
         else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
     check noLane["ok"].getBool
+    check noLane["intentLanes"].len == 0
     for c in noLane["components"]:
-      if c["name"].getStr in ["charon", "rustup", "lean"]:
+      if c["name"].getStr in ["charon", "rustup", "lean", "nim"]:
         check not c["checked"].getBool
+        check c["status"].getStr == "NOT_APPLICABLE"
+        check c["ok"].getBool
+
+  test "replay execution intent selects the manifest nim lane (no hardcoded lane id)":
+    let doc = loadContract()
+    # No stamped replay carrier -> no intent lane.
+    check replayIntentLanes(doc, false) == newSeq[string]()
+    # Stamped replay carrier -> the lane that selects `nim` (the manifest's own
+    # requiredFor graph: counterexample-replay costs 1, claim-v2-replay costs 2).
+    check replayIntentLanes(doc, true) == @["counterexample-replay"]
+    check laneForComponent(doc, "nim") == "counterexample-replay"
+
+  test "execution intent NOT_READY: replay lane planned but not selected -> NOT_SELECTED blocker":
+    let doc = loadContract()
+    let ready = buildPreflightDocumentWith(doc, "linux-x86_64", @[],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"),
+      @["counterexample-replay"])
+    # z3/git/libpcre3 are satisfied; the intent-required nim is NOT_SELECTED
+    # because the selected lanes omit counterexample-replay -> NOT_READY.
+    check not ready["ok"].getBool
+    check ready["status"].getStr == "NOT_READY"
+    check ready["intentLanes"].len == 1
+    check ready["intentLanes"][0].getStr == "counterexample-replay"
+    var nimBlocker = false
+    for b in ready["blockers"]:
+      if b["component"].getStr == "nim":
+        nimBlocker = true
+        check b["status"].getStr == "NOT_SELECTED"
+        check b["expectedVersion"].getStr == "2.2.10"
+        check "counterexample-replay" in b["reason"].getStr
+    check nimBlocker
+    for c in ready["components"]:
+      if c["name"].getStr == "nim":
+        check not c["checked"].getBool
+        check not c["ok"].getBool
         check c["status"].getStr == "NOT_SELECTED"
+
+  test "fixture: replay lane selected but Nim absent -> NOT_READY naming nim (expected 2.2.10)":
+    let doc = loadContract()
+    let docMissing = buildPreflightDocumentWith(doc, "linux-x86_64",
+      @["counterexample-replay"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        elif kind == "nim": ProbeResult(ran: false, code: 1, output: "")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"),
+      @["counterexample-replay"])
+    check docMissing["status"].getStr == "NOT_READY"
+    check not docMissing["ok"].getBool
+    check docMissing["lanes"].len == 1
+    check docMissing["lanes"][0].getStr == "counterexample-replay"
+    var nimNamed = false
+    for b in docMissing["blockers"]:
+      if b["component"].getStr == "nim":
+        nimNamed = true
+        check b["status"].getStr == "BLOCKED"
+        check b["expectedVersion"].getStr == "2.2.10"
+    check nimNamed
+    let why = intentPreflightBlockedReason(docMissing)
+    check "nim" in why
+    check "2.2.10" in why
+    check "counterexample-replay" in why
+    check "BLOCKED" in why
+    # Wrong Nim version is BLOCKED too (expectedVersion is checked, not presence).
+    let docWrong = buildPreflightDocumentWith(doc, "linux-x86_64",
+      @["counterexample-replay"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        elif kind == "nim": ProbeResult(ran: true, code: 0, output: "Nim Compiler Version 2.1.0 [Linux: amd64]")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"),
+      @["counterexample-replay"])
+    check docWrong["status"].getStr == "NOT_READY"
+    check "nim" in intentPreflightBlockedReason(docWrong)
+    # Nim present at the pinned version -> READY, no intent blocker; the other
+    # CONDITIONAL components stay NOT_APPLICABLE.
+    let docReady = buildPreflightDocumentWith(doc, "linux-x86_64",
+      @["counterexample-replay"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        elif kind == "nim": ProbeResult(ran: true, code: 0, output: "Nim Compiler Version 2.2.10 [Linux: amd64]")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"),
+      @["counterexample-replay"])
+    check docReady["status"].getStr == "READY"
+    check docReady["ok"].getBool
+    check intentPreflightBlockedReason(docReady) == ""
+    for c in docReady["components"]:
+      if c["name"].getStr == "nim":
+        check c["checked"].getBool
+        check c["status"].getStr == "OK"
+      if c["name"].getStr in ["charon", "rustup", "lean"]:
+        check c["status"].getStr == "NOT_APPLICABLE"
+    # A non-intent blocker (REQUIRED z3 missing) is not an intent blocker.
+    let z3Missing = buildPreflightDocumentWith(doc, "linux-x86_64",
+      @["counterexample-replay"],
+      proc(kind, target: string): ProbeResult =
+        if kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        elif kind == "nim": ProbeResult(ran: true, code: 0, output: "Nim Compiler Version 2.2.10 [Linux: amd64]")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
+    check not z3Missing["ok"].getBool
+    check intentPreflightBlockedReason(z3Missing) == ""
 
 # ---------------------------------------------------------------------------
 # CLI surface (built binary, controlled PATH)
@@ -648,17 +766,64 @@ suite "P3 ax version --preflight CLI surface":
       if b["component"].getStr == "rustup": noCompBlocker = true
     check noCompRustup == "BLOCKED"
     check noCompBlocker
-    # No lane: REQUIRED only; charon/rustup/lean stay NOT_SELECTED (non-Rust runs unaffected).
+    # No lane: REQUIRED only; charon/rustup/lean/nim stay NOT_APPLICABLE (non-replay runs unaffected).
     writeExe(base / "rustup", goodRustup)
     let noLane = runAx(@["version", "--preflight", "--json"], baseEnv)
     check noLane.code == 0
     let noLaneDoc = parseJson(noLane.output)
     check noLaneDoc["ok"].getBool
     check noLaneDoc["lanes"].len == 0
+    check noLaneDoc["intentLanes"].len == 0
     for c in noLaneDoc["components"]:
-      if c["name"].getStr in ["charon", "rustup", "lean"]:
+      if c["name"].getStr in ["charon", "rustup", "lean", "nim"]:
         check not c["checked"].getBool
-        check c["status"].getStr == "NOT_SELECTED"
+        check c["status"].getStr == "NOT_APPLICABLE"
+
+  test "--preflight with fake PATH: counterexample-replay reaches READY when Nim 2.2.10 is present":
+    let base = getTempDir() / ("axiom_rt_replay_ready_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base)
+    defer: removeDir(base)
+    proc writeExe(path, body: string) =
+      writeFile(path, body)
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    writeExe(base / "z3", "#!/bin/sh\necho 'Z3 version 4.13.3 - 64 bit'\n")
+    writeExe(base / "git", "#!/bin/sh\necho 'git version 2.43.0'\n")
+    writeExe(base / "ldconfig",
+      "#!/bin/sh\necho 'libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3'\n")
+    writeExe(base / "nim",
+      "#!/bin/sh\necho 'Nim Compiler Version 2.2.10 [Linux: amd64]'\n")
+    let r = runAx(@["version", "--preflight", "--json", "--lane", "counterexample-replay"],
+      @[("PATH", base)])
+    check r.code == 0
+    let doc = parseJson(r.output)
+    check doc["ok"].getBool
+    check doc["status"].getStr == "READY"
+    check doc["lanes"].len == 1
+    check doc["lanes"][0].getStr == "counterexample-replay"
+    var nimStatus, nimObserved, leanStatus = ""
+    for c in doc["components"]:
+      if c["name"].getStr == "nim":
+        nimStatus = c["status"].getStr
+        nimObserved = c["observed"].getStr
+      if c["name"].getStr == "lean": leanStatus = c["status"].getStr
+    check nimStatus == "OK"
+    check "2.2.10" in nimObserved
+    check leanStatus == "NOT_APPLICABLE"
+    # A wrong Nim version fails closed with a named nim blocker.
+    writeExe(base / "nim",
+      "#!/bin/sh\necho 'Nim Compiler Version 2.1.0 [Linux: amd64]'\n")
+    let wrong = runAx(@["version", "--preflight", "--json", "--lane", "counterexample-replay"],
+      @[("PATH", base)])
+    check wrong.code == 3
+    let wrongDoc = parseJson(wrong.output)
+    check wrongDoc["status"].getStr == "NOT_READY"
+    var wrongNim = false
+    for b in wrongDoc["blockers"]:
+      if b["component"].getStr == "nim":
+        wrongNim = true
+        check b["expectedVersion"].getStr == "2.2.10"
+    check wrongNim
 
   test "--preflight with an unsupported platform id is NOT_READY with a platform blocker":
     # The compiled binary reports the host platform; simulate the contract not
