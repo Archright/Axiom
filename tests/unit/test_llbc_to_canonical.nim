@@ -1386,6 +1386,306 @@ suite "issue #1735 — straight-line scalar comparison BinaryOps (<=, >, >=, !=)
     check r.reason.contains("destination type is not bool")
 
 
+# ─── issue #1736: user/associated scalar const operands ───
+
+let ConstProbePath = RepoRoot / "tests" / "fixtures" / "rust" /
+  "axiom_const_probe" / "axiom_const_probe.llbc"
+
+proc constProbeDoc(): JsonNode =
+  let f = parseLlbcFile(ConstProbePath)
+  doAssert f.ok, "cannot parse const probe fixture: " & ConstProbePath
+  f.root
+
+proc constProbeGlobal(doc: JsonNode; name: string): JsonNode =
+  let gds = doc["translated"]["global_decls"]
+  for i in 0 ..< gds.len:
+    let g = gds[i]
+    if g.kind != JObject: continue
+    let nm = g["item_meta"]["name"]
+    if nm.len >= 2 and nm[nm.len - 1].hasKey("Ident") and
+        nm[nm.len - 1]["Ident"][0].getStr() == name:
+      return g
+  nil
+
+proc constProbeFun(doc: JsonNode; name: string; initializer = false): JsonNode =
+  let fds = doc["translated"]["fun_decls"]
+  for i in 0 ..< fds.len:
+    let fd = fds[i]
+    let nm = fd["item_meta"]["name"]
+    if nm.len >= 2 and nm[nm.len - 1].hasKey("Ident") and
+        nm[nm.len - 1]["Ident"][0].getStr() == name:
+      let isInit = fd["src"].kind == JObject and
+        fd["src"].hasKey("GlobalInitializer")
+      if isInit == initializer:
+        return fd
+  nil
+
+proc constOperands(c: RustCanonical): seq[RustOperand] =
+  for s in c.body:
+    if s.kind != rskAssign: continue
+    case s.rvalue.kind
+    of rrvUse:
+      if s.rvalue.operand.kind == ropConstant: result.add(s.rvalue.operand)
+    of rrvAddChecked:
+      if s.rvalue.addLhs.kind == ropConstant: result.add(s.rvalue.addLhs)
+      if s.rvalue.addRhs.kind == ropConstant: result.add(s.rvalue.addRhs)
+    of rrvBinaryOp:
+      if s.rvalue.lhs.kind == ropConstant: result.add(s.rvalue.lhs)
+      if s.rvalue.rhs.kind == ropConstant: result.add(s.rvalue.rhs)
+    else: discard
+
+proc mutateConstProbe(fnName: string; mutator: proc(doc: JsonNode): bool):
+    tuple[ok, mutated: bool, reason: string] =
+  let f = parseLlbcFile(ConstProbePath)
+  if not f.ok: return (false, false, "parse")
+  var mutated = mutator(f.root)
+  if not mutated: return (false, false, "not mutated")
+  let r = llbcFunctionToCanonical(f.root, "axiom_const_probe::" & fnName)
+  (r.ok, true, r.reason)
+
+proc mutateUseConstGlobalTy(doc: JsonNode): bool =
+  let fd = constProbeFun(doc, "use_const", initializer = false)
+  if fd.isNil: return false
+  let st = fd["body"]["Structured"]["body"]["statements"]
+  for j in 0 ..< st.len:
+    let k = st[j]["kind"]
+    if k.kind == JObject and k.hasKey("Assign"):
+      let rv = k["Assign"][1]
+      if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy") and
+          rv["Use"][0]["Copy"]["kind"].hasKey("Global"):
+        rv["Use"][0]["Copy"]["ty"] = %*{"Value": [99998,
+          {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}
+        return true
+  false
+
+suite "issue #1736 — scalar integer/bool const operands (fixture end-to-end)":
+
+  test "module literal consts resolve to typed literal operands":
+    let doc = constProbeDoc()
+    let cases = [("use_const", rtyInt, 32, 16'i64),
+                 ("use_u8", rtyInt, 8, 7'i64),
+                 ("use_u64", rtyInt, 64, 5'i64),
+                 ("use_usize", rtyInt, 64, 4'i64),
+                 ("use_direct_max", rtyInt, 8, 28'i64),
+                 ("use_bool", rtyBool, 1, 1'i64)]
+    for (fn, kind, width, val) in cases:
+      checkpoint(fn)
+      let r = llbcFunctionToCanonical(doc, "axiom_const_probe::" & fn)
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        let ops = constOperands(r.canonical)
+        check ops.len >= 1
+        if ops.len >= 1:
+          check ops[0].kind == ropConstant
+          check ops[0].ty.kind == kind
+          if kind == rtyInt:
+            check ops[0].ty.widthBits == width
+          check ops[0].value == val
+
+  test "const operands compose with arithmetic and comparison forms":
+    let doc = constProbeDoc()
+    let rAdd = llbcFunctionToCanonical(doc,
+      "axiom_const_probe::use_const_add")
+    check rAdd.ok
+    if rAdd.ok:
+      check validateRustCanonical(rAdd.canonical) == rceNone
+      var sawAdd = false
+      for s in rAdd.canonical.body:
+        if s.kind == rskAssign and s.rvalue.kind == rrvAddChecked:
+          sawAdd = true
+          check s.rvalue.addRhs.kind == ropConstant
+          check s.rvalue.addRhs.value == 16
+      check sawAdd
+    for (fn, rform, irOp, val) in [
+        ("axiom_const_probe::use_const_ge", rboGe, boGe, 16'i64),
+        ("axiom_const_probe::S::use_assoc", rboLe, boLe, 28'i64),
+        ("axiom_const_probe::S::use_assoc_ge", rboGe, boGe, 28'i64)]:
+      checkpoint(fn)
+      let r = llbcFunctionToCanonical(doc, fn)
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        var sawCmp = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp:
+            sawCmp = true
+            check s.rvalue.form == rform
+            check s.rvalue.rhs.kind == ropConstant
+            check s.rvalue.rhs.value == val
+        check sawCmp
+        let der = rustCanonicalToIr(r.canonical)
+        check der.ok
+        if der.ok:
+          let body = inlineLets(der.body)
+          check body.kind == irIf
+          check body.ifCond.kind == irBinOp
+          check body.ifCond.binOp == irOp
+
+  test "associated const, alias and widening cast chain resolve":
+    let doc = constProbeDoc()
+    for (fn, width, val) in [("use_assoc_path", 32, 28'i64),
+                             ("use_alias", 32, 16'i64),
+                             ("use_direct_max_u32", 32, 28'i64),
+                             ("use_chain", 32, 28'i64)]:
+      checkpoint(fn)
+      let r = llbcFunctionToCanonical(doc, "axiom_const_probe::" & fn)
+      check r.ok
+      if r.ok:
+        check validateRustCanonical(r.canonical) == rceNone
+        let ops = constOperands(r.canonical)
+        check ops.len >= 1
+        if ops.len >= 1:
+          check ops[0].ty.kind == rtyInt
+          check ops[0].ty.widthBits == width
+          check ops[0].value == val
+
+  test "computed const, static and unadmitted forms fail closed without f64 misdiagnosis":
+    let doc = constProbeDoc()
+    let rComp = llbcFunctionToCanonical(doc,
+      "axiom_const_probe::use_computed")
+    check not rComp.ok
+    check rComp.error == rceUnsupportedGrammar
+    check rComp.reason.contains(
+      "integer/bool constant operand outside the closed scalar-const grammar")
+    check rComp.reason.contains("const initializer outside the closed grammar")
+    check not rComp.reason.contains("f64")
+    let rStat = llbcFunctionToCanonical(doc, "axiom_const_probe::use_static")
+    check not rStat.ok
+    check rStat.error == rceUnsupportedGrammar
+    check rStat.reason.contains("global_kind")
+    check rStat.reason.contains("Static")
+    check not rStat.reason.contains("f64")
+    let rFlags = llbcFunctionToCanonical(doc, "axiom_const_probe::flags")
+    check not rFlags.ok
+    check not rFlags.reason.contains("f64 constant operand")
+
+  test "negative controls: mismatch, narrowing cast, malformed path, alias depth and output mismatch":
+    let (ok1, mut1, reason1) = mutateConstProbe("use_const",
+      mutateUseConstGlobalTy)
+    check mut1
+    check not ok1
+    check reason1.contains(
+      "integer/bool constant operand outside the closed scalar-const grammar")
+    check reason1.contains("operand type does not match the declared global type")
+    check not reason1.contains("f64")
+
+    let (ok2, mut2, reason2) = mutateConstProbe("use_alias",
+      proc(doc: JsonNode): bool =
+        let fd = constProbeFun(doc, "ALIAS_U32", initializer = true)
+        if fd.isNil: return false
+        let st = fd["body"]["Structured"]["body"]["statements"]
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy") and
+                rv["Use"][0]["Copy"]["kind"].hasKey("Global"):
+              rv["Use"][0]["Copy"]["ty"] = %*{"Value": [99997,
+                {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}
+              return true
+        false)
+    check mut2
+    check not ok2
+    check reason2.contains("const alias operand type does not match the global type")
+
+    let (ok7, mut7, reason7) = mutateConstProbe("use_alias",
+      proc(doc: JsonNode): bool =
+        let gds = doc["translated"]["global_decls"]
+        var aliasId = -1
+        for i in 0 ..< gds.len:
+          let g = gds[i]
+          if g.kind != JObject: continue
+          let nm = g["item_meta"]["name"]
+          if nm.len >= 2 and nm[nm.len - 1].hasKey("Ident") and
+              nm[nm.len - 1]["Ident"][0].getStr() == "ALIAS_U32":
+            aliasId = g["def_id"].getInt()
+        if aliasId < 0: return false
+        let fd = constProbeFun(doc, "ALIAS_U32", initializer = true)
+        if fd.isNil: return false
+        let st = fd["body"]["Structured"]["body"]["statements"]
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy") and
+                rv["Use"][0]["Copy"]["kind"].hasKey("Global"):
+              rv["Use"][0]["Copy"]["kind"]["Global"]["id"] = %*aliasId
+              return true
+        false)
+    check mut7
+    check not ok7
+    check reason7.contains("alias chain exceeds the closed depth bound (8)")
+
+    let (ok3, mut3, reason3) = mutateConstProbe("use_direct_max_u32",
+      proc(doc: JsonNode): bool =
+        let fd = constProbeFun(doc, "MAX_SCALE_U32", initializer = true)
+        if fd.isNil: return false
+        let st = fd["body"]["Structured"]["body"]["statements"]
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("UnaryOp") and rv["UnaryOp"][0].hasKey("Cast"):
+              let scalars = rv["UnaryOp"][0]["Cast"]["Scalar"]
+              scalars.elems[0] = %*{"Integer": {"Unsigned": "U32"}}
+              scalars.elems[1] = %*{"Integer": {"Unsigned": "U8"}}
+              return true
+        false)
+    check mut3
+    check not ok3
+    check reason3.contains("const initializer cast outside the closed grammar (unsigned widening only)")
+
+    let (ok4, mut4, reason4) = mutateConstProbe("use_const",
+      proc(doc: JsonNode): bool =
+        let g = constProbeGlobal(doc, "SCALE_SHIFT")
+        if g.isNil: return false
+        let nm = g["item_meta"]["name"]
+        nm[nm.len - 1]["Ident"].elems[0] = %*""
+        true)
+    check mut4
+    check not ok4
+    check reason4.contains("final global name-path element is not an Ident const name")
+
+    let (ok5, mut5, reason5) = mutateConstProbe("use_alias",
+      proc(doc: JsonNode): bool =
+        let gds = doc["translated"]["global_decls"]
+        var aliasId = -1
+        for i in 0 ..< gds.len:
+          let g = gds[i]
+          if g.kind != JObject: continue
+          let nm = g["item_meta"]["name"]
+          if nm.len >= 2 and nm[nm.len - 1].hasKey("Ident") and
+              nm[nm.len - 1]["Ident"][0].getStr() == "ALIAS_U32":
+            aliasId = g["def_id"].getInt()
+        if aliasId < 0: return false
+        let fd = constProbeFun(doc, "ALIAS_U32", initializer = true)
+        if fd.isNil: return false
+        let st = fd["body"]["Structured"]["body"]["statements"]
+        for j in 0 ..< st.len:
+          let k = st[j]["kind"]
+          if k.kind == JObject and k.hasKey("Assign"):
+            let rv = k["Assign"][1]
+            if rv.hasKey("Use") and rv["Use"][0].hasKey("Copy") and
+                rv["Use"][0]["Copy"]["kind"].hasKey("Global"):
+              rv["Use"][0]["Copy"]["kind"]["Global"]["id"] = %*aliasId
+              return true
+        false)
+    check mut5
+    check not ok5
+    check reason5.contains("alias chain exceeds the closed depth bound (8)")
+
+    let (ok6, mut6, reason6) = mutateConstProbe("use_const",
+      proc(doc: JsonNode): bool =
+        let fd = constProbeFun(doc, "SCALE_SHIFT", initializer = true)
+        if fd.isNil: return false
+        fd["signature"]["output"] = %*{"Value": [99996,
+          {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}
+        true)
+    check mut6
+    check not ok6
+    check reason6.contains("initializer output type does not match the global type")
+
 # ─── Suite 3: inline fixtures — the rejection matrix (fail-closed) ──────────
 
 proc withStatements(stmts: string): JsonNode =
