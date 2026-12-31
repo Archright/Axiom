@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "067fbbb770c47df1b93435cd4349628776f10c9f"
+      "sha": "6cd653a1e2e08debb412f870a4afa6327fd662c6"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -339,7 +339,7 @@
     "src/cli/version_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "565d913e90a4d5cb21dc7dbc6ccf73dfad0f5abd"
+      "sha": "439991f81a3aaff4dff60f498f6d856356429ae9"
     },
     "src/cli/vkd_sync_cli.nim": {
       "mode": "100644",
