@@ -39,6 +39,7 @@ import verification/llbc_to_canonical
 import verification/rust_input_contract
 import verification/extraction_agreement
 import verification/rust_rust_pipeline
+import cli/rust_lane_cli
 
 const ProbePath = "/tmp/axiom-rust-probe/axiom_rust_probe.llbc"
 const ProbeDir = "/tmp/axiom-rust-probe"
@@ -685,6 +686,156 @@ suite "rust pipeline — input contract wiring (subjectRoot)":
     check not outcome.producer.ok
     check outcome.agreement.verdict == eaInternalError
 
+suite "rust workspace subject resolution — issue #1731":
+  func wsMember(name, dir, rel: string; lib: bool): RustWorkspaceMember =
+    RustWorkspaceMember(name: name, packageDir: dir, memberRel: rel, hasLib: lib)
+
+  test "isRustCargoPackageToken — closed cargo package token grammar":
+    check isRustCargoPackageToken("rustls")
+    check isRustCargoPackageToken("rustls-util")
+    check isRustCargoPackageToken("a_b.c")
+    check not isRustCargoPackageToken("")
+    check not isRustCargoPackageToken("-evil")
+    check not isRustCargoPackageToken("pkg;rm")
+    check not isRustCargoPackageToken("pkg name")
+    check not isRustCargoPackageToken("pkg\"x")
+
+  test "normalizeWorkspaceLlbcPath — member-relative prefixing + idempotence":
+    check normalizeWorkspaceLlbcPath("src/conn/mod.rs", "rustls") ==
+      "rustls/src/conn/mod.rs"
+    check normalizeWorkspaceLlbcPath("rustls/src/conn/mod.rs", "rustls") ==
+      "rustls/src/conn/mod.rs"
+    check normalizeWorkspaceLlbcPath("src/lib.rs", "") == "src/lib.rs"
+    check normalizeWorkspaceLlbcPath("/abs/out.rs", "rustls") == "/abs/out.rs"
+
+  test "selectRustWorkspacePackage — legacy non-workspace subject keeps the " &
+      "single-crate path":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: false,
+      workspaceRoot: "/w/single")
+    let sel = selectRustWorkspacePackage(info, "/w/single",
+      @["src/lib.rs"], @["crate::f"])
+    check sel.ok and not sel.isWorkspace
+    check sel.workspaceRoot == "/w/single"
+    check sel.packageName == ""
+    check sel.packageDir == "/w/single"
+
+  test "selectRustWorkspacePackage — workspace root maps declared modules to " &
+      "the member package":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: true,
+      workspaceRoot: "/w",
+      members: @[wsMember("bogo", "/w/bogo", "bogo", false),
+                 wsMember("rustls", "/w/rustls", "rustls", true),
+                 wsMember("rustls-util", "/w/rustls-util", "rustls-util", true)])
+    let sel = selectRustWorkspacePackage(info, "/w",
+      @["rustls/src/conn/mod.rs", "rustls/src/x509.rs"],
+      @["rustls::conn::IoState::peer_has_closed", "rustls::x509::DER_SEQUENCE_TAG"])
+    check sel.ok and sel.isWorkspace
+    check sel.workspaceRoot == "/w"
+    check sel.packageName == "rustls"
+    check sel.packageDir == "/w/rustls"
+    check sel.memberRel == "rustls"
+
+  test "selectRustWorkspacePackage — member directory subject selects that " &
+      "member":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: true,
+      workspaceRoot: "/w",
+      members: @[wsMember("bogo", "/w/bogo", "bogo", false),
+                 wsMember("rustls", "/w/rustls", "rustls", true)])
+    let sel = selectRustWorkspacePackage(info, "/w/rustls", @[], @[])
+    check sel.ok and sel.isWorkspace
+    check sel.packageName == "rustls"
+    check sel.packageDir == "/w/rustls"
+    check sel.workspaceRoot == "/w"
+    let missing = selectRustWorkspacePackage(info, "/w/nope", @[], @[])
+    check not missing.ok
+    check missing.reason.contains("not a member")
+
+  test "selectRustWorkspacePackage — member-relative module falls back to the " &
+      "symbol crate prefix":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: true,
+      workspaceRoot: "/w",
+      members: @[wsMember("rustls", "/w/rustls", "rustls", true),
+                 wsMember("rustls-util", "/w/rustls-util", "rustls-util", true)])
+    let sel = selectRustWorkspacePackage(info, "/w",
+      @["src/conn/mod.rs"], @["rustls::conn::IoState::peer_has_closed"])
+    check sel.ok and sel.packageName == "rustls"
+
+  test "selectRustWorkspacePackage — multi-package batch fails closed; a " &
+      "single --target disambiguates":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: true,
+      workspaceRoot: "/w",
+      members: @[wsMember("rustls", "/w/rustls", "rustls", true),
+                 wsMember("rustls-util", "/w/rustls-util", "rustls-util", true)])
+    let multiMods = @["rustls/src/lib.rs", "rustls-util/src/lib.rs"]
+    let multiSyms = @["rustls::a", "rustls_util::b"]
+    let bad = selectRustWorkspacePackage(info, "/w", multiMods, multiSyms)
+    check not bad.ok
+    check bad.reason.contains("multiple cargo workspace packages")
+    check bad.reason.contains("rustls")
+    check bad.reason.contains("rustls-util")
+    let single = selectRustWorkspacePackage(info, "/w", multiMods, multiSyms,
+      "rustls_util::b")
+    check single.ok and single.packageName == "rustls-util"
+
+  test "selectRustWorkspacePackage — a selected package without a lib target " &
+      "fails closed":
+    let info = RustWorkspaceInfo(ok: true, isWorkspace: true,
+      workspaceRoot: "/w",
+      members: @[wsMember("bogo", "/w/bogo", "bogo", false)])
+    let sel = selectRustWorkspacePackage(info, "/w",
+      @["bogo/src/main.rs"], @["bogo::main"])
+    check not sel.ok
+    check sel.reason.contains("no library target")
+
+  test "selectRustWorkspacePackage — failed discovery propagates the " &
+      "fail-closed reason":
+    let info = RustWorkspaceInfo(ok: false, reason: "cargo metadata failed")
+    let sel = selectRustWorkspacePackage(info, "/w", @["src/lib.rs"], @["x::f"])
+    check not sel.ok
+    check sel.reason == "cargo metadata failed"
+
+  test "discoverRustWorkspace — non-workspace subject returns the legacy path " &
+      "without a cargo probe":
+    let root = getTempDir() / "axiom_rust_ws_solo_" & $getCurrentProcessId()
+    removeDir(root)
+    createDir(root)
+    defer: removeDir(root)
+    writeFile(root / "Cargo.toml",
+      "[package]\nname = \"solo\"\nversion = \"0.1.0\"\n")
+    let info = discoverRustWorkspace(root)
+    check info.ok and not info.isWorkspace
+    check info.workspaceRoot.len > 0
+    check info.members.len == 0
+
+  test "discoverRustWorkspace — clean temp workspace measures members via " &
+      "cargo metadata":
+    if findExe("cargo").len == 0:
+      echo "  SKIP: cargo unavailable (live workspace discovery not measured)"
+    else:
+      let ws = getTempDir() / "axiom_rust_ws_live_" & $getCurrentProcessId()
+      removeDir(ws)
+      defer: removeDir(ws)
+      createDir(ws / "m1" / "src")
+      createDir(ws / "m2" / "src")
+      writeFile(ws / "Cargo.toml",
+        "[workspace]\nmembers = [\"m1\", \"m2\"]\nresolver = \"2\"\n")
+      writeFile(ws / "m1" / "Cargo.toml",
+        "[package]\nname = \"m-one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+      writeFile(ws / "m1" / "src" / "lib.rs", "pub fn f() -> u8 { 1 }\n")
+      writeFile(ws / "m2" / "Cargo.toml",
+        "[package]\nname = \"m-two\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+      writeFile(ws / "m2" / "src" / "lib.rs", "pub fn g() -> u8 { 2 }\n")
+      let info = discoverRustWorkspace(ws)
+      check info.ok and info.isWorkspace
+      check info.members.len == 2
+      let sel = selectRustWorkspacePackage(info, ws,
+        @["m1/src/lib.rs"], @["m_one::f"])
+      check sel.ok and sel.packageName == "m-one" and sel.memberRel == "m1"
+      let selMember = selectRustWorkspacePackage(info, ws / "m2", @[], @[])
+      check selMember.ok and selMember.packageName == "m-two"
+      let selMissing = selectRustWorkspacePackage(info, ws / "nope", @[], @[])
+      check not selMissing.ok
+
 if probePresent:
   suite "rust pipeline — input contract wiring (real probe)":
     let probeText = readFile(ProbePath)
@@ -708,3 +859,49 @@ if probePresent:
       check outcomeFailClosed(outcome)
       check outcome.agreement.verdict == eaMismatch
       check outcome.agreement.nimDigest == ""
+
+# ─── issue #1731 — workspace subjects: member directory root ────────────────
+# (resolveLaneModule lives in cli/rust_lane_cli; the workspace-member-root
+#  cases live here because this file is the allowlisted Rust subject-input
+#  contract suite and test_lane_module_resolution.nim stays untouched.)
+
+suite "resolveLaneModule — workspace member roots (issue #1731)":
+
+  test "workspace-relative lock module resolves under the workspace root " &
+      "with the member package dir present":
+    let base = getTempDir() / "lane_module_resolution_ws_rel"
+    removeDir(base)
+    createDir(base / "rustls" / "src" / "conn")
+    writeFile(base / "rustls" / "src" / "conn" / "mod.rs", "workspace module\n")
+    check resolveLaneModule("rustls/src/conn/mod.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "conn" / "mod.rs"
+
+  test "member-relative lock module resolves under the member package dir":
+    let base = getTempDir() / "lane_module_resolution_member_rel"
+    removeDir(base)
+    createDir(base / "rustls" / "src" / "conn")
+    writeFile(base / "rustls" / "src" / "conn" / "mod.rs", "member module\n")
+    check resolveLaneModule("src/conn/mod.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "conn" / "mod.rs"
+
+  test "member fallback src/lib.rs resolves when the workspace root has none":
+    let base = getTempDir() / "lane_module_resolution_member_fallback"
+    removeDir(base)
+    createDir(base / "rustls" / "src")
+    writeFile(base / "rustls" / "src" / "lib.rs", "member lib\n")
+    check resolveLaneModule("src/missing.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "lib.rs"
+
+  test "same module path as DISTINCT files in workspace root and member dir " &
+      "fails closed":
+    let base = getTempDir() / "lane_module_resolution_member_ambiguous"
+    removeDir(base)
+    createDir(base / "rustls" / "src")
+    createDir(base / "src")
+    writeFile(base / "src" / "same.rs", "root copy\n")
+    writeFile(base / "rustls" / "src" / "same.rs", "member copy\n")
+    check resolveLaneModule("src/same.rs", base, base / "repo",
+                            base / "rustls") == ""
