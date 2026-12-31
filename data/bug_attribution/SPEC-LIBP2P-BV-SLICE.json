@@ -1,7 +1,7 @@
 {
   "schema": "bug-attribution-grounds-v1",
   "specId": "SPEC-LIBP2P-BV-SLICE",
-  "subjectCommit": "d9e8769c3c989fc7dc78182b1358f60c85f14238",
+  "subjectCommit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
   "moduleSha256": "e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85",
   "requirementSourceStatus": "unrecorded",
   "requirementSourceRefs": [
@@ -10,7 +10,7 @@
   ],
   "anomaly": {
     "observationQuartet": {
-      "exactCommit": "d9e8769c3c989fc7dc78182b1358f60c85f14238",
+      "exactCommit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
       "exactInput": {
         "e": 4,
         "b": 1,
@@ -25,7 +25,7 @@
           "elements": "02 03 04 05",
           "markers": "AXIOM_REPLAY_BEGIN / AXIOM_REPLAY_END"
         },
-        "replayCommand": "nim c --hints:off --warnings:off --skipUserCfg --path:<workspace>/nim-libp2p --nimcache:tmp/bv_grounds_replay/nimcache -o:tmp/bv_grounds_replay/replay_harness_bin tmp/bv_grounds_replay/replay_harness.nim && ./tmp/bv_grounds_replay/replay_harness_bin — harness body: import libp2p/utils/bytesview; var bv = BytesView.init(@[byte 1, 2, 3, 4, 5, 6]); echo \"AXIOM_REPLAY_BEGIN\"; echo $(bv.toOpenArray(1, 4).len); echo \"AXIOM_REPLAY_END\" (the stamped bv-slice-len-v1 template, <module>=libp2p/utils/bytesview, <lit>=4; observed on the FIXED checkout fix/bytesview-toopenarray-slice-bounds @ d9e8769c3c989fc7dc78182b1358f60c85f14238)",
+        "replayCommand": "nim c --hints:off --warnings:off --skipUserCfg --path:<workspace>/nim-libp2p --nimcache:tmp/bv_grounds_replay/nimcache -o:tmp/bv_grounds_replay/replay_harness_bin tmp/bv_grounds_replay/replay_harness.nim && ./tmp/bv_grounds_replay/replay_harness_bin — harness body: import libp2p/utils/bytesview; var bv = BytesView.init(@[byte 1, 2, 3, 4, 5, 6]); echo \"AXIOM_REPLAY_BEGIN\"; echo $(bv.toOpenArray(1, 4).len); echo \"AXIOM_REPLAY_END\" (the stamped bv-slice-len-v1 template, <module>=libp2p/utils/bytesview, <lit>=4; observed on the FIXED checkout fix/bytesview-toopenarray-slice-bounds @ 583f2c2e0bb005a82af40eed73d1dbb6ea798227)",
         "toolchain": "Nim Compiler Version 2.2.10 [Linux: amd64]",
         "hostPlatform": "linux-amd64",
         "source": "Nim system toOpenArray inclusive semantics (external expected-behavior source): lib/system.nim toOpenArray + official example s.toOpenArray(1, 3) == [1, 2, 3] — 3 elements; the replay observation is the integer length echoed between the markers on the pinned FIXED subject bytes (sha256 e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85) — observed 4, equal to the law e - b + 1 = 4 (conformance; the v1.0.0 pre-fix observation was 3)"
@@ -54,7 +54,7 @@
       "verdict": "INCONCLUSIVE",
       "replayVerdict": "rvUnavailable"
     },
-    "note": "corroboration ONLY — M 무효화 시 보강 가치만 감소하며 C-carried 재현 요건을 결코 충족하지 않는다 (glossary §2.4a; C는 자립). v1.1.0 machineRef 의미: 로컬 사전검증 2회 차가운 실행(재핀 오버레이 + 수정 체크아웃 d9e8769c) — CLI exit 0, 동일 canonical run digest, 캐리어 의무 3/3 통과·반례 소멸으로 ce-replay 레인이 기동되지 않았다(replay verdict 부재 → rvUnavailable로 기록). v0.6.3 엔진은 긍정 propositions 판정을 직렬화하지 않는 문서화된 직렬화 격차가 있어 run verdict 표기는 INCONCLUSIVE다 — exit 0의 의미는 'verification ran; no failures'지 PROVED 판정의 출력이 아니다"
+    "note": "corroboration ONLY — M 무효화 시 보강 가치만 감소하며 C-carried 재현 요건을 결코 충족하지 않는다 (glossary §2.4a; C는 자립). v1.1.0 machineRef 의미: 로컬 사전검증 2회 차가운 실행(재핀 오버레이 + 수정 체크아웃 583f2c2e) — CLI exit 0, 동일 canonical run digest, 캐리어 의무 3/3 통과·반례 소멸으로 ce-replay 레인이 기동되지 않았다(replay verdict 부재 → rvUnavailable로 기록). v0.6.3 엔진은 긍정 propositions 판정을 직렬화하지 않는 문서화된 직렬화 격차가 있어 run verdict 표기는 INCONCLUSIVE다 — exit 0의 의미는 'verification ran; no failures'지 PROVED 판정의 출력이 아니다"
   },
-  "recordDigest": "52d1c7404fbfdac470cc54595cac9094a9802e99222f6df39676fc78e304bc97"
+  "recordDigest": "6554522160853bdca00f31c6b8762ef258fd4adf7556b96f01eb35819cddb04c"
 }

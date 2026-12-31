@@ -171,3 +171,10 @@ The slice is accepted only when the run produces ALL of the following, observed 
 - **Raw outputs**: the v1.0.0 investigation chain's outputs are preserved verbatim under `experiments/nim-libp2p-bytesview-slice-e2e/discovery/` at the evidence PR; the pre-verification session evidence is cited in the re-adoption PR body.
 
 **Spec registry**: `SPEC-LIBP2P-BV-SLICE` — binding overlay `config/spec/nim_libp2p_bytesview_slice.json` (`soExplicit`), rule `external:libp2p/bytesview/slice-length-law` v`1.1.0`.
+
+## 9. Current-release pin re-adoption (2026-01-01) and historical freeze
+
+- **Current pin**: the overlay `config/spec/nim_libp2p_bytesview_slice.json` now pins Archright/nim-libp2p @ `583f2c2e0bb005a82af40eed73d1dbb6ea798227` (the same fixed module blob `e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85` as the earlier `d9e8769c` pin). The proposition, law clauses, domain, control, and replay fixture are unchanged. This re-adoption is recorded as its own act with the current-release reproduction recipe in docs/evidence/bytesview_current_release_reproduction_2027-01-01.md.
+- **Historical freeze**: the v0.6.3 live-campaign record (docs/evidence/external_verification_campaign_live_agent_2026-11-13.md, subject `a130a7f3`, `DISPROVED_REPRODUCIBLE`, `prove_exit: 1`) is preserved without rewrite as a version-pinned historical record. It is not restated as a claim about the current release.
+- **Constructed-only intake**: the overlay declares `subjectIntake` mode `constructed-only` for `toOpenArray` (kind `template`). This is the explicit named marking required for a non-routine subject symbol; an unmarked template-like governed symbol fails intake with `UNSUPPORTED_SUBJECT_SYMBOL_KIND(template)` and extraction reports the same class (never a missing-func internal error). The six-axis evidence projection records canonicalization `extraction_declined` separately from a positive proposition.
+

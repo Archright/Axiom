@@ -220,6 +220,14 @@ let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
 checkVerdict("empty source → eaInternalError", rEmpty.verdict, eaInternalError)
 let rNoFunc = runExtractionAgreement("func g(x: int): int =\n  x\n", "missing", ircheckBin, repoRoot, 10_000)
 checkVerdict("func not found → eaInternalError", rNoFunc.verdict, eaInternalError)
+checkTrue("func not found keeps the missing-func spelling",
+  rNoFunc.reason.contains("func 'missing' not found in source"))
+let rTemplate = runExtractionAgreement(
+  "template tmplKindProbe*(x: int): int =\n  x\n", "tmplKindProbe", ircheckBin, repoRoot, 10_000)
+checkVerdict("non-routine declaration kind → eaUnsupported", rTemplate.verdict, eaUnsupported)
+checkTrue("non-routine declaration names UNSUPPORTED_SUBJECT_SYMBOL_KIND(template)",
+  rTemplate.reason.contains("UNSUPPORTED_SUBJECT_SYMBOL_KIND(template)") and
+  rTemplate.reason.contains("tmplKindProbe"))
 let rNoWorker = runExtractionAgreement(Inc3, "inc3", "/nonexistent/ircheck", repoRoot, 10_000)
 checkVerdict("missing worker binary → eaReferenceError", rNoWorker.verdict, eaReferenceError)
 

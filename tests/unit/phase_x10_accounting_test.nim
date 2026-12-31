@@ -1409,3 +1409,66 @@ suite "DEBT#459 cache-hit evidence attribution (REUSED basis)":
       @[makeFullWave(@[makeNodeReport(UnitA, "verified")])], elig, @[@[UnitA]])
     check freshRun.executionEvidence.attemptedUnits == @[UnitA]
     check freshRun.runOutcome.executionComplete
+
+# ── #1750: carrier obligations passed but canonical seal missing ───────────
+
+suite "obligationsPassedUnsealed — attempted-and-passed vs not attempted":
+
+  test "fresh REQUIRED solver-unsat row without kernel seal stays PENDING but is distinguished":
+    let unsealed = %*{"nodeId": UnitA, "status": "not_verifiable",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
+    let waves = @[makeFullWave(@[unsealed])]
+    let elig = makeEligibility([(UnitA, ProofCandidate), (UnitB, NoObligation)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.requiredCount == 1
+    check acc.notRequiredCount == 1
+    check acc.pendingCount == 1
+    check acc.preSievedCount == 1
+    check acc.attemptedCount == 1
+    check acc.notAttemptedCount == 1
+    check acc.obligationsPassedUnsealedCount == 1
+    check acc.satisfiedCount == 0
+    check acc.unsatisfiedCount == 0
+    var rowA, rowB: UnitAccounting
+    for u in acc.units:
+      if u.unitId == UnitA: rowA = u
+      elif u.unitId == UnitB: rowB = u
+    check rowA.requirementDecision == rdRequired
+    check rowA.verificationOutcome == voPending  # no fabricated seal / SATISFIED
+    check rowA.executionEvidence == eeAttempted
+    check rowA.satisfactionSource == ssNone
+    check rowA.obligationsPassedUnsealed
+    check rowB.requirementDecision == rdNotRequired
+    check rowB.satisfactionSource == ssPreSieved
+    check rowB.executionEvidence == eeNotAttempted
+    check not rowB.obligationsPassedUnsealed
+    # JSON round-trip carries the distinction; the VDA still refuses PASS.
+    let restored = runAccountingFromJson(acc.toJson())
+    check restored.obligationsPassedUnsealedCount == 1
+    check restored.units[0].obligationsPassedUnsealed or
+      restored.units[1].obligationsPassedUnsealed
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true,
+                             source: "canonical_ogr_eligibility"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+
+  test "a kernel-verified or SAT row never claims obligationsPassedUnsealed":
+    let verified = %*{"nodeId": UnitA, "status": "verified",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":true}"}
+    let acc = reduceRunAccounting(@[makeFullWave(@[verified])],
+      makeEligibility([(UnitA, ProofCandidate)]))
+    check acc.obligationsPassedUnsealedCount == 0
+    check not acc.units[0].obligationsPassedUnsealed
+
+  test "cache-hit rows never claim obligationsPassedUnsealed":
+    let cached = %*{"nodeId": UnitA, "status": "not_verifiable",
+      "cacheHit": true, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
+    let acc = reduceRunAccounting(@[makeFullWave(@[cached])],
+      makeEligibility([(UnitA, ProofCandidate)]))
+    check acc.obligationsPassedUnsealedCount == 0
+    check not acc.units[0].obligationsPassedUnsealed
+

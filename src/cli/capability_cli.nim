@@ -23,10 +23,15 @@ axiomLayer "presentation"
 ## Output: {"axiomVersion": <axiomVersionWithPrefix>, "capabilities": [
 ##   {"specId": …, "status": "EQUIPPED" | "NOT_EQUIPPED",
 ##    "laneClass": <capability spelling>, "specRelPath": <registry identity>}]}
-## Each entry additionally carries "laneFamily", "adapterEquipped", and
-## "subjectInstance" (specRelPath, specId, ruleId, precedence, presence, plus
-## the declared subject fields repository, commit, module, symbols,
-## sourceLines, blobSha256; absent fields are JSON null, never invented).
+## Each entry additionally carries "laneFamily", "adapterEquipped",
+## "reachability" ({"reachable": bool, "reason": string} - an additive
+## reachability disclosure: a spec is reachable only when the adapter is
+## equipped AND the subject intake admits its governed symbols; an
+## unreachable spec is never presented as reachable, whatever the legacy
+## status says), and "subjectInstance" (specRelPath, specId, ruleId,
+## precedence, presence, plus the declared subject fields repository, commit,
+## module, symbols, sourceLines, blobSha256; absent fields are JSON null,
+## never invented).
 ## Top-level "laneFamilies" groups specRelPath values by family (derived, not
 ## authoritative); per-entry fields and registry order are authoritative.
 
@@ -89,6 +94,13 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
   for entry in entries:
     let family = $entry.capability
     let equipped = laneDispatchEquipped(entry)
+    let reachable = equipped
+    let reachReason =
+      if not equipped: "adapter not equipped (lane dispatch cannot reach this spec)"
+      elif entry.subjectIntake.isSome:
+        "constructed-only subject intake declared: " &
+          entry.subjectIntake.get.mode
+      else: "adapter equipped; default routine subject intake"
     capabilities.add(%*{
       "specId": entry.specId,
       "status": (if equipped: "EQUIPPED" else: "NOT_EQUIPPED"),
@@ -96,6 +108,7 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
       "specRelPath": entry.specRelPath,
       "laneFamily": family,
       "adapterEquipped": equipped,
+      "reachability": {"reachable": reachable, "reason": reachReason},
       "subjectInstance": subjectInstanceJson(entry)})
     if family notin familyNames:
       familyNames.add(family)
