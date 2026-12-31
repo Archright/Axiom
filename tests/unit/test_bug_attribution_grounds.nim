@@ -28,7 +28,7 @@ import std/[json, os, strutils, unittest]
 import ../../src/core/results
 import ../../src/core/utils/repo_root
 import ../../src/core/trusted/bug_attribution_grounds
-import ../../src/verification/accounting/evidence_axes
+import ../../src/verification/accounting/run_accounting
 import ../../src/verification/report_engine
 
 proc committedSpec(name: string): JsonNode =

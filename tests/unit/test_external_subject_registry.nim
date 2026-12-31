@@ -54,6 +54,7 @@ import ../../src/cli/external_subject_registry
 import ../../src/verification/obligation/candidate_eligibility
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
+import ../../src/verification/accounting/run_accounting
 import ../../src/verification/extraction_agreement
 import ../../src/verification/llbc_to_canonical
 import ../../src/verification/rust_extraction_agreement
