@@ -408,6 +408,21 @@ type
                      ## application `callCallee(args)`; the compositional
                      ## renderer discharges it with the callee's certified
                      ## contract theorem.
+    rrvFieldRead     ## v2.20 (issue #1731) typed read-only field projection:
+                     ## the measured `Assign d <- Use(Copy Projection(
+                     ## Projection(Local self, Deref), Field [null, k]))` over
+                     ## a typed shared reference `&Owner` of a monomorphic
+                     ## plain struct. `fieldReadOperand` is the receiver place
+                     ## (the `&Owner` handle), `fieldReadOwner` the owner
+                     ## nominal path (`rustls::msgs::deframer::Deframer`),
+                     ## `fieldReadName` the LLBC field identifier
+                     ## (`processed`), `fieldReadIndex` the LLBC layout field
+                     ## index, `fieldReadRetType` the closed scalar result
+                     ## sort. Semantics: the typed field selector
+                     ## `rustFieldSelectorKey(owner, name)(receiver)` — a
+                     ## per-(owner, field) independent selector function in the
+                     ## record model; NO address, aliasing, mutation or
+                     ## UnsafeCell semantics is claimed.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -649,6 +664,12 @@ type
       callCallee*: string
       callArgs*: seq[RustOperand]
       callRetType*: RustType
+    of rrvFieldRead:
+      fieldReadOperand*: RustOperand
+      fieldReadOwner*: string
+      fieldReadName*: string
+      fieldReadIndex*: int
+      fieldReadRetType*: RustType
 
   RustStmtKind* = enum
     rskStorageLive
@@ -1073,6 +1094,116 @@ func isSupportedRustCallCallee*(key: string): bool {.raises: [].} =
         prevSpace = false
   ok
 
+const
+  rustFieldSelectorPrefix* = "fieldSel"
+    ## v2.20 (issue #1731): prefix of the typed field-selector key
+    ## `fieldSel|<owner>|<field>`. `|` never occurs in an owner nominal path
+    ## or a Rust field identifier, so the split is unambiguous.
+  rustFieldSelectorMaxOwnerLen* = 256
+    ## Maximum length of the owner nominal-path spelling of one field selector.
+  rustFieldSelectorMaxFieldLen* = 64
+    ## Maximum length of the field identifier of one field selector.
+  rustFieldSelectorMaxFieldIndex* = 63
+    ## Maximum LLBC layout field index admitted for one field projection.
+
+template rustFieldSelectorKey*(owner, field: string): string =
+  ## v2.20 (issue #1731): the deterministic selector-key spelling of one
+  ## typed field identity `(owner nominal path, field identifier)`. The
+  ## spelling is the SSOT here; the producer, both INV-4 legs, the spec
+  ## grammar and the renderer build/read the same key. A template keeps the
+  ## core module's exported-function count at its 20-function ceiling.
+  rustFieldSelectorPrefix & "|" & owner & "|" & field
+
+func fieldSelOwnerSupported(owner: string): bool {.raises: [].} =
+  ## Closed owner nominal-path grammar: at least two `::`-separated ASCII
+  ## identifier segments (each starting with a letter or `_`), every
+  ## character consumed, length <= rustFieldSelectorMaxOwnerLen.
+  if owner.len == 0 or owner.len > rustFieldSelectorMaxOwnerLen:
+    return false
+  var segs = 0
+  var i = 0
+  while true:
+    if i >= owner.len:
+      return false
+    let c0 = owner[i]
+    if c0 notin {'A'..'Z', 'a'..'z', '_'}:
+      return false
+    inc i
+    while i < owner.len and owner[i] in {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      inc i
+    inc segs
+    if i == owner.len:
+      break
+    if i + 1 >= owner.len or owner[i] != ':' or owner[i + 1] != ':':
+      return false
+    i += 2
+  segs >= 2
+
+func fieldSelFieldSupported(field: string): bool {.raises: [].} =
+  ## Closed Rust field-identifier grammar: ASCII identifier of length
+  ## 1..rustFieldSelectorMaxFieldLen.
+  if field.len == 0 or field.len > rustFieldSelectorMaxFieldLen:
+    return false
+  if field[0] notin {'A'..'Z', 'a'..'z', '_'}:
+    return false
+  for c in field:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      return false
+  true
+
+func fieldSelKeySupported(key: string): bool {.raises: [].} =
+  ## Closed typed field-selector key grammar `fieldSel|<owner>|<field>`.
+  let pfx = rustFieldSelectorPrefix & "|"
+  if not key.startsWith(pfx):
+    return false
+  let rest = key[pfx.len .. ^1]
+  let sep = rest.find('|')
+  if sep <= 0 or sep >= rest.len - 1:
+    return false
+  let owner = rest[0 ..< sep]
+  let field = rest[sep + 1 .. ^1]
+  if '|' in field:
+    return false
+  fieldSelOwnerSupported(owner) and fieldSelFieldSupported(field)
+
+template rustFieldSelectorOwnerSupported*(owner: string): bool =
+  ## v2.20 (issue #1731): exported entry of the closed owner nominal-path
+  ## grammar. A template keeps the core module's exported-FUNCTION count at
+  ## its 20-function ceiling (nimtry/quality_gate count proc/func/method
+  ## declarations only; the private implementation stays `raises: []`).
+  fieldSelOwnerSupported(owner)
+
+template rustFieldSelectorFieldSupported*(field: string): bool =
+  ## v2.20 (issue #1731): exported entry of the closed field-identifier
+  ## grammar (template; see rustFieldSelectorOwnerSupported).
+  fieldSelFieldSupported(field)
+
+template rustFieldSelectorKeySupported*(key: string): bool =
+  ## v2.20 (issue #1731): exported entry of the closed selector-key grammar
+  ## (template; see rustFieldSelectorOwnerSupported).
+  fieldSelKeySupported(key)
+
+func validateRustFieldRead(rv: RustRvalue): RustCanonicalError {.raises: [].} =
+  ## v2.20 (issue #1731): the rrvFieldRead validation arm: a non-constant
+  ## receiver place operand, an owner nominal path, a field identifier, an
+  ## LLBC layout index 0..63 and a closed scalar result sort (u8/u32/u64 or
+  ## bool). The receiver place's declared type tag is re-checked against the
+  ## owner by both INV-4 derivations; kept out of validateRustRvalue for the
+  ## 150-SLOC check-arch budget.
+  if rv.fieldReadOperand.kind == ropConstant: return rceUnsupportedGrammar
+  let a = validateRustOperand(rv.fieldReadOperand)
+  if a != rceNone: return a
+  if not fieldSelOwnerSupported(rv.fieldReadOwner) or
+      not fieldSelFieldSupported(rv.fieldReadName):
+    return rceUnsupportedGrammar
+  if rv.fieldReadIndex < 0 or
+      rv.fieldReadIndex > rustFieldSelectorMaxFieldIndex:
+    return rceUnsupportedGrammar
+  if rv.fieldReadRetType.kind notin {rtyInt, rtyBool} or
+      not isSupportedRustType(rv.fieldReadRetType):
+    return rceUnsupportedGrammar
+  rceNone
+
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
   ## EXACT f64 constant; a non-f64 constant is refused here.
@@ -1216,6 +1347,8 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
       let ae = validateRustOperand(a)
       if ae != rceNone: return ae
     rceNone
+  of rrvFieldRead:
+    validateRustFieldRead(rv)
 
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid

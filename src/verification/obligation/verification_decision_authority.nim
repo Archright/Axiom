@@ -17,10 +17,13 @@ axiomLayer "infrastructure"
 ## through this authority's evaluate function.
 ##
 ## Run-level (Plan 1 — Authority Unification, INV-X1 inversion):
-## `evaluateRunOutcome(raw accounting, universe provenance, fact-gate)` is
-## the run-level decision boundary; only it may produce `vrPass` (with its
-## verbal basis PROVEN / NO_OBLIGATION / REUSED). No other code path may
-## set a run-level PASS without passing through this authority.
+## `evaluateRunOutcome(raw accounting, universe provenance, fact-gate,
+## evidence-established)` is the run-level decision boundary; only it may
+## produce `vrPass` (with its verbal basis PROVEN / NO_OBLIGATION / REUSED)
+## and it assigns the negative basis DISPROVED to a proof-level FAIL whose
+## disproof evidence is replay-confirmed (`evidenceEstablished`). No other
+## code path may set a run-level verdict/basis without passing through this
+## authority.
 
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/identity
@@ -184,13 +187,23 @@ func decisionIdentity*(kaaIdentity: string; policyRevision: string): string {.ra
 ##                       5-condition re-verification (the reducer performs the
 ##                       per-row verification on the execution path; VDA decides
 ##                       the final PASS and records the condition set)
-##   FAIL              — proof-level failure only (proofFailedCount ≥ 1:
-##                       counterexample/UNSATISFIED after a genuine attempt)
-##   BLOCKED           — pending ∧ attempted==0 ∧ fact-gate
-##   INCONCLUSIVE      — timeout (raw) · infra/evidence failure · vacuous ·
+##   FAIL(DISPROVED)   — proof-level failure with a replay-confirmed witness
+##                       only (proofFailedCount ≥ 1 ∧ evidenceEstablished: the
+##                       failing unit's §2.4d conjunction — status=failed ∧
+##                       claimOutcome=clDisproved ∧ complete §2.2 quartet)
+##   FAIL(NONE)        — proof-level failure whose disproof evidence is NOT
+##                       replay-confirmed (cvUnresolved / cvSpurious demotion,
+##                       or an unreplayable counterexample) — a failure without
+##                       a claimed disproof (pre-DISPROVED behavior). The FAIL
+##                       verdict is still proof-level: the evidence-established
+##                       gate controls the BASIS only, never the verdict.
+##   BLOCKED(NONE)     — pending ∧ attempted==0 ∧ fact-gate
+##   INCONCLUSIVE(NONE) — timeout (raw) · infra/evidence failure · vacuous ·
 ##                       skipped · contested · unresolved enumeration — never
 ##                       mixed into FAIL (the accounting's timeout→UNSATISFIED
 ##                       aggregation is preserved as the raw fact)
+## Basis vocabulary: PASS → {PROVEN, REUSED, NO_OBLIGATION}; FAIL → DISPROVED
+## when evidenceEstablished ∧ NONE otherwise; BLOCKED / INCONCLUSIVE → NONE.
 ## Only this module may reference `vrPass` in a value-producing position
 ## (evidence_truth_boundary_gate, table entry).
 
@@ -235,7 +248,8 @@ func makeRunOutcomeVerdict(
   noObligation: NoObligationProvenance;
   factGateActive: bool;
   identityBound: bool = true;
-  subjectBound: bool = true
+  subjectBound: bool = true;
+  evidenceEstablished: bool = false
 ): RunOutcome {.raises: [].} =
   ## Private run-verdict constructor — the SINGLE run-level PASS production
   ## point (the KAA analogue of makeVerifiedDecision). Only the evaluate*
@@ -250,6 +264,20 @@ func makeRunOutcomeVerdict(
   ## rules 1-6 and 10 are facts of the run itself and stay reachable whatever
   ## the binding is, so an unbound state can never obtain a MORE favourable
   ## verdict by hiding them.
+  ##
+  ## `evidenceEstablished` is the replay-confirmed disproof fact (§17 rule 1):
+  ## true iff the governed evidence carrier is non-empty and EVERY carrier
+  ## unit's §2.4d conjunction holds (row status=failed ∧ claimOutcome=clDisproved
+  ## ∧ complete §2.2 quartet — the shared
+  ## `machineEstablishedOf(collectUnitQuartet(...))` producer on the execution
+  ## path, `findingEvidence` all-entry check on the restored-state read path).
+  ## All-carrier (not any) is fail-closed: a state with ANY
+  ## `machineEstablished=false` unit never claims DISPROVED and the CI
+  ## diagnostic pairing (unit.unresolved, basis=DISPROVED) is impossible. It
+  ## gates the BASIS ONLY: `proofFailedCount ≥ 1` still decides `verdict=FAIL`;
+  ## `FAIL/DISPROVED` is emitted only when the evidence is established,
+  ## otherwise `FAIL/NONE` (fail-closed: `basis` must never claim a refutation
+  ## the recorded witness does not establish).
   result = RunOutcome(
     planComplete: accounting.runOutcome.planComplete,
     executionComplete: accounting.runOutcome.executionComplete,
@@ -259,6 +287,7 @@ func makeRunOutcomeVerdict(
   # exclusively proof-level; everything else classifies down/inconclusive).
   if accounting.proofFailedCount >= 1:
     result.verdict = vrFail
+    result.basis = if evidenceEstablished: rbDisproved else: rbNone
   elif accounting.timeoutUnsatCount >= 1:
     # timeout rows are a raw fact — VDA interprets them as INCONCLUSIVE,
     # never as FAIL (the accounting aggregation is left untouched).
@@ -298,15 +327,19 @@ proc evaluateRunOutcome*(
   accounting: RunAccounting;
   noObligation: NoObligationProvenance;
   factGateActive: bool;
-  subjectBound: bool = true
+  subjectBound: bool = true;
+  evidenceEstablished: bool = false
 ): RunOutcome {.raises: [].} =
   ## Run-level decision boundary (INV-X1 inversion): the ONLY authority that
   ## may produce a run-level PASS. Input = raw accounting state + universe
-  ## enumeration provenance + fact-gate signal + run-subject binding. Execution
-  ## path: the state was produced under the context measured now, so the
-  ## identity precondition of §17.1 holds by construction; `subjectBound` is
-  ## false when the run could not record a measurable commit/tree (§17.2).
-  makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true, subjectBound)
+  ## enumeration provenance + fact-gate signal + run-subject binding +
+  ## replay-confirmed disproof evidence. Execution path: the state was produced
+  ## under the context measured now, so the identity precondition of §17.1
+  ## holds by construction; `subjectBound` is false when the run could not
+  ## record a measurable commit/tree (§17.2). `evidenceEstablished` defaults to
+  ## false (fail-closed: a caller without the witness never obtains DISPROVED).
+  makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true,
+    subjectBound, evidenceEstablished)
 
 # ---------------------------------------------------------------------------
 # Read path — restored state (contract §15.3 + §17.1 + §17.2)
@@ -340,6 +373,38 @@ proc evaluateRunOutcome*(
 ## on its own §17 rule 3 terms (PENDING ∧ nothing attempted ∧ fact-gate), not
 ## as a synonym for "the envelope did not bind".
 
+func restoredStateEvidenceEstablished(stateJson: JsonNode): bool {.raises: [].} =
+  ## Read-path replay-confirmed disproof signal (§17 rule 1): the restored
+  ## state's persisted `findingEvidence` carries, per governed unit, the §2.4d
+  ## conjunction result (`machineEstablished`) the execution path persisted
+  ## from `machineEstablishedOf(collectUnitQuartet(...))`, beside its
+  ## `rowStatus` / `claimOutcome` observations.
+  ##
+  ## Fail-closed ALL-carrier conjunction (the same shape the execution path
+  ## requires): the carrier must be a non-empty object and EVERY entry must be
+  ## an established disproof — `rowStatus == "failed"`, `claimOutcome ==
+  ## "clDisproved"`, and a boolean `machineEstablished == true`. A state with
+  ## no `findingEvidence` block (e.g. a Kani-lane state), any entry with
+  ## `machineEstablished == false` (a cvUnresolved/cvSpurious demotion), or a
+  ## malformed entry → no established disproof → FAIL/NONE, never a claimed
+  ## DISPROVED. (Pre-DISPROVED states carrying a replay-confirmed witness
+  ## re-decide to DISPROVED from this record; old states whose witness was not
+  ## replay-confirmed stay NONE.)
+  let ev = stateJson{"findingEvidence"}
+  if ev.isNil or ev.kind != JObject or ev.len == 0:
+    return false
+  for _, entry in ev.pairs:
+    if entry.isNil or entry.kind != JObject:
+      return false
+    if entry{"rowStatus"}.getStr("") != "failed":
+      return false
+    if entry{"claimOutcome"}.getStr("") != "clDisproved":
+      return false
+    let me = entry{"machineEstablished"}
+    if me.isNil or me.kind != JBool or not me.getBool():
+      return false
+  true
+
 func restoredStateFactGateActive(stateJson: JsonNode): bool {.raises: [].} =
   ## Read-path fact-gate signal (§17 rule 3): the run recorded blocked nodes.
   ## There is no live gate process on the read path — the recorded
@@ -372,7 +437,8 @@ func evaluateRestoredStateRunOutcome*(
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
     restoredStateFactGateActive(stateJson),
     reval.established,
-    subjectBound)
+    subjectBound,
+    restoredStateEvidenceEstablished(stateJson))
   let outcomeJson = runOutcomeToJson(outcome)
   if not reval.established or demoted > 0 or demotedCandidates > 0 or not subjectBound:
     var reasons = newJArray()
@@ -413,7 +479,8 @@ func applyRestoredStateSubjectBinding*(
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
     restoredStateFactGateActive(stateJson),
     identityBound,
-    subjectBound)
+    subjectBound,
+    restoredStateEvidenceEstablished(stateJson))
   let outcomeJson = runOutcomeToJson(outcome)
   if not revalidation.isNil:
     outcomeJson["readTimeRevalidation"] = revalidation

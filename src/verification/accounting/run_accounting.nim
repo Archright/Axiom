@@ -97,11 +97,14 @@ type
     vrPass = "PASS"                  ## decided ONLY by verification_decision_authority
 
   RunVerdictBasis* = enum
-    ## Verbal basis of a run-level PASS (NONE for non-PASS outcomes).
+    ## Verbal basis of the run-level verdict: PASS carries PROVEN / REUSED /
+    ## NO_OBLIGATION, FAIL (proof-level disproof) carries DISPROVED, and
+    ## BLOCKED / INCONCLUSIVE carry NONE.
     rbNone = "NONE"
     rbProven = "PROVEN"              ## obligation ≥1 ∧ KAA(verified fresh evidence) exists
     rbNoObligation = "NO_OBLIGATION" ## non-empty universe ∧ all NOT_REQUIRED ∧ enumeration completed
     rbReused = "REUSED"              ## every satisfied unit's reuse basis verified ((a)-(e) conditions)
+    rbDisproved = "DISPROVED"        ## proof-level failure: counterexample/UNSATISFIED after a genuine attempt
 
   RunOutcome* = object
     planComplete*: bool            ## unresolvedDecisionCount == 0 (RAW projection)

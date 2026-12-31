@@ -1,4 +1,5 @@
 import std/[unittest, options, tables, strutils, os, osproc, tempfiles, sequtils, algorithm, json]
+import std/posix
 import core/crypto/hash_kernel
 import core/trusted/verification_model_types
 import core/trusted/axiom_ir_helpers
@@ -6,6 +7,7 @@ import core/trusted/symbol_table_types
 import core/trusted/verification_result_types
 import core/trusted/candidate_evidence
 import core/types/solver_types
+import verification/obligation/candidate_eligibility
 import verification/counterexample_replay
 import verification/counterexample_validator
 import verification/solver_adapter
@@ -1148,6 +1150,11 @@ suite "ticket-wait lane -- constructed carriers, differential, replay":
     check c.records.len == 2
     let names = c.records.mapIt(it.functionName).sorted
     check names == @[TicketWaitControlCarrierName, TicketWaitDefectCarrierName]
+    let defectRec = c.records.filterIt(it.functionName == TicketWaitDefectCarrierName)
+    let controlRec = c.records.filterIt(it.functionName == TicketWaitControlCarrierName)
+    check defectRec.len == 1 and controlRec.len == 1
+    check defectRec[0].carrierRole == crClaim
+    check controlRec[0].carrierRole == crControl
     check c.eligible.len == 2
 
   test "the defect carrier is wave-faced under the examined symbol":
@@ -1275,3 +1282,118 @@ suite "ticket-wait lane -- routed carrier target projection (#1491)":
     check census.eligible.anyIt(it.entry.sourcePath & "::" & it.entry.name == unitKey)
     let plan = buildSorterPlan(prepared.analysis.state)
     check plan.workItems.anyIt(sorterNodeIdString(it.nodeId) == unitKey)
+
+proc ticketWaitSelectionPrepared(withGovernedNode: bool): PreparedRun =
+  ## Prepared run seeded with the committed registry + ticket-wait payload,
+  ## mirroring the prepare-phase state before frontier selection.
+  var prepared: PreparedRun
+  prepared.analysis = TopologyAnalysis()
+  let modPath = "libp2p/protocols/kademlia/protobuf.nim"
+  if withGovernedNode:
+    let governedId = modPath & "::toBytes"
+    prepared.analysis.state.nodes.add(
+      makeSorterNode(modPath, "toBytes", sorterNodeId(governedId), @[]))
+    prepared.frontier.add(sorterNodeId(governedId))
+  let regRes = loadExternalSubjectRegistry(
+    specDir = repoRootConst() / "config" / "spec")
+  doAssert axResults.isOk(regRes)
+  prepared.subjectRegistry = regRes.get()
+  for entry in prepared.subjectRegistry.entries:
+    if entry.specRelPath == ticketWaitRegistryEntryRelPath:
+      let adapterOpt = capabilityAdapterFor(entry)
+      doAssert adapterOpt.isSome
+      let payload = adapterOpt.get().validate(entry.raw)
+      doAssert payload.isOk()
+      prepared.registryPayloads.add((entry.specRelPath, payload.get()))
+  prepared
+
+type SelectionCapture = object
+  selected: seq[string]
+  log: string
+
+proc runCapturedSelection(prepared: var PreparedRun; target, root, label: string):
+    SelectionCapture =
+  ## Run the production selection phase + summary log with stderr captured.
+  let logPath = getTempDir() / ("ax_ticket_wait_selection_" & label & ".log")
+  discard tryRemoveFile(logPath)
+  let fd = posix.open(cstring(logPath), posix.O_CREAT or posix.O_WRONLY or
+    posix.O_TRUNC, 0o644)
+  doAssert fd >= 0
+  let saved = posix.dup(2.cint)
+  doAssert saved >= 0
+  doAssert posix.dup2(fd, 2.cint) >= 0
+  let resolver = ticketWaitFixtureResolver(root)
+  let selection = selectPreparedFrontier(prepared, target, resolver, root, 0)
+  logSelectionSummary(target, prepared.preEligibilityFrontier,
+    selection.preSelectLen, selection.postSelectLen)
+  flushFile(stderr)
+  doAssert posix.dup2(saved, 2.cint) >= 0
+  discard posix.close(fd)
+  discard posix.close(saved)
+  result.selected = prepared.frontier.mapIt(sorterNodeIdString(it))
+  result.log = readFile(logPath)
+
+suite "ticket-wait lane -- carrier target selection parity (#1744)":
+
+  test "carrier-name and governed-symbol targets yield the same selection verdict without NotFound":
+    let root = getTempDir() / "ax_ticket_wait_selection_root"
+    removeDir(root)
+    createDir(root / "libp2p" / "protocols" / "kademlia")
+    writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+      TicketWaitSubjectBytes)
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ticket_wait_selection_state")
+    let modPath = "libp2p/protocols/kademlia/protobuf.nim"
+    let governedTarget = modPath & "::toBytes"
+    let carrierTarget = modPath & "::" & TicketWaitDefectCarrierName
+    var governedPrepared = ticketWaitSelectionPrepared(true)
+    let governed = runCapturedSelection(governedPrepared, governedTarget, root,
+      "governed")
+    var carrierPrepared = ticketWaitSelectionPrepared(true)
+    let carrier = runCapturedSelection(carrierPrepared, carrierTarget, root,
+      "carrier")
+    # Same selection verdict: exactly the named target key, one match.
+    check governed.selected == @[governedTarget]
+    check carrier.selected == @[carrierTarget]
+    check governed.log.contains("--target filter: 1 node(s) match '" &
+      governedTarget & "'")
+    check carrier.log.contains("--target filter: 1 node(s) match '" &
+      carrierTarget & "'")
+    check "not found in frontier" notin governed.log
+    check "not found in frontier" notin carrier.log
+    check "NotFound" notin governed.log
+    check "NotFound" notin carrier.log
+    check "frontier_selection" notin carrier.log
+    # Routed carrier accepted: projected once into frontier/state, adopted
+    # overlay recorded, and selection admits it from the accepted synthesis.
+    check carrierPrepared.frontier.len == 1
+    check carrierPrepared.preEligibilityFrontier.len == 2
+    check carrierPrepared.analysis.state.nodes.len == 2
+    check carrierPrepared.adoptedSpecRefs.len == 1
+    check carrierPrepared.adoptedSpecRefs[0].unitKey == carrierTarget
+    check carrierPrepared.adoptedSpecRefs[0].specId == "SPEC-LIBP2P-TICKET-WAIT"
+    check carrierPrepared.census.eligible.anyIt(
+      it.funcDef.name == TicketWaitDefectCarrierName)
+    check governedPrepared.adoptedSpecRefs.anyIt(
+      it.unitKey == governedTarget and
+      it.specId == "SPEC-LIBP2P-TICKET-WAIT")
+
+  test "bare carrier-name target routes to the same single-node selection verdict":
+    let root = getTempDir() / "ax_ticket_wait_selection_bare_root"
+    removeDir(root)
+    createDir(root / "libp2p" / "protocols" / "kademlia")
+    writeFile(root / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
+      TicketWaitSubjectBytes)
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ticket_wait_selection_bare_state")
+    let unitKey = "libp2p/protocols/kademlia/protobuf.nim::" &
+      TicketWaitDefectCarrierName
+    var prepared = ticketWaitSelectionPrepared(true)
+    let captured = runCapturedSelection(prepared, TicketWaitDefectCarrierName,
+      root, "bare")
+    check captured.selected == @[unitKey]
+    check captured.log.contains("--target filter: 1 node(s) match '" &
+      TicketWaitDefectCarrierName & "'")
+    check "not found in frontier" notin captured.log
+    check "NotFound" notin captured.log
+    check prepared.frontier.len == 1
+    check prepared.adoptedSpecRefs.len == 1
+    check prepared.adoptedSpecRefs[0].unitKey == unitKey
