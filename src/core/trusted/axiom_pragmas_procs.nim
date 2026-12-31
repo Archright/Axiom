@@ -280,20 +280,20 @@ func lexRustSource(src: string): seq[RustSigToken] {.raises: [].} =
   var line = 1
   let n = src.len
   while i < n:
-    let c = src[i]
-    if c == '\n':
+    let ch = src[i]
+    if ch == '\n':
       inc line
       inc i
       continue
-    if c in {' ', '\t', '\r'}:
+    if ch in {' ', '\t', '\r'}:
       inc i
       continue
-    if c == '/' and i + 1 < n and src[i + 1] == '/':
+    if ch == '/' and i + 1 < n and src[i + 1] == '/':
       i += 2
       while i < n and src[i] != '\n':
         inc i
       continue
-    if c == '/' and i + 1 < n and src[i + 1] == '*':
+    if ch == '/' and i + 1 < n and src[i + 1] == '*':
       var depth = 1
       i += 2
       while i < n and depth > 0:
@@ -327,7 +327,7 @@ func lexRustSource(src: string): seq[RustSigToken] {.raises: [].} =
         inc j
       i = j
       continue
-    if c == '"':
+    if ch == '"':
       inc i
       while i < n:
         if src[i] == '\\':
@@ -345,7 +345,7 @@ func lexRustSource(src: string): seq[RustSigToken] {.raises: [].} =
             inc line
           inc i
       continue
-    if c == '\'':
+    if ch == '\'':
       if i + 1 < n and src[i + 1] == '\\':
         var j = i + 2
         while j < n and src[j] != '\'':
@@ -360,25 +360,25 @@ func lexRustSource(src: string): seq[RustSigToken] {.raises: [].} =
       result.add(RustSigToken(kind: rskPunct, text: "'", line: line))
       inc i
       continue
-    if isRustSigWordStart(c):
+    if isRustSigWordStart(ch):
       let start = i
       inc i
       while i < n and isRustSigWordContinue(src[i]):
         inc i
       result.add(RustSigToken(kind: rskWord, text: src[start ..< i], line: line))
       continue
-    if c in {'0'..'9'}:
+    if ch in {'0'..'9'}:
       let start = i
       inc i
       while i < n and src[i] in {'0'..'9', 'a'..'z', 'A'..'Z', '_'}:
         inc i
       result.add(RustSigToken(kind: rskWord, text: src[start ..< i], line: line))
       continue
-    if c == ':' and i + 1 < n and src[i + 1] == ':':
+    if ch == ':' and i + 1 < n and src[i + 1] == ':':
       result.add(RustSigToken(kind: rskPunct, text: "::", line: line))
       i += 2
       continue
-    result.add(RustSigToken(kind: rskPunct, text: $c, line: line))
+    result.add(RustSigToken(kind: rskPunct, text: $ch, line: line))
     inc i
 
 func rustTokIs(tokens: seq[RustSigToken]; pos: int; text: string): bool {.raises: [].} =
