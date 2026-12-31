@@ -1144,6 +1144,100 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
     check negR.error == rceUnsupportedGrammar
     check negR.reason.contains("negative integer pattern")
 
+  test "synthetic widening unsigned cast inside the Switch collapse is the " &
+      "identity on the operand; narrowing and mismatched casts fail closed":
+    let path = currentSourcePath().parentDir / ".." / "fixtures" / "rust" /
+      "synth_enum_tag.synthetic.json"
+    let usizeTy = %*{"Value": [2, {"Scalar": {"Integer": {"Unsigned": "Usize"}}}]}
+    let u32Ty = %*{"Value": [3, {"Scalar": {"Integer": {"Unsigned": "U32"}}}]}
+    var doc = parseJson(readFile(path))
+    let fd = doc["translated"]["fun_decls"].elems[0]
+    fd["signature"]["inputs"] = %*[u32Ty]
+    fd["signature"]["output"] = usizeTy
+    fd["body"]["Structured"]["locals"]["locals"].elems[0]["ty"] = usizeTy
+    fd["body"]["Structured"]["locals"]["locals"].elems[1]["ty"] = u32Ty
+    # single integer pattern (tag == 0) -> block 1; fallback block 0 falls through
+    let stmts = fd["body"]["Structured"]["body"]["statements"]
+    stmts.elems[4]["kind"]["Switch"]["data"]["branches"] = %*[
+      [{"Value": [10, [{"Integer": {"Signed": ["Isize", "0"]}}, newJNull()]]}, 1]]
+    stmts.elems[4]["kind"]["Switch"]["data"]["fallback"] = %*0
+    # then-branch value: the usize constant 16384
+    stmts.elems[4]["kind"]["Switch"]["branches"].elems[1]["statements"].elems[0] = %*{
+      "kind": {"Assign": [
+        {"kind": {"Local": 0}, "ty": usizeTy},
+        {"Use": [{"Const": {"Value": [20, [
+          {"Integer": {"Unsigned": ["U64", "16384"]}}, usizeTy]]}}, "Yes"]}]}}
+    # fallthrough continuation: Assign _0 <- (configured as usize); Return
+    stmts.elems[5] = %*{
+      "kind": {"Assign": [
+        {"kind": {"Local": 0}, "ty": usizeTy},
+        {"UnaryOp": [
+          {"Cast": {"Scalar": [{"Integer": {"Unsigned": "U32"}},
+                               {"Integer": {"Unsigned": "Usize"}}]}},
+          {"Move": {"kind": {"Local": 1}, "ty": u32Ty}}]}]}}
+    let r = llbcFunctionToCanonical(doc, "synth::is_f64")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].ty.kind == rtyInt and
+      r.canonical.params[0].ty.widthBits == 32
+    check r.canonical.retType.kind == rtyInt and
+      r.canonical.retType.widthBits == 64
+    check r.canonical.body.len == 2
+    check r.canonical.body[0].kind == rskAssign
+    check r.canonical.body[0].rvalue.kind == rrvExpr
+    let e = r.canonical.body[0].rvalue.expr
+    check e.kind == rexIte
+    check e.thenExpr.kind == rexOperand and
+      e.thenExpr.operand.kind == ropConstant and e.thenExpr.operand.value == 16384
+    # widening cast erased to the operand expression (param self: u32)
+    check e.elseExpr.kind == rexOperand and
+      e.elseExpr.operand.place == "self"
+    # narrowing cast fails closed with the named reason
+    var narrow = parseJson(readFile(path))
+    let nfd = narrow["translated"]["fun_decls"].elems[0]
+    nfd["signature"]["inputs"] = %*[u32Ty]
+    nfd["signature"]["output"] = usizeTy
+    nfd["body"]["Structured"]["locals"]["locals"].elems[0]["ty"] = usizeTy
+    nfd["body"]["Structured"]["locals"]["locals"].elems[1]["ty"] = u32Ty
+    let nstmts = nfd["body"]["Structured"]["body"]["statements"]
+    nstmts.elems[4]["kind"]["Switch"]["data"]["branches"] = %*[
+      [{"Value": [10, [{"Integer": {"Signed": ["Isize", "0"]}}, newJNull()]]}, 1]]
+    nstmts.elems[4]["kind"]["Switch"]["data"]["fallback"] = %*0
+    nstmts.elems[5] = %*{
+      "kind": {"Assign": [
+        {"kind": {"Local": 0}, "ty": usizeTy},
+        {"UnaryOp": [
+          {"Cast": {"Scalar": [{"Integer": {"Unsigned": "Usize"}},
+                               {"Integer": {"Unsigned": "U32"}}]}},
+          {"Move": {"kind": {"Local": 1}, "ty": u32Ty}}]}]}}
+    let nr = llbcFunctionToCanonical(narrow, "synth::is_f64")
+    check not nr.ok
+    check nr.error == rceUnsupportedGrammar
+    check nr.reason.contains("widening unsigned integer casts only")
+    # operand type that does not match the cast source type fails closed
+    var mism = parseJson(readFile(path))
+    let mfd = mism["translated"]["fun_decls"].elems[0]
+    mfd["signature"]["inputs"] = %*[u32Ty]
+    mfd["signature"]["output"] = usizeTy
+    mfd["body"]["Structured"]["locals"]["locals"].elems[0]["ty"] = usizeTy
+    mfd["body"]["Structured"]["locals"]["locals"].elems[1]["ty"] = u32Ty
+    mfd["body"]["Structured"]["body"]["statements"].elems[4]["kind"]["Switch"]["data"]["branches"] = %*[
+      [{"Value": [10, [{"Integer": {"Signed": ["Isize", "0"]}}, newJNull()]]}, 1]]
+    mfd["body"]["Structured"]["body"]["statements"].elems[4]["kind"]["Switch"]["data"]["fallback"] = %*0
+    mfd["body"]["Structured"]["body"]["statements"].elems[5] = %*{
+      "kind": {"Assign": [
+        {"kind": {"Local": 0}, "ty": usizeTy},
+        {"UnaryOp": [
+          {"Cast": {"Scalar": [{"Integer": {"Unsigned": "U32"}},
+                               {"Integer": {"Unsigned": "Usize"}}]}},
+          {"Move": {"kind": {"Local": 1}, "ty": {"Value": [4, {"Scalar": {"Integer": {"Unsigned": "U64"}}}]}}}]}]}}
+    let mr = llbcFunctionToCanonical(mism, "synth::is_f64")
+    check not mr.ok
+    check mr.error == rceUnsupportedGrammar
+    check mr.reason.contains("operand type does not match the cast source type")
+
 # ─── Suite 3: inline fixtures — the rejection matrix (fail-closed) ──────────
 
 proc withStatements(stmts: string): JsonNode =
