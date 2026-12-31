@@ -18,7 +18,8 @@ axiomLayer "trusted"
 import core/parser_utils                 # PNode + compiler ast re-exports
 import std/strutils                      # contains(s, sub)
 import shared/canonical_ast              # CanonNode / CanonKind / nimKindToCanon
-import compiler/[ast, idents]            # TNodeKind nk* constants, ident access
+## TNodeKind nk* constants, ident access
+import compiler/[ast, idents]
 
 func pnodeKindName*(n: PNode): string =
   ## Diagnostics helper: raw nk name for unsupported-kind reporting.
@@ -212,5 +213,101 @@ func findFuncDefP*(root: PNode; procName, paramTypeHint: string): PNode =
           nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit, nkNilLit}:
         stack.add(n[i])
   nil
+
+
+
+func declHeadNameP(n: PNode): string =
+  ## Declaration-name extraction shared by findDeclarationKindP: handles the
+  ## exported postfix form (`name*`, nkPostfix) and the quoted identifier
+  ## form (nkAccQuoted), mirroring findFuncDefP's head handling.
+  if n.isNil:
+    return ""
+  if n.kind == nkIdent:
+    return n.ident.s
+  if n.kind == nkSym:
+    return n.sym.name.s
+  if n.kind == nkPostfix:
+    if n.len >= 2:
+      return declHeadNameP(n[1])
+    return ""
+  if n.kind == nkAccQuoted:
+    var acc = ""
+    for i in 0 ..< n.len:
+      acc.add(declHeadNameP(n[i]))
+    return acc
+  ""
+
+func findDeclarationKindP*(root: PNode; symbolName: string): string =
+  ## Return the Nim declaration keyword ("proc", "func", "method", "iterator",
+  ## "converter", "template", "macro", "type", "const", "var", "let") of the
+  ## named declaration, or "" when no declaration by that name is present.
+  ## Explicit-stack traversal (one func). Used by extraction diagnostics and
+  ## subject-intake validation to distinguish a non-routine declaration kind
+  ## from a genuinely missing symbol - never to widen the certified subset.
+  result = ""
+  if root.isNil or symbolName.len == 0:
+    return
+  var stack: seq[PNode] = @[root]
+  while stack.len > 0 and result.len == 0:
+    let n = stack.pop()
+    if n.isNil:
+      continue
+    if n.kind in {nkEmpty, nkIdent, nkSym, nkCharLit,
+                  nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
+                  nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit,
+                  nkTripleStrLit, nkNilLit}:
+      continue
+    var kindName = ""
+    var matched = false
+    case n.kind
+    of nkFuncDef:
+      kindName = "func"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkProcDef:
+      kindName = "proc"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkMethodDef:
+      kindName = "method"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkIteratorDef:
+      kindName = "iterator"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkConverterDef:
+      kindName = "converter"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkTemplateDef:
+      kindName = "template"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkMacroDef:
+      kindName = "macro"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkTypeDef:
+      kindName = "type"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkConstDef:
+      kindName = "const"
+      matched = n.len > 0 and declHeadNameP(n[0]) == symbolName
+    of nkVarSection, nkLetSection, nkConstSection:
+      let sectionKind =
+        if n.kind == nkVarSection: "var"
+        elif n.kind == nkLetSection: "let"
+        else: "const"
+      for i in 0 ..< n.len:
+        let d = n[i]
+        if not d.isNil and d.kind in {nkIdentDefs, nkConstDef, nkVarTuple} and
+            d.len > 0 and declHeadNameP(d[0]) == symbolName:
+          kindName = sectionKind
+          matched = true
+          break
+    else:
+      discard
+    if matched:
+      result = kindName
+      break
+    for i in 0 ..< n.len:
+      if not n[i].isNil and n.kind notin {nkEmpty, nkIdent, nkSym, nkCharLit,
+          nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
+          nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit, nkNilLit}:
+        stack.add(n[i])
 
 {.pop.}

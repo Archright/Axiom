@@ -279,13 +279,13 @@ func ciDiagnosticSanitize(s: string; maxLen: int = ciDiagnosticMessageMaxLen): s
     if result.len >= maxLen:
       break
 
-func ciDiagnosticSeverity*(code: string): string {.raises: [].} =
+func ciDiagnosticSeverity(code: string): string {.raises: [].} =
   ## Fixed Core severity pairing for the closed code vocabulary.
   if code == "unit.disproved": "error"
   elif code == "unit.verified": "info"
   else: "warning"
 
-func ciSafeRelativeModulePath*(path: string): bool {.raises: [].} =
+func ciSafeRelativeModulePath(path: string): bool {.raises: [].} =
   ## Safe workspace-relative path: non-empty, no leading '/', no backslash, no
   ## NUL, no empty/'.'/'..' segments, and a '.nim' module suffix (v1 resolves
   ## Nim modules only; other languages fail closed to a null location).
@@ -332,7 +332,7 @@ proc ciSymlinkComponent(subjectRoot, relPath: string): bool {.
       return true
   false
 
-proc ciResolveUnitLocation*(subjectRoot, unit, expectedBlob: string;
+proc ciResolveUnitLocation(subjectRoot, unit, expectedBlob: string;
     subjectMatchesCurrent: bool): JsonNode {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -591,6 +591,11 @@ const
     ## Legacy receipt schema (Section 10) - read-only migration source; never written.
   upstreamReceiptSchemaVersion* = "upstream-report-receipt-v2"
   upstreamResultSchemaVersion* = "upstream-report-cli-result-v2"
+  upstreamReportabilitySchemaVersion* = "upstream-reportability-v1"
+    ## Per-unit reportability diagnosis (`--explain` / the `reportability` JSON
+    ## member) — shows the exact `isReportableUnit` inputs and blocked reasons;
+    ## it never reports and never weakens the gate.
+  groundsDirRelative* = "data/bug_attribution"
   ledgerDirRelative* = "data/upstream_reports"
   defaultIssueSections* = @["Problem", "Impact", "To reproduce", "Expected behavior"]
   blocked403* = "403-permission-or-interaction-limit"
@@ -787,6 +792,35 @@ type
     stateFilePath*: string
     dryRun*: bool
     emitJson*: bool
+    explain*: bool
+
+  UnitReportability* = object
+    ## One display unit's §11 reportability diagnosis — the exact two
+    ## `isReportableUnit` inputs (bugAttribution, propositionVerdict) plus
+    ## the attribution context (requirementSourceStatus, groundsValidation,
+    ## groundsRefs, uncertaintyKinds) and the blocked reasons. Pure projection
+    ## over the persisted display block — never fabricates a missing record.
+    targetSymbol*: string
+    specId*: string
+    specRelPath*: string
+    bugAttribution*: string
+    propositionVerdict*: string
+    requirementSourceStatus*: string
+    ruleJudgment*: string
+    groundsValidation*: string
+    displayInputDigest*: string
+    uncertaintyKinds*: seq[string]
+    groundsRefs*: seq[string]
+    groundsRecordPath*: string
+    reportable*: bool
+    blockedBy*: seq[string]
+    detail*: string
+    findingEvidence*: JsonNode
+
+  ReportabilityExplanation* = object
+    totalUnits*: int
+    reportableCount*: int
+    units*: seq[UnitReportability]
 
 
 func shellQuote*(s: string): string {.raises: [].} =
@@ -970,6 +1004,251 @@ func selectDisplayBlock*(stateJson: JsonNode): Result[JsonNode, string] {.raises
   err("missing reportJson.display block (fail-closed)")
 
 
+func quotedValue(s: string): string {.raises: [].} =
+  "\"" & s.replace("\"", "'") & "\""
+
+func blockedReasonList(blockedBy: seq[string]): string {.raises: [].} =
+  result = ""
+  for i, b in blockedBy:
+    if i > 0: result.add("; ")
+    result.add(b)
+
+const
+  explainPredicate* = "(bugAttribution == \"BUG_FOUND\" or bugAttribution == " &
+    "\"BUG_SUSPECTED\") and propositionVerdict == \"DISPROVED\""
+
+func findingEvidenceSummary(stateJson: JsonNode; targetSymbol: string): JsonNode {.raises: [].} =
+  ## Compact summary of one unit's findingEvidence block for the diagnosis
+  ## (existence, claim/machine facts, counterexample binding count, and the
+  ## §11 evidence-gate outcome). Never fabricates missing evidence.
+  result = newJObject()
+  result["present"] = %false
+  if targetSymbol.len == 0:
+    result["blockedReason"] = %blockedEvidenceMissing
+    return
+  let evNode = stateJson{"findingEvidence"}{targetSymbol}
+  if evNode.isNil:
+    result["blockedReason"] = %blockedEvidenceMissing
+    return
+  result["present"] = %true
+  if evNode.kind != JObject:
+    result["malformed"] = %"findingEvidence entry is not a JSON object"
+    result["blockedReason"] = %blockedEvidenceMissing
+    return
+  let parsed = parseFindingEvidence(evNode)
+  if parsed.isErr:
+    result["malformed"] = %parsed.error
+    result["blockedReason"] = %blockedEvidenceMissing
+    return
+  let ev = parsed.get()
+  let (norm, raw) = normalizeEvidenceCounterexample(ev.counterExampleRaw)
+  result["claimOutcome"] = %ev.claimOutcome
+  result["rowStatus"] = %ev.rowStatus
+  result["machineVerdict"] = %ev.machineVerdict
+  result["machineEstablished"] = %ev.machineEstablished
+  result["subjectCommit"] = %ev.subjectCommit
+  result["subjectBlob"] = %ev.subjectBlob
+  result["quartetPayloadDigest"] = %ev.quartetPayloadDigest
+  result["counterExampleLines"] = %ev.counterExampleRaw.len
+  result["inputBindings"] = %norm.len
+  result["rawQuartetLines"] = %raw.len
+  result["blockedReason"] = %(if norm.len == 0: blockedEvidenceEmpty else: "")
+  result["role"] = %"corroboration-only (M) — never a substitute for the grounds record (C)"
+
+func unitReportabilityToJson*(o: UnitReportability): JsonNode {.raises: [].} =
+  ## One unit's reportability diagnosis: the exact `isReportableUnit` inputs
+  ## (`bugAttribution`, `propositionVerdict`), the attribution context, the
+  ## blocked reasons, and the findingEvidence summary.
+  let evBlocked =
+    if not o.findingEvidence.isNil: o.findingEvidence{"blockedReason"}.getStr("")
+    else: blockedEvidenceMissing
+  let evidencePasses = evBlocked.len == 0
+  %*{
+    "schemaVersion": upstreamReportabilitySchemaVersion,
+    "targetSymbol": o.targetSymbol,
+    "adoptedSpecRef": {"specId": o.specId, "specRelPath": o.specRelPath},
+    "reportable": o.reportable,
+    "readyEligible": (o.reportable and evidencePasses),
+    "isReportableUnit": {
+      "inputs": {
+        "bugAttribution": o.bugAttribution,
+        "propositionVerdict": o.propositionVerdict},
+      "conjuncts": {
+        "attributionIsBugFoundOrBugSuspected":
+          (o.bugAttribution == "BUG_FOUND" or
+           o.bugAttribution == "BUG_SUSPECTED"),
+        "propositionVerdictIsDisproved":
+          (o.propositionVerdict == "DISPROVED")},
+      "predicate": "(bugAttribution == \"BUG_FOUND\" or bugAttribution == " &
+        "\"BUG_SUSPECTED\") and propositionVerdict == \"DISPROVED\"",
+      "satisfied": o.reportable},
+    "evidenceGate": {
+      "precondition": "common four evidence elements (glossary §2.2; §11)",
+      "passes": evidencePasses,
+      "blockedReason": evBlocked},
+    "attribution": {
+      "requirementSourceStatus": o.requirementSourceStatus,
+      "groundsValidation": o.groundsValidation,
+      "groundsRefs": o.groundsRefs,
+      "groundsRecordPath": o.groundsRecordPath,
+      "ruleJudgment": o.ruleJudgment,
+      "uncertaintyKinds": o.uncertaintyKinds,
+      "displayInputDigest": o.displayInputDigest},
+    "blockedBy": o.blockedBy,
+    "conclusion": o.detail,
+    "findingEvidence": o.findingEvidence}
+
+func reportabilityExplanationToJson*(e: ReportabilityExplanation): JsonNode {.raises: [].} =
+  var arr = newJArray()
+  for u in e.units:
+    arr.add(unitReportabilityToJson(u))
+  %*{
+    "schemaVersion": upstreamReportabilitySchemaVersion,
+    "totalUnits": e.totalUnits,
+    "reportableCount": e.reportableCount,
+    "units": arr}
+
+func explainDisplayReportability*(stateJson: JsonNode): Result[ReportabilityExplanation, string] {.raises: [].} =
+  ## Per-unit reportability diagnosis over the persisted display block. Shows
+  ## the exact `isReportableUnit` inputs and every blocked reason — never
+  ## reports and never weakens the gate: `reportable == true` only when the
+  ## same `isReportableUnit` function passes. Display schema violations fail
+  ## closed exactly as `selectReportableUnits`.
+  let displayRes = selectDisplayBlock(stateJson)
+  if displayRes.isErr:
+    return err(displayRes.error)
+  let display = displayRes.get()
+  let version = display{"schemaVersion"}.getStr("")
+  if version != bugVerdictDisplaySchemaVersionV3:
+    return err("display schemaVersion '" & version & "' != contract '" &
+      bugVerdictDisplaySchemaVersionV3 & "' (fail-closed)")
+  let unitsNode = display{"units"}
+  if unitsNode.isNil or unitsNode.kind != JArray:
+    return err("display.units is missing or not an array (fail-closed)")
+  var units: seq[UnitReportability] = @[]
+  var reportableCount = 0
+  for unitNode in unitsNode.items:
+    if unitNode.isNil or unitNode.kind != JObject:
+      continue
+    let unit = parseReportableUnit(unitNode)
+    let reportable = isReportableUnit(unit.bugAttribution,
+      unit.propositionVerdict)
+    let gv = unit.groundsValidation
+    let sourceStatus =
+      if unit.requirementSourceStatus.len > 0: unit.requirementSourceStatus
+      else: "unknown"
+    let groundsPath =
+      if unit.specId.len > 0: groundsDirRelative & "/" & unit.specId & ".json"
+      else: ""
+    let evidence = findingEvidenceSummary(stateJson, unit.targetSymbol)
+    var blockedBy: seq[string] = @[]
+    if not reportable:
+      blockedBy.add("bugAttribution=" & quotedValue(unit.bugAttribution) &
+        ", propositionVerdict=" & quotedValue(unit.propositionVerdict) &
+        " fails isReportableUnit (requires " & explainPredicate & ")")
+      if unit.propositionVerdict == "DISPROVED" and
+          unit.bugAttribution != "BUG_FOUND" and
+          unit.bugAttribution != "BUG_SUSPECTED":
+        # The attribution gate — the actual block, never blamed on the verdict.
+        if "ownership: unrecorded" in gv:
+          blockedBy.add("ownership=unrecorded (the spec overlay declares no " &
+            "valid claimOwnership block; an unowned claim never gets an " &
+            "attribution label)")
+        if "grounds: unverified" in gv:
+          blockedBy.add("attribution=" & unit.bugAttribution &
+            ": grounds record rejected (" & gv & ")")
+        elif "grounds: absent" in gv or
+            (unit.groundsRefs.len == 0 and gv.len == 0):
+          var line = "attribution=" & unit.bugAttribution &
+            ": no grounds record (sourceStatus=" & sourceStatus & ")"
+          if groundsPath.len > 0:
+            line.add("; expected record at " & groundsPath)
+          blockedBy.add(line & " — a DISPROVED unit stays unreportable " &
+            "until a validated bug-attribution-grounds-v1 record exists " &
+            "(separate record-layer authoring step, never auto-derived from " &
+            "the replay quartet: glossary §2.4a/§2.4c)")
+        elif "DISPROVED without a BUG_FOUND E1 basis" in gv:
+          blockedBy.add("attribution=" & unit.bugAttribution &
+            ": requirementSourceStatus=recordedBinding without an effective " &
+            "E1 ground")
+        elif "suspected without an uncertainty kind" in gv:
+          blockedBy.add("attribution=" & unit.bugAttribution &
+            ": requirementSourceStatus outside the closed set")
+        elif unit.bugAttribution == "Unknown":
+          blockedBy.add("attribution=Unknown: no grounds record (sourceStatus=" &
+            sourceStatus & ") — no validated grounds record supporting " &
+            "BUG_FOUND/BUG_SUSPECTED")
+    let evBlocked = evidence{"blockedReason"}.getStr("")
+    let evPresent = evidence{"present"}.getBool(false)
+    var detail = ""
+    if reportable:
+      detail = "isReportableUnit satisfied (bugAttribution=" &
+        unit.bugAttribution & ", propositionVerdict=" &
+        unit.propositionVerdict & ")"
+      if evBlocked.len > 0:
+        detail.add("; §11 findingEvidence gate blocks READY: " & evBlocked)
+      else:
+        detail.add("; §11 findingEvidence gate passes")
+      inc reportableCount
+    else:
+      detail = "not reportable: " & blockedReasonList(blockedBy)
+      if unit.propositionVerdict == "DISPROVED" and
+          unit.bugAttribution == "Unknown":
+        detail.add(" (the block is the attribution gate, not the " &
+          "proposition verdict)")
+      if evPresent and evidence{"machineEstablished"}.getBool(false):
+        detail.add("; replay quartet present (machineEstablished=true, " &
+          "inputBindings=" & $evidence{"inputBindings"}.getInt(0) &
+          ") is M corroboration only — never a substitute for the authored " &
+          "grounds record (C)")
+    units.add(UnitReportability(
+      targetSymbol: unit.targetSymbol,
+      specId: unit.specId,
+      specRelPath: unit.specRelPath,
+      bugAttribution: unit.bugAttribution,
+      propositionVerdict: unit.propositionVerdict,
+      requirementSourceStatus: unit.requirementSourceStatus,
+      ruleJudgment: unit.ruleJudgment,
+      groundsValidation: unit.groundsValidation,
+      displayInputDigest: unit.displayInputDigest,
+      uncertaintyKinds: unit.uncertaintyKinds,
+      groundsRefs: unit.groundsRefs,
+      groundsRecordPath: groundsPath,
+      reportable: reportable,
+      blockedBy: blockedBy,
+      detail: detail,
+      findingEvidence: evidence))
+  ok(ReportabilityExplanation(totalUnits: units.len,
+    reportableCount: reportableCount, units: units))
+
+func buildNoReportableFindingError*(stateJson: JsonNode): string {.raises: [].} =
+  ## The fail-closed "no reportable finding" wording: names the exact
+  ## `isReportableUnit` inputs of every unit (never the misleading
+  ## "UNKNOWN/NOT_DISPROVED" paraphrase) plus the attribution context and the
+  ## grounds-record path. Pure over the persisted display block — a state
+  ## without a readable display falls back to the bare fail-closed message.
+  result = "no reportable finding (fail-closed: no unit satisfies " &
+    "isReportableUnit — " & explainPredicate & ")"
+  let explained = explainDisplayReportability(stateJson)
+  if explained.isErr:
+    return
+  let e = explained.get()
+  if e.units.len == 0:
+    result.add("; display.units is empty")
+    return
+  var parts: seq[string] = @[]
+  for u in e.units:
+    var unitText = u.targetSymbol & ": " & u.detail
+    if u.requirementSourceStatus.len > 0:
+      unitText.add("; requirementSourceStatus=" & quotedValue(u.requirementSourceStatus))
+    if u.groundsValidation.len > 0:
+      unitText.add("; groundsValidation=" & quotedValue(u.groundsValidation))
+    if u.groundsRecordPath.len > 0 and
+        "grounds: absent" in u.groundsValidation:
+      unitText.add("; grounds record=" & u.groundsRecordPath & " (absent)")
+    parts.add(unitText)
+  result.add(" — " & parts.join(" | "))
+
 func selectReportableUnits*(stateJson: JsonNode): Result[seq[ReportableUnit], string] {.raises: [].} =
   ## The full fail-closed input gate: display presence, display schema
   ## identity, the reportability conjunction, and the findingEvidence
@@ -1017,8 +1296,7 @@ func selectReportableUnits*(stateJson: JsonNode): Result[seq[ReportableUnit], st
         unit.rawQuartet = raw
       reportable.add(unit)
   if reportable.len == 0:
-    return err("no reportable finding (fail-closed: UNKNOWN/NOT_DISPROVED " &
-      "units are never reported upstream)")
+    return err(buildNoReportableFindingError(stateJson))
   ok(reportable)
 
 

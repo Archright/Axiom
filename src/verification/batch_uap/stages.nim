@@ -377,7 +377,8 @@ proc decidePreSieveNode*(
     blockThreshold: float;
     hasScopedIrResult: bool;
     irDisproved: bool;
-    irControlUnsat: bool = false
+    irControlUnsat: bool = false;
+    constructedAdmitted: bool = false
 ): PreSieveNodeDecision {.raises: [].} =
   ## Full pre-sieve admission decision. `sieveVerdict` is the verdict as
   ## returned by runPreSieveStage; the relaxation is re-applied here so the
@@ -394,7 +395,25 @@ proc decidePreSieveNode*(
     # WP4-j C4: a block produced purely by structural opinion fusion is a
     # strategy failure, never a candidate failure.
     return psndProceed
-  decideBlockedNodeTerminal(hasScopedIrResult, irDisproved, irControlUnsat)
+  if hasScopedIrResult and irControlUnsat:
+    return psndControlTerminal
+  if hasScopedIrResult and irDisproved:
+    return psndDisproofTerminal
+  # A claim-scoped IR result for this node is stronger than the symbol-kind
+  # pre-sieve: the pipeline already produced an IR-adjudicated claim for the
+  # node (e.g. a validated constructed-only carrier for a template subject).
+  # Only the PRE-SIEVED terminal with NO scoped IR result stands; a scoped
+  # vsDisproved still routes to the proof-level disproof terminal, and any
+  # other scoped result proceeds to the IR terminal where the claim is read.
+  if hasScopedIrResult:
+    # A non-disproved probeed admits a fatal symbol-kind block ONLY when the
+    # node is an explicitly admitted constructed-only subject (the IR result
+    # carries a synthesized carrier identity). An unmarked non-routine node
+    # keeps the pre-sieve terminal (fail-closed; intake rejects it earlier).
+    if constructedAdmitted:
+      return psndProceed
+    return psndPreSieved
+  psndPreSieved
 
 proc runPreSieveStage*(item: SorterWorkItem;
     matchingReq: OrchestrationProofRequest;

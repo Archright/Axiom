@@ -55,6 +55,7 @@ import ../../src/cli/proposition_intake
 import ../../src/verification/obligation/candidate_eligibility
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
+import ../../src/verification/accounting/run_accounting
 import ../../src/verification/extraction_agreement
 import ../../src/verification/llbc_to_canonical
 import ../../src/verification/rust_extraction_agreement
@@ -1869,3 +1870,203 @@ suite "Rust extraction carrier adapter (#1176)":
     let outOfGrammar = measureRustLanguageIdentity("not json")
     check outOfGrammar.language == "rust"
     check outOfGrammar.target.len == 0
+
+# ---------------------------------------------------------------------------
+# #1750: generic subjectIntake constructed-only marking + run-prep source check
+# ---------------------------------------------------------------------------
+
+suite "subjectIntake — explicit constructed-only marking (generic, fail-closed)":
+
+  proc bvDoc(): JsonNode =
+    parseJson(readFile(repoRootConst() / "config" / "spec" /
+      "nim_libp2p_bytesview_slice.json"))
+
+  proc loadOne(doc: JsonNode; dirName: string): Result[ExternalSubjectRegistry, string] =
+    let dir = getTempDir() / ("ax_intake_" & dirName & "_" & $getCurrentProcessId())
+    createDir(dir)
+    writeFile(dir / "lane.json", $doc)
+    loadExternalSubjectRegistry(dir)
+
+  test "committed bytesview overlay marks toOpenArray as constructed-only template":
+    let reg = loadExternalSubjectRegistry()
+    check reg.isOk()
+    var found = false
+    for entry in reg.get().entries:
+      if entry.specId == "SPEC-LIBP2P-BV-SLICE":
+        found = true
+        check entry.subjectIntake.isSome
+        let intake = entry.subjectIntake.get
+        check intake.mode == "constructed-only"
+        check intake.declaredKinds.len == 1
+        check intake.declaredKinds[0].symbol == "toOpenArray"
+        check intake.declaredKinds[0].kind == "template"
+    check found
+
+  test "envelope rejects an unknown mode":
+    var doc = bvDoc()
+    doc["subjectIntake"]["mode"] = %"allow"
+    let res = loadOne(doc, "mode")
+    check res.isErr()
+    check res.error.contains("constructed-only")
+
+  test "envelope rejects an unexpected key (closed schema)":
+    var doc = bvDoc()
+    doc["subjectIntake"]["extra"] = %true
+    let res = loadOne(doc, "key")
+    check res.isErr()
+    check res.error.contains("unexpected key")
+
+  test "envelope rejects a non-governed symbol":
+    var doc = bvDoc()
+    doc["subjectIntake"]["declaredKinds"] = %*{"notGoverned": "template"}
+    let res = loadOne(doc, "sym")
+    check res.isErr()
+    check res.error.contains("not a governed subject symbol")
+
+  test "envelope rejects a routine declaration kind":
+    var doc = bvDoc()
+    doc["subjectIntake"]["declaredKinds"] = %*{"toOpenArray": "func"}
+    let res = loadOne(doc, "kind")
+    check res.isErr()
+    check res.error.contains("non-routine declaration kind")
+
+  test "envelope rejects subjectIntake on a capability with no constructed carriers":
+    var doc = parseJson(readFile(repoRootConst() / "config" / "spec" /
+      "nim_stew_base32_rem_spec.json"))
+    doc["subjectIntake"] = %*{"mode": "constructed-only",
+      "declaredKinds": {"decodedLength": "template"}}
+    let res = loadOne(doc, "cap")
+    check res.isErr()
+    check res.error.contains("synthesizes no constructed carriers")
+
+  proc tempSubject(decl: string; dirName: string): string =
+    let root = getTempDir() / ("ax_intake_subj_" & dirName & "_" &
+      $getCurrentProcessId())
+    let modAbs = root / "libp2p" / "utils" / "bytesview.nim"
+    createDir(parentDir(modAbs))
+    writeFile(modAbs, decl)
+    root
+
+  test "run-prep intake: unmarked template fails naming the kind":
+    var doc = bvDoc()
+    doc.delete("subjectIntake")
+    let reg = loadOne(doc, "unmarked")
+    check reg.isOk()
+    let root = tempSubject(
+      "template toOpenArray*(v: int, b, e: int): int =\n  e\n", "unmarked")
+    let res = validateSubjectIntakeAgainstSource(reg.get().entries, root)
+    check res.isErr()
+    check res.error.contains("UNSUPPORTED_SUBJECT_SYMBOL_KIND(template)")
+    check res.error.contains("toOpenArray")
+
+  test "run-prep intake: marked template matching source passes":
+    let reg = loadOne(bvDoc(), "marked")
+    check reg.isOk()
+    let root = tempSubject(
+      "template toOpenArray*(v: int, b, e: int): int =\n  e\n", "marked")
+    check validateSubjectIntakeAgainstSource(reg.get().entries, root).isOk()
+
+  test "run-prep intake: marking disagreeing with the source fails closed":
+    let reg = loadOne(bvDoc(), "mismatch")
+    check reg.isOk()
+    let root = tempSubject(
+      "template toOpenArray*(v: int, b, e: int): int =\n  e\n", "mismatch")
+    # declaredKinds says template, but a macro source is a disagreement
+    var doc = bvDoc()
+    let regCustom = loadOne(doc, "mismatch2")
+    check regCustom.isOk()
+    writeFile(root / "libp2p" / "utils" / "bytesview.nim",
+      "macro toOpenArray*(v: int): int =\n  v\n")
+    let res = validateSubjectIntakeAgainstSource(reg.get().entries, root)
+    check res.isErr()
+    check res.error.contains("UNSUPPORTED_SUBJECT_SYMBOL_KIND(macro)")
+
+  test "run-prep intake: unmarked routine subject passes":
+    var doc = bvDoc()
+    doc.delete("subjectIntake")
+    let reg = loadOne(doc, "routine")
+    check reg.isOk()
+    let root = tempSubject(
+      "proc toOpenArray*(v: int, b, e: int): int =\n  e\n", "routine")
+    check validateSubjectIntakeAgainstSource(reg.get().entries, root).isOk()
+
+suite "evidenceAxes — six-axis evidence projection (#1750/#1753/#1745)":
+
+  proc unitAxes(state: JsonNode; unitId: string): JsonNode =
+    let axes = projectEvidenceAxes(state)
+    check axes["schemaVersion"].getStr() == evidenceAxesSchemaVersion
+    for u in axes["units"]:
+      if u["unitId"].getStr() == unitId:
+        return u
+    raise newException(ValueError, "unit missing from evidence axes: " & unitId)
+
+  test "positive carrier pass with missing seal: PROVED but extraction_declined":
+    let u = "libp2p/utils/bytesview.nim::toOpenArray"
+    let state = %*{
+      "nodeReports": [{"nodeId": u, "status": "not_verifiable",
+        "cacheHit": false,
+        "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}],
+      "runAccounting": {"units": [{"unitId": u, "requirementDecision": "REQUIRED",
+        "verificationOutcome": "PENDING", "executionEvidence": "ATTEMPTED",
+        "obligationsPassedUnsealed": true}]},
+      "unitEvidenceRefs": {u: {"claimOutcome": "clProved"}},
+      "display": {"units": [{"targetSymbol": u, "bugAttribution": "Unknown",
+        "propositionVerdict": "UNKNOWN"}]}}
+    let axes = unitAxes(state, u)
+    check axes["execution"].getStr() == "passed"
+    check axes["canonicalization"].getStr() == "extraction_declined"
+    check axes["replay"].getStr() == "not_run"
+    check axes["proposition"].getStr() == "PROVED"
+    check axes["attribution"].getStr() == "grounds_absent"
+    check axes["reporting"].getStr() == "target_mismatch"
+
+  test "replay-confirmed counterexample without grounds: DISPROVED, grounds_insufficient":
+    let u = "toml_serialization/lexer.nim::scanString"
+    let state = %*{
+      "nodeReports": [{"nodeId": u, "status": "failed", "cacheHit": false}],
+      "findingEvidence": {u: {"claimOutcome": "clDisproved",
+        "rowStatus": "failed", "machineVerdict": "FAIL",
+        "machineEstablished": true,
+        "counterExample": ["replay.verdict=rvAgree"]}},
+      "display": {"units": [{"targetSymbol": u,
+        "bugAttribution": "Unknown", "propositionVerdict": "DISPROVED"}]}}
+    let axes = unitAxes(state, u)
+    check axes["execution"].getStr() == "failed"
+    check axes["replay"].getStr() == "counterexample_confirmed"
+    check axes["proposition"].getStr() == "DISPROVED"
+    check axes["attribution"].getStr() == "grounds_absent"
+    check axes["reporting"].getStr() == "grounds_insufficient"
+
+  test "DISPROVED with confirmed grounds is reportable; UNKNOWN is never promoted":
+    let u = "stew/base36.nim::decodedLength"
+    let confirmed = %*{
+      "nodeReports": [{"nodeId": u, "status": "failed"}],
+      "findingEvidence": {u: {"claimOutcome": "clDisproved",
+        "counterExample": ["replay.verdict=rvAgree"]}},
+      "display": {"units": [{"targetSymbol": u,
+        "bugAttribution": "BUG_FOUND", "propositionVerdict": "DISPROVED"}]}}
+    let a = unitAxes(confirmed, u)
+    check a["proposition"].getStr() == "DISPROVED"
+    check a["attribution"].getStr() == "grounds_confirmed"
+    check a["reporting"].getStr() == "reportable"
+    let promoted = %*{
+      "nodeReports": [{"nodeId": u, "status": "not_verifiable"}],
+      "findingEvidence": {u: {"claimOutcome": "clProved",
+        "counterExample": []}},
+      "display": {"units": [{"targetSymbol": u,
+        "bugAttribution": "BUG_FOUND", "propositionVerdict": "UNKNOWN"}]}}
+    let b = unitAxes(promoted, u)
+    check b["proposition"].getStr() == "UNKNOWN"
+    check b["reporting"].getStr() == "target_mismatch"
+
+  test "replay mismatch does not confirm a counterexample":
+    let u = "mod::a"
+    let state = %*{
+      "nodeReports": [{"nodeId": u, "status": "failed"}],
+      "findingEvidence": {u: {"claimOutcome": "clDisproved",
+        "counterExample": ["replay.verdict=rvDisagree"]}}}
+    let axes = unitAxes(state, u)
+    check axes["replay"].getStr() == "mismatch"
+    check axes["proposition"].getStr() == "UNKNOWN"
+    check axes["reporting"].getStr() == "target_mismatch"
+

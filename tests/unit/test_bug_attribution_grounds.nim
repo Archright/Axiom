@@ -28,6 +28,8 @@ import std/[json, os, strutils, unittest]
 import ../../src/core/results
 import ../../src/core/utils/repo_root
 import ../../src/core/trusted/bug_attribution_grounds
+import ../../src/verification/accounting/run_accounting
+import ../../src/verification/report_engine
 
 proc committedSpec(name: string): JsonNode =
   parseJson(readFile(repoRootConst() / "config" / "spec" / name))
@@ -148,7 +150,7 @@ suite "grounds file SPEC-B36-COUT — committed record validates":
       committedSpec("nim_libp2p_bytesview_slice.json"))
     check res.isOk()
     check res.get().specId == "SPEC-LIBP2P-BV-SLICE"
-    check res.get().subjectCommit == "d9e8769c3c989fc7dc78182b1358f60c85f14238"
+    check res.get().subjectCommit == "583f2c2e0bb005a82af40eed73d1dbb6ea798227"
     check res.get().moduleSha256 ==
       "e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85"
     check res.get().requirementSourceStatus == "unrecorded"
@@ -305,3 +307,46 @@ suite "groundsValidation — recorded reasons on invalid ground shapes":
       committedSpec("nim_stew_base36_cout_spec.json"))
     check res.isErr()
     check res.error.contains("must equal subjectCommit")
+
+suite "grounds authoring path — replay-confirmed disproof still fail-closed":
+
+  test "absent grounds keep a replay-confirmed disproof non-reportable but visible":
+    # #1753: the gate is unchanged. A replay-confirmed DISPROVED unit with no
+    # authored grounds record stays attribution=Unknown and is not reported,
+    # but the diagnostic names the missing grounds record instead of blaming
+    # UNKNOWN/NOT_DISPROVED. The proposition itself is not downgraded.
+    let state = %*{
+      "runOutcome": {"verdict": "FAIL", "basis": "DISPROVED", "gateVerdict": "FAIL"},
+      "display": {"schemaVersion": "bug-verdict-display-v3", "units": [{
+        "targetSymbol": "mod::fn",
+        "adoptedSpecRef": {"specId": "SPEC-X", "specRelPath": "x.json"},
+        "ruleJudgment": "",
+        "bugAttribution": "Unknown",
+        "propositionVerdict": "DISPROVED",
+        "requirementSourceStatus": "unknown",
+        "uncertaintyKinds": [],
+        "machineStates": ["FAIL", "DISPROVED"],
+        "groundsRefs": [],
+        "groundsValidation": "grounds: absent; grounds: absent",
+        "displayInputDigest": "a".repeat(64),
+        "displayInputDigestPurpose": "provenance-trace-only"
+      }]},
+      "findingEvidence": {"mod::fn": {
+        "claimOutcome": "clDisproved", "rowStatus": "failed",
+        "machineVerdict": "FAIL", "machineEstablished": true,
+        "counterExample": ["replay.verdict=rvAgree"],
+        "quartetPayloadDigest": "b".repeat(64),
+        "subjectCommit": "0".repeat(40), "subjectBlob": "c".repeat(64)
+      }}
+    }
+    let msg = buildNoReportableFindingError(state)
+    check msg.contains("attribution=Unknown: no grounds record (sourceStatus=unknown)")
+    check not msg.contains("UNKNOWN/NOT_DISPROVED")
+    # The six-axis projection still shows the replay-confirmed disproof.
+    let axes = projectEvidenceAxes(state)
+    let u = axes["units"][0]
+    check u["replay"].getStr() == "counterexample_confirmed"
+    check u["proposition"].getStr() == "DISPROVED"
+    check u["attribution"].getStr() == "grounds_absent"
+    check u["reporting"].getStr() == "grounds_insufficient"
+

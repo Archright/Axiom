@@ -318,7 +318,8 @@ proc stage1CacheCheck*(
     sieveResult.sieveVerdict, blockThreshold,
     attemptIR.funcName.len > 0,
     attemptIR.verification.status == vsDisproved,
-    controlObservedUnsat(attemptIR))
+    irControlUnsat = controlObservedUnsat(attemptIR),
+    constructedAdmitted = attemptIR.carrierName.isSome)
 
   if sieveResult.sieveVerdict.blocked:
     ## Stage 1b Pre-Sieve Interceptor — Pre-Sieve Admission Boundary (WP4-j C4).
@@ -1836,6 +1837,7 @@ proc runParallelDepthPhase(
       var obligationBearingNodes = initHashSet[string]()
       var obligationAttemptCounts = initTable[string, int]()
       var disprovedNodeStrs: seq[string] = @[]
+      var scopedIrNodeStrs: seq[string] = @[]
       var controlUnsatNodeStrs: seq[string] = @[]
       var claimBindings = initTable[string, ParallelClaimBinding]()
       for item in depthItems:
@@ -1848,6 +1850,8 @@ proc runParallelDepthPhase(
             obligationBearingNodes.incl itemNodeStr
             obligationAttemptCounts[itemNodeStr] =
               itemIR.obligationVerdict.obligationCount
+          if itemIR.carrierName.isSome:
+            scopedIrNodeStrs.add(itemNodeStr)
           if itemIR.verification.status == vsDisproved:
             disprovedNodeStrs.add(itemNodeStr)
           # VS-1.3 parallel parity: carry the already-derived claim / evidence /
@@ -1868,14 +1872,18 @@ proc runParallelDepthPhase(
             b.claim = attachableSolverClaim(itemIR.verifiedClaim)
           claimBindings[itemNodeStr] = b
       disprovedNodeStrs.sort()  # deterministic string-sorted derivation
+      scopedIrNodeStrs.sort()
       var disprovedNodes = initHashSet[string]()
       for ds in disprovedNodeStrs:
         disprovedNodes.incl(ds)
+      var scopedIrNodes = initHashSet[string]()
+      for ss in scopedIrNodeStrs:
+        scopedIrNodes.incl(ss)
       var controlUnsatNodes = initHashSet[string]()
       for cs in controlUnsatNodeStrs:
         controlUnsatNodes.incl(cs)
       parallelResult = runParallelDepthBatchUap(
-        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, claimBindings, obligationAttemptCounts, requests, cfg.vaultDir, cfg.sourceRoot, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten, controlUnsatNodes)
+        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, scopedIrNodes, claimBindings, obligationAttemptCounts, requests, cfg.vaultDir, cfg.sourceRoot, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten, controlUnsatNodes)
     except CatchableError as e:
       raise (ref CatchableError)(msg: e.msg)
     depthFailed = not parallelResult

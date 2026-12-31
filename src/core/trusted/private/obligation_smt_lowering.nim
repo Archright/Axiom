@@ -766,14 +766,36 @@ func planImplBodyBinding(context: SmtLoweringContext; scoped: IRExpr;
           letPair: string; paramSorts: seq[(string, string)]] =
   result.ok = true
   result.paramSorts = @[]
-  if not (context.funcDef.isSome and "result" in allFreeVars and "result" notin boundNames):
+  if not context.funcDef.isSome or "result" in boundNames:
     return
+  let wantsResult = "result" in allFreeVars
   let fd = context.funcDef.get
   let implOpt = planImplBinding(fd, context.logic, allFreeVars)
   if implOpt.isNone:
-    result.ok = false
-    result.errorMsg = "lowerObligationToSmt: 'result' requires body binding but the " &
-                  "subject body is not expressible in the typed define-fun impl form"
+    if wantsResult:
+      result.ok = false
+      result.errorMsg = "lowerObligationToSmt: 'result' requires body binding but the " &
+                    "subject body is not expressible in the typed define-fun impl form"
+    # A proposition that does not read `result` keeps the historical script
+    # shape when the subject body cannot be expressed: no binding was needed.
+    return
+  if not wantsResult:
+    # Structural subject binding: `checkStructuralConsistency` requires the
+    # typed script to carry `(define-fun <func>...)` encoding the subject
+    # function even when the proposition itself does not reference `result`
+    # (e.g. a beta-spliced model/law equality over the parameter). Emit the
+    # impl define-fun as the binding, without wrapping the assertion in an
+    # unused let (fail-closed: an undeclared body symbol skips the binding).
+    let impl = implOpt.get
+    var paramNames: seq[string]
+    for p in fd.params:
+      paramNames.add p.name
+    for bv in collectFreeVars(fd.body):
+      if bv notin paramNames and bv notin allFreeVars:
+        return
+    result.hasImpl = true
+    result.defLine = impl.defLine
+    result.letPair = ""
     return
   let impl = implOpt.get
   var paramNames: seq[string]
@@ -1007,7 +1029,7 @@ func lowerObligationToSmt*(proposition: IRExpr,
         lostInformation: true,
         errorMsg: "lowerObligationToSmt: fact proposition unsupported")
     lines.add("(assert " & factTerm & ")")
-  if impl.isSome:
+  if impl.isSome and impl.get.letPair.len > 0:
     lines.add("(assert (let (" & impl.get.letPair & ") (not " & smtTerm & ")))")
   else:
     lines.add("(assert (not " & smtTerm & "))")

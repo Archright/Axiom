@@ -108,6 +108,7 @@ type
     ## block threshold — the SAME decision inputs the sequential path
     ## consumes for the shared admission rule (stages.decidePreSieveNode).
     disprovedNodes: HashSet[string]
+    scopedIrNodes: HashSet[string]
     ## Differential control parity input: nodes whose claim-scoped IR evidence
     ## is a CONTROL carrier observed UNSAT (crControl, expected observation of
     ## the solver-level injection guard) — the same decision input the
@@ -327,10 +328,13 @@ func applyParallelPreSieveStage(
     ctx: ptr ParallelNodeContext; binding: ParallelClaimBinding;
     res: var ParallelNodeResult): bool =
   let isDisproved = nodeIdStr in ctx[].disprovedNodes
+  let constructedAdmitted = nodeIdStr in ctx[].scopedIrNodes
   let isControlUnsat = nodeIdStr in ctx[].controlUnsatNodes
   let preSieveDecision = decidePreSieveNode(
-    sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved,
-    isControlUnsat)
+    sieveResult.sieveVerdict, ctx.blockThreshold,
+    isDisproved or constructedAdmitted, isDisproved,
+    irControlUnsat = isControlUnsat,
+    constructedAdmitted = constructedAdmitted)
   # case-converted: preSieveDecision
   if preSieveDecision == psndControlTerminal:
     ## Differential control carrier observed UNSAT — parallel mirror of the
@@ -755,7 +759,7 @@ proc buildParallelNodeContext(
     tfSourceCache: var Table[string, string]; ioAxiomCount: int;
     workUnitIdentities: Table[string, WorkUnitIdentity];
     reuseContext: ReuseVerificationContext;
-    obligationBearingNodes, disprovedNodes: HashSet[string];
+    obligationBearingNodes, disprovedNodes, scopedIrNodes: HashSet[string];
     controlUnsatNodes: HashSet[string];
     claimBindings: Table[string, ParallelClaimBinding];
     blockThreshold: float): ParallelNodeContext =
@@ -782,6 +786,7 @@ proc buildParallelNodeContext(
   ctx.sourceFileContentCache = sourceFileContentCache
   ctx.obligationBearingNodes = obligationBearingNodes
   ctx.disprovedNodes = disprovedNodes
+  ctx.scopedIrNodes = scopedIrNodes
   ctx.controlUnsatNodes = controlUnsatNodes
   ctx.claimBindings = claimBindings
   ctx.blockThreshold = blockThreshold
@@ -963,6 +968,7 @@ proc runParallelDepthBatchUap*(
   depthItems: seq[SorterWorkItem];
   obligationBearingNodes: HashSet[string];
   disprovedNodes: HashSet[string];              ## VS-1: P4 confirmed-disproof nodes
+  scopedIrNodes: HashSet[string];               ## VS-1 parity: nodes with a claim-scoped IR result (carve-out admission)
   claimBindings: Table[string, ParallelClaimBinding];  ## VS-1.3 IR-derived claim/evidence/witness
   obligationAttemptCounts: Table[string, int];  ## VS-1: per-node ogrGenerated counts
   requests: seq[OrchestrationProofRequest];
@@ -1000,7 +1006,7 @@ proc runParallelDepthBatchUap*(
   var ctx = buildParallelNodeContext(state, requests, requestMap, vaultDir,
     topologyAnalysis, maxRounds, tfSourceCache, ioAxiomCount,
     workUnitIdentities, reuseContext, obligationBearingNodes, disprovedNodes,
-    controlUnsatNodes, claimBindings, blockThreshold)
+    scopedIrNodes, controlUnsatNodes, claimBindings, blockThreshold)
   var results = executeParallelDepthNodes(pendingItems, nodeTfSeq, addr ctx, workerCount)
   mergeParallelDepthResults(pendingItems, results, vaultDir, sourceRoot, workUnitIdentities,
     onWritten, progressSink, obligationAttemptCounts, report, uapResults,

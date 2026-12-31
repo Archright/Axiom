@@ -40,6 +40,8 @@ axiomLayer "presentation"
 
 import std/[algorithm, json, options, os, strutils]
 import core/results
+import core/parser_utils
+import core/trusted/pnode_to_canon
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/trusted/env_access
@@ -172,6 +174,16 @@ type
     symbols*: seq[string]
     allowBare*: bool
 
+  SubjectIntake* = object
+    ## Explicit intake marking for a subject whose declared symbol kind is
+    ## outside the routine extraction subset (e.g. a `template`). The closed
+    ## schema is `{"mode":"constructed-only","declaredKinds":{"<symbol>":"<kind>"}}`;
+    ## absent = the default routine intake. A declared kind is a closed
+    ## non-routine spelling; constructed carriers are the only semantics the
+    ## subject symbol receives, and no canonical seal is ever fabricated.
+    mode*: string
+    declaredKinds*: seq[tuple[symbol, kind: string]]
+
   RegistryEntry* = object
     specRelPath*: string       ## normalized relative path under specDir (log/evidence identity)
     specId*: string            ## document label (NOT the computed SpecID — specIdentity)
@@ -187,6 +199,7 @@ type
     governedSymbols*: seq[string]
     governedBlobSha256*: string ## "" = the payload declares no subject blob pin
     constructed*: Option[ConstructedTargets]
+    subjectIntake*: Option[SubjectIntake]
     replay*: Option[ReplaySpec]
     raw*: JsonNode             ## the full document; adapters validate their payload
                                ## from THIS node only (no second semantic source)
@@ -366,7 +379,7 @@ proc verifySubjectBlobPin*(lane: string; moduleRelPath: string;
 # lane's own copy stays byte-untouched until its flip PR absorbs it.
 # ---------------------------------------------------------------------------
 
-proc validateSubjectPinObject*(subject: JsonNode): Result[
+proc validateSubjectPinObject(subject: JsonNode): Result[
     tuple[modulePath: string; symbols: seq[string]; blobSha256: string],
     string] {.raises: [].} =
   ## Fail-closed subject pin: module + symbols, and the exact-commit binding
@@ -415,7 +428,7 @@ proc validateOwnershipObject*(node: JsonNode): Result[void, string] {.raises: []
         return err("spec overlay: " & field & " entries must be non-empty strings")
   Result[void, string](ok: true)
 
-proc validateCarrierPair*(node: JsonNode; defectCarrierName,
+proc validateCarrierPair(node: JsonNode; defectCarrierName,
     controlCarrierName: string): Result[tuple[
     defectSymbol, defectLines, controlSymbol, controlLines: string], string] {.
     raises: [].} =
@@ -778,6 +791,115 @@ func parseConstructedTargetsEnvelope(raw: JsonNode;
       symbols: targetSymbols, allowBare: allowBare))
   ok(constructedOpt)
 
+const subjectIntakeNonRoutineKinds = ["template", "macro", "type", "const",
+  "var", "let"]
+  ## Closed set of non-routine declaration kinds that may be explicitly
+  ## admitted as constructed-only. Routine kinds (proc/func/method/iterator/
+  ## converter) are never accepted here - they need no constructed admission.
+
+func subjectIntakeEnvelopeProblem(raw: JsonNode;
+    capability: ExternalSubjectCapability;
+    governedSymbols: seq[string]): Result[Option[SubjectIntake], string] {.
+    raises: [].} =
+  ## Validate the optional additive `subjectIntake` block at envelope load:
+  ## closed key set, only the `constructed-only` mode, constructed-carrier
+  ## capability required (with declared constructed targets), declared
+  ## symbols must be governed subject symbols, and declared kinds must be in
+  ## the closed non-routine set. Absent block -> none (default routine intake).
+  let node = raw{"subjectIntake"}
+  if node.isNil:
+    return ok(none(SubjectIntake))
+  if node.kind != JObject:
+    return err("subjectIntake must be an object")
+  for key in node.keys:
+    if key notin ["mode", "declaredKinds"]:
+      return err("subjectIntake: unexpected key '" & key &
+        "' (closed schema: mode, declaredKinds)")
+  let mode = node{"mode"}.getStr("")
+  if mode != "constructed-only":
+    return err("subjectIntake.mode must be 'constructed-only', got \"" &
+      mode & "\"")
+  if capability notin {capConstructedGate, capArithmeticLaw,
+      capJrpcErrclass, capTicketWait}:
+    return err("subjectIntake declared for capability " & $capability &
+      " which synthesizes no constructed carriers")
+  # The constructed-carrier capability is the authority for the marking; a
+  # compatibility-projected document carries no v2 constructedIrTargets key
+  # but still names a constructed-capable lane.
+  let kindsNode = node{"declaredKinds"}
+  if kindsNode.isNil or kindsNode.kind != JObject or kindsNode.len < 1:
+    return err("subjectIntake.declaredKinds must be a non-empty object")
+  var pairs: seq[tuple[symbol, kind: string]] = @[]
+  for sym, kindVal in kindsNode:
+    if sym notin governedSymbols:
+      return err("subjectIntake.declaredKinds names '" & sym &
+        "' which is not a governed subject symbol")
+    if kindVal.kind != JString:
+      return err("subjectIntake.declaredKinds['" & sym &
+        "'] must be a string declaration kind")
+    let kind = kindVal.getStr("")
+    if kind notin subjectIntakeNonRoutineKinds:
+      return err("subjectIntake.declaredKinds['" & sym & "'] kind '" & kind &
+        "' is not a non-routine declaration kind (" &
+        subjectIntakeNonRoutineKinds.join(", ") & ")")
+    pairs.add((symbol: sym, kind: kind))
+  pairs.sort(proc(a, b: tuple[symbol, kind: string]): int = cmp(a.symbol, b.symbol))
+  ok(some(SubjectIntake(mode: mode, declaredKinds: pairs)))
+
+proc unmarkedNonRoutineSubjectProblem(entry: RegistryEntry;
+    subjectRoot: string): string {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Run-prep intake validation against the ACTUAL subject source: parse the
+  ## governed module (when present under the subject root) and check every
+  ## governed subject symbol's declaration kind. An unmarked entry whose
+  ## symbol is a non-routine declaration fails intake naming the kind
+  ## (`UNSUPPORTED_SUBJECT_SYMBOL_KIND(<kind>)`), never degrading at runtime;
+  ## a marked constructed-only entry must match its declared kinds exactly.
+  ## A module absent under the root is the already-logged inert binding (no
+  ## source to check) and a symbol absent from parsed source is not this
+  ## check's rejection (the pin/extraction path owns missing symbols).
+  if entry.governedModule.len == 0: return ""
+  let moduleAbs = subjectRoot / entry.governedModule
+  if not fileExists(moduleAbs): return ""
+  var src = ""
+  try:
+    src = readFile(moduleAbs)
+  except CatchableError:
+    return ""
+  let ast = parseStringAST(src)
+  if ast.isNil: return ""
+  for sym in entry.governedSymbols:
+    let actualKind = findDeclarationKindP(ast, sym)
+    if actualKind.len == 0: continue
+    if entry.subjectIntake.isSome:
+      let intake = entry.subjectIntake.get
+      var declared = ""
+      for pair in intake.declaredKinds:
+        if pair.symbol == sym:
+          declared = pair.kind
+          break
+      if declared.len == 0 or declared != actualKind:
+        return "UNSUPPORTED_SUBJECT_SYMBOL_KIND(" & actualKind & "): symbol '" &
+          entry.governedModule & "::" & sym & "' is declared as " & actualKind &
+          " but subjectIntake declared '" & declared &
+          "' (fail-closed: intake marking disagrees with subject source)"
+    elif actualKind in subjectIntakeNonRoutineKinds:
+      return "UNSUPPORTED_SUBJECT_SYMBOL_KIND(" & actualKind & "): symbol '" &
+        entry.governedModule & "::" & sym & "' is declared as " & actualKind &
+        " (outside the routine extraction subset; admit explicitly with " &
+        "subjectIntake mode constructed-only)"
+  ""
+
+proc validateSubjectIntakeAgainstSource*(entries: seq[RegistryEntry];
+    subjectRoot: string): Result[void, string] {.raises: [].} =
+  ## Run-prep source check for every registry entry (shared by the engine):
+  ## fail-closed on the first intake violation, deterministic registry order.
+  for entry in entries:
+    let problem = unmarkedNonRoutineSubjectProblem(entry, subjectRoot)
+    if problem.len > 0:
+      return err(entry.specRelPath & ": subject intake rejected: " & problem)
+  Result[void, string](ok: true)
+
 func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEntry, string] {.
     raises: [].} =
   ## One document → one envelope entry (§2.3 rules, in document order).
@@ -891,6 +1013,9 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
   if constructedRes.isErr():
     return err(constructedRes.error)
   let constructedOpt = constructedRes.get
+  let intakeRes = subjectIntakeEnvelopeProblem(raw, capability, governedSymbols)
+  if intakeRes.isErr():
+    return err(intakeRes.error)
   ok(RegistryEntry(
     specRelPath: specRelPath, specId: specId,
     specDigest: specRes.value.specIdentity,
@@ -898,7 +1023,8 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
     precedence: precedence, presence: presence, capability: capability,
     governedModule: governedModule, governedSymbols: governedSymbols,
     governedBlobSha256: governedBlob,
-    constructed: constructedOpt, replay: replayOpt, raw: raw))
+    constructed: constructedOpt, subjectIntake: intakeRes.get,
+    replay: replayOpt, raw: raw))
 
 proc loadExternalSubjectRegistry*(specDir: string = defaultExternalSubjectSpecDir;
                                   overlayDir: string = ""):

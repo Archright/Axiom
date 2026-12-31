@@ -2255,3 +2255,29 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A51 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A50 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A52 (2027-01-01)
+
+**Scope**: finite amendment of A2 (i) for the six-axis accounting/evidence model and constructed-only subject intake fix (issues #1750, #1753, #1745). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix edits trusted-closure members `src/cli/action_plan_cli.nim`, `src/cli/axiom_engine.nim`, `src/cli/capability_cli.nim`, `src/cli/external_subject_registry.nim`, `src/cli/upstream_report_cli.nim`, `src/cli/merge_cli.nim` (this registration), `src/core/trusted/pnode_to_canon.nim`, `src/core/trusted/private/obligation_smt_lowering.nim`, `src/verification/accounting/run_accounting.nim`, `src/verification/batch_uap/loop_depth_scheduler.nim`, `src/verification/batch_uap/loop_driver.nim`, `src/verification/batch_uap/stages.nim`, `src/verification/extraction_agreement.nim` and `src/verification/report_engine.nim`; it re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry and build metadata, re-pins the bytesview subject overlay and its grounds record, and updates evidence and contract text. The paths below are the exact remaining companions measured by the PR #1777 merge_group ROT_ALLOWLIST verdict: the bytesview subject overlay, the grounds record, the current-release reproduction evidence, the attribution grounds / upstream reporting / bytesview contract text, and the three unit tests that pin the constructed-only intake, the six-axis axes and the re-pinned attribution record.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `config/spec/nim_libp2p_bytesview_slice.json`
+   - `data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json`
+   - `docs/evidence/bytesview_current_release_reproduction_2027-01-01.md`
+   - `docs/spec/bug_attribution_grounds_file.md`
+   - `docs/spec/nim_libp2p_bytesview_slice_contract.md`
+   - `docs/spec/upstream_reporting_contract.md`
+   - `tests/unit/binding_lowering_nest_test.nim`
+   - `tests/unit/test_bug_attribution_grounds.nim`
+   - `tests/unit/test_libp2p_bytesview_binding.nim`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A52 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1750/#1753/#1745 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A52 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A51 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

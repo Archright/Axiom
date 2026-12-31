@@ -1409,7 +1409,29 @@ const
     # carrier observation role. Enumeration only -- no globs (A4 rule);
     # non-member production src/ stays outside (A2 (i)).
     # Authority: ADR-0025 Amendment A51.
-    "tests/unit/differential_control_observation_test.nim"]
+    "tests/unit/differential_control_observation_test.nim",
+    # Amendment A52 (2027-01-01, #1750/#1753/#1745 accounting axes and
+    # constructed-only subject intake): the rotation subject edits trusted-
+    # closure members axiom_engine.nim, external_subject_registry.nim,
+    # capability_cli.nim, upstream_report_cli.nim, report_engine.nim,
+    # run_accounting.nim, pnode_to_canon.nim, obligation_smt_lowering.nim,
+    # extraction_agreement.nim, the batch_uap loop scheduler/driver/stages and
+    # action_plan_cli.nim, re-anchors the closure pin, regenerates the type
+    # registry and build metadata, re-pins the bytesview subject overlay and
+    # its grounds record, and adds the evidence and contract text. The paths
+    # below are the exact remaining companions measured by the PR #1777
+    # merge_group ROT_ALLOWLIST verdict. Enumeration only -- no globs (A4
+    # rule); non-member production src/ stays outside (A2 (i)). Authority:
+    # ADR-0025 Amendment A52.
+    "config/spec/nim_libp2p_bytesview_slice.json",
+    "data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json",
+    "docs/evidence/bytesview_current_release_reproduction_2027-01-01.md",
+    "docs/spec/bug_attribution_grounds_file.md",
+    "docs/spec/nim_libp2p_bytesview_slice_contract.md",
+    "docs/spec/upstream_reporting_contract.md",
+    "tests/unit/binding_lowering_nest_test.nim",
+    "tests/unit/test_bug_attribution_grounds.nim",
+    "tests/unit/test_libp2p_bytesview_binding.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

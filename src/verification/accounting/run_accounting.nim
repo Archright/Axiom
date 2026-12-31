@@ -51,6 +51,7 @@ import core/metrics
 import core/types/asi_types
 import core/utils/constants
 import verification/obligation/identity
+from core/pure/json_parse import pureParseJson
 
 # ---------------------------------------------------------------------------
 # Canonical 3-axis model (docs/spec/execution_accounting_contract.md)
@@ -140,6 +141,11 @@ type
     consistency*: Consistency
     executionEvidence*: ExecutionEvidence
     satisfactionSource*: SatisfactionSource
+    obligationsPassedUnsealed*: bool
+      ## True when a REQUIRED unit's carrier obligations ran and the solver
+      ## reported unsat while the canonical kernel seal is absent (the unit
+      ## stays fail-closed PENDING). Distinct from "never attempted":
+      ## pre-sieved / not-started units carry false. No seal is fabricated.
 
   RunAccounting* = object
     requiredCount*: int
@@ -154,6 +160,10 @@ type
     preSievedCount*: int
     attemptedCount*: int
     notAttemptedCount*: int
+    obligationsPassedUnsealedCount*: int
+      ## Distinct REQUIRED units whose carrier obligations passed with no
+      ## canonical seal (obligationsPassedUnsealed). Purely additive evidence
+      ## accounting — VDA verdict/basis decision is unchanged.
     freshExecutionCount*: int     ## |FreshExecutionObservedSet| — distinct units with terminal-verdict-proxy evidence
     executedCount*: int           ## units with a runtime verdict record
     proofFailedCount*: int        ## distinct REQUIRED units merged UNSATISFIED with a genuine proof-attempt failure (status=failed)
@@ -268,6 +278,27 @@ func statusWitnessesInvocation(status: string; cacheHit: bool): bool {.raises: [
   case status
   of "verified", "inductive_valid", "failed", "timeout", "vacuous": true
   else: false
+
+func rowObligationsPassedUnsealed(row: JsonNode): bool {.raises: [].} =
+  ## A carrier obligation run whose solver reported unsat without a canonical
+  ## kernel seal: the persisted node evidenceLogJson is a JSON object with
+  ## solverStatus == "unsat" and leanKernelVerified != true. Non-JSON
+  ## evidence / other solver states are false (fail-closed).
+  let logText = safeGetStr(row, "evidenceLogJson")
+  if logText.len == 0 or logText[0] != '{':
+    return false
+  var parsed: JsonNode = nil
+  try:
+    parsed = pureParseJson(logText)
+  except CatchableError:
+    return false
+  if parsed.isNil or parsed.kind != JObject:
+    return false
+  if safeGetStr(parsed, "solverStatus") != "unsat":
+    return false
+  if safeGetBool(parsed, "leanKernelVerified", false):
+    return false
+  true
 
 # ---------------------------------------------------------------------------
 # REUSED basis — per-row re-verification (Plan 1, Authority Unification)
@@ -722,6 +753,7 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
   var preSievedCount = 0
   var attemptedCount = 0
   var notAttemptedCount = 0
+  var obligationsPassedUnsealedCount = 0
   for u in acc.units:
     case u.requirementDecision
     of rdRequired: inc requiredCount
@@ -742,6 +774,8 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
     case u.executionEvidence
     of eeAttempted: inc attemptedCount
     of eeNotAttempted: inc notAttemptedCount
+    if u.requirementDecision == rdRequired and u.obligationsPassedUnsealed:
+      inc obligationsPassedUnsealedCount
   acc.requiredCount = requiredCount
   acc.notRequiredCount = notRequiredCount
   acc.unresolvedDecisionCount = unresolvedDecisionCount
@@ -754,6 +788,7 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
   acc.preSievedCount = preSievedCount
   acc.attemptedCount = attemptedCount
   acc.notAttemptedCount = notAttemptedCount
+  acc.obligationsPassedUnsealedCount = obligationsPassedUnsealedCount
 
 func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
   ## Read-path mirror of `toJson`: re-hydrate a persisted `runAccounting` block
@@ -789,7 +824,8 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
         verificationOutcome: outcomeFromStr(safeGetStr(row, "verificationOutcome")),
         consistency: consistencyFromStr(safeGetStr(row, "consistency")),
         executionEvidence: evidenceFromStr(safeGetStr(row, "executionEvidence")),
-        satisfactionSource: sourceFromStr(safeGetStr(row, "satisfactionSource"))
+        satisfactionSource: sourceFromStr(safeGetStr(row, "satisfactionSource")),
+        obligationsPassedUnsealed: safeGetBool(row, "obligationsPassedUnsealed", false)
       ))
   rederiveUnitDerivedCounts(result)
   if result.unsatisfiedCount > result.proofFailedCount + result.timeoutUnsatCount:
@@ -824,7 +860,8 @@ func assembleRunAccountingUnits(unitIds: seq[string];
     outcome: Table[string, VerificationOutcome];
     consistency: Table[string, Consistency];
     evidence: Table[string, ExecutionEvidence];
-    source: Table[string, SatisfactionSource]): seq[UnitAccounting] {.raises: [].} =
+    source: Table[string, SatisfactionSource];
+    passedUnsealed: Table[string, bool] = initTable[string, bool]()): seq[UnitAccounting] {.raises: [].} =
   # Assemble per-unit rows (sorted by unitId -> deterministic).
   for uid in unitIds:
     result.add(UnitAccounting(
@@ -833,7 +870,8 @@ func assembleRunAccountingUnits(unitIds: seq[string];
       verificationOutcome: outcome.getOrDefault(uid, voPending),
       consistency: consistency.getOrDefault(uid, csConsistent),
       executionEvidence: evidence.getOrDefault(uid, eeNotAttempted),
-      satisfactionSource: source.getOrDefault(uid, ssNone)
+      satisfactionSource: source.getOrDefault(uid, ssNone),
+      obligationsPassedUnsealed: passedUnsealed.getOrDefault(uid, false)
     ))
 
 func accumulateRunAccountingCounts(result: var RunAccounting;
@@ -862,6 +900,8 @@ func accumulateRunAccountingCounts(result: var RunAccounting;
     case u.executionEvidence
     of eeAttempted: inc result.attemptedCount
     of eeNotAttempted: inc result.notAttemptedCount
+    if u.requirementDecision == rdRequired and u.obligationsPassedUnsealed:
+      inc result.obligationsPassedUnsealedCount
     if invocationWitness.getOrDefault(u.unitId, false): inc result.freshExecutionCount
     if hasRuntimeVerdict.getOrDefault(u.unitId, false): inc result.executedCount
 
@@ -921,6 +961,10 @@ func runAccountingDerivations(): seq[string] {.raises: [].} =
   result.add("executedCount = units with a runtime verdict record; cache-hit rows are " &
     "verdict records with NOT_ATTEMPTED evidence, so executedCount = attemptedCount + " &
     "cache-hit-reused rows (DEBT#459)")
+  result.add("obligationsPassedUnsealed = a REQUIRED unit whose fresh carrier " &
+    "obligations ran and the solver reported unsat while no canonical kernel " &
+    "seal exists (PENDING stays fail-closed); distinct from pre_sieved / " &
+    "not-attempted, and never fabricates a seal or a verdict")
   result.add("RunVerdict/basis (INV-X1 inversion): run_accounting preserves raw state — " &
     "planComplete/executionComplete/verificationComplete are RAW projections; the run-level " &
     "verdict/basis are decided EXCLUSIVELY by verification_decision_authority.evaluateRunOutcome.")
@@ -943,6 +987,7 @@ func reduceRunAccounting*(
   var consistency: Table[string, Consistency] = initTable[string, Consistency]()
   var evidence: Table[string, ExecutionEvidence] = initTable[string, ExecutionEvidence]()
   var source: Table[string, SatisfactionSource] = initTable[string, SatisfactionSource]()
+  var passedUnsealed: Table[string, bool] = initTable[string, bool]()
   var hasRuntimeVerdict: Table[string, bool] = initTable[string, bool]()
   var invocationWitness: Table[string, bool] = initTable[string, bool]()
   var decisionConflicts: Table[string, bool] = initTable[string, bool]()
@@ -1021,6 +1066,13 @@ func reduceRunAccounting*(
       if status == "no_obligation":
         runtimeNoObligation[uid] = true
 
+      # Carrier-passed-unsealed accounting fact (additive evidence axis): a
+      # REQUIRED unit whose fresh row's obligations ran and passed (solver
+      # unsat) without a kernel seal stays PENDING, but is distinguished from
+      # "not attempted" for downstream evidence projection.
+      if not cacheHit and rowObligationsPassedUnsealed(nr):
+        passedUnsealed[uid] = true
+
   # Consistency: CONTESTED iff canonical OGR REQUIRED ∧ runtime no_obligation
   # report (the deterministic mapping — fail-closed, never satisfying).
   for uid in unitIds:
@@ -1046,8 +1098,14 @@ func reduceRunAccounting*(
     elif decision.getOrDefault(uid, rdUnresolved) == rdNotRequired:
       source[uid] = ssPreSieved
 
+  # A unit counts as obligations-passed-unsealed only when it stays fail-closed
+  # PENDING (never claims SATISFIED without the canonical seal).
+  for uid in unitIds:
+    if decision.getOrDefault(uid, rdUnresolved) != rdRequired or
+        outcome.getOrDefault(uid, voPending) != voPending:
+      passedUnsealed[uid] = false
   let units = assembleRunAccountingUnits(
-    unitIds, decision, outcome, consistency, evidence, source)
+    unitIds, decision, outcome, consistency, evidence, source, passedUnsealed)
   accumulateRunAccountingCounts(result, units, invocationWitness, hasRuntimeVerdict)
 
   # Plan 1 — raw FAIL/INCONCLUSIVE split over REQUIRED units: the
@@ -1103,6 +1161,271 @@ func reduceRunAccounting*(
   ## rows without a verifiable reuse record classify PENDING, never SATISFIED.
   reduceRunAccounting(waves, eligibility, defaultReuseVerificationContext())
 
+
+
+# ---------------------------------------------------------------------------
+# Six-axis evidence accounting projection (issues #1750/#1753/#1745)
+# ---------------------------------------------------------------------------
+const evidenceAxesSchemaVersion* = "evidence-axes-v1"
+
+const
+  axExecutionNotStarted* = "not_started"
+  axExecutionRunning* = "running"
+  axExecutionPassed* = "passed"
+  axExecutionFailed* = "failed"
+  axExecutionUnavailable* = "unavailable"
+
+  axCanonSealed* = "sealed"
+  axCanonExtractionDeclined* = "extraction_declined"
+  axCanonNotApplicable* = "not_applicable"
+
+  axReplayNotRun* = "not_run"
+  axReplayCounterexampleConfirmed* = "counterexample_confirmed"
+  axReplayMismatch* = "mismatch"
+  axReplayUnavailable* = "unavailable"
+
+  axPropositionProved* = "PROVED"
+  axPropositionDisproved* = "DISPROVED"
+  axPropositionUnknown* = "UNKNOWN"
+
+  axAttributionGroundsConfirmed* = "grounds_confirmed"
+  axAttributionGroundsAbsent* = "grounds_absent"
+  axAttributionSuspect* = "suspect"
+
+  axReportingReportable* = "reportable"
+  axReportingGroundsInsufficient* = "grounds_insufficient"
+  axReportingTargetMismatch* = "target_mismatch"
+
+func safeStr(node: JsonNode; key: string): string {.raises: [].} =
+  if node.isNil or node.kind != JObject: return ""
+  let v = node{key}
+  if v.isNil or v.kind != JString: "" else: v.getStr()
+
+func jsonSeqStrings(node: JsonNode): seq[string] {.raises: [].} =
+  result = @[]
+  if node.isNil or node.kind != JArray: return
+  for item in node.elems:
+    if item.kind == JString: result.add(item.getStr())
+
+func replayAxisFromCounterexample(lines: seq[string]): string {.raises: [].} =
+  ## Replay axis from the persisted counterexample lines: a replay-agreed
+  ## observation is a confirmed counterexample; a disagreement/mismatch keeps
+  ## mismatch; explicit unavailable keeps unavailable; absent lines = not_run.
+  var sawReplay = false
+  for line in lines:
+    if line.startsWith("replay.verdict="):
+      sawReplay = true
+      let v = line["replay.verdict=".len .. ^1].strip
+      if v == "rvAgree":
+        return axReplayCounterexampleConfirmed
+      elif v == "rvDisagree" or v == "rvMismatch":
+        return axReplayMismatch
+      elif v == "rvUnavailable":
+        return axReplayUnavailable
+  if sawReplay:
+    return axReplayUnavailable
+  axReplayNotRun
+
+func replayInFindingEvidence(ev: JsonNode): string {.raises: [].} =
+  if ev.isNil or ev.kind != JObject: return axReplayNotRun
+  replayAxisFromCounterexample(jsonSeqStrings(ev{"counterExample"}))
+
+func rowHasSolverUnsat(row: JsonNode): bool {.raises: [].} =
+  let logText = safeStr(row, "evidenceLogJson")
+  if logText.len == 0 or logText[0] != '{': return false
+  var parsed: JsonNode = nil
+  try:
+    parsed = pureParseJson(logText)
+  except CatchableError:
+    return false
+  if parsed.isNil or parsed.kind != JObject: return false
+  safeStr(parsed, "solverStatus") == "unsat"
+
+func executionAxis(row: JsonNode; accountingRow: JsonNode): string {.raises: [].} =
+  if row.isNil or row.kind != JObject:
+    # Fall back to the accounting evidence axis when no node row exists.
+    if not accountingRow.isNil and accountingRow.kind == JObject:
+      if safeStr(accountingRow, "executionEvidence") == "ATTEMPTED":
+        return axExecutionRunning
+    return axExecutionNotStarted
+  let status = safeStr(row, "status")
+  case status
+  of "verified", "inductive_valid", "vacuous_contradiction":
+    axExecutionPassed
+  of "failed", "timeout":
+    axExecutionFailed
+  of "not_verifiable":
+    if rowHasSolverUnsat(row): axExecutionPassed else: axExecutionUnavailable
+  of "pre_sieved", "blocked", "skipped_by_theory", "no_obligation":
+    axExecutionNotStarted
+  else:
+    axExecutionUnavailable
+
+func canonicalizationAxis(unitEvidence, displayUnit, finding: JsonNode): string {.raises: [].} =
+  ## sealed: the unit carries the canonical verification decision/canonical
+  ## evidence. extraction_declined: a claim outcome was recorded but no
+  ## canonical seal exists (e.g. a constructed-only template subject whose
+  ## body extraction declined). not_applicable otherwise (e.g. a replay
+  ## counterexample lane that needs no extraction seal).
+  if not unitEvidence.isNil and unitEvidence.kind == JObject:
+    if safeStr(unitEvidence, "verificationDecision").len > 0 or
+        (not unitEvidence{"canonicalEvidence"}.isNil):
+      return axCanonSealed
+    if safeStr(unitEvidence, "claimOutcome").len > 0:
+      return axCanonExtractionDeclined
+  let claimOutcome =
+    if not finding.isNil: safeStr(finding, "claimOutcome") else: ""
+  if claimOutcome.len > 0:
+    if claimOutcome == "clProved":
+      return axCanonExtractionDeclined
+    return axCanonNotApplicable
+  if not displayUnit.isNil and displayUnit.kind == JObject:
+    if safeStr(displayUnit, "propositionVerdict") == "DISPROVED":
+      return axCanonNotApplicable
+  axCanonNotApplicable
+
+func propositionAxis(execution, canonicalization, replay: string;
+    unitEvidence, finding, displayUnit: JsonNode): string {.raises: [].} =
+  ## Replay-confirmed counterexample => DISPROVED regardless of grounds.
+  ## A positive carrier-obligation pass (clProved / positive conformance)
+  ## => PROVED even when the canonical seal is missing (canonicalization is
+  ## recorded separately). Otherwise UNKNOWN.
+  if replay == axReplayCounterexampleConfirmed:
+    return axPropositionDisproved
+  var claimOutcome = ""
+  if not unitEvidence.isNil and unitEvidence.kind == JObject:
+    claimOutcome = safeStr(unitEvidence, "claimOutcome")
+  if claimOutcome.len == 0 and not finding.isNil and finding.kind == JObject:
+    claimOutcome = safeStr(finding, "claimOutcome")
+  if claimOutcome == "clProved" and execution == axExecutionPassed:
+    return axPropositionProved
+  if not displayUnit.isNil and displayUnit.kind == JObject:
+    let pv = safeStr(displayUnit, "propositionVerdict")
+    if pv == "DISPROVED": return axPropositionDisproved
+    if pv == "NOT_DISPROVED" and execution == axExecutionPassed:
+      return axPropositionProved
+  axPropositionUnknown
+
+func attributionAxis(displayUnit: JsonNode): string {.raises: [].} =
+  # Grounds attribution consumes the display attribution label (a projection
+  # of validated grounds + ownership); absent/unrecognized => grounds_absent.
+  if not displayUnit.isNil and displayUnit.kind == JObject:
+    let attr = safeStr(displayUnit, "bugAttribution")
+    if attr == "BUG_FOUND": return axAttributionGroundsConfirmed
+    if attr == "BUG_SUSPECTED": return axAttributionSuspect
+  axAttributionGroundsAbsent
+
+func reportingAxis(proposition, attribution: string): string {.raises: [].} =
+  ## Reportable iff the proposition is DISPROVED AND grounds disposition is
+  ## confirmed/suspect. A disproof without grounds is grounds_insufficient;
+  ## any non-DISPROVED proposition is target_mismatch (no upstream report).
+  if proposition != axPropositionDisproved:
+    return axReportingTargetMismatch
+  if attribution == axAttributionGroundsConfirmed or
+      attribution == axAttributionSuspect:
+    return axReportingReportable
+  axReportingGroundsInsufficient
+
+func unitAxesJson(unitId, execution, canonicalization, replay, proposition,
+    attribution, reporting: string): JsonNode {.raises: [].} =
+  %*{
+    "unitId": unitId,
+    "execution": execution,
+    "canonicalization": canonicalization,
+    "replay": replay,
+    "proposition": proposition,
+    "attribution": attribution,
+    "reporting": reporting
+  }
+
+func projectEvidenceAxes*(stateJson: JsonNode): JsonNode {.raises: [].} =
+  ## Project the six-axis evidence view for every unit in the persisted state.
+  ## Deterministic: units sorted by unitId. Never fabricates a verdict or a
+  ## seal; a missing fact reads as its bottom axis value.
+  var unitIds: seq[string] = @[]
+  var seen = initTable[string, bool]()
+  proc addId(id: string) =
+    if id.len > 0 and not seen.hasKey(id):
+      seen[id] = true
+      unitIds.add(id)
+  if stateJson.isNil or stateJson.kind != JObject:
+    return %*{"schemaVersion": evidenceAxesSchemaVersion, "units": newJArray()}
+  let display = stateJson{"display"}
+  if not display.isNil and display.kind == JObject:
+    let units = display{"units"}
+    if not units.isNil and units.kind == JArray:
+      for u in units.elems:
+        if not u.isNil and u.kind == JObject:
+          addId(safeStr(u, "targetSymbol"))
+  let finding = stateJson{"findingEvidence"}
+  if not finding.isNil and finding.kind == JObject:
+    for k in finding.keys: addId(k)
+  let unitEv = stateJson{"unitEvidenceRefs"}
+  if not unitEv.isNil and unitEv.kind == JObject:
+    for k in unitEv.keys: addId(k)
+  let accounting = stateJson{"runAccounting"}
+  if not accounting.isNil and accounting.kind == JObject:
+    let units = accounting{"units"}
+    if not units.isNil and units.kind == JArray:
+      for u in units.elems:
+        if not u.isNil and u.kind == JObject:
+          addId(safeStr(u, "unitId"))
+  unitIds.sort()
+
+  # Index rows.
+  var acctByUnit = initTable[string, JsonNode]()
+  if not accounting.isNil and accounting.kind == JObject:
+    let units = accounting{"units"}
+    if not units.isNil and units.kind == JArray:
+      for u in units.elems:
+        if not u.isNil and u.kind == JObject:
+          acctByUnit[safeStr(u, "unitId")] = u
+  var rowByUnit = initTable[string, JsonNode]()
+  let rows = stateJson{"nodeReports"}
+  if not rows.isNil and rows.kind == JArray:
+    for r in rows.elems:
+      if not r.isNil and r.kind == JObject:
+        let id = safeStr(r, "nodeId")
+        if id.len > 0 and not rowByUnit.hasKey(id):
+          rowByUnit[id] = r
+  # Also consider observedRows in executionEvidence when nodeReports absent.
+  if rowByUnit.len == 0:
+    let ev = stateJson{"executionEvidence"}{"observedRows"}
+    if not ev.isNil and ev.kind == JArray:
+      for r in ev.elems:
+        if not r.isNil and r.kind == JObject:
+          let id = safeStr(r, "nodeId")
+          if id.len > 0 and not rowByUnit.hasKey(id):
+            rowByUnit[id] = r
+  var displayByUnit = initTable[string, JsonNode]()
+  if not display.isNil and display.kind == JObject:
+    let units = display{"units"}
+    if not units.isNil and units.kind == JArray:
+      for u in units.elems:
+        if not u.isNil and u.kind == JObject:
+          displayByUnit[safeStr(u, "targetSymbol")] = u
+
+  var outUnits = newJArray()
+  for uid in unitIds:
+    let acctRow = acctByUnit.getOrDefault(uid)
+    let row = rowByUnit.getOrDefault(uid)
+    let du = displayByUnit.getOrDefault(uid)
+    let f = if not finding.isNil and finding.kind == JObject: finding{uid} else: nil
+    let ue = if not unitEv.isNil and unitEv.kind == JObject: unitEv{uid} else: nil
+    let execution = executionAxis(row, acctRow)
+    let replay = replayInFindingEvidence(f)
+    let canonicalization = canonicalizationAxis(ue, du, f)
+    let proposition = propositionAxis(execution, canonicalization, replay,
+      ue, f, du)
+    let attribution = attributionAxis(du)
+    let reporting = reportingAxis(proposition, attribution)
+    outUnits.add(unitAxesJson(uid, execution, canonicalization, replay,
+      proposition, attribution, reporting))
+  result = %*{
+    "schemaVersion": evidenceAxesSchemaVersion,
+    "units": outUnits
+  }
+
 {.pop.}
 
 # ---------------------------------------------------------------------------
@@ -1119,6 +1442,7 @@ func toJson*(ra: RunAccounting): JsonNode {.raises: [].} =
     row["consistency"] = %($u.consistency)
     row["executionEvidence"] = %($u.executionEvidence)
     row["satisfactionSource"] = %($u.satisfactionSource)
+    row["obligationsPassedUnsealed"] = %u.obligationsPassedUnsealed
     unitRows.add(row)
   var anomalies = newJArray()
   for a in ra.anomalies: anomalies.add(%a)
@@ -1137,6 +1461,7 @@ func toJson*(ra: RunAccounting): JsonNode {.raises: [].} =
     "preSievedCount": ra.preSievedCount,
     "attemptedCount": ra.attemptedCount,
     "notAttemptedCount": ra.notAttemptedCount,
+    "obligationsPassedUnsealedCount": ra.obligationsPassedUnsealedCount,
     "freshExecutionCount": ra.freshExecutionCount,
     "executedCount": ra.executedCount,
     "proofFailedCount": ra.proofFailedCount,
