@@ -446,6 +446,49 @@ proc runLeanVerification(leanSource: string, kernelName: string): bool {.axiomEf
     return false
   result = true
 
+proc controlUnsatObservationPayload(
+    irResult: IrPipelineResult;
+    nodeId: SorterNodeId;
+    nodeIdStr: string;
+    uapReq: UniversalPipelineRequest;
+    nodeTf: string;
+    bareFuncName: string;
+    irComplexity: float
+): BudgetedPayload {.raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
+  ## Differential control carrier observed UNSAT: the adopted-model obligation
+  ## holds (the injection guard fired). This is an OBSERVATION terminal, not a
+  ## claim obligation: the node is accounted VERIFIED with the control's own
+  ## executed solver input bound (the writer records z3Executed + the canonical
+  ## certZ3Candidate). It never enters the claim findingEvidence carrier (a
+  ## control has no claim witness).
+  let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
+  var uapOutput = default(UniversalPipelineResult)
+  uapOutput.smtTrack.solverStatus = "unsat"
+  uapOutput.translation.smt2 = irResult.smtScript
+  uapOutput.smtTrack.verified = true
+  uapOutput.leanTrack.verified = leanOk
+  uapOutput.provenLayer = if leanOk: plkL4Judge else: plkL1Bmc
+  let summary = FunctionVerificationSummary(
+    functionName: uapReq.functionName,
+    modulePath: uapReq.modulePath,
+    preConditions: uapReq.preConditions,
+    postConditions: uapReq.postConditions,
+    provenLayer: uapOutput.provenLayer,
+    checksum: nodeTf,
+    complexityClass: buapClassifySourceComplexity(uapReq.sourceCode, uapReq.functionName),
+    vacuityProven: false,
+    vkdFixed4: ""
+  )
+  BudgetedPayload(
+    nodeId: nodeId, nodeIdStr: nodeIdStr,
+    uapReq: uapReq, uapOutput: uapOutput,
+    summary: summary, verified: true,
+    timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
+    obligationVerdict: some(irResult.obligationVerdict),
+    evidence: none(CanonicalLeanEvidence),
+    verifiedClaim: attachableSolverClaim(irResult.verifiedClaim))
+
 proc stage2IrBaseTerminal(
     irResult: IrPipelineResult;
     nodeId: SorterNodeId;
@@ -484,39 +527,9 @@ proc stage2IrBaseTerminal(
         verifiedClaim: attachableCertificateClaim(irResult.verifiedClaim, irResult.evidence))
       return
     if controlObservedUnsat(irResult):
-      # Differential control carrier observed UNSAT: the adopted-model
-      # obligation holds (the injection guard fired). This is an OBSERVATION
-      # terminal, not a claim obligation: the node is accounted VERIFIED with
-      # the control's own executed solver input bound (the writer records
-      # z3Executed + the canonical certZ3Candidate). It never enters the
-      # claim findingEvidence carrier (a control has no claim witness).
-      let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
-      var uapOutput = default(UniversalPipelineResult)
-      uapOutput.smtTrack.solverStatus = "unsat"
-      uapOutput.translation.smt2 = irResult.smtScript
-      uapOutput.smtTrack.verified = true
-      uapOutput.leanTrack.verified = leanOk
-      uapOutput.provenLayer = if leanOk: plkL4Judge else: plkL1Bmc
-      let summary = FunctionVerificationSummary(
-        functionName: uapReq.functionName,
-        modulePath: uapReq.modulePath,
-        preConditions: uapReq.preConditions,
-        postConditions: uapReq.postConditions,
-        provenLayer: uapOutput.provenLayer,
-        checksum: nodeTf,
-        complexityClass: buapClassifySourceComplexity(uapReq.sourceCode, uapReq.functionName),
-        vacuityProven: false,
-        vkdFixed4: ""
-      )
       result.handled = true
-      result.payload = BudgetedPayload(
-        nodeId: nodeId, nodeIdStr: nodeIdStr,
-        uapReq: uapReq, uapOutput: uapOutput,
-        summary: summary, verified: true,
-        timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
-        obligationVerdict: some(irResult.obligationVerdict),
-        evidence: none(CanonicalLeanEvidence),
-        verifiedClaim: attachableSolverClaim(irResult.verifiedClaim))
+      result.payload = controlUnsatObservationPayload(
+        irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
       return
     if irResult.verification.reason == rkNoObligation:
       # Genuinely nothing to prove: no postcondition/property and no semantic

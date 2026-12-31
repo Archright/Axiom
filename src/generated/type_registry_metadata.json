@@ -122284,6 +122284,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "BudgetedPayload",
+      "module": "src/verification/batch_uap/loop_driver.nim",
+      "name": "controlUnsatObservationPayload",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "BudgetedPayload",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "BatchRunState",
       "module": "src/verification/batch_uap/loop_driver.nim",
       "name": "initBatchRunState",
