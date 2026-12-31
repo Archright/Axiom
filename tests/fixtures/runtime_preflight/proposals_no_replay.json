@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "subject": {
+    "repository": "Archright/nim-libp2p",
+    "commit": "a130a7f32219909bdcda14b7f1e64d0804fc832c"
+  },
+  "agent": {
+    "id": "axiom-preflight-fixture",
+    "version": "1.0.0"
+  },
+  "propositions": [
+    {
+      "id": "plain-1",
+      "target": "libp2p/varint.nim::putUVarint",
+      "specId": "SPEC-LIBP2P-VARINT-RT",
+      "source_location": {
+        "file": "libp2p/varint.nim",
+        "line": 101
+      },
+      "explanation": "fixture: selects a committed catalog spec that does not stamp a replay harness"
+    }
+  ]
+}

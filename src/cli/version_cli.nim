@@ -5,16 +5,37 @@ axiomLayer "presentation"
 
 ## Version CLI — Print version, Nim toolchain, and environment info.
 ##
-## Usage: ax version [--preflight [--json] [--lane <lane>]...]
+## Usage: ax version [--preflight [--json] [--lane <lane>]...
+##                     [--proposals <path>] [--project <dir>]]
 ##
 ## `--preflight` evaluates the committed runtime contract
 ## (config/runtime/axiom.runtime-contract.json, docs/spec/runtime_contract.md)
 ## against the current machine and prints a machine-readable
 ## `axiom.runtime-preflight.v1` document. Fail-closed: an unknown contract
 ## schema version, an axiom version not bound to this Core build, an unknown
-## lane, or any unsatisfied REQUIRED / selected CONDITIONAL component yields
-## exit 3 (INVALID_INPUT — never a verification verdict). Without
-## `--preflight` the legacy version output is unchanged.
+## lane, an unreadable/malformed proposals document or spec catalog, or any
+## unsatisfied REQUIRED / selected CONDITIONAL component yields exit 3
+## (INVALID_INPUT — never a verification verdict). Without `--preflight` the
+## legacy version output is unchanged.
+##
+## Run intent: `--proposals <path>` (a proposals schema v2 document, the same
+## document `ax prove --proposals` consumes) resolves each proposition's
+## `specId` against the committed catalog (`config/spec/**/*.json`). When any
+## selected spec stamps a replay harness (a `replay` object), the runtime
+## contract component that provides the replay harness toolchain (`nim`) is
+## selected through the lane derived from the contract's own `requiredFor`
+## graph (fewest additional CONDITIONAL components, lexicographic tie-break)
+## and measured fail-closed. `--project <dir>` is accepted as run context; when
+## `--proposals` is absent the persisted proposals document at
+## `$AXIOM_STATE_DIR/proposals/document.json` is used.
+##
+## Status vocabulary (closed): OK, BLOCKED, NOT_REQUIRED, NOT_SELECTED,
+## NOT_APPLICABLE. NOT_SELECTED = a CONDITIONAL component skipped because no
+## lane scope was requested (deliberately skipped; ok=false, never a pass,
+## non-blocking). NOT_APPLICABLE = a CONDITIONAL component outside the
+## requested lane scope (its condition is not triggered by the selected lanes;
+## ok=false, never a pass, non-blocking). Neither skipped status is a blocker;
+## only a selected (`checked=true`) unsatisfied component blocks.
 
 import std/[algorithm, json, os, osproc, strutils, streams]
 import cli/version
@@ -27,6 +48,8 @@ const
   runtimePreflightSchemaVersion* = "axiom.runtime-preflight.v1"
   runtimeContractRelPath* = "config/runtime/axiom.runtime-contract.json"
   rustToolchainPin* = "nightly-2026-09-17"
+  replayHarnessComponent* = "nim"
+  replaySpecCatalogRelPath* = "config/spec"
 
 type
   ProbeResult* = object
@@ -350,6 +373,80 @@ func selectComponents*(contract: JsonNode; lanes: seq[string]): seq[string] =
           result.add(comp{"name"}.getStr(""))
           break
 
+func laneForComponent*(contract: JsonNode; componentName: string): string {.
+    raises: [].} =
+  ## The lane declared in a contract component's own `requiredFor` list that
+  ## selects `componentName` together with the fewest additional CONDITIONAL
+  ## components (lexicographic tie-break). The manifest's requiredFor graph is
+  ## the sole authority: no lane id is hardcoded. Empty when the component is
+  ## absent or declares no selectable lane (the caller fails closed).
+  result = ""
+  let components = contract{"components"}
+  if components.isNil or components.kind != JArray:
+    return
+  var requiredFor: seq[string] = @[]
+  for comp in components:
+    if comp.isNil or comp.kind != JObject:
+      continue
+    if comp{"name"}.getStr("") == componentName:
+      let rfNode = comp{"requiredFor"}
+      if not rfNode.isNil and rfNode.kind == JArray:
+        for r in rfNode:
+          if r.kind == JString and r.getStr("").len > 0 and
+              r.getStr("") notin requiredFor:
+            requiredFor.add(r.getStr(""))
+      break
+  if requiredFor.len == 0:
+    return
+  requiredFor.sort()
+  var bestLane = ""
+  var bestCost = high(int)
+  for lane in requiredFor:
+    var cost = 0
+    for comp in components:
+      if comp.isNil or comp.kind != JObject:
+        continue
+      if comp{"requirement"}.getStr("") != "CONDITIONAL":
+        continue
+      let rfNode = comp{"requiredFor"}
+      if rfNode.isNil or rfNode.kind != JArray:
+        continue
+      for r in rfNode:
+        if r.kind == JString and r.getStr("") == lane:
+          inc cost
+          break
+    if cost < bestCost:
+      bestCost = cost
+      bestLane = lane
+  result = bestLane
+
+func replayIntentLanes*(contract: JsonNode; hasReplayStampedSpec: bool): seq[string] {.
+    raises: [].} =
+  ## Execution-intent lanes for a run whose selected proposals include a spec
+  ## that stamps a replay harness: the lane that selects the contract's replay
+  ## harness toolchain component (`nim`). The lane id is derived from the
+  ## contract's requiredFor graph (never hardcoded). No replay-stamping spec ->
+  ## no intent lane.
+  result = @[]
+  if not hasReplayStampedSpec:
+    return
+  let lane = laneForComponent(contract, replayHarnessComponent)
+  if lane.len > 0:
+    result.add(lane)
+
+func runPreflightLanes*(contract: JsonNode; explicitLanes: seq[string];
+    hasReplayStampedSpec: bool): seq[string] {.raises: [].} =
+  ## Requested lanes union execution-intent lanes. Explicit lane order is
+  ## preserved (consumers echo/compare it); derived intent lanes are appended
+  ## sorted and deduplicated (deterministic).
+  result = @[]
+  for lane in explicitLanes:
+    if lane notin result:
+      result.add(lane)
+  for lane in replayIntentLanes(contract, hasReplayStampedSpec):
+    if lane notin result:
+      result.add(lane)
+
 func componentChecked(requirement: string; requiredFor: seq[string];
     lanes: seq[string]): bool {.raises: [].} =
   if requirement == "REQUIRED":
@@ -427,7 +524,12 @@ proc evaluateComponent*(comp: JsonNode; lanes: seq[string]; probe: ProbeProc): J
       ok = false
       status = "BLOCKED"
   elif requirement == "CONDITIONAL":
-    status = "NOT_SELECTED"
+    # Skipped conditional: never reads as a pass (ok=false) and never blocks
+    # (blockers are only raised for checked components). With no lane scope the
+    # component is deliberately skipped (NOT_SELECTED); with a lane scope that
+    # excludes its lanes the component is outside that scope (NOT_APPLICABLE).
+    status = if lanes.len == 0: "NOT_SELECTED" else: "NOT_APPLICABLE"
+    ok = false
   %*{
     "name": name,
     "requirement": requirement,
@@ -533,6 +635,145 @@ proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
     "blockers": blockers
   }
 
+proc loadProposalSpecIds*(path: string): Result[seq[string], string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Read a proposals document and return its selected lane-form specIds
+  ## (proposition order, unique). Claim-form propositions carry no catalog
+  ## specId and contribute no replay-harness intent. Invalid JSON/shape and a
+  ## present non-v2 schema_version fail closed.
+  if path.len == 0 or not fileExists(path):
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: proposals document not found: " & path)
+  var doc: JsonNode
+  try:
+    doc = parseFile(path)
+  except CatchableError as e:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: " & path &
+      " is not valid JSON: " & e.msg)
+  if doc.isNil or doc.kind != JObject:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: root is not a JSON object")
+  let schemaVersion = doc{"schema_version"}
+  if not schemaVersion.isNil and
+      (schemaVersion.kind != JInt or schemaVersion.getInt() != 2):
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: schema_version must be 2")
+  let propositions = doc{"propositions"}
+  if propositions.isNil or propositions.kind != JArray or propositions.len == 0:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: propositions must be a non-empty array")
+  var ids: seq[string] = @[]
+  for p in propositions:
+    if p.isNil or p.kind != JObject:
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: each proposition must be an object")
+    let specIdNode = p{"specId"}
+    let logicNode = p{"logic"}
+    let exprNode = p{"expression"}
+    if not specIdNode.isNil:
+      if specIdNode.kind != JString or specIdNode.getStr("").len == 0:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition.specId must be a non-empty string")
+      if not logicNode.isNil or not exprNode.isNil:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition must be lane-form (specId) or claim-form (logic + expression), not both")
+      if specIdNode.getStr("") notin ids:
+        ids.add(specIdNode.getStr(""))
+    else:
+      if logicNode.isNil or logicNode.kind != JString or logicNode.getStr("").len == 0 or
+          exprNode.isNil or exprNode.kind != JString or exprNode.getStr("").len == 0:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition must declare lane-form specId or claim-form logic + expression")
+  ok(ids)
+
+proc replayStampingSpecIds*(root: string): Result[seq[string], string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Scan the committed spec catalog (`<root>/config/spec/**/*.json`) for specs
+  ## that stamp a replay harness (a top-level `replay` JSON object) and return
+  ## their specIds (sorted, unique). Same signal as the adapter catalog helper.
+  ## Fail-closed on a missing catalog directory or malformed catalog document.
+  let specDir = root / replaySpecCatalogRelPath
+  if not dirExists(specDir):
+    return err("RUNTIME_PREFLIGHT_CATALOG_MISSING: " & replaySpecCatalogRelPath &
+      " not found under Axiom root '" & root & "' (fail-closed)")
+  var paths: seq[string] = @[]
+  try:
+    for path in walkDirRec(specDir):
+      if path.endsWith(".json") and fileExists(path):
+        paths.add(path)
+  except CatchableError as e:
+    return err("RUNTIME_PREFLIGHT_CATALOG_MISSING: cannot enumerate " &
+      replaySpecCatalogRelPath & ": " & e.msg)
+  paths.sort()
+  var ids: seq[string] = @[]
+  for path in paths:
+    var node: JsonNode
+    try:
+      node = parseFile(path)
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: " & path &
+        " is not valid JSON: " & e.msg)
+    if node.isNil or node.kind != JObject:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: " & path &
+        " root is not a JSON object")
+    let replayNode = node{"replay"}
+    if replayNode.isNil or replayNode.kind != JObject:
+      continue
+    let specIdNode = node{"specId"}
+    if specIdNode.isNil or specIdNode.kind != JString or specIdNode.getStr("").len == 0:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: replay-stamping spec missing specId: " & path)
+    let specId = specIdNode.getStr("")
+    if specId notin ids:
+      ids.add(specId)
+  ids.sort()
+  ok(ids)
+
+func selectedReplaySpecIds*(proposalSpecIds, catalogReplaySpecIds: seq[string]): seq[string] {.
+    raises: [].} =
+  ## The proposal's selected specIds that resolve to replay-stamping catalog
+  ## specs (proposition order, deterministic, unique).
+  result = @[]
+  for sid in proposalSpecIds:
+    if sid in catalogReplaySpecIds and sid notin result:
+      result.add(sid)
+
+proc resolveProposalsInput(proposalsPath, projectDir: string): Result[string, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve the run-intent proposals document. Explicit `--proposals` wins.
+  ## With only `--project <dir>` the persisted run proposals document at
+  ## `$AXIOM_STATE_DIR/proposals/document.json` (or
+  ## `<project>/.axiom/proposals/document.json`) is used. Missing project or
+  ## proposals document fails closed.
+  var proj = ""
+  if projectDir.strip().len > 0:
+    proj = projectDir.strip()
+    try:
+      proj = absolutePath(expandTilde(proj))
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_PROJECT_MISSING: invalid --project path '" &
+        projectDir & "': " & e.msg)
+    if not dirExists(proj):
+      return err("RUNTIME_PREFLIGHT_PROJECT_MISSING: --project directory not found: " &
+        projectDir)
+  if proposalsPath.strip().len > 0:
+    var p = proposalsPath.strip()
+    try:
+      p = absolutePath(expandTilde(p))
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: invalid proposals path '" &
+        proposalsPath & "': " & e.msg)
+    if not fileExists(p):
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: proposals document not found: " &
+        proposalsPath)
+    return ok(p)
+  if proj.len == 0:
+    return ok("")
+  let stateRoot = getEnv("AXIOM_STATE_DIR", "").strip()
+  if stateRoot.len > 0:
+    let stateProposals = stateRoot / "proposals" / "document.json"
+    if fileExists(stateProposals):
+      return ok(stateProposals)
+  let projectProposals = proj / ".axiom" / "proposals" / "document.json"
+  if fileExists(projectProposals):
+    return ok(projectProposals)
+  err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: --project given without --proposals and no persisted proposals document found (expected $AXIOM_STATE_DIR/proposals/document.json or " &
+    projectProposals & ") (fail-closed)")
+
 proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
@@ -555,6 +796,51 @@ proc buildPreflightDocument*(root: string; lanes: seq[string]): Result[JsonNode,
   except CatchableError as e:
     err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
 
+proc buildPreflightDocumentForRun*(root: string; lanes: seq[string];
+    proposalsPath: string = ""; projectDir: string = ""): Result[JsonNode, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Evaluate the committed runtime contract for the requested lanes plus the
+  ## run's execution intent derived from a proposals document: selected
+  ## lane-form specIds resolve against the committed catalog; when a selected
+  ## spec stamps a replay harness (`replay` object), the contract lane that
+  ## selects the replay harness toolchain component (`nim`) is derived from the
+  ## contract's own requiredFor graph and appended to the selected lanes
+  ## (fail-closed when the contract declares no such lane). Deterministic:
+  ## explicit lane order is preserved and the derived lane is appended once.
+  let contractRes = loadRuntimeContract(root)
+  if contractRes.isErr:
+    return err(contractRes.error)
+  let contract = contractRes.get
+  let knownLanes = knownLanesOf(contract)
+  let resolvedProposals = resolveProposalsInput(proposalsPath, projectDir)
+  if resolvedProposals.isErr:
+    return err(resolvedProposals.error)
+  let proposalsFile = resolvedProposals.get
+  var replaySpecIds: seq[string] = @[]
+  if proposalsFile.len > 0:
+    let specIdsRes = loadProposalSpecIds(proposalsFile)
+    if specIdsRes.isErr:
+      return err(specIdsRes.error)
+    let catalogRes = replayStampingSpecIds(root)
+    if catalogRes.isErr:
+      return err(catalogRes.error)
+    replaySpecIds = selectedReplaySpecIds(specIdsRes.get, catalogRes.get)
+  let hasReplayIntent = replaySpecIds.len > 0
+  if hasReplayIntent and replayIntentLanes(contract, true).len == 0:
+    return err("RUNTIME_PREFLIGHT_NO_REPLAY_LANE: replay-stamping spec(s) [" &
+      replaySpecIds.join(", ") & "] require the replay harness toolchain component '" &
+      replayHarnessComponent & "' but the runtime contract declares no selectable lane for it (fail-closed)")
+  let effectiveLanes = runPreflightLanes(contract, lanes, hasReplayIntent)
+  for lane in effectiveLanes:
+    if lane notin knownLanes:
+      return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
+        "' is not a declared lane (known: " & knownLanes.join(", ") & ")")
+  try:
+    ok(buildPreflightDocumentWith(contract, hostPlatformTag(), effectiveLanes, systemProbe))
+  except CatchableError as e:
+    err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
+
 func preflightTextLines(doc: JsonNode): seq[string] =
   result = @[]
   result.add("ax runtime preflight: " & doc{"status"}.getStr("NOT_READY") &
@@ -570,11 +856,13 @@ func preflightTextLines(doc: JsonNode): seq[string] =
 proc runPreflightCli(args: seq[string]): int {.
     axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## `ax version --preflight [--json] [--lane <lane>]...`
+  ## `ax version --preflight [--json] [--lane <lane>]... [--proposals <path>] [--project <dir>]`
   ## Exit 0 = READY; exit 3 (INVALID_INPUT) = NOT_READY or contract/input
   ## failure. Never a verification verdict.
   var asJson = false
   var lanes: seq[string] = @[]
+  var proposalsPath = ""
+  var projectDir = ""
   var i = 0
   while i < args.len:
     let arg = args[i]
@@ -589,12 +877,24 @@ proc runPreflightCli(args: seq[string]): int {.
         return 3
       lanes.add(args[i + 1])
       i += 2
+    elif arg == "--proposals" or arg == "--spec":
+      if i + 1 >= args.len:
+        stderr.writeLine("[AXIOM] ax version --preflight: missing value: " & arg)
+        return 3
+      proposalsPath = args[i + 1]
+      i += 2
+    elif arg == "--project":
+      if i + 1 >= args.len:
+        stderr.writeLine("[AXIOM] ax version --preflight: missing value: --project")
+        return 3
+      projectDir = args[i + 1]
+      i += 2
     else:
       stderr.writeLine("[AXIOM] ax version --preflight: unknown argument \"" & arg &
-        "\" — usage: ax version --preflight [--json] [--lane <lane>]...")
+        "\" — usage: ax version --preflight [--json] [--lane <lane>]... [--proposals|--spec <path>] [--project <dir>]")
       return 3
   let root = findRepoRoot(getAppDir())
-  let docRes = buildPreflightDocument(root, lanes)
+  let docRes = buildPreflightDocumentForRun(root, lanes, proposalsPath, projectDir)
   if docRes.isErr:
     stderr.writeLine("[AXIOM] ax version --preflight: " & docRes.error)
     return 3

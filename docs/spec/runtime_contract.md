@@ -17,9 +17,11 @@ In scope:
 
 - An official, committed runtime contract manifest (`axiom.runtime-contract.v1`)
   version-bound to the Axiom Core release.
-- A Core preflight surface (`ax version --preflight [--json] [--lane <lane>]...`)
-  that evaluates the manifest against the current machine and emits a
-  machine-readable `axiom.runtime-preflight.v1` document.
+- A Core preflight surface (`ax version --preflight [--json] [--lane <lane>]...
+  [--proposals <path>] [--project <dir>]`) that evaluates the manifest against
+  the current machine and, when given the run's proposals document, selects the
+  replay prerequisite (`nim`) fail-closed, and emits a machine-readable
+  `axiom.runtime-preflight.v1` document.
 - Release-bundle binding (the manifest travels in the bundle at
   `config/runtime/axiom.runtime-contract.json` and is digest-bound in the
   release `manifest.json` as `runtimeContractSha256`).
@@ -122,11 +124,16 @@ release bundle).
   probe output first line carries the pin so the `expectedVersion` check is not
   vacuous.
 - `lean` remains `output-contains` `4.33.0` (lake first, then lean).
-- With no `--lane`, all three remain `NOT_SELECTED` and never block non-Rust
-  runs. A Rust-lane adapter calls `ax version --preflight --json --lane
-  rust-lane` and requires `lanes == ["rust-lane"]` and exit 0 before `ax
-  prove`; any unsatisfied component yields `NOT_READY` (exit 3) with a named
-  blocker carrying the manifest `failureReason`.
+- With no `--lane` and no run intent (`--proposals`/`--project`), all three
+  remain `NOT_SELECTED` (checked=false, ok=false: deliberately skipped, never
+  a pass) and never block non-Rust runs. With an explicit or derived lane
+  scope that excludes a CONDITIONAL component, that component is
+  `NOT_APPLICABLE` (checked=false, ok=false: condition not triggered by the
+  selected lanes, never a pass, never blocking). A Rust-lane adapter calls
+  `ax version --preflight --json --lane rust-lane` and requires `lanes ==
+  ["rust-lane"]` and exit 0 before `ax prove`; any unsatisfied component
+  yields `NOT_READY` (exit 3) with a named blocker carrying the manifest
+  `failureReason`.
 
 ### 2.2 Release binding
 
@@ -156,16 +163,37 @@ preflight.
 ### 3.1 Invocation
 
 ```
-ax version --preflight [--json] [--lane <lane>]...
+ax version --preflight [--json] [--lane <lane>]... [--proposals|--spec <path>] [--project <dir>]
 ```
 
 - `--lane <lane>` may be repeated. Lane vocabulary is closed: it is the union
   of `requiredFor` values declared by the contract (`counterexample-replay`,
   `claim-v2-replay`, `lean-kernel-verify`, `rust-lane`). An unknown lane
   is `exit 3` (`RUNTIME_PREFLIGHT_UNKNOWN_LANE`).
-- With no `--lane`, only `REQUIRED` components are checked; every
-  `CONDITIONAL` component is reported `NOT_SELECTED` (checked=false,
-  ok=true).
+- `--proposals <path>` (alias `--spec <path>`, the `ax prove` formal-claim
+  surface) names the run's proposals schema v2 document (the same document
+  `ax prove --proposals` consumes). Its lane-form propositions' `specId`s are
+  resolved against the committed spec catalog
+  (`config/spec/**/*.json`). When any selected spec stamps a replay harness (a
+  top-level `replay` JSON object), the contract lane that selects the replay
+  harness toolchain component (`nim`) is derived from the contract's own
+  `requiredFor` graph and appended to the selected lanes (section 3.4). The
+  subject tree is only read, never written. An unreadable/malformed proposals
+  document or catalog fails closed (`exit 3`, `RUNTIME_PREFLIGHT_PROPOSALS_*` /
+  `RUNTIME_PREFLIGHT_CATALOG_*`).
+- `--project <dir>` is accepted as run context (the subject checkout). With
+  `--proposals` it is validated as an existing directory; without
+  `--proposals` the persisted run proposals document is read from
+  `$AXIOM_STATE_DIR/proposals/document.json` (or
+  `<project>/.axiom/proposals/document.json`). A missing project directory or
+  discoverable proposals document fails closed (`exit 3`).
+- With no `--lane` and no replay-stamping proposal, only `REQUIRED` components
+  are checked; every `CONDITIONAL` component is reported `NOT_SELECTED`
+  (checked=false, ok=false: deliberately skipped, never read as a pass).
+- With a non-empty selected lane scope (explicit `--lane` and/or derived
+  intent lane) a `CONDITIONAL` component outside that scope is reported
+  `NOT_APPLICABLE` (checked=false, ok=false: its condition is not triggered
+  by the selected lanes; never read as a pass; non-blocking).
 - Closed option set: any other argument is `exit 3` (usage error).
 - Without `--preflight`, `ax version` output is unchanged (first line is
   `ax v<version>` — the release bundle runtime check depends on it).
@@ -179,11 +207,21 @@ ax version --preflight [--json] [--lane <lane>]...
 | `platform` | `{os, arch, id}` — `id` is the normalized `<os>-<arch>` tag. |
 | `contract` | `{schemaVersion, axiomVersion, path}` of the loaded contract. |
 | `supportedPlatform` | boolean: `platform.id` is in `supportedPlatforms`. |
-| `lanes` | Echo of requested lanes (may be empty). |
+| `lanes` | Effective selected lanes: explicit `--lane` values in requested order plus derived execution-intent lanes appended once (sorted/deduplicated; may be empty). |
 | `status` | `READY` or `NOT_READY`. |
-| `ok` | `status == "READY"`. |
-| `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `NOT_SELECTED`, `NOT_REQUIRED`, `BLOCKED`). |
-| `blockers` | Array of `{component, reason}`: one `platform` blocker when unsupported; one per checked component that is not `ok` (reason = manifest `failureReason`). |
+| `ok` | `status == "READY"`. Components that are not checked (`NOT_SELECTED`, `NOT_APPLICABLE`) never set `ok=true`; only a checked unsatisfied component or an unsupported platform produces a blocker. |
+| `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `BLOCKED`, `NOT_REQUIRED`, `NOT_SELECTED`, `NOT_APPLICABLE`). |
+| `blockers` | Array of `{component, reason}`: one `platform` blocker when unsupported; one per checked component that is not `ok` (reason = manifest `failureReason`). An intent-required but unselected component is a blocker naming the component (`NOT_SELECTED`, fail-closed). |
+
+Component status vocabulary (closed):
+
+| Status | `checked` | `ok` | Meaning |
+|---|---|---|---|
+| `OK` | true | true | Selected and measured; probe satisfied `expectedVersion`. |
+| `BLOCKED` | true | false | Selected and measured; probe missing/wrong/failed. Produces a blocker and `NOT_READY`. |
+| `NOT_REQUIRED` | false | true | Manifest declares `NOT_REQUIRED`; never needed. |
+| `NOT_SELECTED` | false | false | CONDITIONAL component deliberately skipped because no lane scope was requested (or required by execution intent but not selected into the plan, which additionally blocks). A skip is never a pass. |
+| `NOT_APPLICABLE` | false | false | CONDITIONAL component outside the selected lane scope; its condition is not triggered by the selected lanes. A skip is never a pass; non-blocking. |
 
 ### 3.3 Exit codes and fail-closed behavior
 
@@ -192,22 +230,69 @@ ax version --preflight [--json] [--lane <lane>]...
 | All checked components satisfied and platform supported | 0 (`READY`) |
 | Any checked component unsatisfied (missing, wrong version, probe failure) | 3 (`NOT_READY`) with blocker |
 | Unsupported platform | 3 (`NOT_READY`) with `platform` blocker |
+| Replay-stamping spec selected but contract declares no selectable lane for `nim` | 3 with `RUNTIME_PREFLIGHT_NO_REPLAY_LANE` diagnostic |
 | Contract missing / malformed / unknown schema / version mismatch | 3 with diagnostic on stderr |
-| Unknown lane or unknown/missing option argument | 3 with diagnostic on stderr |
+| Proposals document missing / malformed / invalid schema | 3 with diagnostic on stderr |
+| Spec catalog missing / malformed (when proposal intent is resolved) | 3 with diagnostic on stderr |
+| Unknown lane or unknown/missing option argument, missing `--project` dir | 3 with diagnostic on stderr |
 
 Preflight never returns a verification verdict and never writes to the subject
 tree. A spawn failure of a probe binary is a non-running (absent) probe, never
 an exception escaping the CLI.
+
+### 3.4 Execution-intent derivation (replay-stamping proposals)
+
+When `--proposals` (or the persisted run proposals document via `--project`)
+is supplied, preflight derives execution intent before probing:
+
+1. Parse the proposals document; collect lane-form `propositions[].specId`
+   values (proposition order, unique). Claim-form propositions have no catalog
+   `specId` and carry no replay-stamping intent.
+2. Scan the committed catalog `config/spec/**/*.json` (sorted paths) for
+   documents whose top-level `replay` value is a JSON object; record their
+   `specId`s. No spec id is hardcoded.
+3. The selected replay-stamping specs are the proposal specIds that resolve to
+   catalog replay-stamping specs. If none, no intent lane is derived
+   (`lanes` stays the explicit lanes; `nim` stays `NOT_SELECTED` when no lane
+   scope was requested, and the run is `READY` when required components pass).
+4. If at least one selected spec stamps a replay harness, derive the lane for
+   the contract's replay harness toolchain component (`nim`) from the
+   manifest's own `requiredFor` graph: choose the lane in `nim.requiredFor`
+   that selects `nim` with the fewest additional `CONDITIONAL` components
+   (lexicographic tie-break). Against the v1 manifest this is
+   `counterexample-replay` (1 conditional) over `claim-v2-replay` (2
+   conditionals: `nim` + `lean`). The derived lane is appended once to
+   `lanes`; `nim` is therefore selected (`checked=true`) and measured. If the
+   contract declares no selectable lane for `nim`, preflight fails closed with
+   `RUNTIME_PREFLIGHT_NO_REPLAY_LANE` (exit 3) naming the replay-stamping spec
+   ids and `nim`.
+5. Determinism: catalog files are sorted, proposal specIds are returned in
+   proposition order, explicit lane order is preserved, and derived lanes are
+   appended sorted/deduplicated. Identical inputs produce byte-identical JSON.
+
+Fail-closed argument: the replay harness prerequisite is selected from the
+run's own proposals/catalog intent, not from whether a replay happens to
+start, so a missing or wrong-version `nim` is a named blocker
+(`component: "nim"`, `status: "BLOCKED"`, `NOT_READY`, exit 3) before
+`ax prove`. An unreadable proposals document or catalog, or a contract unable
+to select `nim`, is also exit 3 rather than a silent skip; a skipped
+conditional (`NOT_SELECTED` / `NOT_APPLICABLE`) has `ok=false` and can never be
+read as a pass.
 
 ## 4. Adapter consumption recipe
 
 A GitHub Actions adapter that ships the official `ax` binary may call, before
 `ax prove`:
 
-1. `ax version --preflight --json --lane <lanes used by the run>` and require
+1. `ax version --preflight --json [--lane <lanes used by the run>]...`
+   `[--proposals <proposals document>] [--project <checkout>]` and require
    exit 0 before invoking `ax prove` (or pass the document through as a
    precondition diagnostic; an exit 3 is an environment/lookup failure, not a
-   verification verdict and must not be reported as one).
+   verification verdict and must not be reported as one). When the adapter
+   passes `--proposals`, Core derives the replay lane from the contract and
+   appends it to `lanes`; an adapter that instead derives lanes itself (the
+   reference adapter) passes them with `--lane` and keeps the exact-echo lane
+   check (`lanes` equals the requested lanes when no extra lane is derived).
 2. Read `components[].requiredFor` / `requirement` to know which toolchains
    the selected lanes need; the adapter must not duplicate the version table.
 3. A Rust-lane adapter (`ax prove --project <cargo crate>`) calls
@@ -225,12 +310,22 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
   fields; pins match `tools/fetch_z3.nim` / `proofs/lean-toolchain` /
   `src/core/config/toolchain_config.nim`; `axiomVersion` equals
   `axiom.nimble`; `rust-lane` pins: supply-pin charon asset + rustup archive +
-  lean lane membership), and CLI behavior through the compiled binary
-  (`ax version` unchanged first line; `--preflight` text and `--json`
-  shapes; unknown lane/option; missing contract dir; version mismatch;
-  `--lane rust-lane` fake-PATH probes: exact-line wrong-commit refusal,
-  missing `charon-driver`, missing `rustc-dev`, and no-lane
-  `NOT_SELECTED`).
+  lean lane membership), status vocabulary (`NOT_SELECTED` /
+  `NOT_APPLICABLE` are never `ok=true`; `OK` / `BLOCKED` selected probes),
+  manifest-driven replay-lane derivation (`laneForComponent` /
+  `replayIntentLanes` / `runPreflightLanes`), replay-stamping catalog scan,
+  proposals loader fail-closed cases, fixture replay-stamping spec selected +
+  Nim missing -> `NOT_READY` with a `nim` blocker, inverse non-replay spec ->
+  `nim` `NOT_SELECTED` and `READY`, determinism, and CLI behavior through the
+  compiled binary (`ax version` unchanged first line; `--preflight` text and
+  `--json` shapes; unknown lane/option; missing contract dir; version
+  mismatch; `--lane rust-lane` fake-PATH probes: exact-line wrong-commit
+  refusal, missing `charon-driver`, missing `rustc-dev`, out-of-scope
+  `NOT_APPLICABLE`, no-lane `NOT_SELECTED`; `--proposals`/`--project` discovery
+  and fail-closed diagnostics).
+- `tests/fixtures/runtime_preflight/proposals_replay_stamp.json`,
+  `tests/fixtures/runtime_preflight/proposals_no_replay.json` — replay-stamping
+  and non-replay fixture proposals documents.
 - `tests/unit/test_bundle_tool_scope_lock.nim` — `validateRuntimeContractRaw`
   pure binding (valid v1, wrong schema, malformed, version mismatch, empty
   components).

@@ -94,6 +94,8 @@ tests/**
 # VS-2 external-subject registry fixtures — spec overlay envelopes + subject stub
 # (the JSON envelope is the exact document format the loader consumes)
 !tests/fixtures/spec_overlays/**
+# Runtime preflight fixtures - proposals v2 documents consumed by test_runtime_contract.nim
+!tests/fixtures/runtime_preflight/*.json
 # Ephemeral artifacts (C class) — never committed
 tests/specs/branch_coverage.json
 # Test artifact directories (generated at runtime, not committed)
