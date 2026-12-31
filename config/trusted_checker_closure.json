@@ -2154,7 +2154,7 @@
     "src/core/trusted/pnode_to_canon.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "dc47f6d622526f7c9a092bd58ed605664caa10d5"
+      "sha": "369b11db2f785e3ea5b7971db570444bf4ff1d67"
     },
     "src/core/trusted/private/chc_build_result.nim": {
       "mode": "100644",
