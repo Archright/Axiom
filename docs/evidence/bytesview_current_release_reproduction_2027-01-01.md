@@ -29,13 +29,7 @@ the law-conformance carrier unit, with `obligationsPassedUnsealed=true` in
 
 ## Observed (2027-01-01, local build of this branch)
 
-Command (READ-ONLY subject root, fresh state directory):
-
-    mkdir -p /home/wintr/axiom-state-1750-bv4
-    AXIOM_STATE_DIR=/home/wintr/axiom-state-1750-bv4 \
-      bin/ax prove --proposals <proposals.json> \
-      --project /home/wintr/nim-libp2p-583f \
-      --target libp2p/utils/bytesview.nim::toOpenArray
+Command (READ-ONLY subject root, fresh state directory): run `bin/ax prove` with `--proposals <proposals.json> --project <subject-root> --target libp2p/utils/bytesview.nim::toOpenArray` and `AXIOM_STATE_DIR` set to a fresh directory.
 
 Observed log lines:
 
