@@ -121,6 +121,33 @@ type
     pcrUnsupportedClaimFunction = "UNSUPPORTED_CLAIM_FUNCTION"
     pcrClaimTypeMismatch = "CLAIM_TYPE_MISMATCH"
 
+  OverlaySpecSelection* = object
+    ## One installed runtime overlay's submission-authority identity.
+    specRelPath*: string
+    specId*: string
+    specDigest*: string
+
+  AdoptedSpecChoice* = object
+    ## One dispatch-adoption decision (the dispatch winner's registry identity
+    ## plus its canonical spec digest), consumed by the authorization check.
+    unitKey*: string
+    specRelPath*: string
+    specId*: string
+    specDigest*: string
+
+  SelectedSpec* = object
+    ## The single frozen selection record consumed by dispatch verification,
+    ## the display proposition rollup, and state/capsule consumers. It binds
+    ## the SUBMITTED spec identity (specId + canonical content digest) to the
+    ## ADOPTED overlay identity (specId + specRelPath + digest). For an
+    ## authorized run the submitted and adopted ids are identical.
+    unitKey*: string
+    submittedSpecId*: string
+    submittedSpecDigest*: string
+    adoptedSpecId*: string
+    adoptedSpecRelPath*: string
+    adoptedSpecDigest*: string
+
   PropositionInput* = object
     id*: string
     target*: string
@@ -146,6 +173,13 @@ type
     agentVersion*: string
     target*: string                       ## the propositions' single run target
     overlaySpecRelPaths*: seq[string]     ## installed under $AXIOM_STATE_DIR/specs/
+    overlaySpecSelections*: seq[OverlaySpecSelection]
+      ## Frozen submission-authority identity of every installed runtime
+      ## overlay: the submitted specId plus its canonical content digest
+      ## (`specIdentity` of the overlay document). The engine compares this
+      ## record against the loaded registry entry that dispatch adopts; any
+      ## mismatch fails closed (SUBMITTED_SPEC_NOT_ADOPTED /
+      ## SUBMITTED_SPEC_DIGEST_MISMATCH).
     propositions*: seq[PropositionInput]  ## the retained parsed propositions
     incapableSeeds*: seq[tuple[id: string; reason: PropositionCapabilityReason]]
       ## Per-proposition capability facts decided at intake (UNKNOWN_SPEC for
@@ -1522,8 +1556,9 @@ func subjectBindingJson*(mode: SubjectBindingMode; declaredRepository,
 
 func proposalsMetaJson*(documentSha256, agentId, agentVersion,
     subjectRepository, subjectCommit, target: string;
-    propositions: seq[PropositionInput]; overlaySpecRelPaths: seq[string]):
-    JsonNode {.raises: [].} =
+    propositions: seq[PropositionInput]; overlaySpecRelPaths: seq[string];
+    overlaySpecSelections: seq[OverlaySpecSelection] = @[];
+    specSelections: seq[SelectedSpec] = @[]): JsonNode {.raises: [].} =
   ## Deterministic state-root metadata for the accepted propositions document
   ## (CI result proposals digest + declared claim). No paths or timestamps.
   var propsJson = newJArray()
@@ -1538,6 +1573,22 @@ func proposalsMetaJson*(documentSha256, agentId, agentVersion,
     else:
       entry["specId"] = %p.specId
     propsJson.add(entry)
+  var overlaysJson = newJArray()
+  for o in overlaySpecSelections:
+    overlaysJson.add(%*{
+      "specRelPath": o.specRelPath,
+      "specId": o.specId,
+      "specDigest": o.specDigest})
+  var selectionsJson = newJArray()
+  for s in specSelections:
+    selectionsJson.add(%*{
+      "unitKey": s.unitKey,
+      "submittedSpecId": s.submittedSpecId,
+      "submittedSpecDigest": s.submittedSpecDigest,
+      "adoptedSpecRef": {
+        "specId": s.adoptedSpecId,
+        "specRelPath": s.adoptedSpecRelPath,
+        "specDigest": s.adoptedSpecDigest}})
   %*{
     "schemaVersion": ciProposalsMetaSchemaVersion,
     "documentSha256": documentSha256,
@@ -1549,13 +1600,16 @@ func proposalsMetaJson*(documentSha256, agentId, agentVersion,
     "target": target,
     "propositionCount": propositions.len,
     "propositions": propsJson,
-    "overlaySpecRelPaths": overlaySpecRelPaths
+    "overlaySpecRelPaths": overlaySpecRelPaths,
+    "overlaySpecSelections": overlaysJson,
+    "specSelections": selectionsJson
   }
 
 proc resolvePropositionOverlays(doc: PropositionsDocument;
     catalog: ExternalSubjectRegistry; authoritativeSlug: string;
     rebindCommit: string = ""):
-    tuple[overlays: seq[tuple[specRelPath: string, doc: JsonNode]],
+    tuple[overlays: seq[tuple[specRelPath: string, specId: string,
+                              specDigest: string, doc: JsonNode]],
           incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]],
           claimDrafts: seq[tuple[id: string; draft: ClaimV2Draft]]] {.
     raises: [].} =
@@ -1571,7 +1625,8 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
   ## (`subject.commit` / `adoption.subject.commit`) to the measured checkout
   ## commit the caller already proved related to the declared claim; blob pins
   ## stay byte-identical and are verified against the measured worktree.
-  var overlays: seq[tuple[specRelPath: string, doc: JsonNode]] = @[]
+  var overlays: seq[tuple[specRelPath: string, specId: string,
+                          specDigest: string, doc: JsonNode]] = @[]
   var incapableSeeds: seq[tuple[id: string; reason: PropositionCapabilityReason]] = @[]
   var claimDrafts: seq[tuple[id: string, draft: ClaimV2Draft]] = @[]
   var seenRelPaths: seq[string] = @[]
@@ -1618,18 +1673,22 @@ proc resolvePropositionOverlays(doc: PropositionsDocument;
           if not commitNode.isNil and commitNode.kind == JString and
               commitNode.getStr("").len > 0:
             rebindNode["commit"] = %rebindCommit
-      overlays.add((entry.specRelPath, overlayDoc))
+      overlays.add((entry.specRelPath, entry.specId, entry.specDigest, overlayDoc))
   (overlays: overlays, incapableSeeds: incapableSeeds,
     claimDrafts: claimDrafts)
 
 proc installRuntimeOverlays(
-    overlays: seq[tuple[specRelPath: string, doc: JsonNode]];
-    stateRoot: string): Result[seq[string], string] {.
+    overlays: seq[tuple[specRelPath: string, specId: string,
+                        specDigest: string, doc: JsonNode]];
+    stateRoot: string): Result[seq[tuple[specRelPath: string, specId: string,
+                                         specDigest: string]], string] {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Writes the runtime overlay documents under <stateRoot>/specs/ (fail-closed
-  ## on any write failure); returns the installed relPaths in input order.
-  var installed: seq[string] = @[]
-  for (relPath, overlayDoc) in overlays:
+  ## on any write failure); returns the installed selection identities in
+  ## input order.
+  var installed: seq[tuple[specRelPath: string, specId: string,
+                           specDigest: string]] = @[]
+  for (relPath, specId, specDigest, overlayDoc) in overlays:
     let outPath = stateRoot / "specs" / relPath
     try:
       createDir(outPath.parentDir)
@@ -1637,8 +1696,138 @@ proc installRuntimeOverlays(
     except CatchableError as e:
       return err("cannot write runtime overlay spec (fail-closed): " & outPath &
         ": " & e.msg)
-    installed.add(relPath)
+    # Submission-authority digest: recompute the canonical spec identity from
+    # the overlay bytes actually installed under the state root (never trust
+    # the pre-install projection blindly). Fail closed if the installed
+    # document does not yield a specification artifact.
+    var installedDigest = ""
+    try:
+      let installedNode = parseJson(readFile(outPath))
+      let specRes = explicitSpecFromOverlay(installedNode)
+      if specRes.isErr():
+        return err("installed runtime overlay spec is invalid (fail-closed): " &
+          outPath & ": " & specRes.error)
+      installedDigest = specRes.value.specIdentity
+    except CatchableError as e:
+      return err("installed runtime overlay spec unreadable (fail-closed): " &
+        outPath & ": " & e.msg)
+    if installedDigest.len == 0 or installedDigest != specDigest:
+      return err("installed runtime overlay digest mismatch (fail-closed): " &
+        outPath & " catalog=" & specDigest & " installed=" & installedDigest)
+    installed.add((relPath, specId, installedDigest))
   ok(installed)
+
+func submittedLaneSpecIds*(intake: PropositionIntake): seq[string] {.raises: [].} =
+  ## The submitted lane-form catalog specIds that are eligible for adoption
+  ## (every lane-form proposition whose specId resolved to a catalog entry;
+  ## UNKNOWN_SPEC seeds are excluded, duplicate ids collapse). Deterministic
+  ## input order. This is the submission authority set: when a propositions
+  ## document is present, every dispatch adoption must have a specId member
+  ## here and a content digest bound to the intake-frozen overlay record.
+  result = @[]
+  for p in intake.propositions:
+    if p.form != pfLane or p.specId.len == 0:
+      continue
+    var seeded = false
+    for seed in intake.incapableSeeds:
+      if seed.id == p.id:
+        seeded = true
+        break
+    if seeded:
+      continue
+    if p.specId notin result:
+      result.add(p.specId)
+
+func submissionSelectionProblem*(intake: PropositionIntake;
+    adopted: seq[AdoptedSpecChoice];
+    entries: seq[RegistryEntry]): string {.raises: [].} =
+  ## The submission-authority check (fail-closed). Returns "" when every
+  ## dispatch-adopted overlay is the submitted spec (specId exact match AND
+  ## canonical content digest bound); otherwise returns the named reason:
+  ##   SUBMITTED_SPEC_NOT_ADOPTED   ??an adopted winner's specId is not among
+  ##                                   the submitted lane-form specIds, or the
+  ##                                   loaded entry digest differs from the
+  ##                                   digest frozen at intake
+  ##                                   (SUBMITTED_SPEC_DIGEST_MISMATCH detail).
+  ## A non-proposals run has no submission authority to check ("").
+  if intake.propositions.len == 0:
+    return ""
+  let allowed = submittedLaneSpecIds(intake)
+  var frozen: seq[tuple[specRelPath, specId, specDigest: string]] = @[]
+  for o in intake.overlaySpecSelections:
+    frozen.add((o.specRelPath, o.specId, o.specDigest))
+  for a in adopted:
+    if a.specId.len == 0 or a.specId notin allowed:
+      return "SUBMITTED_SPEC_NOT_ADOPTED: dispatch adopted specId \"" & a.specId &
+        "\" (" & a.specRelPath & ") which the submitter did not name " &
+        "(submitted lane specIds: [" & allowed.join(", ") &
+        "]); refusing silent substitution (fail-closed)"
+    # Bind the adopted entry's canonical content digest to the frozen intake
+    # digest of that overlay path (and the submitted specId of the overlay).
+    var entryDigest = a.specDigest
+    var entrySpecId = a.specId
+    for e in entries:
+      if e.specRelPath == a.specRelPath:
+        entryDigest = e.specDigest
+        entrySpecId = e.specId
+        break
+    var frozenDigest = ""
+    var frozenSpecId = ""
+    for f in frozen:
+      if f.specRelPath == a.specRelPath:
+        frozenDigest = f.specDigest
+        frozenSpecId = f.specId
+        break
+    if frozenDigest.len == 0:
+      return "SUBMITTED_SPEC_NOT_ADOPTED: adopted overlay \"" & a.specRelPath &
+        "\" (" & a.specId & ") was not installed by propositions intake; " &
+        "refusing an overlay the submitter did not supply (fail-closed)"
+    if entrySpecId != frozenSpecId:
+      return "SUBMITTED_SPEC_NOT_ADOPTED: adopted overlay \"" & a.specRelPath &
+        "\" specId \"" & entrySpecId & "\" != submitted overlay specId \"" &
+        frozenSpecId & "\" (fail-closed)"
+    if entryDigest.len == 0 or entryDigest != frozenDigest or
+        a.specDigest != frozenDigest:
+      return "SUBMITTED_SPEC_NOT_ADOPTED: SUBMITTED_SPEC_DIGEST_MISMATCH: " &
+        "adopted overlay \"" & a.specRelPath & "\" content digest " &
+        entryDigest & " != submitted digest " & frozenDigest &
+        " (spec content is not bound; fail-closed)"
+  ""
+
+func frozenSpecSelections*(intake: PropositionIntake;
+    adopted: seq[AdoptedSpecChoice]): seq[SelectedSpec] {.raises: [].} =
+  ## The single frozen selection record: one entry per adopted overlay,
+  ## binding submittedSpecId/submittedSpecDigest to adoptedSpecId/
+  ## adoptedSpecRelPath/adoptedSpecDigest. Only authorized adoptions reach
+  ## this point (submissionSelectionProblem must have returned ""), so the
+  ## submitted and adopted specIds agree; the lookup is by overlay path.
+  result = @[]
+  for a in adopted:
+    var submittedId = a.specId
+    var submittedDigest = a.specDigest
+    for o in intake.overlaySpecSelections:
+      if o.specRelPath == a.specRelPath:
+        submittedId = o.specId
+        submittedDigest = o.specDigest
+        break
+    result.add(SelectedSpec(
+      unitKey: a.unitKey,
+      submittedSpecId: submittedId,
+      submittedSpecDigest: submittedDigest,
+      adoptedSpecId: a.specId,
+      adoptedSpecRelPath: a.specRelPath,
+      adoptedSpecDigest: a.specDigest))
+
+func selectionForSubmittedSpec*(selections: seq[SelectedSpec];
+    submittedSpecId: string): Option[SelectedSpec] {.raises: [].} =
+  ## The proposition-rollup lookup: the frozen selection record whose
+  ## submittedSpecId equals the proposition's declared specId. none = no
+  ## dispatch adoption from a submitted spec (the caller reports
+  ## INCAPABLE{LANE_NOT_EQUIPPED}).
+  for s in selections:
+    if s.submittedSpecId == submittedSpecId and s.adoptedSpecId == submittedSpecId:
+      return some(s)
+  none(SelectedSpec)
 
 func distinctPropositionTargets(doc: PropositionsDocument): seq[string] {.
     raises: [].} =
@@ -1804,6 +1993,7 @@ proc ingestPropositionsFile*(path: string;
   let installedRes = installRuntimeOverlays(resolution.overlays, stateRoot)
   if installedRes.isErr():
     return err(installedRes.error)
+  let installedSpecs = installedRes.get
   # Claim-form evaluation identity: static mode keeps the declared claim
   # (existing behavior); execution-bound mode binds claim outputs and replay
   # witnesses to the Core-measured repository/commit.
@@ -1831,10 +2021,19 @@ proc ingestPropositionsFile*(path: string;
           if detail.len > 0:
             incapableDetails.add((seed.id, detail))
           break
+  var installedRelPaths: seq[string] = @[]
+  var installedSelections: seq[OverlaySpecSelection] = @[]
+  for spec in installedSpecs:
+    installedRelPaths.add(spec.specRelPath)
+    installedSelections.add(OverlaySpecSelection(
+      specRelPath: spec.specRelPath, specId: spec.specId,
+      specDigest: spec.specDigest))
   ok(PropositionIntake(
     subjectRepository: doc.subjectRepository, subjectCommit: doc.subjectCommit,
     agentId: doc.agentId, agentVersion: doc.agentVersion,
-    target: distinctTargets[0], overlaySpecRelPaths: installedRes.get,
+    target: distinctTargets[0],
+    overlaySpecRelPaths: installedRelPaths,
+    overlaySpecSelections: installedSelections,
     propositions: doc.propositions, incapableSeeds: resolution.incapableSeeds,
     incapableDetails: incapableDetails,
     claimOutputs: claimOutputs,

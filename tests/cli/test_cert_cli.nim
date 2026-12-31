@@ -535,6 +535,44 @@ suite "cert_cli - replay capsule emission + extended fresh-process recomputation
       check doc["claimAssessments"][0]["axes"]["provenanceAuthenticity"]["status"].getStr() == "UNKNOWN"
       check doc["claimAssessments"][0]["axes"].hasKey("proofValidity") == false
       check doc["assessments"][0]["axes"]["proofValidity"]["status"].getStr() == "UNKNOWN"
+      # Sidecar-shaped overlay (adoption.subject + singular symbol; no
+      # top-level subject, no repository slug): exporter derives the subject
+      # binding from adoption.subject and the proposal's repository slug, and
+      # capsule-verify recomputes it (absent claimOwnership == absent).
+      let primarySpecContent = readFile(fixture.stateRoot / "specs" / "test_spec.json")
+      let sidecarSpecNode = %*{
+        "specId": "SPEC-SIDECAR-SHAPE",
+        "specOrigin": "soExplicit",
+        "ruleId": "r-sidecar",
+        "ruleVersion": "1.0.0",
+        "canonicalSpecIR": ["ok"],
+        "adoption": {
+          "adoptedSpecHash": hash_kernel.sha256Hex("ok|0|1.0.0"),
+          "subject": {
+            "source": "acme/subject prose",
+            "module": "mod.nim",
+            "symbol": "fn",
+            "commit": replayCommit,
+            "blobSha256": hash_kernel.sha256Hex("module")
+          }
+        }
+      }
+      writeFile(fixture.stateRoot / "specs" / "test_spec.json", $sidecarSpecNode)
+      let sidecarOut = root / "capsule-sidecar"
+      let sidecarProblem = emitCapsuleFromState(fixture.stateFile, sidecarOut, "")
+      check sidecarProblem == ""
+      let sidecarCheck = runCertVerifyCaptured(@["capsule-verify", "--capsule",
+        sidecarOut, "--json"], root / ".sidecar.log")
+      check sidecarCheck.code == 0
+      let sidecarDoc = parseJson(sidecarCheck.output)
+      check sidecarDoc["verdict"].getStr() == "PASS"
+      check sidecarDoc["capsuleIntegrity"].getStr() == "PASS"
+      let sidecarBinding = parseJson(readFile(sidecarOut / "claims" /
+        "subject-binding.json"))
+      check sidecarBinding["repository"].getStr() == "acme/subject"
+      check sidecarBinding["modules"][0]["symbols"][0]["name"].getStr() == "fn"
+      # Restore the primary fixture overlay before the remaining checks.
+      writeFile(fixture.stateRoot / "specs" / "test_spec.json", primarySpecContent)
       # CLI surface dispatch works.
       let cliOut = root / "capsule-cli"
       let cli = runCertVerifyCaptured(@["capsule-export", "--state-file",

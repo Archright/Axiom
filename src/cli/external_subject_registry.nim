@@ -175,6 +175,10 @@ type
   RegistryEntry* = object
     specRelPath*: string       ## normalized relative path under specDir (log/evidence identity)
     specId*: string            ## document label (NOT the computed SpecID — specIdentity)
+    specDigest*: string        ## canonical content digest (`specIdentity` of the document:
+                               ## H(sorted canonicalSpecIR | origin | ruleVersion)) — the
+                               ## submission-authority binding (submitted spec digest must
+                               ## equal the adopted entry digest)
     ruleId*: string            ## carried; never dispatched on (preserves today's semantics)
     precedence*: int           ## lower = earlier in the dispatch cascade
     presence*: PresencePolicy
@@ -889,6 +893,7 @@ func envelopeEntryForNode(specRelPath: string; raw: JsonNode): Result[RegistryEn
   let constructedOpt = constructedRes.get
   ok(RegistryEntry(
     specRelPath: specRelPath, specId: specId,
+    specDigest: specRes.value.specIdentity,
     ruleId: specRes.value.ruleId,
     precedence: precedence, presence: presence, capability: capability,
     governedModule: governedModule, governedSymbols: governedSymbols,
