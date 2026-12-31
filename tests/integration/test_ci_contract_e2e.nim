@@ -303,16 +303,25 @@ suite "Phase C external-subject fixture E2E":
 
 
   test "ax prove replay execution intent: missing/wrong Nim fails closed at preflight naming nim (#1746)":
-    # The committed toml d2-agent spec stamps replay (replay.templateId
-    # d2-gate-reject-v1). A synthetic subject module at the governed path plus a
-    # state runtime overlay shadowing the committed d2 spec (re-pinned to the
-    # synthetic bytes) makes the proposal select the replay-stamping carrier
-    # target. The proposal specId is unknown to the committed catalog so intake
-    # seeds UNKNOWN_SPEC and leaves the pre-installed overlay untouched. The
-    # preflight gate in prepareProofRun derives the execution-intent lane from
-    # the frozen replay-stamping selection and fails closed BEFORE any
+    # A synthetic replay-stamping spec installed in a temporary AXIOM_ROOT
+    # catalog (copied runtime contract + copied committed catalog + one
+    # synthetic d2 overlay re-pinned to a synthetic subject module) is
+    # submitted by the proposals document under its own specId. Intake resolves
+    # it from that catalog, installs the overlay, the pin verifies against the
+    # synthetic module, and the replay-stamping carrier target is synthesized.
+    # The preflight gate in prepareProofRun derives the execution-intent lane
+    # from the frozen replay-stamping selection and fails closed BEFORE any
     # wave/replay when the intent-required Nim is absent or wrong-version.
     let base = freshDir("preflight_intent")
+    let tempRoot = base / "root"
+    createDir(tempRoot / "config" / "runtime")
+    copyFile(repoRootConst() / "config" / "runtime" / "axiom.runtime-contract.json",
+      tempRoot / "config" / "runtime" / "axiom.runtime-contract.json")
+    # The committed d2 overlay is removed from the temporary catalog so the
+    # synthetic re-pinned spec is the sole d2 entry (the registry is the sole
+    # authority; the proposal names the synthetic specId).
+    copyDir(repoRootConst() / "config" / "spec", tempRoot / "config" / "spec")
+    removeFile(tempRoot / "config" / "spec" / "toml_d2_agent_spec.json")
     let subject = base / "subject"
     createDir(subject / "toml_serialization")
     let moduleText = "proc nonws*(lex: var int, skip: static[bool]): char = ' '\n" &
@@ -323,6 +332,13 @@ suite "Phase C external-subject fixture E2E":
       "proc scanString*(s: string): int =\n" &
       "  s.len\n"
     writeFile(subject / "toml_serialization" / "lexer.nim", moduleText)
+    var overlay = parseFile(repoRootConst() / "config" / "spec" /
+      "toml_d2_agent_spec.json")
+    overlay["specId"] = %"SPEC-TOML-D2-PREFLIGHT-FIXTURE"
+    overlay["precedence"] = %55
+    overlay["subject"]["blobSha256"] = %sha256Hex(moduleText)
+    writeFile(tempRoot / "config" / "spec" / "toml_d2_agent_preflight_fixture.json",
+      pretty(overlay))
     discard git(subject, @["init", "-q"])
     discard git(subject, @["config", "user.email", "ax@test"])
     discard git(subject, @["config", "user.name", "ax"])
@@ -334,24 +350,16 @@ suite "Phase C external-subject fixture E2E":
     let stateDir = base / "state"
     createDir(stateDir / "data")
     createDir(stateDir / "logs")
-    createDir(stateDir / "specs")
     copyFile(repoRootConst() / "data" / "verification_scope.lock",
       stateDir / "data" / "verification_scope.lock")
     copyFile(repoRootConst() / "data" / "baseline.json",
       stateDir / "data" / "baseline.json")
-    # Runtime overlay shadows the committed d2 spec at the same relative path
-    # and pins the synthetic module bytes (the committed catalog document is
-    # unmodified).
-    var overlay = parseFile(repoRootConst() / "config" / "spec" /
-      "toml_d2_agent_spec.json")
-    overlay["subject"]["blobSha256"] = %sha256Hex(moduleText)
-    writeFile(stateDir / "specs" / "toml_d2_agent_spec.json", pretty(overlay))
     let propsPath = base / "proposals.json"
     writeProposals(propsPath, "acme/replay-fixture", projectCommit,
       %*[{
         "id": "p1",
         "target": "toml_serialization/lexer.nim::d2StringGateReject",
-        "specId": "SPEC-REPLAY-PREFLIGHT-FIXTURE",
+        "specId": "SPEC-TOML-D2-PREFLIGHT-FIXTURE",
         "source_location": {"file": "toml_serialization/lexer.nim", "line": 1},
         "explanation": "replay intent preflight fixture"
       }])
@@ -373,7 +381,7 @@ suite "Phase C external-subject fixture E2E":
     if realZ3.len > 0: putEnv("AXIOM_Z3_PATH", realZ3)
     else: delEnv("AXIOM_Z3_PATH")
     putEnv("AXIOM_STATE_DIR", stateDir)
-    putEnv("AXIOM_ROOT", repoRootConst())
+    putEnv("AXIOM_ROOT", tempRoot)
     putEnv("AXIOM_PROVE_VAULT_DIR", base / "vault")
     defer:
       putEnv("PATH", savedPath)
@@ -411,10 +419,9 @@ suite "Phase C external-subject fixture E2E":
       check "2.2.10" in wrongRes.error.msg
     check not fileExists(stateDir / "logs" / "ax_proof_state.json")
     # Case 3: matching Nim version -> the intent gate emits READY and opens
-    # the replay path. The run is bounded by a cooperative timeout: reaching
-    # the READY log (or completing) proves the gate released. Only exercised
-    # when the built binary is present beside the source tree (test-unit does
-    # not build bin/ax); the in-process cases above cover the gate itself.
+    # the replay path. Exercised through the built binary when present (the
+    # test-unit build requires bin/ax), bounded so the run is terminated once
+    # the gate log is observed.
     if fileExists(repoRootConst() / "bin" / "ax"):
       removeFile(fakeNim)
       writeFile(fakeNim,
@@ -435,13 +442,16 @@ suite "Phase C external-subject fixture E2E":
         except CatchableError:
           discard
       var readyOutput = ""
-      let deadline = epochTime() + 20.0
-      while epochTime() < deadline:
-        readyOutput.add(readyProc.outputStream.readLine() & "\n")
+      for _ in 0 ..< 400:
         if "runtime preflight: READY" in readyOutput:
           break
         if not readyProc.running:
           break
+        try:
+          readyOutput.add(readyProc.outputStream.readLine() & "\n")
+        except CatchableError:
+          break
+        sleep(50)
       check "runtime preflight: READY for execution intent lane(s) [counterexample-replay]" in
         readyOutput
     # Zero footprint: the subject checkout is untouched.

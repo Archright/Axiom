@@ -17038,6 +17038,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[seq[string], string]",
+      "module": "src/cli/version_cli.nim",
+      "name": "loadProposalSpecIds",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[seq[string], string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Result[JsonNode, string]",
       "module": "src/cli/version_cli.nim",
       "name": "loadRuntimeContract",
@@ -17179,6 +17194,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Result[seq[string], string]",
+      "module": "src/cli/version_cli.nim",
+      "name": "replayStampingSpecIds",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[seq[string], string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/version_cli.nim",
       "name": "resolveFirstExe",
@@ -17189,6 +17219,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[string, string]",
+      "module": "src/cli/version_cli.nim",
+      "name": "resolveProposalsInput",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[string, string]",
+      "smtSort": "Int",
+      "typeCategory": "result"
     },
     {
       "hasAxiomHint": false,
@@ -17246,6 +17291,20 @@
       "leanType": "List string",
       "module": "src/cli/version_cli.nim",
       "name": "selectComponents",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/version_cli.nim",
+      "name": "selectedReplaySpecIds",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
       ],

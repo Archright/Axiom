@@ -5,7 +5,8 @@ axiomLayer "presentation"
 
 ## Version CLI — Print version, Nim toolchain, and environment info.
 ##
-## Usage: ax version [--preflight [--json] [--lane <lane>]...]
+## Usage: ax version [--preflight [--json] [--lane <lane>]...
+##                     [--proposals <path>] [--project <dir>]]
 ##
 ## `--preflight` evaluates the committed runtime contract
 ## (config/runtime/axiom.runtime-contract.json, docs/spec/runtime_contract.md)
@@ -18,9 +19,25 @@ axiomLayer "presentation"
 ##
 ## Status vocabulary (closed): OK, BLOCKED, NOT_REQUIRED, NOT_APPLICABLE,
 ## NOT_SELECTED. NOT_APPLICABLE = the component's condition is not triggered on
-## this execution path (honest skip, ok=true, checked=false). NOT_SELECTED =
-## the component IS required by the run's execution-intent lanes but was not
-## selected into the execution plan (fail-closed: ok=false -> NOT_READY).
+## this execution path (honest skip: ok=true, checked=false, never blocks).
+## NOT_SELECTED = the component IS required by the run's execution-intent lanes
+## but was not selected into the execution plan (fail-closed: ok=false ->
+## NOT_READY with a named blocker). BLOCKED = selected and measured but
+## unsatisfied (fail-closed). NOT_READY is the document status when any
+## component is not ok or the platform is unsupported.
+##
+## Run intent: `--proposals <path>` (alias `--spec <path>`, a proposals schema
+## v2 document, the same document `ax prove --proposals` consumes) resolves
+## each lane-form proposition's `specId` against the committed catalog
+## (`config/spec/**/*.json`). When any selected spec stamps a replay harness (a
+## top-level `replay` JSON object), the runtime contract component that
+## provides the replay harness toolchain (`nim`) is selected through the lane
+## derived from the contract's own `requiredFor` graph (fewest additional
+## CONDITIONAL components, lexicographic tie-break) and measured fail-closed.
+## `--project <dir>` is accepted as run context; when `--proposals` is absent
+## the persisted proposals document at `$AXIOM_STATE_DIR/proposals/document.json`
+## (or `<project>/.axiom/proposals/document.json`) is used.
+##
 ## `ax prove` derives the replay execution-intent lanes from its frozen
 ## execution plan / replay-stamping registry entries and fails closed with a
 ## named blocker when the selected replay prerequisite is absent.
@@ -36,6 +53,8 @@ const
   runtimePreflightSchemaVersion* = "axiom.runtime-preflight.v1"
   runtimeContractRelPath* = "config/runtime/axiom.runtime-contract.json"
   rustToolchainPin* = "nightly-2026-09-17"
+  replayHarnessComponent* = "nim"
+  replaySpecCatalogRelPath* = "config/spec"
 
 type
   ProbeResult* = object
@@ -423,17 +442,19 @@ func replayIntentLanes*(contract: JsonNode; hasStampedReplay: bool): seq[string]
 
 func runPreflightLanes*(contract: JsonNode; explicitLanes: seq[string];
     hasStampedReplay: bool): seq[string] {.raises: [].} =
-  ## The selected lanes for a run: the caller's explicit lanes unioned with the
-  ## execution-intent lanes derived for a stamped replay carrier, sorted and
-  ## deduplicated (deterministic). Non-replay runs keep the explicit lanes.
+  ## The selected lanes for a run: the caller's explicit lanes in request
+  ## order (consumers echo/compare that order) plus the execution-intent lanes
+  ## derived for a stamped replay carrier, appended sorted and deduplicated
+  ## (deterministic). Non-replay runs keep the explicit lanes unchanged.
   result = @[]
   for lane in explicitLanes:
     if lane notin result:
       result.add(lane)
-  for lane in replayIntentLanes(contract, hasStampedReplay):
+  var derived = replayIntentLanes(contract, hasStampedReplay)
+  derived.sort()
+  for lane in derived:
     if lane notin result:
       result.add(lane)
-  result.sort()
 
 func componentChecked(requirement: string; requiredFor: seq[string];
     lanes: seq[string]): bool {.raises: [].} =
@@ -655,6 +676,145 @@ proc buildPreflightDocumentWith*(contract: JsonNode; platformId: string;
     "blockers": blockers
   }
 
+proc loadProposalSpecIds*(path: string): Result[seq[string], string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Read a proposals document and return its selected lane-form specIds
+  ## (proposition order, unique). Claim-form propositions carry no catalog
+  ## specId and contribute no replay-harness intent. Invalid JSON/shape and a
+  ## present non-v2 schema_version fail closed.
+  if path.len == 0 or not fileExists(path):
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: proposals document not found: " & path)
+  var doc: JsonNode
+  try:
+    doc = parseFile(path)
+  except CatchableError as e:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: " & path &
+      " is not valid JSON: " & e.msg)
+  if doc.isNil or doc.kind != JObject:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: root is not a JSON object")
+  let schemaVersion = doc{"schema_version"}
+  if not schemaVersion.isNil and
+      (schemaVersion.kind != JInt or schemaVersion.getInt() != 2):
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: schema_version must be 2")
+  let propositions = doc{"propositions"}
+  if propositions.isNil or propositions.kind != JArray or propositions.len == 0:
+    return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: propositions must be a non-empty array")
+  var ids: seq[string] = @[]
+  for p in propositions:
+    if p.isNil or p.kind != JObject:
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: each proposition must be an object")
+    let specIdNode = p{"specId"}
+    let logicNode = p{"logic"}
+    let exprNode = p{"expression"}
+    if not specIdNode.isNil:
+      if specIdNode.kind != JString or specIdNode.getStr("").len == 0:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition.specId must be a non-empty string")
+      if not logicNode.isNil or not exprNode.isNil:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition must be lane-form (specId) or claim-form (logic + expression), not both")
+      if specIdNode.getStr("") notin ids:
+        ids.add(specIdNode.getStr(""))
+    else:
+      if logicNode.isNil or logicNode.kind != JString or logicNode.getStr("").len == 0 or
+          exprNode.isNil or exprNode.kind != JString or exprNode.getStr("").len == 0:
+        return err("RUNTIME_PREFLIGHT_PROPOSALS_MALFORMED: proposition must declare lane-form specId or claim-form logic + expression")
+  ok(ids)
+
+proc replayStampingSpecIds*(root: string): Result[seq[string], string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Scan the committed spec catalog (`<root>/config/spec/**/*.json`) for specs
+  ## that stamp a replay harness (a top-level `replay` JSON object) and return
+  ## their specIds (sorted, unique). Same signal as the adapter catalog helper.
+  ## Fail-closed on a missing catalog directory or malformed catalog document.
+  let specDir = root / replaySpecCatalogRelPath
+  if not dirExists(specDir):
+    return err("RUNTIME_PREFLIGHT_CATALOG_MISSING: " & replaySpecCatalogRelPath &
+      " not found under Axiom root '" & root & "' (fail-closed)")
+  var paths: seq[string] = @[]
+  try:
+    for path in walkDirRec(specDir):
+      if path.endsWith(".json") and fileExists(path):
+        paths.add(path)
+  except CatchableError as e:
+    return err("RUNTIME_PREFLIGHT_CATALOG_MISSING: cannot enumerate " &
+      replaySpecCatalogRelPath & ": " & e.msg)
+  paths.sort()
+  var ids: seq[string] = @[]
+  for path in paths:
+    var node: JsonNode
+    try:
+      node = parseFile(path)
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: " & path &
+        " is not valid JSON: " & e.msg)
+    if node.isNil or node.kind != JObject:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: " & path &
+        " root is not a JSON object")
+    let replayNode = node{"replay"}
+    if replayNode.isNil or replayNode.kind != JObject:
+      continue
+    let specIdNode = node{"specId"}
+    if specIdNode.isNil or specIdNode.kind != JString or specIdNode.getStr("").len == 0:
+      return err("RUNTIME_PREFLIGHT_CATALOG_MALFORMED: replay-stamping spec missing specId: " & path)
+    let specId = specIdNode.getStr("")
+    if specId notin ids:
+      ids.add(specId)
+  ids.sort()
+  ok(ids)
+
+func selectedReplaySpecIds*(proposalSpecIds, catalogReplaySpecIds: seq[string]): seq[string] {.
+    raises: [].} =
+  ## The proposal's selected specIds that resolve to replay-stamping catalog
+  ## specs (proposition order, deterministic, unique).
+  result = @[]
+  for sid in proposalSpecIds:
+    if sid in catalogReplaySpecIds and sid notin result:
+      result.add(sid)
+
+proc resolveProposalsInput(proposalsPath, projectDir: string): Result[string, string] {.
+    raises: [], axiomDecision, axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Resolve the run-intent proposals document. Explicit `--proposals` wins.
+  ## With only `--project <dir>` the persisted run proposals document at
+  ## `$AXIOM_STATE_DIR/proposals/document.json` (or
+  ## `<project>/.axiom/proposals/document.json`) is used. Missing project or
+  ## proposals document fails closed. Empty result = no run intent supplied.
+  var proj = ""
+  if projectDir.strip().len > 0:
+    proj = projectDir.strip()
+    try:
+      proj = absolutePath(expandTilde(proj))
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_PROJECT_MISSING: invalid --project path '" &
+        projectDir & "': " & e.msg)
+    if not dirExists(proj):
+      return err("RUNTIME_PREFLIGHT_PROJECT_MISSING: --project directory not found: " &
+        projectDir)
+  if proposalsPath.strip().len > 0:
+    var p = proposalsPath.strip()
+    try:
+      p = absolutePath(expandTilde(p))
+    except CatchableError as e:
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: invalid proposals path '" &
+        proposalsPath & "': " & e.msg)
+    if not fileExists(p):
+      return err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: proposals document not found: " &
+        proposalsPath)
+    return ok(p)
+  if proj.len == 0:
+    return ok("")
+  let stateRoot = getEnv("AXIOM_STATE_DIR", "").strip()
+  if stateRoot.len > 0:
+    let stateProposals = stateRoot / "proposals" / "document.json"
+    if fileExists(stateProposals):
+      return ok(stateProposals)
+  let projectProposals = proj / ".axiom" / "proposals" / "document.json"
+  if fileExists(projectProposals):
+    return ok(projectProposals)
+  err("RUNTIME_PREFLIGHT_PROPOSALS_MISSING: --project given without --proposals and no persisted proposals document found (expected $AXIOM_STATE_DIR/proposals/document.json or " &
+    projectProposals & ") (fail-closed)")
+
 proc buildPreflightDocument*(root: string; lanes: seq[string];
     intentLanes: seq[string] = @[]): Result[JsonNode, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
@@ -688,25 +848,53 @@ proc buildPreflightDocument*(root: string; lanes: seq[string];
     err("RUNTIME_PREFLIGHT_EVALUATION_FAILED: " & e.msg)
 
 proc buildPreflightDocumentForRun*(root: string; hasStampedReplay: bool;
-    explicitLanes: seq[string] = @[]): Result[JsonNode, string] {.
+    explicitLanes: seq[string] = @[]; proposalsPath: string = "";
+    projectDir: string = ""): Result[JsonNode, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Runtime preflight for a run whose replay execution intent is known BEFORE
-  ## the replay executes (`ax prove` hands its frozen selection truth here):
-  ## a stamped replay carrier derives the intent lane(s) from the manifest's
-  ## own requiredFor graph. The intent lanes are unioned with the explicit
-  ## lanes (sorted, deterministic) so an intent-required prerequisite is always
-  ## selected/measured and can never read as NOT_SELECTED or NOT_APPLICABLE. A
-  ## missing or wrong-version component is a named blocker carrying its
-  ## manifest expectedVersion. A non-replay run derives no intent lane, so
-  ## replay-only components remain NOT_APPLICABLE (ok=true, never blocking).
+  ## the replay executes. Two intent sources share the same derivation:
+  ##   - `hasStampedReplay`: `ax prove` hands its frozen selection truth here
+  ##     (a selected/eligible carrier stamps `replayHarnessTemplate`);
+  ##   - `proposalsPath` / `projectDir`: `ax version --preflight --proposals`
+  ##     resolves the run's proposals specIds against the committed catalog and
+  ##     treats selected replay-stamping specs as execution intent.
+  ## Either source derives the intent lane(s) from the manifest's own
+  ## `requiredFor` graph. The intent lanes are unioned with the explicit lanes
+  ## (explicit order preserved, derived lanes appended sorted/deduplicated) so
+  ## an intent-required prerequisite is always selected/measured and can never
+  ## read as NOT_SELECTED or NOT_APPLICABLE. A missing or wrong-version
+  ## component is a named blocker carrying its manifest expectedVersion. A
+  ## non-replay run derives no intent lane, so replay-only components remain
+  ## NOT_APPLICABLE (ok=true, never blocking).
   let contractRes = loadRuntimeContract(root)
   if contractRes.isErr:
     return err(contractRes.error)
   let contract = contractRes.get
   let knownLanes = knownLanesOf(contract)
-  let intentLanes = replayIntentLanes(contract, hasStampedReplay)
-  let lanes = runPreflightLanes(contract, explicitLanes, hasStampedReplay)
+  let resolvedProposals = resolveProposalsInput(proposalsPath, projectDir)
+  if resolvedProposals.isErr:
+    return err(resolvedProposals.error)
+  let proposalsFile = resolvedProposals.get
+  var replaySpecIds: seq[string] = @[]
+  if proposalsFile.len > 0:
+    let specIdsRes = loadProposalSpecIds(proposalsFile)
+    if specIdsRes.isErr:
+      return err(specIdsRes.error)
+    let catalogRes = replayStampingSpecIds(root)
+    if catalogRes.isErr:
+      return err(catalogRes.error)
+    replaySpecIds = selectedReplaySpecIds(specIdsRes.get, catalogRes.get)
+  let hasRunReplayIntent = hasStampedReplay or replaySpecIds.len > 0
+  if hasRunReplayIntent and replayIntentLanes(contract, true).len == 0:
+    var detail = ""
+    if replaySpecIds.len > 0:
+      detail = "replay-stamping spec(s) [" & replaySpecIds.join(", ") & "] "
+    return err("RUNTIME_PREFLIGHT_NO_REPLAY_LANE: " & detail &
+      "require the replay harness toolchain component '" &
+      replayHarnessComponent & "' but the runtime contract declares no selectable lane for it (fail-closed)")
+  let intentLanes = replayIntentLanes(contract, hasRunReplayIntent)
+  let lanes = runPreflightLanes(contract, explicitLanes, hasRunReplayIntent)
   for lane in lanes:
     if lane notin knownLanes:
       return err("RUNTIME_PREFLIGHT_UNKNOWN_LANE: '" & lane &
@@ -778,11 +966,13 @@ func preflightTextLines(doc: JsonNode): seq[string] =
 proc runPreflightCli(args: seq[string]): int {.
     axiomDecision, axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## `ax version --preflight [--json] [--lane <lane>]...`
+  ## `ax version --preflight [--json] [--lane <lane>]... [--proposals|--spec <path>] [--project <dir>]`
   ## Exit 0 = READY; exit 3 (INVALID_INPUT) = NOT_READY or contract/input
   ## failure. Never a verification verdict.
   var asJson = false
   var lanes: seq[string] = @[]
+  var proposalsPath = ""
+  var projectDir = ""
   var i = 0
   while i < args.len:
     let arg = args[i]
@@ -797,12 +987,25 @@ proc runPreflightCli(args: seq[string]): int {.
         return 3
       lanes.add(args[i + 1])
       i += 2
+    elif arg == "--proposals" or arg == "--spec":
+      if i + 1 >= args.len:
+        stderr.writeLine("[AXIOM] ax version --preflight: missing value: " & arg)
+        return 3
+      proposalsPath = args[i + 1]
+      i += 2
+    elif arg == "--project":
+      if i + 1 >= args.len:
+        stderr.writeLine("[AXIOM] ax version --preflight: missing value: --project")
+        return 3
+      projectDir = args[i + 1]
+      i += 2
     else:
       stderr.writeLine("[AXIOM] ax version --preflight: unknown argument \"" & arg &
-        "\" — usage: ax version --preflight [--json] [--lane <lane>]...")
+        "\" — usage: ax version --preflight [--json] [--lane <lane>]... [--proposals|--spec <path>] [--project <dir>]")
       return 3
   let root = findRepoRoot(getAppDir())
-  let docRes = buildPreflightDocument(root, lanes)
+  let docRes = buildPreflightDocumentForRun(root, false, lanes, proposalsPath,
+    projectDir)
   if docRes.isErr:
     stderr.writeLine("[AXIOM] ax version --preflight: " & docRes.error)
     return 3

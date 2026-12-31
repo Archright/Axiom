@@ -564,6 +564,156 @@ suite "P3 runtime contract pure binding":
     check not z3Missing["ok"].getBool
     check intentPreflightBlockedReason(z3Missing) == ""
 
+  test "derivation: replay intent lane comes from the contract's requiredFor graph (no hardcoded lane/spec id)":
+    let doc = loadContract()
+    # nim's lanes: counterexample-replay (cost 1 conditional: nim) vs
+    # claim-v2-replay (cost 2: nim + lean) -> deterministic cost/lexicographic rule.
+    check laneForComponent(doc, "nim") == "counterexample-replay"
+    check replayIntentLanes(doc, false) == newSeq[string]()
+    check replayIntentLanes(doc, true) == @["counterexample-replay"]
+    # Explicit lane order is preserved; the derived lane is appended once.
+    check runPreflightLanes(doc, @["rust-lane"], true) ==
+      @["rust-lane", "counterexample-replay"]
+    check runPreflightLanes(doc, @["counterexample-replay"], true) ==
+      @["counterexample-replay"]
+    check runPreflightLanes(doc, @["rust-lane"], false) == @["rust-lane"]
+    # Mutating the manifest's requiredFor graph moves the derived lane: the
+    # rule is data-driven, not a literal.
+    var mutated = loadContract()
+    for i in 0 ..< mutated["components"].len:
+      if mutated["components"][i]["name"].getStr == "nim":
+        mutated["components"][i]["requiredFor"] = %*["claim-v2-replay"]
+    check laneForComponent(mutated, "nim") == "claim-v2-replay"
+    check replayIntentLanes(mutated, true) == @["claim-v2-replay"]
+    # Unknown component -> no lane (caller fails closed).
+    check laneForComponent(mutated, "no-such-component") == ""
+
+  test "proposals loader fails closed on missing/malformed documents":
+    let base = getTempDir() / ("axiom_rt_props_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base)
+    defer: removeDir(base)
+    check loadProposalSpecIds(base / "missing.json").isErr
+    writeFile(base / "bad.json", "{not json")
+    check loadProposalSpecIds(base / "bad.json").isErr
+    writeFile(base / "emptyset.json",
+      """{"schema_version": 2, "propositions": []}""")
+    check loadProposalSpecIds(base / "emptyset.json").isErr
+    writeFile(base / "wrongschema.json",
+      """{"schema_version": 1, "propositions": [{"id":"p","specId":"S"}]}""")
+    check loadProposalSpecIds(base / "wrongschema.json").isErr
+    writeFile(base / "mixed.json",
+      """{"schema_version": 2, "propositions": [{"id":"p","specId":"S","logic":"L","expression":"E"}]}""")
+    check loadProposalSpecIds(base / "mixed.json").isErr
+    writeFile(base / "ok.json",
+      """{"schema_version": 2, "propositions": [{"id":"p","specId":"S1"},{"id":"q","specId":"S2"},{"id":"r","specId":"S1"}]}""")
+    let okIds = loadProposalSpecIds(base / "ok.json")
+    check okIds.isOk
+    check okIds.get == @["S1", "S2"]
+
+  test "replay-stamping catalog scan reads the committed catalog (replay object only)":
+    let root = repoRootConst()
+    let replaySpecs = replayStampingSpecIds(root).get()
+    check "SPEC-LIBP2P-TICKET-WAIT" in replaySpecs
+    check "SPEC-LIBP2P-BV-SLICE" in replaySpecs
+    check "JRPC-ERRCLASS" in replaySpecs
+    check "SPEC-TOML-D2-AGENT" in replaySpecs
+    check "SPEC-LIBP2P-VARINT-RT" notin replaySpecs
+    let missing = replayStampingSpecIds(getTempDir() / "no_such_axiom_root")
+    check missing.isErr
+    check "CATALOG_MISSING" in missing.error
+
+  test "proposals replay intent: replay-stamping spec + Nim missing -> NOT_READY naming nim; non-replay -> NOT_APPLICABLE READY":
+    let contract = loadContract()
+    let root = repoRootConst()
+    let replaySpecs = replayStampingSpecIds(root).get()
+    let base = getTempDir() / ("axiom_rt_intent_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base)
+    defer: removeDir(base)
+    let replayProps = base / "proposals_replay.json"
+    writeFile(replayProps, """{
+  "schema_version": 2,
+  "subject": {"repository": "Archright/nim-libp2p", "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"},
+  "agent": {"id": "axiom-preflight-fixture", "version": "1.0.0"},
+  "propositions": [
+    {"id": "replay-1", "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+     "specId": "SPEC-LIBP2P-TICKET-WAIT",
+     "source_location": {"file": "libp2p/protocols/kademlia/protobuf.nim", "line": 186},
+     "explanation": "fixture: selects the committed replay-stamping catalog spec"}
+  ]
+}""")
+    let plainProps = base / "proposals_no_replay.json"
+    writeFile(plainProps, """{
+  "schema_version": 2,
+  "subject": {"repository": "Archright/nim-libp2p", "commit": "a130a7f32219909bdcda14b7f1e64d0804fc832c"},
+  "agent": {"id": "axiom-preflight-fixture", "version": "1.0.0"},
+  "propositions": [
+    {"id": "plain-1", "target": "libp2p/varint.nim::putUVarint",
+     "specId": "SPEC-LIBP2P-VARINT-RT",
+     "source_location": {"file": "libp2p/varint.nim", "line": 101},
+     "explanation": "fixture: selects a committed catalog spec that does not stamp a replay harness"}
+  ]
+}""")
+    let propIds = loadProposalSpecIds(replayProps).get()
+    check propIds == @["SPEC-LIBP2P-TICKET-WAIT"]
+    check selectedReplaySpecIds(propIds, replaySpecs) == @["SPEC-LIBP2P-TICKET-WAIT"]
+    let replayLanes = runPreflightLanes(contract, @[], true)
+    check replayLanes == @["counterexample-replay"]
+    let docMissing = buildPreflightDocumentWith(contract, "linux-x86_64", replayLanes,
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        elif kind == "nim": ProbeResult(ran: false, code: 1, output: "")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"),
+      @["counterexample-replay"])
+    check not docMissing["ok"].getBool
+    check docMissing["status"].getStr == "NOT_READY"
+    var nimBlocked = false
+    for c in docMissing["components"]:
+      case c["name"].getStr
+      of "nim":
+        check c["checked"].getBool
+        check not c["ok"].getBool
+        check c["status"].getStr == "BLOCKED"
+        check c["expectedVersion"].getStr == "2.2.10"
+        nimBlocked = true
+      of "lean", "charon", "rustup":
+        check not c["checked"].getBool
+        check c["ok"].getBool
+        check c["status"].getStr == "NOT_APPLICABLE"
+      else: discard
+    check nimBlocked
+    var blockerNamed = false
+    for b in docMissing["blockers"]:
+      if b["component"].getStr == "nim":
+        blockerNamed = true
+        check b["status"].getStr == "BLOCKED"
+        check b["expectedVersion"].getStr == "2.2.10"
+    check blockerNamed
+    # Inverse: non-replay spec -> no intent lane, nim NOT_APPLICABLE (honest
+    # skip, ok=true), READY, no blockers.
+    let plainIds = loadProposalSpecIds(plainProps).get()
+    check plainIds == @["SPEC-LIBP2P-VARINT-RT"]
+    check selectedReplaySpecIds(plainIds, replaySpecs).len == 0
+    let plainLanes = runPreflightLanes(contract, @[], false)
+    check plainLanes.len == 0
+    let docPlain = buildPreflightDocumentWith(contract, "linux-x86_64", plainLanes,
+      proc(kind, target: string): ProbeResult =
+        if kind == "z3": ProbeResult(ran: true, code: 0, output: "Z3 version 4.13.3 - 64 bit")
+        elif kind == "ldconfig-presence": ProbeResult(ran: true, code: 0,
+          output: "libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3")
+        else: ProbeResult(ran: true, code: 0, output: "git version 2.43.0"))
+    check docPlain["ok"].getBool
+    check docPlain["status"].getStr == "READY"
+    check docPlain["blockers"].len == 0
+    for c in docPlain["components"]:
+      if c["name"].getStr == "nim":
+        check not c["checked"].getBool
+        check c["ok"].getBool
+        check c["status"].getStr == "NOT_APPLICABLE"
+
 # ---------------------------------------------------------------------------
 # CLI surface (built binary, controlled PATH)
 # ---------------------------------------------------------------------------
@@ -824,6 +974,227 @@ suite "P3 ax version --preflight CLI surface":
         wrongNim = true
         check b["expectedVersion"].getStr == "2.2.10"
     check wrongNim
+
+  test "--preflight --proposals replay-stamping spec selects nim (missing -> NOT_READY + nim blocker; inverse -> NOT_APPLICABLE + READY)":
+    let base = getTempDir() / ("axiom_rt_proposals_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base)
+    defer: removeDir(base)
+    proc writeExe(path, body: string) =
+      writeFile(path, body)
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    writeExe(base / "z3", "#!/bin/sh\necho 'Z3 version 4.13.3 - 64 bit'\n")
+    writeExe(base / "git", "#!/bin/sh\necho 'git version 2.43.0'\n")
+    writeExe(base / "ldconfig",
+      "#!/bin/sh\necho 'libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3'\n")
+    let replayProps = base / "proposals_replay.json"
+    writeFile(replayProps, """{
+  "schema_version": 2,
+  "subject": {"repository": "Archright/nim-libp2p", "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"},
+  "agent": {"id": "axiom-preflight-fixture", "version": "1.0.0"},
+  "propositions": [
+    {"id": "replay-1", "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+     "specId": "SPEC-LIBP2P-TICKET-WAIT",
+     "source_location": {"file": "libp2p/protocols/kademlia/protobuf.nim", "line": 186},
+     "explanation": "fixture: selects the committed replay-stamping catalog spec"}
+  ]
+}""")
+    let plainProps = base / "proposals_no_replay.json"
+    writeFile(plainProps, """{
+  "schema_version": 2,
+  "subject": {"repository": "Archright/nim-libp2p", "commit": "a130a7f32219909bdcda14b7f1e64d0804fc832c"},
+  "agent": {"id": "axiom-preflight-fixture", "version": "1.0.0"},
+  "propositions": [
+    {"id": "plain-1", "target": "libp2p/varint.nim::putUVarint",
+     "specId": "SPEC-LIBP2P-VARINT-RT",
+     "source_location": {"file": "libp2p/varint.nim", "line": 101},
+     "explanation": "fixture: selects a committed catalog spec that does not stamp a replay harness"}
+  ]
+}""")
+    let env = @[("PATH", base), ("HOME", base)]
+    # Replay-stamping spec selected, Nim absent -> NOT_READY with nim blocker.
+    let replay = runAx(@["version", "--preflight", "--json",
+      "--proposals", replayProps], env)
+    check replay.code == 3
+    let replayDoc = parseJson(replay.output)
+    check replayDoc["schemaVersion"].getStr == preflightSchema
+    check not replayDoc["ok"].getBool
+    check replayDoc["status"].getStr == "NOT_READY"
+    check replayDoc["lanes"].len == 1
+    check replayDoc["lanes"][0].getStr == "counterexample-replay"
+    check replayDoc["intentLanes"].len == 1
+    check replayDoc["intentLanes"][0].getStr == "counterexample-replay"
+    var nimChecked = false
+    var nimBlocked = false
+    for c in replayDoc["components"]:
+      case c["name"].getStr
+      of "nim":
+        nimChecked = c["checked"].getBool
+        nimBlocked = c["status"].getStr == "BLOCKED" and not c["ok"].getBool
+        check c["expectedVersion"].getStr == "2.2.10"
+      of "lean", "charon", "rustup":
+        check not c["checked"].getBool
+        check c["ok"].getBool
+        check c["status"].getStr == "NOT_APPLICABLE"
+      else: discard
+    check nimChecked
+    check nimBlocked
+    var replayBlocker = false
+    for b in replayDoc["blockers"]:
+      if b["component"].getStr == "nim":
+        replayBlocker = true
+        check b["status"].getStr == "BLOCKED"
+        check b["expectedVersion"].getStr == "2.2.10"
+        check "nim" in b["reason"].getStr
+    check replayBlocker
+    # Determinism: identical inputs -> identical preflight JSON.
+    let replayAgain = runAx(@["version", "--preflight", "--json",
+      "--proposals", replayProps], env)
+    check replayAgain.code == replay.code
+    check replayAgain.output == replay.output
+    # Replay intent with Nim 2.2.10 present -> READY, nim checked/OK.
+    writeExe(base / "nim",
+      "#!/bin/sh\necho 'Nim Compiler Version 2.2.10 [Linux: amd64]'\n")
+    let ready = runAx(@["version", "--preflight", "--json",
+      "--proposals", replayProps], env)
+    check ready.code == 0
+    let readyDoc = parseJson(ready.output)
+    check readyDoc["ok"].getBool
+    check readyDoc["status"].getStr == "READY"
+    for c in readyDoc["components"]:
+      if c["name"].getStr == "nim":
+        check c["checked"].getBool
+        check c["ok"].getBool
+        check c["status"].getStr == "OK"
+        check "2.2.10" in c["observed"].getStr
+    check readyDoc["blockers"].len == 0
+    # Inverse: non-replay spec selected -> nim NOT_APPLICABLE (honest skip,
+    # never blocking), READY, no derived lane.
+    removeFile(base / "nim")
+    let inverse = runAx(@["version", "--preflight", "--json",
+      "--proposals", plainProps], env)
+    check inverse.code == 0
+    let inverseDoc = parseJson(inverse.output)
+    check inverseDoc["ok"].getBool
+    check inverseDoc["status"].getStr == "READY"
+    check inverseDoc["lanes"].len == 0
+    check inverseDoc["intentLanes"].len == 0
+    for c in inverseDoc["components"]:
+      if c["name"].getStr == "nim":
+        check not c["checked"].getBool
+        check c["ok"].getBool
+        check c["status"].getStr == "NOT_APPLICABLE"
+    check inverseDoc["blockers"].len == 0
+    # Text surface names the missing nim blocker.
+    let replayText = runAx(@["version", "--preflight",
+      "--proposals", replayProps], env)
+    check replayText.code == 3
+    check "nim [CONDITIONAL]: BLOCKED" in replayText.output
+    check "BLOCKER nim:" in replayText.output
+
+  test "--preflight --proposals resolves replay intent from the catalog under AXIOM_ROOT (no hardcoded spec id)":
+    let base = getTempDir() / ("axiom_rt_catalog_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base / "config" / "runtime")
+    createDir(base / "config" / "spec")
+    defer: removeDir(base)
+    proc writeExe(path, body: string) =
+      writeFile(path, body)
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    copyFile(repoRootConst() / "config" / "runtime" / "axiom.runtime-contract.json",
+      base / "config" / "runtime" / "axiom.runtime-contract.json")
+    writeFile(base / "config" / "spec" / "fixture_replay.json", """{
+  "specId": "SPEC-FIXTURE-RUNTIME-REPLAY",
+  "replay": {"templateId": "fixture-replay-v1"}
+}""")
+    writeFile(base / "config" / "spec" / "fixture_plain.json", """{
+  "specId": "SPEC-FIXTURE-RUNTIME-PLAIN"
+}""")
+    writeFile(base / "proposals_replay.json", """{
+  "schema_version": 2,
+  "subject": {"repository": "fixture/subject", "commit": "1111111111111111111111111111111111111111"},
+  "agent": {"id": "fixture-agent", "version": "0.1.0"},
+  "propositions": [
+    {"id": "p1", "target": "fixture/module.nim::target", "specId": "SPEC-FIXTURE-RUNTIME-REPLAY"}
+  ]
+}""")
+    writeFile(base / "proposals_plain.json", """{
+  "schema_version": 2,
+  "subject": {"repository": "fixture/subject", "commit": "1111111111111111111111111111111111111111"},
+  "agent": {"id": "fixture-agent", "version": "0.1.0"},
+  "propositions": [
+    {"id": "p1", "target": "fixture/module.nim::target", "specId": "SPEC-FIXTURE-RUNTIME-PLAIN"}
+  ]
+}""")
+    writeExe(base / "z3", "#!/bin/sh\necho 'Z3 version 4.13.3 - 64 bit'\n")
+    writeExe(base / "git", "#!/bin/sh\necho 'git version 2.43.0'\n")
+    writeExe(base / "ldconfig",
+      "#!/bin/sh\necho 'libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3'\n")
+    let env = @[("PATH", base), ("HOME", base), ("AXIOM_ROOT", base)]
+    let replay = runAx(@["version", "--preflight", "--json",
+      "--proposals", base / "proposals_replay.json"], env)
+    check replay.code == 3
+    let replayDoc = parseJson(replay.output)
+    check not replayDoc["ok"].getBool
+    check replayDoc["lanes"].len == 1
+    check replayDoc["lanes"][0].getStr == "counterexample-replay"
+    var nimBlocker = false
+    for b in replayDoc["blockers"]:
+      if b["component"].getStr == "nim": nimBlocker = true
+    check nimBlocker
+    let plain = runAx(@["version", "--preflight", "--json",
+      "--proposals", base / "proposals_plain.json"], env)
+    check plain.code == 0
+    let plainDoc = parseJson(plain.output)
+    check plainDoc["ok"].getBool
+    for c in plainDoc["components"]:
+      if c["name"].getStr == "nim":
+        check c["status"].getStr == "NOT_APPLICABLE"
+        check c["ok"].getBool
+
+  test "--preflight --project resolves the persisted run proposals document ($AXIOM_STATE_DIR/proposals/document.json)":
+    let base = getTempDir() / ("axiom_rt_project_" & $getCurrentProcessId())
+    removeDir(base)
+    createDir(base / "project")
+    createDir(base / "state" / "proposals")
+    createDir(base / "bin")
+    defer: removeDir(base)
+    proc writeExe(path, body: string) =
+      writeFile(path, body)
+      setFilePermissions(path, {fpUserRead, fpUserWrite, fpUserExec})
+    writeExe(base / "bin" / "z3", "#!/bin/sh\necho 'Z3 version 4.13.3 - 64 bit'\n")
+    writeExe(base / "bin" / "git", "#!/bin/sh\necho 'git version 2.43.0'\n")
+    writeExe(base / "bin" / "ldconfig",
+      "#!/bin/sh\necho 'libpcre.so.3 (libc6,x86-64) => /lib/x86_64-linux-gnu/libpcre.so.3'\n")
+    writeFile(base / "state" / "proposals" / "document.json", """{
+  "schema_version": 2,
+  "subject": {"repository": "Archright/nim-libp2p", "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227"},
+  "agent": {"id": "axiom-preflight-fixture", "version": "1.0.0"},
+  "propositions": [
+    {"id": "replay-1", "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
+     "specId": "SPEC-LIBP2P-TICKET-WAIT",
+     "source_location": {"file": "libp2p/protocols/kademlia/protobuf.nim", "line": 186},
+     "explanation": "fixture: selects the committed replay-stamping catalog spec"}
+  ]
+}""")
+    let r = runAx(@["version", "--preflight", "--json",
+      "--project", base / "project"],
+      @[("PATH", base / "bin"), ("HOME", base), ("AXIOM_STATE_DIR", base / "state")])
+    check r.code == 3
+    let doc = parseJson(r.output)
+    check not doc["ok"].getBool
+    check doc["lanes"].len == 1
+    check doc["lanes"][0].getStr == "counterexample-replay"
+    var nimBlocker = false
+    for b in doc["blockers"]:
+      if b["component"].getStr == "nim": nimBlocker = true
+    check nimBlocker
+    # --project with no discoverable proposals fails closed.
+    let noProps = runAx(@["version", "--preflight", "--json",
+      "--project", base / "project"],
+      @[("PATH", base / "bin"), ("HOME", base), ("AXIOM_STATE_DIR", "")])
+    check noProps.code == 3
+    check "PROPOSALS_MISSING" in noProps.output
 
   test "--preflight with an unsupported platform id is NOT_READY with a platform blocker":
     # The compiled binary reports the host platform; simulate the contract not
