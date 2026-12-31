@@ -2485,6 +2485,61 @@ suite "issue #977 - typed &mut references and opaque ADT signatures":
     check not isSupportedRustType(rustAdtType(""))
     check not isSupportedRustType(rustRefType(""))
 
+suite "issue #1734 - Slice type intern resolves to a named out-of-subset reason":
+
+  test "&mut [u8] and &mut [u32] parameters are interned, not unresolved":
+    let u8Ref = opaqueTypeValue(4, unsignedScalarPayload("U8"))
+    let u32Ref = opaqueTypeValue(5, unsignedScalarPayload("U32"))
+    let sliceU8 = %*{"Slice": [u8Ref, newJNull()]}
+    let sliceU32 = %*{"Slice": [u32Ref, newJNull()]}
+    let mutSliceU8 = %*{"Value": [90, {"Ref": [
+      newJNull(), {"Deduplicated": 35}, "Mut"]}]}
+    let mutSliceU32 = %*{"Value": [91, {"Ref": [
+      newJNull(), {"Deduplicated": 36}, "Mut"]}]}
+    var doc = parseJson(AddFixture)
+    doc["translated"]["type_decls"] = %*[
+      {"def_id": 0, "ty": {"Value": [35, sliceU8]}},
+      {"def_id": 1, "ty": {"Value": [36, sliceU32]}}
+    ]
+    doc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("write_digit_pair", mutSliceU8, u8Ref, "buffer",
+                    %*[{"kind": "Return"}]),
+      opaqueFunDecl("shl1_internal", mutSliceU32, u32Ref, "bits",
+                    %*[{"kind": "Return"}])
+    ]
+    for (name, sliceTag) in [("synth::write_digit_pair", "Slice"),
+                             ("synth::shl1_internal", "Slice")]:
+      let r = llbcFunctionToCanonical(doc, name)
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("type shape '" & sliceTag & "'")
+      check r.reason.contains("outside the closed signature type tag grammar")
+      check not r.reason.contains("unresolved interned type id")
+
+  test "direct Slice and PtrMetadata payloads resolve to named unsupported reasons":
+    let u8Ref = opaqueTypeValue(4, unsignedScalarPayload("U8"))
+    let sliceRef = opaqueTypeValue(95, %*{"Slice": [u8Ref, newJNull()]})
+    let metaRef = opaqueTypeValue(96, %*{"PtrMetadata": u8Ref})
+    var doc = parseJson(AddFixture)
+    doc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("slice_direct", sliceRef, u8Ref, "xs",
+                    %*[{"kind": "Return"}]),
+      opaqueFunDecl("meta_direct", metaRef, u8Ref, "xs",
+                    %*[{"kind": "Return"}])
+    ]
+    let sr = llbcFunctionToCanonical(doc, "synth::slice_direct")
+    check not sr.ok
+    check sr.error == rceUnsupportedGrammar
+    check sr.reason.contains("type shape 'Slice'")
+    check sr.reason.contains("outside the closed v1 set")
+    check not sr.reason.contains("unresolved interned type id")
+    let mr = llbcFunctionToCanonical(doc, "synth::meta_direct")
+    check not mr.ok
+    check mr.error == rceUnsupportedGrammar
+    check mr.reason.contains("type shape 'PtrMetadata'")
+    check mr.reason.contains("outside the closed v1 set")
+    check not mr.reason.contains("unresolved interned type id")
+
 suite "issue #977 - opaque type tag grammar (domain SSOT in rust_canonical)":
 
   test "nominal path and non-tuple ADT tag spelling":
@@ -2947,18 +3002,61 @@ suite "issue #977 - signature-stage declared-spec decode attempt (v1.93)":
     check r.sigRetType.typeTag == "core::option::Option<(usize, usize)>"
     check r.reason.contains("rvalue kind 'Ref'")
 
-  test "admitted signature names its labels; signature-gate refusal leaves sigAdmitted false":
+  test "admitted signature names its labels; named lifetime is erased":
     let doc = signatureStageFixture()
     let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
     check signatureTypeLabel(r.sigParams[0].ty) == "ref &mut alloc::string::String"
     check signatureTypeLabel(r.sigRetType) == "adt core::option::Option<(usize, usize)>"
+    # v2.14 (issue #1731): a named lifetime parameter (`'a`) and its outlives
+    # constraint are erased like the anonymous `&self` region: the signature
+    # is admitted and the body still fails closed at the Ref rvalue.
     var named = signatureStageFixture()
     named["translated"]["fun_decls"][0]["generics"]["regions"][0]["name"] = %"'a"
+    named["translated"]["fun_decls"][0]["generics"]["regions_outlive"] =
+      %*[{"regions": [], "skip_binder": [{"Var": {"Bound": [0, 0]}},
+                                          {"Var": {"Bound": [0, 1]}}]}]
     let n = llbcFunctionToCanonical(named, "synth::parse_line_col")
     check not n.ok
-    check not n.sigAdmitted
-    check n.sigParams.len == 0
-    check n.reason.contains("named lifetime parameter")
+    check n.sigAdmitted
+    check n.sigParams.len == 1
+    check n.reason.contains("rvalue kind 'Ref'")
+
+  test "named lifetime admission keeps non-region generics fail-closed":
+    var typed = signatureStageFixture()
+    typed["translated"]["fun_decls"][0]["generics"]["types"] =
+      %*[{"index": 0, "name": "T", "variance": "Unknown"}]
+    let t = llbcFunctionToCanonical(typed, "synth::parse_line_col")
+    check not t.ok
+    check not t.sigAdmitted
+    check t.reason.contains("generic parameter 'types'")
+    var outl = signatureStageFixture()
+    outl["translated"]["fun_decls"][0]["generics"]["types_outlive"] =
+      %*[{"regions": [], "skip_binder": [{"Var": {"Bound": [0, 0]}}]}]
+    let o = llbcFunctionToCanonical(outl, "synth::parse_line_col")
+    check not o.ok
+    check not o.sigAdmitted
+    check o.reason.contains("generic parameter 'types_outlive'")
+
+  test "Adt type regions are erased from the tag; unknown region shapes fail closed":
+    let base = signatureStageFixture()
+    let baseR = llbcFunctionToCanonical(base, "synth::parse_line_col")
+    let baseTag = baseR.sigRetType.typeTag
+    for region in [%*{"Var": {"Bound": [0, 0]}}, %*{"Body": 2},
+                   %"Erased", %"Static"]:
+      var doc = signatureStageFixture()
+      doc["translated"]["fun_decls"][0]["signature"]["output"]["Value"][1]["Adt"]["generics"]["regions"] = %*[region]
+      let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
+      check not r.ok
+      check r.sigAdmitted
+      check r.sigRetType.typeTag == baseTag
+      check r.reason.contains("rvalue kind 'Ref'")
+    var bad = signatureStageFixture()
+    bad["translated"]["fun_decls"][0]["signature"]["output"]["Value"][1]["Adt"]["generics"]["regions"] =
+      %*[{"Var": {"Free": [0, 0]}}]
+    let b = llbcFunctionToCanonical(bad, "synth::parse_line_col")
+    check not b.ok
+    check not b.sigAdmitted
+    check b.reason.contains("Adt type with non-empty 'regions'")
 
   test "closed spec decoder refuses the prose parse_line_col post with its named reason":
     let r = llbcFunctionToCanonical(signatureStageFixture(), "synth::parse_line_col")

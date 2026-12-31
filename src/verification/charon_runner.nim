@@ -242,8 +242,10 @@ func charonCargoCommand(charonExe, destFile, targetDir: string;
   result = "\"" & charonExe & "\" cargo"
   if monomorphize:
     result.add(" --monomorphize")
+  # issue #1732: `--locked` makes cargo refuse any lockfile update instead of
+  # writing/rewriting Cargo.lock in the subject checkout (zero-footprint).
   result.add(" --dest-file \"" & destFile &
-             "\" -- --target-dir \"" & targetDir & "\"")
+             "\" -- --locked --target-dir \"" & targetDir & "\"")
   if package.len > 0:
     result.add(" -p \"" & package & "\"")
   if libTarget:
