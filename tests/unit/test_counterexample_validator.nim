@@ -1443,3 +1443,16 @@ suite "ticket-wait lane -- carrier target selection parity (#1744)":
     check prepared.frontier.len == 1
     check prepared.adoptedSpecRefs.len == 1
     check prepared.adoptedSpecRefs[0].unitKey == unitKey
+
+suite "solver_adapter — zero-parameter false postcondition (issue #1764)":
+
+  test "zero-parameter false postcondition solves SAT without a Z3 parse error":
+    let adapter = newSolverAdapter(z3Path = "z3", timeoutMs = 10000,
+                                   printCertificate = true)
+    var f = irFuncDef("SIGN_MASK", @[], bv64, irLit(2147483648'i64))
+    f.postConditions = @[irEq(irVar("result", bv64), irLit(1))]
+    let script = irToSmtScript(f)
+    let outcome = adapter.solve(script)
+    check outcome.status == sosSat
+    check not outcome.diagnostics.contains("(error")
+    check not outcome.diagnostics.contains("arguments missing")
