@@ -2756,7 +2756,7 @@ proc restoreRustVaultFiles(vaultDir: string;
     discard
 
 
-proc rustLaneFootprintRefusal(reason: string): CliError {.raises: [].} =
+func rustLaneFootprintRefusal(reason: string): CliError {.raises: [].} =
   ## Named fail-closed refusal for the issue #1737 zero-footprint guard.
   CliError(kind: CliOutcome.INVALID_INPUT, msg:
     "[AXIOM] rust lane zero-footprint guard (fail-closed): " & reason)
@@ -2776,7 +2776,7 @@ proc rustLanePostFootprintDrift(subjectRoot: string;
   let post = captureRustSubjectFootprint(subjectRoot)
   rustFootprintDriftReason(pre, post)
 
-proc resolveRustLaneSelection(request: Option[string]; batchSymbols: seq[string];
+func resolveRustLaneSelection(request: Option[string]; batchSymbols: seq[string];
     stateRoot: string): Result[RustLaneTargetSelection, CliError] {.raises: [].} =
   if request.isNone:
     let batchSel = batchTargetSelection(batchSymbols)
