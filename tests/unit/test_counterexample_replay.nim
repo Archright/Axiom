@@ -14,6 +14,7 @@ import std/[unittest, options, tables, strutils, os, osproc, sequtils]
 
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
+import core/trusted/ir_to_smt
 import core/trusted/symbol_table_types
 import core/trusted/claim_authority  ## VerifiedClaim
 import core/crypto/hash_kernel
@@ -82,6 +83,16 @@ suite "solver_adapter — S4 model capture":
     let inputs = modelToTestInputs(outcome.modelBindings, @[paramNamed("x")])
     check inputs == @["5"]
     check counterexampleBindingsPayload(outcome.modelBindings) == @["x=5"]
+
+  test "zero-parameter false postcondition solves SAT without a Z3 parse error":
+    let adapter = newSolverAdapter(z3Path = "z3", timeoutMs = 10000, printCertificate = true)
+    var f = irFuncDef("SIGN_MASK", @[], bv64, irLit(2147483648'i64))
+    f.postConditions = @[irEq(irVar("result", bv64), irLit(1))]
+    let script = irToSmtScript(f)
+    let outcome = adapter.solve(script)
+    check outcome.status == sosSat
+    check not outcome.diagnostics.contains("(error")
+    check not outcome.diagnostics.contains("arguments missing")
 
   test "UNSAT regression — get-model error reply never becomes a certificate":
     let adapter = newSolverAdapter(z3Path = "z3", timeoutMs = 10000, printCertificate = true)

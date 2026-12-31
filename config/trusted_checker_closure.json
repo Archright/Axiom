@@ -2199,7 +2199,7 @@
     "src/core/trusted/private/ir_to_smt_chunk3.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d8ae43601d2028dbddae71ff300a970f843076ff"
+      "sha": "a877d1f970f51b8fc7900855cdf1a561e374a5c3"
     },
     "src/core/trusted/private/loop_transition_lowering.nim": {
       "mode": "100644",
@@ -2209,7 +2209,7 @@
     "src/core/trusted/private/obligation_smt_lowering.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "71612cb6df3b21336c4b34f401162332807ebe48"
+      "sha": "5699330076e190ceeb40a58edb4bf55cfb3ce890"
     },
     "src/core/trusted/private/semantic_identity.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c0bb2b06f357ee009a17c5f45a0054d918440bff"
+      "sha": "d541475f69efab31eea7c916823142c9b0d54daa"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -4169,7 +4169,7 @@
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c90be73696c82a5fdb64be8144807ab0d802bce7"
+      "sha": "f3fe2817ca8282b88e17bb8f439d93bdffc1a0c7"
     },
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",

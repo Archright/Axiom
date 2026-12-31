@@ -342,6 +342,8 @@ func irToSmtScript*(f: IRFuncDef, includeOverflowDefines: bool = false,
   ##   (define-fun <name>_impl ((<param> <sort>) ...) <ret-sort> <body>)
   ##   [precondition asserts]
   ##   (assert (let ((result (<name>_impl <param> ...))) (not <postCond>)))
+  ## For a zero-parameter subject, SMT-LIB2 applies the zero-arity define-fun
+  ## by its bare identifier (`<name>_impl`), never `(<name>_impl)`.
   ##   (check-sat)
   ## No abstract `declare-fun <name>` is emitted (QF_BV forbids uninterpreted
   ## functions of arity > 0); postconditions bind `result` to the impl call.
@@ -444,10 +446,12 @@ func irToSmtScript*(f: IRFuncDef, includeOverflowDefines: bool = false,
     # functions"), so the postcondition is checked directly against the
     # define-fun implementation via the `result` let-binding in Step 6 —
     # identical semantics, no UF declaration.
-    var implCall = "(" & implName
-    for p in f.params:
-      implCall.add(" " & p.name)
-    implCall.add(")")
+    var implCall = implName
+    if f.params.len > 0:
+      implCall = "(" & implName
+      for p in f.params:
+        implCall.add(" " & p.name)
+      implCall.add(")")
 
     # Step 5: Vacuous guard — no postconditions AND no overflow goals → skip.
     # Overflow obligations (§3.8) are checked jointly with the postcondition

@@ -521,6 +521,52 @@ suite "Proposition-disproved witness schema":
     check propositionDisprovedPayloadProblem(badCall).len > 0
     check propositionDisprovedPayloadProblem(valid.filterIt(not it.startsWith("input."))).len > 0
 
+  test "zero-parameter witness: call exactly target() with no input lines passes; mismatched call fails":
+    let record = RustReplayRecord(
+      verdict: rvAgree,
+      outcome: rroAgree,
+      exitCode: 0,
+      observedOutput: "AXIOM_REPLAY_BEGIN\n2147483648\nAXIOM_REPLAY_END",
+      compileCommand: "rustc --edition 2021 harness.rs",
+      compileProfile: "-C overflow-checks=on",
+      rustVersion: "rustc 1.0.0",
+      rustcHash: "rustc-hash",
+      componentsHash: "components-hash",
+      rustChannel: "nightly",
+      rustProfile: "minimal",
+      rustComponents: @["rustc", "cargo"],
+      declaredPin: "nightly-pin",
+      hostPlatform: "linux-x86_64",
+      subjectGitRef: repeat('a', 40),
+      subjectTreeMerkle: repeat('b', 40),
+      moduleSha256: sha256Hex("module"),
+      moduleSha256AfterRun: sha256Hex("module"),
+      worktreeStable: true,
+      subjectInputsPre: sha256Hex("inputs"),
+      subjectInputsPost: sha256Hex("inputs"),
+      repoFootprintPre: sha256Hex("footprint"),
+      repoFootprintPost: sha256Hex("footprint"),
+      stubStatus: "none",
+      assumptionStatus: "none")
+    let replayLines = rustReplayRecordPayload(record)
+    let zeroPayload = witnessEnvelopePayload(WitnessAdapterRust, "acme/subject",
+      "src/lib.rs", "SIGN_MASK", @[], @[], "none") &
+      @["propertyViolated=(= result 1)"] & replayLines
+    check propositionDisprovedPayloadProblem(zeroPayload) == ""
+    var mismatched = zeroPayload
+    for i, line in mismatched:
+      if line.startsWith("witness.call="):
+        mismatched[i] = "witness.call=OTHER()"
+    check propositionDisprovedPayloadProblem(mismatched).len > 0
+    var withInput = zeroPayload & @["input.x=1"]
+    check propositionDisprovedPayloadProblem(withInput) == ""
+    # parameterized call shape still requires input valuation
+    let paramPayload = witnessEnvelopePayload(WitnessAdapterRust, "acme/subject",
+      "src/lib.rs", "add_u8", @["a"], @["1"], "none") &
+      @["propertyViolated=(= result 1)"] & replayLines
+    check propositionDisprovedPayloadProblem(
+      paramPayload.filterIt(not it.startsWith("input."))).len > 0
+
   test "tampered replay binding or environment digest is rejected":
     let valid = validWitnessPayload()
     var tamperedEnv = valid

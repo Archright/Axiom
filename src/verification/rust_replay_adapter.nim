@@ -263,10 +263,12 @@ func renderRustReplayHarness*(subjectSourceAbsPath: string; funcName: string;
     if rendered.len == 0:
       return ""
     args.add(rendered)
+  let callExpr = if inputLiterals.len == 0: funcName
+                 else: funcName & "(" & args & ")"
   "include!(" & rustStringLiteral(subjectSourceAbsPath) & ");\n" &
   "fn main() {\n" &
   "    println!(" & rustStringLiteral(ReplayBeginMarker) & ");\n" &
-  "    println!(\"{}\", " & funcName & "(" & args & "));\n" &
+  "    println!(\"{}\", " & callExpr & ");\n" &
   "    println!(" & rustStringLiteral(ReplayEndMarker) & ");\n" &
   "}\n"
 

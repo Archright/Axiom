@@ -205,6 +205,19 @@ proc main() =
       "Test 8c: case default goal is not guarded, got: " & goals[2]
     echo "  Test 8c passed: case overflow goals are path-guarded"
 
+  # -- Test 8d: zero-parameter subject uses bare zero-arity application ------
+  block:
+    var f = irFuncDef("SIGN_MASK", @[], irTypeBitVec64(), irLit(2147483648'i64))
+    f.postConditions = @[irEq(irVar("result", irTypeBitVec64()), irLit(1))]
+    let script = irToSmtScript(f)
+    doAssert "(define-fun SIGN_MASK_impl () (_ BitVec 64)" in script,
+      "Test 8d: missing zero-parameter define-fun header, got: " & script
+    doAssert "(assert (let ((result SIGN_MASK_impl)) (not (= result #x0000000000000001))))" in script,
+      "Test 8d: zero-parameter impl must be referenced by its bare identifier, got: " & script
+    doAssert "(SIGN_MASK_impl)" notin script,
+      "Test 8d: zero-arity application must not be parenthesized, got: " & script
+    echo "  Test 8d passed: zero-parameter subject uses bare impl identifier"
+
   # -- Test 9: floatLiteral fixed-point scaling --------------------------------
   block:
     # 5.0 * 100 = 500 = 0x1F4

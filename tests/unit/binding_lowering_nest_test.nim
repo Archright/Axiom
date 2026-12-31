@@ -16,7 +16,7 @@
 ## as stdout: Z3 prints an answer even when it has already rejected the script,
 ## so "sat" on stdout proves nothing on its own.
 
-import std/[os, osproc, sequtils, strutils, unittest]
+import std/[options, os, osproc, sequtils, strutils, unittest]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/obligation_smt_lowering
@@ -355,3 +355,19 @@ suite "obligation lowering: source bindings → nested SMT let":
     let lowered = lowerObligationToSmt(targetProposition(), ctx)
     check lowered.empty
     check lowered.errorMsg.contains("QF_AUFBV")
+
+  test "zero-parameter funcDef body binding uses the bare impl identifier":
+    var ctx = SmtLoweringContext(logic: slQfBv, rlimit: 10000,
+                                 obligationKind: targetSlice)
+    ctx.funcDef = some(irFuncDef("SIGN_MASK", @[], irTypeBitVec64(),
+                                 irLit(2147483648'i64)))
+    let prop = irEq(irVar("result", irTypeBitVec64()), irLit(1))
+    let lowered = lowerObligationToSmt(prop, ctx)
+    check not lowered.empty
+    check lowered.smtScript.contains("(define-fun SIGN_MASK_impl () (_ BitVec 64)")
+    check lowered.smtScript.contains("(let ((result SIGN_MASK_impl))")
+    check not lowered.smtScript.contains("(SIGN_MASK_impl)")
+    let r = runZ3(resolveZ3(), lowered.smtScript, "zero_param_impl")
+    check r.exitCode == 0
+    check not r.outText.contains("(error")
+    check r.outText.strip() == "sat"
