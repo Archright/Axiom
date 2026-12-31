@@ -142,8 +142,8 @@
           "description": "Sole machine verdict, decided by verification_decision_authority."
         },
         "basis": {
-          "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "NONE"],
-          "description": "Verbal basis of a PASS; NONE for non-PASS."
+          "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "NONE"],
+          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS, DISPROVED for a proof-level FAIL, NONE for BLOCKED/INCONCLUSIVE."
         },
         "gateVerdict": {
           "enum": ["PASS", "FAIL"],

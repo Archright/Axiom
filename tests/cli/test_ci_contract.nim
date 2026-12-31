@@ -432,11 +432,12 @@ proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: R
       "satisfactionSource": "NONE"
     })
   ra["units"] = units
+  let persistedBasis = if unitStatus == "failed": "DISPROVED" else: "NONE"
   var state = %*{
     "schemaVersion": axiomReportSchemaVersion,
     "runAccounting": ra,
     "runOutcome": {
-      "verdict": "FAIL", "basis": "NONE", "gateVerdict": "FAIL",
+      "verdict": "FAIL", "basis": persistedBasis, "gateVerdict": "FAIL",
       "planComplete": true, "executionComplete": true, "verificationComplete": false,
       "reuseConditions": []
     },
@@ -494,6 +495,7 @@ suite "P2 canonical CI result projection":
     check docRes.isOk
     let doc = docRes.get
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "DISPROVED"
     check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
     check doc["exit"]["axis"].getStr == "BLOCK"
     check doc["exit"]["exitCode"].getInt == 1
@@ -993,7 +995,7 @@ suite "P3 Rust subject-lane canonical state mapping":
       rustLaneReport(@[("subset_crate::checked_add_u8", "failed")]))
     let state = parseFile(statePath)
     check state["runOutcome"]["verdict"].getStr == "FAIL"
-    check state["runOutcome"]["basis"].getStr == "NONE"
+    check state["runOutcome"]["basis"].getStr == "DISPROVED"
     check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
     let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
       "--subject-root", repo])
@@ -1001,6 +1003,7 @@ suite "P3 Rust subject-lane canonical state mapping":
     check repRes.get.exitCode == 1
     let doc = parseJson(repRes.get.outputJson)
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "DISPROVED"
     check doc["exit"]["axis"].getStr == OutcomeBlock
     check doc["exit"]["exitCode"].getInt == 1
 
@@ -1044,6 +1047,7 @@ suite "P3 Rust subject-lane canonical state mapping":
       ("subset_crate::add_f64", "unknown")]))
     let failState = parseFile(mixedFail)
     check failState["runOutcome"]["verdict"].getStr == "FAIL"
+    check failState["runOutcome"]["basis"].getStr == "DISPROVED"
     check failState["runOutcome"]["gateVerdict"].getStr == "FAIL"
     let mixedUnknown = persistRustState(base / "b", repo, rustLaneReport(@[
       ("subset_crate::checked_add_u8", "verified"),

@@ -38,7 +38,7 @@
   },
   "runOutcome": {
     "verdict": "FAIL",
-    "basis": "NONE",
+    "basis": "DISPROVED",
     "gateVerdict": "FAIL",
     "planComplete": true,
     "executionComplete": false,

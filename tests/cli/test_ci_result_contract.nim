@@ -13,7 +13,8 @@ const
   FixtureNames = ["ci_result_pass.json", "ci_result_fail.json",
     "ci_result_blocked.json", "ci_result_inconclusive.json"]
   Verdicts = ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"]
-  Bases = ["PROVEN", "REUSED", "NO_OBLIGATION", "NONE"]
+  Bases = ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "NONE"]
+  PassBases = ["PROVEN", "REUSED", "NO_OBLIGATION"]
 
 proc loadJson(rel: string): JsonNode =
   parseJson(readFile(repoRootConst() / rel))
@@ -87,8 +88,16 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
   let basis = field(ro, "basis")
   if basis.isNil or basis.kind != JString or basis.getStr notin Bases:
     result.add("runOutcome.basis invalid")
-  elif basis.getStr != "NONE" and (not verdictOk or verdict.getStr != "PASS"):
-    result.add("non-PASS verdict carries a PASS basis")
+  elif verdictOk:
+    let verdictStr = verdict.getStr
+    if verdictStr == "PASS":
+      if basis.getStr notin PassBases:
+        result.add("PASS verdict must carry a PASS basis")
+    elif verdictStr == "FAIL":
+      if basis.getStr != "DISPROVED":
+        result.add("FAIL verdict must carry the DISPROVED basis")
+    elif basis.getStr != "NONE":
+      result.add("BLOCKED/INCONCLUSIVE verdict must carry basis NONE")
   let exit = field(doc, "exit")
   if exit.isNil or exit.kind != JObject:
     result.add("missing exit")
@@ -124,6 +133,11 @@ suite "P5 CI result schema contract fixtures":
       enumVerdicts.add(v.getStr)
     for v in Verdicts:
       check v in enumVerdicts
+    var enumBases: seq[string] = @[]
+    for b in schema["properties"]["runOutcome"]["properties"]["basis"]["enum"]:
+      enumBases.add(b.getStr())
+    for b in Bases:
+      check b in enumBases
 
   for name in FixtureNames:
     test "fixture " & name & " satisfies required keys, constants and consumer checks":
@@ -182,6 +196,29 @@ suite "P5 CI result schema contract fixtures":
       check checkKeys(doc["runOutcome"], schema["properties"]["runOutcome"], "",
         "runOutcome").len > 0
       check consumerVerdictErrors(doc).len > 0
+
+  test "negative basis DISPROVED is FAIL-only (and FAIL requires it)":
+    var doc = loadJson("tests/specs/ci_result_fail.json")
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "DISPROVED"
+    check consumerVerdictErrors(doc).len == 0
+    # FAIL with the generic non-PASS basis NONE is rejected.
+    doc["runOutcome"]["basis"] = %"NONE"
+    check consumerVerdictErrors(doc).len > 0
+    # PASS/BLOCKED/INCONCLUSIVE must never carry the negative basis.
+    for name in ["ci_result_pass.json", "ci_result_blocked.json",
+                 "ci_result_inconclusive.json"]:
+      var other = loadJson("tests/specs/" & name)
+      other["runOutcome"]["basis"] = %"DISPROVED"
+      check consumerVerdictErrors(other).len > 0
+    # PASS bases are PASS-only.
+    for basisName in PassBases:
+      var passDoc = loadJson("tests/specs/ci_result_pass.json")
+      passDoc["runOutcome"]["basis"] = %basisName
+      check consumerVerdictErrors(passDoc).len == 0
+      var failDoc = loadJson("tests/specs/ci_result_fail.json")
+      failDoc["runOutcome"]["basis"] = %basisName
+      check consumerVerdictErrors(failDoc).len > 0
 
   test "verdict/gateVerdict contradiction is rejected":
     var doc = loadJson("tests/specs/ci_result_pass.json")
