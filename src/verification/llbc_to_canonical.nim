@@ -4675,6 +4675,9 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
     let opNode = payload.elems[0]
     var notOp = false
     var negWrapOp = false
+    var castOp = false
+    var castSrcTag = ""
+    var castDstTag = ""
     if opNode.kind == JString and opNode.str == "Not":
       notOp = true
     elif opNode.kind == JObject and soleKey(opNode) == "Neg":
@@ -4683,13 +4686,43 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
         return (unsupported("UnaryOp Neg form " & shapeName(negForm) &
           " outside the boolean Switch collapse (Wrap only)"), nil)
       negWrapOp = true
+    elif opNode.kind == JObject and soleKey(opNode) == "Cast":
+      # v2.16 (issue #1731): widening unsigned integer cast inside the
+      # collapsed expression tree (the measured rustls `configured as usize`,
+      # U32 -> Usize). The closed Int domain represents every unsigned
+      # integer width as Int, so a cast whose destination width is >= the
+      # source width is the identity on the operand expression. Narrowing,
+      # signed, bool and float casts stay fail-closed.
+      let castPayload = jField(opNode, "Cast")
+      if castPayload.isNil or castPayload.kind != JObject or
+          soleKey(castPayload) != "Scalar":
+        return (unsupported("UnaryOp Cast payload " & shapeName(castPayload) &
+          " outside the boolean Switch collapse (Scalar pair only)"), nil)
+      let pair = jField(castPayload, "Scalar")
+      if pair.isNil or pair.kind != JArray or pair.elems.len != 2:
+        return (malformed("UnaryOp Cast Scalar pair shape " & shapeName(pair)), nil)
+      let (se, srcTag) = decodeScalarTypeTag(pair.elems[0])
+      if se.err != rceNone: return (se, nil)
+      let (de, dstTag) = decodeScalarTypeTag(pair.elems[1])
+      if de.err != rceNone: return (de, nil)
+      let srcTy = scalarTypeFromTag(srcTag)
+      let dstTy = scalarTypeFromTag(dstTag)
+      if srcTy.kind != rtyInt or dstTy.kind != rtyInt or
+          dstTy.widthBits < srcTy.widthBits:
+        return (unsupported("UnaryOp Cast " & srcTag & " -> " & dstTag &
+          " outside the boolean Switch collapse (widening unsigned integer " &
+          "casts only)"), nil)
+      castOp = true
+      castSrcTag = srcTag
+      castDstTag = dstTag
     else:
       return (unsupported("UnaryOp operator " & shapeName(opNode) &
-        " outside the boolean Switch collapse (Not or Neg(Wrap) only)"), nil)
+        " outside the boolean Switch collapse (Not, Neg(Wrap) or Cast only)"), nil)
     let argNode = payload.elems[1]
     let argKey = soleKey(argNode)
     if argKey != "Copy" and argKey != "Move":
-      return (unsupported("UnaryOp " & (if notOp: "Not" else: "Neg") &
+      return (unsupported("UnaryOp " &
+        (if notOp: "Not" elif negWrapOp: "Neg" else: "Cast") &
         " operand kind " & shapeName(argNode) &
         " outside the boolean Switch collapse (typed place only)"), nil)
     let argTyRef = jField(jField(argNode, argKey), "ty")
@@ -4702,12 +4735,20 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
       return (unsupported("UnaryOp Not operand type is not bool"), nil)
     if negWrapOp and argTy.kind != rtyFloat:
       return (unsupported("UnaryOp Neg operand type is not f64"), nil)
+    if castOp:
+      let expectedSrc = scalarTypeFromTag(castSrcTag)
+      if argTy.kind != rtyInt or argTy.widthBits != expectedSrc.widthBits:
+        return (unsupported("UnaryOp Cast " & castSrcTag & " -> " & castDstTag &
+          " operand type does not match the cast source type"), nil)
     let (oe, op) = decodeOperand(argNode, ctx.localNames, ctx.interns)
     if oe.err != rceNone: return (oe, nil)
     let (le, lx) = collapseOperandToExpr(ctx, op, env)
     if le.err != rceNone: return (le, nil)
     if negWrapOp:
       return (okErr(), RustExpr(kind: rexF64Neg, negArg: lx))
+    if castOp:
+      # widening unsigned cast: identity on the Int-domain operand expression
+      return (okErr(), lx)
     (okErr(), RustExpr(kind: rexNot, notArg: lx))
   of "Discriminant":
     let (de, tagPlace) = decodeTagPlace(jField(rvNode, "Discriminant"),
