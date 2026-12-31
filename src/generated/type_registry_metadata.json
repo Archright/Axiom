@@ -2477,18 +2477,19 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string]",
+      "ignorable": true,
+      "leanType": "Unit",
       "module": "src/cli/axiom_engine.nim",
       "name": "resolveSubjectProvenanceNodes",
       "negativeConstraints": [
-        "result >= 0 is invalid — Result is not numeric",
-        "Use 'result.isOk or result.isErr' instead"
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string]",
-      "smtSort": "Int",
-      "typeCategory": "result"
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
     },
     {
       "hasAxiomHint": false,
@@ -4123,6 +4124,48 @@
       "leanType": "List string",
       "module": "src/cli/cert_cli.nim",
       "name": "capSortStrings",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "JsonNode",
+      "module": "src/cli/cert_cli.nim",
+      "name": "capSpecSubjectNode",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/cert_cli.nim",
+      "name": "capSpecSubjectRepository",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/cert_cli.nim",
+      "name": "capSpecSubjectSymbols",
       "negativeConstraints": [
         "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
       ],
@@ -11807,6 +11850,20 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "List SelectedSpec",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "frozenSpecSelections",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[SelectedSpec]",
+      "smtSort": "(Seq SelectedSpec)",
+      "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/proposition_intake.nim",
       "name": "incapableDetail",
@@ -11836,7 +11893,7 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Result[seq[string], string]",
+      "leanType": "Result[seq[tuple[specRelPath: string, specId: string,",
       "module": "src/cli/proposition_intake.nim",
       "name": "installRuntimeOverlays",
       "negativeConstraints": [
@@ -11844,7 +11901,7 @@
         "Use 'result.isOk or result.isErr' instead"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "Result[seq[string], string]",
+      "returnType": "Result[seq[tuple[specRelPath: string, specId: string,",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -12151,19 +12208,17 @@
     },
     {
       "hasAxiomHint": false,
-      "ignorable": true,
-      "leanType": "Unit",
+      "ignorable": false,
+      "leanType": "JsonNode",
       "module": "src/cli/proposition_intake.nim",
       "name": "proposalsMetaJson",
       "negativeConstraints": [
-        "result does not exist in this function's scope",
-        "SMT: (>= result 0) is a SORT ERROR — result has no type",
-        "Lean: referencing result will cause 'unknown identifier' error"
+        "result >= 0 is invalid — object types are not numeric"
       ],
       "resultConstraintTemplate": "",
-      "returnType": "void",
-      "smtSort": "Unit",
-      "typeCategory": "void"
+      "returnType": "JsonNode",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -12225,6 +12280,21 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option SelectedSpec",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "selectionForSubmittedSpec",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[SelectedSpec]",
+      "smtSort": "(Option SelectedSpec)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,
@@ -12309,6 +12379,34 @@
       "returnType": "string",
       "smtSort": "String",
       "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "submissionSelectionProblem",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "List string",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "submittedLaneSpecIds",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (seq.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (seq.len result) 0)",
+      "returnType": "seq[string]",
+      "smtSort": "(Seq string)",
+      "typeCategory": "seq"
     },
     {
       "hasAxiomHint": false,

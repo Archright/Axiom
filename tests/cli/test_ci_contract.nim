@@ -1208,3 +1208,62 @@ suite "P3 Rust subject-lane canonical state mapping":
     check res.error.kind == CliOutcome.INVALID_INPUT
     check "SUBJECT_MISMATCH" in res.error.msg
     check not fileExists(outRoot / "logs" / "ax_proof_state.json")
+
+suite "P1 submission authority end-to-end (#1752)":
+  test "submitted COUT with committed sidecar fails closed SUBMITTED_SPEC_NOT_ADOPTED before state/certificate":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let base = freshTempDir("submitted_cout")
+    let repo = base / "stew-subject"
+    createDir(repo / "stew")
+    discard git(repo, @["init", "-q"])
+    discard git(repo, @["config", "user.email", "ax@test"])
+    discard git(repo, @["config", "user.name", "ax"])
+    discard git(repo, @["remote", "add", "origin",
+      "https://github.com/status-im/nim-stew.git"])
+    copyFile(repoRootConst() / "tests" / "fixtures" / "bug_verdict_scope" /
+      "base36_pinned_subject.nim", repo / "stew" / "base36.nim")
+    discard git(repo, @["add", "-A"])
+    discard git(repo, @["commit", "-qm", "pinned base36 subject"])
+    let head = git(repo, @["rev-parse", "HEAD"]).outp.strip()
+    let stateDir = base / "state"
+    createDir(stateDir)
+    let propsPath = base / "proposals.json"
+    var doc = %*{
+      "schema_version": 2,
+      "subject": {"repository": "status-im/nim-stew", "commit": head},
+      "agent": {"id": "submission-authority-e2e", "version": "1.0.0"},
+      "propositions": [{
+        "id": "b36-1",
+        "target": "stew/base36.nim::decodedLength",
+        "specId": "SPEC-B36-COUT",
+        "source_location": {"file": "stew/base36.nim", "line": 57},
+        "explanation": "submitted mandatory C_out spec"
+      }]
+    }
+    writeFile(propsPath, pretty(doc))
+    let savedState = getEnv("AXIOM_STATE_DIR", "")
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    putEnv("AXIOM_STATE_DIR", stateDir)
+    putEnv("AXIOM_ROOT", repoRootConst())
+    defer:
+      if savedState.len > 0: putEnv("AXIOM_STATE_DIR", savedState)
+      else: delEnv("AXIOM_STATE_DIR")
+      if savedRoot.len > 0: putEnv("AXIOM_ROOT", savedRoot)
+      else: delEnv("AXIOM_ROOT")
+    let res = runAxiomEngineCli(@["--proposals", propsPath, "--project", repo,
+      "--subject-binding", "execution-bound", "--fresh"])
+    check res.isErr
+    if res.isErr:
+      check res.error.kind == CliOutcome.INVALID_INPUT
+      check "SUBMITTED_SPEC_NOT_ADOPTED" in res.error.msg
+      check "SPEC-B36-SIDECAR" in res.error.msg
+    # Fail-closed: no state verdict and no certificate for the unauthorized
+    # sidecar substitute.
+    check not fileExists(stateDir / "logs" / "ax_proof_state.json")
+    var certCount = 0
+    if dirExists(stateDir / "build" / "certificates"):
+      for kind, path in walkDir(stateDir / "build" / "certificates"):
+        if kind == pcFile and path.endsWith(".json"):
+          inc certCount
+    check certCount == 0

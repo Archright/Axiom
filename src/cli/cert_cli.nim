@@ -453,21 +453,62 @@ func capReplayInput(propositionDigest, subjectBindingDigest: string): JsonNode {
     "probeInputDigest": subjectBindingDigest
   }
 
-func capSubjectBindingRecord(overlay, runSubject, cert: JsonNode): JsonNode {.raises: [].} =
-  let specSubject = overlay.getOrDefault("subject")
-  if specSubject.isNil or specSubject.kind != JObject:
+func capSpecSubjectNode(overlay: JsonNode): JsonNode {.raises: [].} =
+  ## The overlay's subject-pin node wherever the document shape keeps it:
+  ## plain overlays pin a top-level `subject` object; sidecar adoption
+  ## records pin under `adoption.subject` (singular `symbol`). nil = no
+  ## subject node.
+  if overlay.isNil or overlay.kind != JObject:
+    return nil
+  let subject = overlay.getOrDefault("subject")
+  if not subject.isNil and subject.kind == JObject:
+    return subject
+  let adoption = overlay.getOrDefault("adoption")
+  if adoption.isNil or adoption.kind != JObject:
+    return nil
+  let adopted = adoption.getOrDefault("subject")
+  if not adopted.isNil and adopted.kind == JObject:
+    return adopted
+  nil
+
+func capSpecSubjectSymbols(subject: JsonNode): seq[string] {.raises: [].} =
+  ## Governed symbols: the plural `symbols` array when present, else the
+  ## sidecar's singular `symbol` as a one-element list. A malformed array
+  ## fails closed (empty result).
+  if subject.isNil or subject.kind != JObject:
+    return @[]
+  let symbolsNode = subject.getOrDefault("symbols")
+  if not symbolsNode.isNil and symbolsNode.kind == JArray:
+    for item in symbolsNode.items:
+      if item.isNil or item.kind != JString or item.getStr("").len == 0:
+        return @[]
+      result.add(item.getStr(""))
+    if result.len > 0:
+      return result
+  let one = capStr(subject, "symbol")
+  if one.len > 0:
+    result.add(one)
+
+func capSpecSubjectRepository(subject, proposalNode: JsonNode): string {.raises: [].} =
+  ## Subject repository slug: the overlay subject's own `repository`, else the
+  ## submitted proposal's declared `subject.repository` (a sidecar adoption
+  ## record pins `source` prose under adoption.subject, not a repository
+  ## slug). Empty when neither names one (caller fails closed).
+  result = capStr(subject, "repository")
+  if result.len == 0 and not proposalNode.isNil and
+      proposalNode.kind == JObject:
+    result = capStr(proposalNode.getOrDefault("subject"), "repository")
+
+func capSubjectBindingRecord(overlay, proposalNode, runSubject,
+    cert: JsonNode): JsonNode {.raises: [].} =
+  let specSubject = capSpecSubjectNode(overlay)
+  if specSubject.isNil:
     return nil
   let moduleName = capStr(specSubject, "module")
   let blobSha = capStr(specSubject, "blobSha256")
   if moduleName.len == 0 or not capLowerHex64(blobSha):
     return nil
-  var names: seq[string] = @[]
-  let symbolsNode = specSubject.getOrDefault("symbols")
-  if not symbolsNode.isNil and symbolsNode.kind == JArray:
-    for item in symbolsNode.items:
-      if item.isNil or item.kind != JString or item.getStr("").len == 0:
-        return nil
-      names.add(item.getStr(""))
+  var names = capSpecSubjectSymbols(specSubject)
   if names.len == 0: return nil
   names = capSortStrings(names)
   var symbolNodes = newJArray()
@@ -479,7 +520,7 @@ func capSubjectBindingRecord(overlay, runSubject, cert: JsonNode): JsonNode {.ra
   let certToolchain = cert.getOrDefault("toolchainIdentity")
   result = %*{
     "schemaVersion": CapSubjectBindingSchema,
-    "repository": capStr(specSubject, "repository"),
+    "repository": capSpecSubjectRepository(specSubject, proposalNode),
     "commit": capStr(runSubject, "commit"),
     "tree": capStr(runSubject, "tree"),
     "language": "nim",
@@ -789,6 +830,39 @@ proc capEmitPrepare(stateRoot, proposalPath, subjectFingerprint: string;
   let specParsed = capParseObjectText(specContent, "spec overlay")
   if not specParsed.ok: return (false, specParsed.problem, CapEmitCtx())
   let overlay = specParsed.node
+  # Submission authority (fail-closed): when the run state carries the frozen
+  # submitted-spec selection record, the exported disproof MUST be bound by an
+  # authorized selection (submitted specId == adopted specId, adopted overlay
+  # path matches) and the overlay content digest must recompute to the frozen
+  # digest. A state whose display/adoption disagrees with the selection record
+  # cannot export a capsule for an unauthorized substitute.
+  let stateProposals = state.getOrDefault("proposals")
+  if not stateProposals.isNil and stateProposals.kind == JObject:
+    let selections = stateProposals.getOrDefault("specSelections")
+    if not selections.isNil and selections.kind == JArray and selections.len > 0:
+      let specRes = explicitSpecFromOverlay(overlay)
+      if specRes.isErr():
+        return (false, "spec overlay invalid: " & specRes.error, CapEmitCtx())
+      let overlayDigest = specRes.value.specIdentity
+      var authorized = false
+      for sel in selections.items:
+        if sel.isNil or sel.kind != JObject: continue
+        if capStr(sel, "unitKey") != disproofKey: continue
+        let selAdopted = sel.getOrDefault("adoptedSpecRef")
+        let selSpecId = capStr(selAdopted, "specId")
+        let selSpecRelPath = capStr(selAdopted, "specRelPath")
+        let selDigest = capStr(selAdopted, "specDigest")
+        let subSpecId = capStr(sel, "submittedSpecId")
+        let subDigest = capStr(sel, "submittedSpecDigest")
+        if selSpecId.len == 0 or selSpecId != subSpecId:
+          continue
+        if selSpecRelPath != specRelPath or selDigest.len == 0 or
+            subDigest != selDigest or overlayDigest != selDigest:
+          continue
+        authorized = true
+        break
+      if not authorized:
+        return (false, "disproved unit is not bound by an authorized submitted-spec selection in run state (SUBMITTED_SPEC_NOT_ADOPTED; fail-closed)", CapEmitCtx())
   let certRes = capFindDisproofCert(stateRoot, disproofRow)
   if not certRes.ok: return (false, certRes.problem, CapEmitCtx())
   let cert = certRes.cert
@@ -864,14 +938,14 @@ func capDependencyPins(depPaths: seq[string]): JsonNode {.raises: [].} =
 
 func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords] {.raises: [].} =
   let overlay = ctx.overlay
-  let specSubject = overlay.getOrDefault("subject")
-  if specSubject.isNil or specSubject.kind != JObject:
+  let specSubject = capSpecSubjectNode(overlay)
+  if specSubject.isNil:
     return (problem: "spec overlay has no subject object", rec: CapEmitRecords())
   let specRes = explicitSpecFromOverlay(overlay)
   if specRes.isErr():
     return (problem: "spec overlay invalid: " & specRes.error, rec: CapEmitRecords())
   let cert = ctx.cert
-  let repository = capStr(specSubject, "repository")
+  let repository = capSpecSubjectRepository(specSubject, ctx.proposalNode)
   let commit = capStr(ctx.runSubject, "commit")
   let tree = capStr(ctx.runSubject, "tree")
   if repository.len == 0 or commit.len == 0 or tree.len == 0:
@@ -894,7 +968,8 @@ func capEmitRecords(ctx: CapEmitCtx): tuple[problem: string; rec: CapEmitRecords
   let witnessDigest = "sha256:" & sha256Hex(ctx.payload1.join("\n"))
   let propositionContent = sortedCanonicalJson(capPropositionRecord(cert, witnessDigest))
   let propositionDigest = capDigestBytes(propositionContent)
-  let binding = capSubjectBindingRecord(overlay, ctx.runSubject, cert)
+  let binding = capSubjectBindingRecord(overlay, ctx.proposalNode,
+    ctx.runSubject, cert)
   if binding.isNil:
     return (problem: "subject-binding record cannot be derived from spec overlay/certificate", rec: CapEmitRecords())
   if capStr(binding, "repository") != repository or capStr(binding, "version").len == 0:
@@ -1003,9 +1078,9 @@ proc capEmitBuildAndWrite(capsuleOut: string; ctx: CapEmitCtx): string {.
     capStr(rec.modelBinding, "modelBindingDigest"), evidenceRefs)
   var claims = newJArray()
   claims.add(claim)
-  let specSubject = ctx.overlay.getOrDefault("subject")
+  let specSubject = capSpecSubjectNode(ctx.overlay)
   let subject = %*{
-    "repository": capStr(specSubject, "repository"),
+    "repository": capSpecSubjectRepository(specSubject, ctx.proposalNode),
     "commit": capStr(ctx.runSubject, "commit"),
     "tree": capStr(ctx.runSubject, "tree"),
     "sourceSetDigest": "sha256:" & ctx.sourceFingerprint
@@ -1295,8 +1370,8 @@ func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
   if specRes.isErr():
     return (problem: "spec overlay invalid: " & specRes.error, propDigest: "", sbDigest: "")
   let manifestSubject = ctx.manifest.getOrDefault("subject")
-  let specSubject = ctx.spec.getOrDefault("subject")
-  let repository = capStr(specSubject, "repository")
+  let specSubject = capSpecSubjectNode(ctx.spec)
+  let repository = capSpecSubjectRepository(specSubject, ctx.proposal)
   if repository.len == 0 or capStr(manifestSubject, "repository") != repository:
     return (problem: "manifest subject.repository does not match spec overlay subject", propDigest: "", sbDigest: "")
   if capStr(manifestSubject, "commit") != commit:
@@ -1311,7 +1386,8 @@ func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
     let prRepo = capStr(proposalSubject, "repository")
     if prRepo.len > 0 and prRepo != repository:
       return (problem: "proposal subject.repository does not match spec overlay subject", propDigest: "", sbDigest: "")
-  let expectedBinding = capSubjectBindingRecord(ctx.spec, manifestSubject, cert)
+  let expectedBinding = capSubjectBindingRecord(ctx.spec, ctx.proposal,
+    manifestSubject, cert)
   if expectedBinding.isNil or
       sortedCanonicalJson(expectedBinding) != sortedCanonicalJson(ctx.subjectBinding):
     return (problem: "subject-binding record does not bind spec/manifest/certificate identity", propDigest: "", sbDigest: "")
@@ -1363,8 +1439,11 @@ func capVerifyCapsuleBinding(ctx: CapCapsuleCtx; claim: JsonNode):
   if capStr(ctx.adoption, "schemaVersion") != CapAdoptionRecordSchema or
       capStr(ctx.adoption, "specId") != capStr(ctx.spec, "specId"):
     return (problem: "adoption record does not bind the spec", propDigest: propDigest, sbDigest: sbDigest)
-  if sortedCanonicalJson(ctx.adoption.getOrDefault("claimOwnership")) !=
-      sortedCanonicalJson(ctx.spec.getOrDefault("claimOwnership")):
+  # A field absent on both documents (e.g. `claimOwnership` on the sidecar
+  # adoption overlay) is equal (null == null); absent on one side only is a
+  # mismatch. `sortedCanonicalJson(nil)` dereferences `n.kind` and crashes.
+  if sortedCanonicalJson(capFieldOrNull(ctx.adoption, "claimOwnership")) !=
+      sortedCanonicalJson(capFieldOrNull(ctx.spec, "claimOwnership")):
     return (problem: "adoption record claimOwnership does not match the spec overlay", propDigest: propDigest, sbDigest: sbDigest)
   let policyScope = ctx.manifest.getOrDefault("policyScope")
   if capStr(policyScope, "policySha256") != capDigestBytes(ctx.policyContent) or

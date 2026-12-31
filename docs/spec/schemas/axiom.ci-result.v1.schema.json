@@ -318,7 +318,40 @@
             }
           }
         },
-        "overlaySpecRelPaths": {"type": "array", "items": {"type": "string"}}
+        "overlaySpecRelPaths": {"type": "array", "items": {"type": "string"}},
+        "overlaySpecSelections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["specRelPath", "specId", "specDigest"],
+            "properties": {
+              "specRelPath": {"type": "string", "minLength": 1},
+              "specId": {"type": "string", "minLength": 1},
+              "specDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "specSelections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["unitKey", "submittedSpecId", "submittedSpecDigest", "adoptedSpecRef"],
+            "properties": {
+              "unitKey": {"type": "string", "minLength": 1},
+              "submittedSpecId": {"type": "string", "minLength": 1},
+              "submittedSpecDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "adoptedSpecRef": {
+                "type": "object",
+                "required": ["specId", "specRelPath", "specDigest"],
+                "properties": {
+                  "specId": {"type": "string", "minLength": 1},
+                  "specRelPath": {"type": "string", "minLength": 1},
+                  "specDigest": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+                }
+              }
+            }
+          }
+        }
       }
     },
     "ciDiagnostics": {

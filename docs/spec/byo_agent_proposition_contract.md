@@ -642,3 +642,44 @@ fabricated observation and never `PROVED`.
   separate `ax cert capsule-export --state-file <state> --out <dir>` command.
   `--witness` adds no proof authority and never turns a replay-unsupported
   `no-adapter` record into an observation.
+
+## 18. Submitted-spec binding and rollup coherence (2026-12-31, #1752)
+
+This section is the contract amendment for the incoherent rollup defect where
+a propositions run submitted one lane-form `specId` but dispatch adopted a
+different catalog overlay for the same target. All added lines in this
+section are ASCII-only.
+
+- **Submitted spec is the adoption authority**: for a propositions run, every
+  dispatch adoption must have a `specId` that is one of the submitted
+  lane-form `specId`s AND a canonical spec content digest (`specIdentity` of
+  the overlay document, `explicitSpecFromOverlay`) equal to the digest frozen
+  by intake for the overlay installed under `$AXIOM_STATE_DIR/specs/`.
+  Precedence and presencePolicy are dispatch implementation policies, not
+  authority to substitute a spec the submitter did not name.
+- **Mismatch fails closed (exit 3)**: a dispatch winner whose `specId` is not
+  submitted, or whose digest differs from the frozen intake digest, is a
+  document-level refusal `SUBMITTED_SPEC_NOT_ADOPTED` (digest mismatch detail
+  `SUBMITTED_SPEC_DIGEST_MISMATCH`). No wave runs and no certificate is minted
+  for an unauthorized substitute. The refusal joins the document rejection
+  closed set of section 6.
+- **Coexistence**: when a document explicitly submits multiple lane-form
+  specs that govern the same target, each submitted spec is authorized and
+  dispatch precedence still selects one winner for the shared unit. The
+  non-winner submitted proposition is reported by the frozen selection record
+  as `INCAPABLE{LANE_NOT_EQUIPPED}` (`attempted=false`, `verdict=null`); it is
+  never reported `CAPABLE` for a winner that did not adopt it.
+- **One frozen selection record**: dispatch authorization freezes a
+  `SelectedSpec` per adopted overlay (`unitKey`, `submittedSpecId`,
+  `submittedSpecDigest`, `adoptedSpecRef{specId,specRelPath,specDigest}`).
+  That record is the single source consumed by the display proposition rollup
+  (`display.propositions[]`) and persisted at the state root under
+  `proposals.specSelections`; `proposals.overlaySpecSelections` records the
+  intake-frozen installed overlay identities. A rollup entry never reports
+  `attempted=true` from an adopted unit whose selection did not bind the
+  submitted `specId`.
+- **Capsule export**: the evidence capsule exporter binds the disproof's
+  overlay to the frozen selection record when present in run state and
+  derives the subject-binding record from `adoption.subject` (sidecar shape,
+  singular `symbol`) or top-level `subject`, taking the repository slug from
+  the submitted proposal when the overlay subject carries only source prose.
