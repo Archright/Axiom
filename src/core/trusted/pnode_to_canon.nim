@@ -18,7 +18,8 @@ axiomLayer "trusted"
 import core/parser_utils                 # PNode + compiler ast re-exports
 import std/strutils                      # contains(s, sub)
 import shared/canonical_ast              # CanonNode / CanonKind / nimKindToCanon
-import compiler/[ast, idents]            # TNodeKind nk* constants, ident access
+## TNodeKind nk* constants, ident access
+import compiler/[ast, idents]
 
 func pnodeKindName*(n: PNode): string =
   ## Diagnostics helper: raw nk name for unsupported-kind reporting.
