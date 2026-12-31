@@ -1,6 +1,7 @@
 import core/trusted/layer_declaration
 axiomLayer "infrastructure"
 import core/trusted/[assurance_profile, claim_authority]
+import core/types/solver_types as coreSolverTypes
 
 from core/types/asi_types import computeRelaxedThreshold
 import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
@@ -177,24 +178,65 @@ func scopeIrEntriesToRequiredKeys*(entries: seq[ValidatedIrEntry];
     if normalized.len > 0 and normalized & "::" & ve.entry.name in requiredKeys:
       result.add(ve)
 
-proc scopedIrResultForNode(
+func irResultMapKey*(modulePath, examined: string): string {.
+    raises: [], tags: [].} =
+  ## Claim-scoped IR-result map key: the examined unit identity
+  ## (`module::functionName`), the same spelling the request/slice keys use.
+  ## A differential CONTROL result is never stored under this map (it is not a
+  ## claim): controls ride their own observation channel, so a wave-faced
+  ## defect result and the control result can coexist without a duplicate-key
+  ## collision on the shared examined name.
+  modulePath & "::" & examined
+
+func isControlCarrierResult*(irResult: IrPipelineResult): bool {.
+    raises: [], tags: [].} =
+  ## True when the result is a differential CONTROL carrier
+  ## (`carrierRole == crControl` stamped by the pipeline wrapper): an
+  ## observational solver-level injection guard, never a claim obligation.
+  irResult.funcName.len > 0 and irResult.controlCarrier
+
+func controlObservedUnsat(irResult: IrPipelineResult): bool {.
+    raises: [], tags: [].} =
+  ## True when the claim-scoped result is a differential CONTROL carrier whose
+  ## adopted-model obligation the solver observed UNSAT (the control's expected
+  ## observation: adopted_model_observation_contract §2.6 criterion 6). A
+  ## control SAT is never an observation of this shape; it is indicted at the
+  ## engine boundary as a spec-injection failure.
+  irResult.funcName.len > 0 and irResult.controlCarrier and irResult.z3Sat and
+    irResult.verification.solverStatus == coreSolverTypes.solverUnsat
+
+func controlIndicted(irResult: IrPipelineResult): bool {.
+    raises: [], tags: [].} =
+  ## True when a differential CONTROL carrier's adopted-model obligation was
+  ## observed SAT: the indictment is the spec injection itself, not the
+  ## subject (adopted_model_observation_contract §2.6 criterion 6, §4 row 3).
+  ## The engine fails the run closed on this fact (never PROVED/PRE_SIEVED).
+  irResult.funcName.len > 0 and irResult.controlCarrier and
+    irResult.verification.solverStatus == coreSolverTypes.solverSat
+
+proc scopedIrResultForNode*(
     irResultMap: Table[string, IrPipelineResult];
     nodeIdStr: string
 ): IrPipelineResult {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## Claim-scoped IR-result attribution. The map is keyed by bare function
-  ## name (the wave-facing entry name), but a claim's identity is
-  ## (modulePath, functionName) — never the bare name alone. A result attaches
-  ## to a node only when its modulePath agrees with the node's module: an
-  ## overlay composite's evidence is scoped to its subject module, and a
-  ## kernel registry entry's evidence to its own module. Without this guard a
-  ## same-named symbol in any other module consumes foreign evidence and mints
-  ## a certificate claiming a claim that was never made about it.
+  ## Claim-scoped IR-result attribution. A result attaches to a node only
+  ## when its modulePath agrees with the node's module: an overlay composite's
+  ## evidence is scoped to its subject module, and a kernel registry entry's
+  ## evidence to its own module. Without this guard a same-named symbol in any
+  ## other module consumes foreign evidence and mints a certificate claiming a
+  ## claim that was never made about it.
+  ##
+  ## The map is examined-keyed (the wave-facing entry name the request names);
+  ## a differential CONTROL result is never in this map (it rides the control
+  ## observation channel), so the claim half -- including a wave-faced defect
+  ## carrier whose `funcName` is the examined symbol and whose `carrierName`
+  ## binds the carrier identity -- is the single entry the node sees.
+  let nodeModule = parseNodeIdParts(nodeIdStr).modulePath
   let bareFuncName = extractBareFuncName(sorterNodeId(nodeIdStr))
-  var irResult = irResultMap.getOrDefault(bareFuncName)
+  let key = irResultMapKey(nodeModule, bareFuncName)
+  var irResult = irResultMap.getOrDefault(key)
   if irResult.funcName.len == 0:
     return irResult
-  let nodeModule = parseNodeIdParts(nodeIdStr).modulePath
   let resultModule = normalizeScopeModulePath(irResult.modulePath)
   if resultModule.len == 0 or resultModule != nodeModule:
     return IrPipelineResult()
@@ -275,7 +317,8 @@ proc stage1CacheCheck*(
   let preSieveDecision = decidePreSieveNode(
     sieveResult.sieveVerdict, blockThreshold,
     attemptIR.funcName.len > 0,
-    attemptIR.verification.status == vsDisproved)
+    attemptIR.verification.status == vsDisproved,
+    controlObservedUnsat(attemptIR))
 
   if sieveResult.sieveVerdict.blocked:
     ## Stage 1b Pre-Sieve Interceptor — Pre-Sieve Admission Boundary (WP4-j C4).
@@ -323,7 +366,8 @@ proc stage1CacheCheck*(
       refactorTrigger: default(RefactorTask), hasRefactorTrigger: false,
       preSieveDecision: decideBlockedNodeTerminal(
         attemptIR.funcName.len > 0,
-        attemptIR.verification.status == vsDisproved))
+        attemptIR.verification.status == vsDisproved,
+        controlObservedUnsat(attemptIR)))
 
   let uapReq = reqResult.uapReq
 
@@ -402,6 +446,49 @@ proc runLeanVerification(leanSource: string, kernelName: string): bool {.axiomEf
     return false
   result = true
 
+proc controlUnsatObservationPayload(
+    irResult: IrPipelineResult;
+    nodeId: SorterNodeId;
+    nodeIdStr: string;
+    uapReq: UniversalPipelineRequest;
+    nodeTf: string;
+    bareFuncName: string;
+    irComplexity: float
+): BudgetedPayload {.raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [RootEffect, TimeEffect, AxiomIOEffect, IOEffect].} =
+  ## Differential control carrier observed UNSAT: the adopted-model obligation
+  ## holds (the injection guard fired). This is an OBSERVATION terminal, not a
+  ## claim obligation: the node is accounted VERIFIED with the control's own
+  ## executed solver input bound (the writer records z3Executed + the canonical
+  ## certZ3Candidate). It never enters the claim findingEvidence carrier (a
+  ## control has no claim witness).
+  let leanOk = runLeanVerification(irResult.leanSource, bareFuncName)
+  var uapOutput = default(UniversalPipelineResult)
+  uapOutput.smtTrack.solverStatus = "unsat"
+  uapOutput.translation.smt2 = irResult.smtScript
+  uapOutput.smtTrack.verified = true
+  uapOutput.leanTrack.verified = leanOk
+  uapOutput.provenLayer = if leanOk: plkL4Judge else: plkL1Bmc
+  let summary = FunctionVerificationSummary(
+    functionName: uapReq.functionName,
+    modulePath: uapReq.modulePath,
+    preConditions: uapReq.preConditions,
+    postConditions: uapReq.postConditions,
+    provenLayer: uapOutput.provenLayer,
+    checksum: nodeTf,
+    complexityClass: buapClassifySourceComplexity(uapReq.sourceCode, uapReq.functionName),
+    vacuityProven: false,
+    vkdFixed4: ""
+  )
+  BudgetedPayload(
+    nodeId: nodeId, nodeIdStr: nodeIdStr,
+    uapReq: uapReq, uapOutput: uapOutput,
+    summary: summary, verified: true,
+    timedOut: false, skipReason: osrNone, skipDetail: "", solverMs: 0, complexity: irComplexity,
+    obligationVerdict: some(irResult.obligationVerdict),
+    evidence: none(CanonicalLeanEvidence),
+    verifiedClaim: attachableSolverClaim(irResult.verifiedClaim))
+
 proc stage2IrBaseTerminal(
     irResult: IrPipelineResult;
     nodeId: SorterNodeId;
@@ -438,6 +525,11 @@ proc stage2IrBaseTerminal(
         obligationVerdict: some(irResult.obligationVerdict),
         evidence: irResult.evidence,
         verifiedClaim: attachableCertificateClaim(irResult.verifiedClaim, irResult.evidence))
+      return
+    if controlObservedUnsat(irResult):
+      result.handled = true
+      result.payload = controlUnsatObservationPayload(
+        irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
       return
     if irResult.verification.reason == rkNoObligation:
       # Genuinely nothing to prove: no postcondition/property and no semantic
@@ -652,6 +744,19 @@ proc stage2Budget*(
     irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
   if irBase.handled:
     return irBase.payload
+  if controlIndicted(irResult):
+    # Differential control carrier SAT: the indictment is the spec injection
+    # (fail-closed). No proof claim, no disproof witness, no certificate —
+    # the node is an attempt without a proof-level terminal; VDA fails the
+    # run closed on the engine-recorded differential (basis SPEC_INJECTION).
+    return BudgetedPayload(
+      nodeId: nodeId, nodeIdStr: nodeIdStr,
+      uapReq: uapReq, uapOutput: default(UniversalPipelineResult),
+      summary: default(FunctionVerificationSummary), verified: false,
+      timedOut: false, skipReason: osrNone, skipDetail: "",
+      solverMs: 0, complexity: irComplexity,
+      obligationVerdict: some(irResult.obligationVerdict),
+      evidence: none(CanonicalLeanEvidence))
   let irDisproof = stage2IrDisproofTerminal(
     irResult, nodeId, nodeIdStr, uapReq, nodeTf, bareFuncName, irComplexity)
   if irDisproof.handled:
@@ -901,6 +1006,8 @@ type
   BatchRunState = object
     irResultMap: Table[string, IrPipelineResult]
     irPipelineFailures: seq[string]
+    differential: string
+    controlIndicted: bool   ## a differential CONTROL carrier was SAT (spec injection)
     ogrGeneratedCount: int
     ogrAttemptedCount: int
     ogrTargetsWithObligations: int
@@ -949,8 +1056,10 @@ proc populateIrPipeline(
     kernelTotal: int;
     targetVkd: string
 ): tuple[irResultMap: Table[string, IrPipelineResult];
-          irPipelineFailures: seq[string]] =
+          irPipelineFailures: seq[string];
+          differential: string] =
   var irResultMap = initTable[string, IrPipelineResult]()
+  var differential = ""
   ## IR pipeline failures collected during candidate selection; folded into the
   ## deterministic outcome state (promoFailedCount + persistFailures) below so
   ## they can never be swallowed as an unobserved integrity-breach log line.
@@ -968,11 +1077,20 @@ proc populateIrPipeline(
       logInfo("loop_driver", "batch-uap: IR pipeline \u{2014} using " & $preComputedIrResults.len & " pre-computed results (parallel path)")
       let irResults = preComputedIrResults
       for irResult in irResults:
+        if isControlCarrierResult(irResult):
+          # differential control: observation channel, never a claim map entry
+          if controlIndicted(irResult):
+            differential = "control-sat"
+          elif controlObservedUnsat(irResult) and differential.len == 0:
+            differential = "control-unsat"
+          continue
         if irResult.funcName.len > 0:
-          if irResult.funcName in irResultMap:
-            logWarn("loop_driver", "Duplicate IR result key (skipping): " & irResult.funcName)
+          let mapKey = irResultMapKey(
+            normalizeScopeModulePath(irResult.modulePath), irResult.funcName)
+          if mapKey in irResultMap:
+            logWarn("loop_driver", "Duplicate IR result key (skipping): " & mapKey)
           else:
-            irResultMap[irResult.funcName] = irResult
+            irResultMap[mapKey] = irResult
       let irBatch = irResults.toCertificateBatch()
       for cert in irBatch.certificates:
         if cert.status == psSkip:
@@ -1018,16 +1136,25 @@ proc populateIrPipeline(
             irPipelineFailures.add(targetEntries[idx].entry.name)
             logError("loop_driver", "IR pipeline FAILED for kernel: " & targetEntries[idx].entry.name &
               " \u{2014} recorded as verification failure (status=" & $irResult.verification.status & ")")
+      for idx in 0 ..< irResults.len:
+        if isControlCarrierResult(irResults[idx]):
+          if controlIndicted(irResults[idx]):
+            differential = "control-sat"
+          elif controlObservedUnsat(irResults[idx]) and differential.len == 0:
+            differential = "control-unsat"
       for idx in 0 ..< targetEntries.len:
-        if idx < irResults.len and irResults[idx].success:
-          let mapKey = targetEntries[idx].entry.name
+        if idx < irResults.len and irResults[idx].success and
+            not isControlCarrierResult(irResults[idx]):
+          let mapKey = irResultMapKey(
+            normalizeScopeModulePath(targetEntries[idx].entry.sourcePath),
+            targetEntries[idx].entry.name)
           if mapKey in irResultMap:
             logWarn("loop_driver", "Duplicate IR result key (skipping): " & mapKey)
           else:
             irResultMap[mapKey] = irResults[idx]
   else:
     logInfo("loop_driver", "batch-uap: using LEGACY path (--legacy-uap)")
-  result = (irResultMap, irPipelineFailures)
+  result = (irResultMap, irPipelineFailures, differential)
 
 proc initBatchRunState(
     initialState: SorterState;
@@ -1037,11 +1164,14 @@ proc initBatchRunState(
     reuseContext: ReuseVerificationContext;
     preHydratedRows: seq[OrchestrationNodeReport];
     irResultMap: Table[string, IrPipelineResult];
-    irPipelineFailures: seq[string]
+    irPipelineFailures: seq[string];
+    differential: string = ""
 ): BatchRunState =
   result = BatchRunState()
   result.irResultMap = irResultMap
   result.irPipelineFailures = irPipelineFailures
+  result.differential = differential
+  result.controlIndicted = differential == "control-sat"
 
   # -- P6: OGR/PAR runtime counter aggregation --
   # Walk irResultMap once to compute additive counters.
@@ -1302,6 +1432,28 @@ proc runSequentialStage1(
       cfg.progressSink(nodeIdStr, "TYPE-DIRECTED-CANDIDATE")
     logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
       "/" & $cfg.totalRequests & "] " & nodeIdStr & " \u{2014} candidate (no kernel acceptance)")
+    return
+
+  if preSieveDecision == psndControlTerminal:
+    # Differential control carrier: the adopted-model obligation was observed
+    # UNSAT. The control carries no rankable claim obligation and must not
+    # fall into the fatal pre-sieve verdict (the synthetic carrier name is
+    # absent from the subject source). It therefore reaches the same
+    # observation terminal stage2 would produce for an admitted node; the
+    # control's own executed solver input is bound and the node is accounted
+    # as the control observation it is (separate from the claim row).
+    run.report.nodeReports.add(OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationVerified,
+      evidenceLogJson: "CONTROL-OBSERVED-UNSAT",
+      assuranceTier: "z3-verified",
+      tierResolution: "resolved"
+    ))
+    if cfg.progressSink != nil:
+      cfg.progressSink(nodeIdStr, "CONTROL-OBSERVED-UNSAT")
+    logInfo("loop_driver", "  [" & $run.report.nodeReports.len &
+      "/" & $cfg.totalRequests & "] " & nodeIdStr &
+      " \u2014 control observed UNSAT")
     return
 
   if preSieveDecision == psndPreSieved:
@@ -1684,11 +1836,14 @@ proc runParallelDepthPhase(
       var obligationBearingNodes = initHashSet[string]()
       var obligationAttemptCounts = initTable[string, int]()
       var disprovedNodeStrs: seq[string] = @[]
+      var controlUnsatNodeStrs: seq[string] = @[]
       var claimBindings = initTable[string, ParallelClaimBinding]()
       for item in depthItems:
         let itemNodeStr = sorterNodeIdString(item.nodeId)
         let itemIR = scopedIrResultForNode(run.irResultMap, itemNodeStr)
         if itemIR.funcName.len > 0:
+          if controlObservedUnsat(itemIR):
+            controlUnsatNodeStrs.add(itemNodeStr)
           if itemIR.obligationVerdict.kind == ogrGenerated:
             obligationBearingNodes.incl itemNodeStr
             obligationAttemptCounts[itemNodeStr] =
@@ -1716,8 +1871,11 @@ proc runParallelDepthPhase(
       var disprovedNodes = initHashSet[string]()
       for ds in disprovedNodeStrs:
         disprovedNodes.incl(ds)
+      var controlUnsatNodes = initHashSet[string]()
+      for cs in controlUnsatNodeStrs:
+        controlUnsatNodes.incl(cs)
       parallelResult = runParallelDepthBatchUap(
-        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, claimBindings, obligationAttemptCounts, requests, cfg.vaultDir, cfg.sourceRoot, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten)
+        run.state, run.report, run.uapResults, depthItems, obligationBearingNodes, disprovedNodes, claimBindings, obligationAttemptCounts, requests, cfg.vaultDir, cfg.sourceRoot, cfg.topologyAnalysis, cfg.maxRounds, run.budget, run.ogrAttemptedCount, run.leanstralFailureStreak, run.circuitBroken, run.circuitBreakerThreshold, run.tfSourceCache, run.tfMemo, run.ioAxiomCount, run.blockThreshold, run.workerCount, cfg.progressSink, run.collectedRefactorTasks, cfg.workUnitIdentities, cfg.reuseContext, cfg.onWritten, controlUnsatNodes)
     except CatchableError as e:
       raise (ref CatchableError)(msg: e.msg)
     depthFailed = not parallelResult
@@ -1824,7 +1982,7 @@ proc runBatchUapOrchestration*(
     preComputedIrProvided, sharedIrMemoCache, skipIrPipeline, kernelTotal, targetVkd)
   var run = initBatchRunState(initialState, requests, stallCount, fresh,
     reuseContext, preHydratedRows, irSelection.irResultMap,
-    irSelection.irPipelineFailures)
+    irSelection.irPipelineFailures, irSelection.differential)
   let cfg = BatchRunConfig(
     vaultDir: vaultDir,
     topologyAnalysis: topologyAnalysis,
@@ -1884,6 +2042,7 @@ proc runBatchUapOrchestration*(
     refactorTasks: run.collectedRefactorTasks,
     persistFailures: run.persistFailures,
     irPipelineFailures: run.irPipelineFailures,
+    differential: run.differential,
     promotionClassifications: PromotionClassificationCounts(
       verified: run.promoVerifiedCount,
       noObligation: run.promoNoObligationCount,

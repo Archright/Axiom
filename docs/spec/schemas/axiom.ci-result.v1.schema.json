@@ -142,8 +142,12 @@
           "description": "Sole machine verdict, decided by verification_decision_authority."
         },
         "basis": {
-          "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "NONE"],
-          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS; DISPROVED for a proof-level FAIL whose failing unit's replay-confirmed evidence conjunction holds (machineEstablished=true, rowStatus failed, claimOutcome clDisproved, complete quartet); NONE for FAIL without established disproof evidence (e.g. cvUnresolved/unreplayable) and for BLOCKED/INCONCLUSIVE."
+          "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "SPEC_INJECTION", "NONE"],
+          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS; DISPROVED for a proof-level FAIL whose failing unit's replay-confirmed evidence conjunction holds (machineEstablished=true, rowStatus failed, claimOutcome clDisproved, complete quartet); SPEC_INJECTION for a fail-closed FAIL whose differential CONTROL carrier was SAT (the indictment is the spec injection, not the subject — adopted_model_observation_contract §2.6 criterion 6, §4 row 3); NONE for FAIL without established disproof evidence (e.g. cvUnresolved/unreplayable) and for BLOCKED/INCONCLUSIVE."
+        },
+        "differential": {
+          "enum": ["control-unsat", "control-sat", "defect-sat/control-unsat", "defect-sat/control-unobserved"],
+          "description": "Optional: the differential observation recorded by the engine (adopted_model_observation_contract §2.6 criterion 6, §4 row 3) — absent when no differential lane ran. control-sat is paired with verdict FAIL and basis SPEC_INJECTION; defect-sat/control-unsat vs defect-sat/control-unobserved distinguishes a replay-confirmed disproof with the control observed UNSAT from one where the control was not observed."
         },
         "gateVerdict": {
           "enum": ["PASS", "FAIL"],

@@ -1394,7 +1394,22 @@ const
     # substitution clause is amended to require submitted-spec authority.
     # Enumeration only -- no globs (A4 rule); non-member production src/ stays
     # outside (A2 (i)). Authority: ADR-0025 Amendment A50.
-    "docs/spec/nim_stew_base36_sidecar_contract.md"]
+    "docs/spec/nim_stew_base36_sidecar_contract.md",
+    # Amendment A51 (2026-12-31, #1760 differential control carrier
+    # observation): the rotation subject edits trusted-closure members
+    # axiom_engine.nim, external_ir_materializer.nim, run_accounting.nim,
+    # ir_pipeline_runner.nim, loop_depth_scheduler.nim, loop_driver.nim,
+    # private/types.nim, stages.nim, verification_decision_authority.nim,
+    # report_engine.nim and this registration, re-anchors the closure pin, and
+    # regenerates the A6 type registry; docs/spec/ci_result_contract.md,
+    # docs/spec/schemas/axiom.ci-result.v1.schema.json and
+    # tests/cli/test_ci_result_contract.nim are already admitted. The path
+    # below is the exact remaining companion measured by the PR #1780
+    # merge_group ROT_ALLOWLIST verdict: the new unit contract for the control
+    # carrier observation role. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A51.
+    "tests/unit/differential_control_observation_test.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

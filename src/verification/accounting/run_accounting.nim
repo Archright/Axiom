@@ -105,6 +105,20 @@ type
     rbNoObligation = "NO_OBLIGATION" ## non-empty universe ∧ all NOT_REQUIRED ∧ enumeration completed
     rbReused = "REUSED"              ## every satisfied unit's reuse basis verified ((a)-(e) conditions)
     rbDisproved = "DISPROVED"        ## proof-level failure: counterexample/UNSATISFIED after a genuine attempt
+    rbSpecInjection = "SPEC_INJECTION" ## a differential control carrier was SAT: the indictment is the spec
+                                     ## injection itself, not the subject (adopted_model_observation_contract
+                                     ## §4 row 3) - fail-closed, decided by VDA ONLY
+
+  DifferentialObservation* = enum
+    ## Differential observation vocabulary (adopted_model_observation_contract
+    ## §2.6 criterion 6, §4 row 3): the verbal record of the differential pair
+    ## (defect carrier + control carrier) observed in a run. NOT a verdict —
+    ## only VDA reads it (a control SAT fails the run closed).
+    doNone = ""                              ## no differential lane ran
+    doControlUnsat = "control-unsat"         ## control observed UNSAT (injection guard fired)
+    doControlSat = "control-sat"             ## control SAT: indicts the spec injection, fail-closed
+    doDefectSatControlUnsat = "defect-sat/control-unsat"
+    doDefectSatControlUnobserved = "defect-sat/control-unobserved"
 
   RunOutcome* = object
     planComplete*: bool            ## unresolvedDecisionCount == 0 (RAW projection)
@@ -113,6 +127,11 @@ type
     verdict*: RunVerdict           ## set ONLY by verification_decision_authority (INV-X1 inversion)
     basis*: RunVerdictBasis        ## set ONLY by verification_decision_authority
     reusedConditionsMet*: seq[string] ## non-empty iff basis == REUSED (5-condition labels)
+    differential*: DifferentialObservation = doNone
+                                   ## differential observation recorded by the engine (vocabulary
+                                   ## above); doNone = no differential in this run. Reported
+                                   ## beside the verdict; VDA (the single run-verdict writer) reads
+                                   ## it (doControlSat -> FAIL / SPEC_INJECTION).
 
   UnitAccounting* = object
     unitId*: string
@@ -1350,14 +1369,35 @@ func gateVerdictProjection*(runOutcome: RunOutcome): GateVerdict {.raises: [].} 
   ## INCONCLUSIVE/undecided) projects to FAIL (fail-closed).
   if runOutcome.verdict == vrPass: gvPass else: gvFail
 
+func differentialToStr(d: DifferentialObservation): string {.raises: [].} =
+  ## Serialized spelling of a differential observation ("" = doNone).
+  case d
+  of doNone: ""
+  of doControlUnsat: "control-unsat"
+  of doControlSat: "control-sat"
+  of doDefectSatControlUnsat: "defect-sat/control-unsat"
+  of doDefectSatControlUnobserved: "defect-sat/control-unobserved"
+
+func parseDifferential*(s: string): DifferentialObservation {.raises: [].} =
+  ## Fail-closed parse of a persisted differential spelling: an unknown
+  ## spelling is doNone (never a verdict input that silently escalates).
+  case s
+  of "control-unsat": doControlUnsat
+  of "control-sat": doControlSat
+  of "defect-sat/control-unsat": doDefectSatControlUnsat
+  of "defect-sat/control-unobserved": doDefectSatControlUnobserved
+  else: doNone
+
 func runOutcomeToJson*(runOutcome: RunOutcome): JsonNode {.raises: [].} =
   ## Fixed-key serialization (Plan 1 key schema): the RAW completeness
   ## projections + the VDA-decided verdict/basis + the gateVerdict projection
-  ## + the REUSED condition fields (present whenever basis == REUSED).
+  ## + the REUSED condition fields (present whenever basis == REUSED) + the
+  ## differential observation (present only when a differential was recorded:
+  ## the record is the observation, never a producer of a verdict).
   var reuseConditions = newJArray()
   if runOutcome.basis == rbReused:
     for c in runOutcome.reusedConditionsMet: reuseConditions.add(%c)
-  %*{
+  result = %*{
     "planComplete": runOutcome.planComplete,
     "executionComplete": runOutcome.executionComplete,
     "verificationComplete": runOutcome.verificationComplete,
@@ -1366,6 +1406,9 @@ func runOutcomeToJson*(runOutcome: RunOutcome): JsonNode {.raises: [].} =
     "gateVerdict": $gateVerdictProjection(runOutcome),
     "reuseConditions": reuseConditions
   }
+  let differentialText = differentialToStr(runOutcome.differential)
+  if differentialText.len > 0:
+    result["differential"] = %differentialText
 
 func canonicalSerialize*(runResult: CanonicalRunResult): string {.raises: [].} =
   ## Code-level contract function (docs/spec/execution_accounting_contract.md):

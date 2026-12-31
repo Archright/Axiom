@@ -38,6 +38,10 @@ type
     ## errors. Surfaced in the report document as `irPipelineFailures`.
     irPipelineFailures*: seq[string]
     promotionClassifications*: PromotionClassificationCounts  ## P4: 4-way promotion-eligibility classification counts
+    differential*: string  ## Differential observation of this run (vocabulary from
+                           ## run_accounting.DifferentialObservation): "" = none,
+                           ## "control-unsat", "control-sat" (a control carrier was SAT:
+                           ## the spec-injection indictment, fail-closed through VDA).
 
   BatchUapProgressSink* = proc(nodeId: string; status: string) {.gcsafe, closure, raises: [CatchableError].}
 
