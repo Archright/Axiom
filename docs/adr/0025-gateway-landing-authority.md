@@ -2220,3 +2220,20 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A49 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A48 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+## Amendment A50 (2026-12-31)
+
+**Scope**: finite amendment of A2 (i) for the submission-bound spec selection fix (issue #1752). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix edits the trusted-closure members `src/cli/axiom_engine.nim` (prepare-phase adoption authorization and proposition rollup), `src/cli/cert_cli.nim` (capsule subject shape and frozen-selection authorization), `src/cli/external_subject_registry.nim` (canonical adoption spec digest), `src/cli/proposition_intake.nim` (frozen installed overlay identities and submitted-spec helpers) and `src/cli/merge_cli.nim` (this registration); it re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry, and updates `docs/spec/byo_agent_proposition_contract.md`, `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, `docs/adr/**` (RotationAdrGlob), `tests/cli/test_cert_cli.nim`, `tests/cli/test_ci_contract.nim`, `tests/cli/test_proposition_intake.nim`, `tests/cli/test_merge_cli.nim` (A2 companion) and `tests/unit/test_external_subject_registry.nim`. The path below is the exact remaining companion measured by the PR #1763 merge_group ROT_ALLOWLIST verdict: the sidecar routing contract whose substitution clause is amended to require submitted-spec authority.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following path:
+
+   - `docs/spec/nim_stew_base36_sidecar_contract.md`
+
+2. **Scope bound**: this authorizes the listed exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A50 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1752 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_external_subject_registry.nim`, `tests/cli/test_proposition_intake.nim`, `tests/cli/test_cert_cli.nim` and `tests/cli/test_ci_contract.nim` pin submitted-spec adoption authority, named fail-closed reasons, frozen overlay digests, capsule shape normalization and the end-to-end refusal.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A50 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A49 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

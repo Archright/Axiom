@@ -262,6 +262,13 @@ Persisted at the proof-state root as `proposals` for every accepted
   absolute paths, no timestamps)
 - `declaredSubject.{repository,commit}`: the document's declared claim verbatim
 - `overlaySpecRelPaths`: installed runtime overlay relPaths
+- `overlaySpecSelections` (optional, additive): one `{specRelPath, specId,
+  specDigest}` record per installed runtime overlay; `specDigest` is the
+  canonical `specIdentity` recomputed from the installed overlay bytes
+- `specSelections` (optional, additive): one frozen selection record per
+  dispatch-adopted overlay `{unitKey, submittedSpecId, submittedSpecDigest,
+  adoptedSpecRef{specId, specRelPath, specDigest}}`; the display rollup
+  consumes this record (section 18 of byo_agent_proposition_contract.md)
 
 ### 3.6 Backward compatibility rules
 
