@@ -11,7 +11,7 @@
 ## (blobSha256 = sha256 of gateAccept's module). Contract:
 ## docs/spec/ci_result_contract.md + docs/spec/runtime_contract.md.
 
-import std/[json, os, osproc, strutils, times, unittest]
+import std/[json, os, osproc, streams, strutils, times, unittest]
 
 import cli/axiom_engine
 import cli/cli_outcome
@@ -26,212 +26,6 @@ import core/utils/constants
 import core/utils/decision_algebra
 import core/utils/repo_root
 import verification/accounting/execution_context
-
-const ticketWaitSubjectModule = """# SPDX-License-Identifier: Apache-2.0 OR MIT
-# Copyright (c) Status Research & Development GmbH
-
-import std/hashes
-import chronos, chronicles
-import ../../utils/[opt, shortlog]
-import results
-import ../../multiaddress
-import stew/[endians2, byteutils]
-import nimcrypto/sha2
-import ../../crypto/crypto
-import protobuf_serialization
-import protobuf_serialization/pkg/results
-import protobuf_serialization/std/enums
-import ../../utils/[protobuf, protobuf_chronos_sec, protobuf_distinct_seq]
-import ./key_value
-
-const ticketDomain = "logos-service-discovery-ticket-v1"
-
-distinctByteSeqSerialization(Key)
-distinctByteSeqSerialization(Value)
-
-type
-  Record* {.proto2.} = object
-    key* {.fieldNumber: 1, ext.}: Opt[Key]
-    value* {.fieldNumber: 2, ext.}: Opt[Value]
-    timeReceived* {.fieldNumber: 5.}: Opt[string]
-
-  MessageType* = enum
-    putValue = 0
-    getValue = 1
-    addProvider = 2
-    getProviders = 3
-    findNode = 4
-    ping = 5 # Deprecated
-    register = 16 # REGISTER for Service Discovery
-    getAds = 17 # GET_ADS for Service Discovery
-
-  ConnectionStatus* = enum
-    notConnected = 0
-    connected = 1
-    canConnect = 2 # Unused
-    cannotConnect = 3 # Unused
-
-  Peer* {.proto2.} = object
-    id* {.fieldNumber: 1.}: Opt[seq[byte]]
-    addrs* {.fieldNumber: 2, ext.}: seq[MultiAddress]
-    connection* {.fieldNumber: 3, ext.}: Opt[ConnectionStatus]
-
-  # Registration status for Service Discovery
-  RegistrationStatus* = enum
-    Confirmed = 0
-    Wait = 1
-    Rejected = 2
-
-  AddProviderStatus* = enum
-    ## Response status carried in field 11 of an ADD_PROVIDER reply (nim extension).
-    ## Only populated when the responding peer has ``providerRejection = true``.
-    ## Peers with ``providerRejection = false`` never write this field; receivers
-    ## always decode it when present and act on it only if their own
-    ## ``providerRejection`` is true.
-    accepted = 0
-    rejected = 1
-
-  UnixTimestamp* = int64 ## Seconds since the Unix epoch (1970-01-01 UTC).
-
-  # Ticket message for Service Discovery
-  Ticket* {.proto2.} = object
-    advertisement* {.fieldNumber: 1.}: Opt[seq[byte]]
-      # field 1 - Copy of the original advertisement
-    tInit* {.fieldNumber: 2, pint.}: Opt[UnixTimestamp]
-      # field 2 - Ticket creation timestamp (Unix time in seconds)
-    tMod* {.fieldNumber: 3, pint.}: Opt[UnixTimestamp]
-      # field 3 - Last modification timestamp (Unix time in seconds)
-    tWaitFor* {.fieldNumber: 4, ext.}: Opt[Duration]
-      # field 4 - Remaining wait time in seconds
-    signature* {.fieldNumber: 5.}: Opt[seq[byte]] # field 5 - Ed25519 signature
-
-  # Register message for Service Discovery
-  RegisterMessage* {.proto2.} = object
-    advertisement* {.fieldNumber: 1.}: Opt[seq[byte]] # field 1 - Encoded advertisement
-    status* {.fieldNumber: 2, ext.}: Opt[RegistrationStatus]
-      # field 2 - Registration status (response only)
-    ticket* {.fieldNumber: 3.}: Opt[Ticket] # field 3 - Optional ticket
-
-  # GetAds message for Service Discovery
-  GetAdsMessage* {.proto2.} = object
-    advertisements* {.fieldNumber: 1.}: seq[seq[byte]]
-      # field 1 - List of encoded advertisements
-
-  Message* {.proto2.} = object
-    msgType* {.fieldNumber: 1, ext.}: Opt[MessageType]
-    key* {.fieldNumber: 2, ext.}: Opt[Key]
-    record* {.fieldNumber: 3.}: Opt[Record]
-    closerPeers* {.fieldNumber: 8.}: seq[Peer]
-    providerPeers* {.fieldNumber: 9.}: seq[Peer]
-    providerStatus* {.fieldNumber: 11, ext.}: Opt[AddProviderStatus]
-    register* {.fieldNumber: 21.}: Opt[RegisterMessage]
-    getAds* {.fieldNumber: 22.}: Opt[GetAdsMessage]
-
-func shortLog*(record: Record): auto =
-  (
-    key: record.key.get(Key.fromBytes(@[])).shortLog,
-    value: record.value.get(Value.fromBytes(@[])).shortLog,
-    timeReceived: record.timeReceived.get("").shortLog,
-  )
-
-chronicles.formatIt(Record):
-  shortLog(it)
-
-func shortLog*(peer: Peer): auto =
-  (
-    id: peer.id.get(@[]).shortLog,
-    addresses: peer.addrs.shortLog,
-    connection: peer.connection,
-  )
-
-chronicles.formatIt(Peer):
-  shortLog(it)
-
-func shortLog*(msg: Message): auto =
-  (
-    messageType: msg.msgType,
-    key: msg.key.get(Key.fromBytes(@[])).shortLog,
-    record: msg.record.get(Record()).shortLog,
-    closerPeers: msg.closerPeers.shortLog,
-    providerPeers: msg.providerPeers.shortLog,
-    hasRegistration: msg.register.isSome,
-    advertisementCount:
-      if msg.getAds.isSome:
-        msg.getAds.get().advertisements.len
-      else:
-        0,
-  )
-
-chronicles.formatIt(Message):
-  shortLog(it)
-
-func hide(c: Opt[ConnectionStatus], hideConnectionStatus: bool): Opt[ConnectionStatus] =
-  if hideConnectionStatus:
-    return Opt.none(ConnectionStatus)
-  c
-
-proc hash*(peer: Peer): Hash =
-  hash(peer.id)
-
-proc `==`*(a, b: Peer): bool =
-  a.id == b.id
-
-Protobuf.serializerFor([Record])
-
-# Peer and Message have custom encode because of additional hideConnectionStatus parameter
-Protobuf.decodeFor([Peer])
-Protobuf.decodeFor([Message], withMetrics = true, domain = "kademlia")
-
-proc encode*(
-    msg: Peer, hideConnectionStatus: bool = true
-): seq[byte] {.raises: [], gcsafe.} =
-  var m = msg
-  m.connection = m.connection.hide(hideConnectionStatus)
-  Protobuf.encode(m)
-
-proc encode*(
-    msg: Message, hideConnectionStatus: bool = true
-): seq[byte] {.raises: [], gcsafe.} =
-  var m = msg
-  if hideConnectionStatus:
-    for p in m.closerPeers.mitems:
-      p.connection = p.connection.hide(hideConnectionStatus)
-    for p in m.providerPeers.mitems:
-      p.connection = p.connection.hide(hideConnectionStatus)
-
-  let buffer = Protobuf.encode(m)
-  trackEncodeBytes(buffer.len, Message, "kademlia")
-  buffer
-
-proc toBytes*(ticket: Ticket): seq[byte] {.raises: [], gcsafe.} =
-  ## Returns the domain-separated signing input for a Ticket.
-  ## Domain separation and a fixed-size digest prevent cross-protocol signing.
-  let ad = ticket.advertisement.get(@[])
-  var buf = newSeqOfCap[byte](ticketDomain.len + 32 + 20)
-  buf.add(ticketDomain.toBytes())
-  buf.add(sha256.digest(ad).data)
-  buf.add(@(toBytesBE(ticket.tInit.get(0).uint64)))
-  buf.add(@(toBytesBE(ticket.tMod.get(0).uint64)))
-  buf.add(@(toBytesBE(ticket.tWaitFor.get(ZeroDuration).seconds.uint32)))
-  buf
-
-proc sign*(
-    ticket: var Ticket, privateKey: PrivateKey
-): Result[void, CryptoError] {.raises: [], gcsafe.} =
-  ## Sign the ticket with the given private key.
-  let sig = ?privateKey.sign(ticket.toBytes())
-  ticket.signature = Opt.some(sig.getBytes())
-  ok()
-
-proc verify*(ticket: Ticket, publicKey: PublicKey): bool {.raises: [], gcsafe.} =
-  ## Verify the ticket signature against the given public key.
-  if ticket.signature.isNone:
-    return false
-  var sig: Signature
-  if not sig.init(ticket.signature.get()):
-    return false
-  sig.verify(ticket.toBytes(), publicKey)
-"""
 
 const
   fixtureOverlay = repoRootConst() / "tests" / "fixtures" / "spec_overlays" /
@@ -509,20 +303,26 @@ suite "Phase C external-subject fixture E2E":
 
 
   test "ax prove replay execution intent: missing/wrong Nim fails closed at preflight naming nim (#1746)":
-    # The committed ticket-wait spec stamps replay (replay.templateId
-    # ticket-wait-v1): a proposal selecting its governed module carrier makes
-    # the replay harness applicable to the run's execution intent. The subject
-    # module is the REAL pinned bytes (Archright/nim-libp2p @ 583f2c2e,
-    # libp2p/protocols/kademlia/protobuf.nim, sha256 7c1b8843...) so the
-    # committed blob pin verifies without touching the committed catalog.
-    # prepareProofRun derives the intent lane from the frozen replay-stamping
-    # selection and fails closed BEFORE any wave/replay when the
-    # intent-required Nim is absent or wrong-version.
+    # The committed toml d2-agent spec stamps replay (replay.templateId
+    # d2-gate-reject-v1). A synthetic subject module at the governed path plus a
+    # state runtime overlay shadowing the committed d2 spec (re-pinned to the
+    # synthetic bytes) makes the proposal select the replay-stamping carrier
+    # target. The proposal specId is unknown to the committed catalog so intake
+    # seeds UNKNOWN_SPEC and leaves the pre-installed overlay untouched. The
+    # preflight gate in prepareProofRun derives the execution-intent lane from
+    # the frozen replay-stamping selection and fails closed BEFORE any
+    # wave/replay when the intent-required Nim is absent or wrong-version.
     let base = freshDir("preflight_intent")
     let subject = base / "subject"
-    createDir(subject / "libp2p" / "protocols" / "kademlia")
-    writeFile(subject / "libp2p" / "protocols" / "kademlia" / "protobuf.nim",
-      ticketWaitSubjectModule)
+    createDir(subject / "toml_serialization")
+    let moduleText = "proc nonws*(lex: var int, skip: static[bool]): char = ' '\n" &
+      "proc scanSingleLineString*[T](lex: var int, res: var T, kind: static[bool]) =\n" &
+      "  discard\n" &
+      "proc scanMultiLineString*[T](lex: var int, res: var T, kind: static[bool]) =\n" &
+      "  discard\n" &
+      "proc scanString*(s: string): int =\n" &
+      "  s.len\n"
+    writeFile(subject / "toml_serialization" / "lexer.nim", moduleText)
     discard git(subject, @["init", "-q"])
     discard git(subject, @["config", "user.email", "ax@test"])
     discard git(subject, @["config", "user.name", "ax"])
@@ -534,18 +334,25 @@ suite "Phase C external-subject fixture E2E":
     let stateDir = base / "state"
     createDir(stateDir / "data")
     createDir(stateDir / "logs")
+    createDir(stateDir / "specs")
     copyFile(repoRootConst() / "data" / "verification_scope.lock",
       stateDir / "data" / "verification_scope.lock")
     copyFile(repoRootConst() / "data" / "baseline.json",
       stateDir / "data" / "baseline.json")
+    # Runtime overlay shadows the committed d2 spec at the same relative path
+    # and pins the synthetic module bytes (the committed catalog document is
+    # unmodified).
+    var overlay = parseFile(repoRootConst() / "config" / "spec" /
+      "toml_d2_agent_spec.json")
+    overlay["subject"]["blobSha256"] = %sha256Hex(moduleText)
+    writeFile(stateDir / "specs" / "toml_d2_agent_spec.json", pretty(overlay))
     let propsPath = base / "proposals.json"
     writeProposals(propsPath, "acme/replay-fixture", projectCommit,
       %*[{
         "id": "p1",
-        "target": "libp2p/protocols/kademlia/protobuf.nim::toBytes",
-        "specId": "SPEC-LIBP2P-TICKET-WAIT",
-        "source_location": {"file": "libp2p/protocols/kademlia/protobuf.nim",
-                            "line": 177},
+        "target": "toml_serialization/lexer.nim::d2StringGateReject",
+        "specId": "SPEC-REPLAY-PREFLIGHT-FIXTURE",
+        "source_location": {"file": "toml_serialization/lexer.nim", "line": 1},
         "explanation": "replay intent preflight fixture"
       }])
     # Controlled PATH: git symlinked (subject measurement / ls-files), z3 via
@@ -603,6 +410,40 @@ suite "Phase C external-subject fixture E2E":
       check "nim" in wrongRes.error.msg
       check "2.2.10" in wrongRes.error.msg
     check not fileExists(stateDir / "logs" / "ax_proof_state.json")
+    # Case 3: matching Nim version -> the intent gate emits READY and opens
+    # the replay path. The run is bounded by a cooperative timeout: reaching
+    # the READY log (or completing) proves the gate released. Only exercised
+    # when the built binary is present beside the source tree (test-unit does
+    # not build bin/ax); the in-process cases above cover the gate itself.
+    if fileExists(repoRootConst() / "bin" / "ax"):
+      removeFile(fakeNim)
+      writeFile(fakeNim,
+        "#!/bin/sh\necho 'Nim Compiler Version 2.2.10 [Linux: amd64]'\n")
+      setFilePermissions(fakeNim, {fpUserRead, fpUserWrite, fpUserExec})
+      let readyProc = startProcess(repoRootConst() / "bin" / "ax",
+        args = ["prove", "--proposals", propsPath, "--project", subject,
+                "--subject-binding", "execution-bound", "--fresh"],
+        options = {poStdErrToStdOut})
+      defer:
+        try:
+          if readyProc.running:
+            readyProc.terminate()
+        except CatchableError:
+          discard
+        try:
+          readyProc.close()
+        except CatchableError:
+          discard
+      var readyOutput = ""
+      let deadline = epochTime() + 20.0
+      while epochTime() < deadline:
+        readyOutput.add(readyProc.outputStream.readLine() & "\n")
+        if "runtime preflight: READY" in readyOutput:
+          break
+        if not readyProc.running:
+          break
+      check "runtime preflight: READY for execution intent lane(s) [counterexample-replay]" in
+        readyOutput
     # Zero footprint: the subject checkout is untouched.
     check git(subject, @["status", "--porcelain", "--untracked-files=all"]).strip.len == 0
 

@@ -290,10 +290,11 @@ A GitHub Actions adapter that ships the official `ax` binary may call, before
   -> `NOT_READY` naming `nim` with expected `2.2.10`; `--preflight` with a
   fake PATH reaching READY only when Nim `2.2.10` is present).
 - `tests/integration/test_ci_contract_e2e.nim` -- `ax prove` replay execution
-  intent E2E: a proposal selecting the committed replay-stamping ticket-wait
-  spec with the real pinned subject module bytes fails closed at preflight
-  naming `nim` and `2.2.10` when Nim is absent from PATH or is the wrong
-  version, writes no proof state, and leaves the subject checkout untouched.
+  intent E2E: a proposal selecting the committed replay-stamping toml d2-agent
+  spec (through a state runtime overlay re-pinned to a synthetic subject
+  module) fails closed at preflight naming `nim` and `2.2.10` when Nim is
+  absent from PATH or is the wrong version, writes no proof state, and leaves
+  the subject checkout untouched.
 - `tests/unit/test_bundle_tool_scope_lock.nim` — `validateRuntimeContractRaw`
   pure binding (valid v1, wrong schema, malformed, version mismatch, empty
   components).
