@@ -1455,6 +1455,15 @@ proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: stri
         "[AXIOM] rust lane preflight (fail-closed): declared target '" & sym &
         "' names module '" & modName & "' which resolves in neither the repo " &
         "nor the subject root (lock->file binding, issue #669)"))
+  # issue #1732: the subject input contract's Cargo identity must hold BEFORE
+  # extraction. Checking it after `charon cargo` let Cargo create a missing
+  # Cargo.lock in the subject checkout, mutating the subject (zero-footprint
+  # violation) and laundering the lock-absent refusal into a pass.
+  let cargoPreflight = rustSubjectCargoPreflight(projectAbs)
+  if not cargoPreflight.ok:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane preflight (fail-closed): subject input contract: " &
+      cargoPreflight.reason))
   let rcheckCmd = getEnv("AXIOM_RUSTCHECK_CMD", "").strip()
   if rcheckCmd.len > 0:
     let tok = firstCommandToken(rcheckCmd)

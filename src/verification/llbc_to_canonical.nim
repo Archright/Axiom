@@ -521,9 +521,16 @@ func looksLikeTyPayload(payload: JsonNode): bool =
   ## WITHIN the Ty space).
   if payload.isNil or payload.kind != JObject or payload.fields.len != 1:
     return false
+  # Complete pinned charon 0.1.281 TyKind tag set
+  # (charon/src/ast/type_level/types.rs): Scalar, Array, Slice, Adt, Ref,
+  # RawPtr, FnDef, FnPtr, DynTrait, Pattern, Never, TypeVar, TraitType,
+  # PtrMetadata, Error. Omitting Slice/Array/PtrMetadata dropped valid intern
+  # definitions and surfaced named out-of-subset refusals as unresolved type
+  # ids (issue #1734).
   for k, _ in payload.fields:
-    return k in ["Scalar", "Adt", "TypeVar", "Literal", "Never", "Ref",
-                 "RawPtr", "TraitType", "DynTrait", "Arrow", "Error"]
+    return k in ["Scalar", "Array", "Slice", "Adt", "Ref", "RawPtr",
+                 "FnDef", "FnPtr", "DynTrait", "Pattern", "Never",
+                 "TypeVar", "TraitType", "PtrMetadata", "Error"]
   false
 
 func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =
@@ -761,6 +768,31 @@ func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
                       typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string]
 
+func isErasableRegion(r: JsonNode): bool {.raises: [].} =
+  ## v2.14 (issue #1731): closed lifetime-region shapes that carry no runtime
+  ## content and are erased from the structural type tag — a bound region
+  ## variable `{"Var": {"Bound": [a, b]}}`, a body region `{"Body": n}`, and
+  ## the `"Erased"` / `"Static"` markers. Anything else fails closed.
+  if r.isNil:
+    return false
+  if r.kind == JString:
+    return r.str == "Erased" or r.str == "Static"
+  if r.kind != JObject or r.fields.len != 1:
+    return false
+  let key = soleKey(r)
+  if key == "Body":
+    return jIdx(jField(r, "Body")) >= 0
+  if key == "Var":
+    let v = jField(r, "Var")
+    if v.isNil or v.kind != JObject or v.fields.len != 1 or
+        soleKey(v) != "Bound":
+      return false
+    let b = jField(v, "Bound")
+    if b.isNil or b.kind != JArray or b.elems.len != 2:
+      return false
+    return jIdx(b.elems[0]) >= 0 and jIdx(b.elems[1]) >= 0
+  false
+
 func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
                 typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string] =
@@ -770,7 +802,18 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
   let gen = jField(adt, "generics")
   if gen.isNil or gen.kind != JObject:
     return (malformed("Adt type without generics object"), "")
-  for k in ["regions", "const_generics"]:
+  # v2.14 (issue #1731): lifetime region arguments (bound `'a`, body regions,
+  # erased/static markers) are erased from the structural tag — the tag is
+  # the nominal name plus type arguments only. Any other region shape stays
+  # outside the closed signature type tag grammar (fail-closed).
+  let regions = jField(gen, "regions")
+  if regions.isNil or regions.kind != JArray:
+    return (malformed("Adt generics 'regions' is not an array"), "")
+  for r in regions.elems:
+    if not isErasableRegion(r):
+      return (unsupported("Adt type with non-empty 'regions' outside the " &
+        "closed signature type tag grammar"), "")
+  for k in ["const_generics"]:
     let arr = jField(gen, k)
     if arr.isNil or arr.kind != JArray:
       return (malformed("Adt generics '" & k & "' is not an array"), "")
@@ -2441,9 +2484,13 @@ func requireSignatureShape(sig: JsonNode): Err =
 func requireMonomorphic(fd: JsonNode): Err =
   ## The generics table is a fun_decl-level member in the measured charon
   ## 0.1.281 shape (a sibling of `signature`, not a member of it). The closed
-  ## subset admits ANONYMOUS lifetime regions only (the measured `&self`
-  ## shape: one region entry with name null); every other entry array stays
-  ## empty. Named lifetimes remain out-of-subset (fail-closed).
+  ## subset admits lifetime region parameters — anonymous `&self` regions
+  ## (name null) and named non-escaping lifetime parameters such as `'a` —
+  ## plus `regions_outlive` constraints; both are erased to the same opaque
+  ## reference token (no lifetime, borrow or aliasing semantics is modeled).
+  ## Every other generic entry array stays empty (monomorphic type / const /
+  ## trait generics and `types_outlive` / `trait_type_constraints` fail
+  ## closed).
   let generics = jField(fd, "generics")
   if generics.isNil:
     return okErr()  # absent = monomorphic
@@ -2454,11 +2501,17 @@ func requireMonomorphic(fd: JsonNode): Err =
       return malformed("generics entry '" & k & "' is not an array")
     if v.elems.len > 0:
       if k == "regions":
+        # v2.14 (issue #1731): named lifetime parameters are admitted and
+        # erased exactly like anonymous regions.
         for r in v.elems:
-          let name = jField(r, "name")
-          if not name.isNil and name.kind != JNull:
-            return unsupported("named lifetime parameter " & shapeName(name) &
-              " outside the closed v1 grammar (anonymous regions only)")
+          if r.kind != JObject:
+            return malformed("region generic entry is not an object")
+      elif k == "regions_outlive":
+        # v2.14 (issue #1731): region-outlives constraints carry no runtime
+        # content and are erased with the regions.
+        for r in v.elems:
+          if r.kind != JObject:
+            return malformed("regions_outlive entry is not an object")
       else:
         return unsupported("generic parameter '" & k &
           "' outside the closed v1 grammar (monomorphic only)")
@@ -4600,6 +4653,54 @@ type
     env: seq[CollapseEnvEntry]
     conds: seq[RustExpr]
 
+func collapseCastExpr(ctx: CollapseCtx; opNode, payload: JsonNode;
+                      env: seq[CollapseEnvEntry]):
+    tuple[e: Err, expr: RustExpr] =
+  ## v2.16 (issue #1731): widening unsigned integer cast inside the collapsed
+  ## expression tree (the measured rustls `configured as usize`, U32 ->
+  ## Usize). The closed Int domain represents every unsigned integer width as
+  ## Int, so a cast whose destination width is >= the source width is the
+  ## identity on the operand expression. Narrowing, signed, bool and float
+  ## casts stay fail-closed with named reasons.
+  let castPayload = jField(opNode, "Cast")
+  if castPayload.isNil or castPayload.kind != JObject or
+      soleKey(castPayload) != "Scalar":
+    return (unsupported("UnaryOp Cast payload " & shapeName(castPayload) &
+      " outside the boolean Switch collapse (Scalar pair only)"), nil)
+  let pair = jField(castPayload, "Scalar")
+  if pair.isNil or pair.kind != JArray or pair.elems.len != 2:
+    return (malformed("UnaryOp Cast Scalar pair shape " & shapeName(pair)), nil)
+  let (se, srcTag) = decodeScalarTypeTag(pair.elems[0])
+  if se.err != rceNone: return (se, nil)
+  let (de, dstTag) = decodeScalarTypeTag(pair.elems[1])
+  if de.err != rceNone: return (de, nil)
+  let srcTy = scalarTypeFromTag(srcTag)
+  let dstTy = scalarTypeFromTag(dstTag)
+  if srcTy.kind != rtyInt or dstTy.kind != rtyInt or
+      dstTy.widthBits < srcTy.widthBits:
+    return (unsupported("UnaryOp Cast " & srcTag & " -> " & dstTag &
+      " outside the boolean Switch collapse (widening unsigned integer " &
+      "casts only)"), nil)
+  let argNode = payload.elems[1]
+  let argKey = soleKey(argNode)
+  if argKey != "Copy" and argKey != "Move":
+    return (unsupported("UnaryOp Cast operand kind " & shapeName(argNode) &
+      " outside the boolean Switch collapse (typed place only)"), nil)
+  let argTyRef = jField(jField(argNode, argKey), "ty")
+  if argTyRef.isNil or argTyRef.kind != JObject:
+    return (malformed("UnaryOp operand without a type annotation"), nil)
+  let (ate, argTy) = decodeTypeRef(argTyRef, ctx.interns, ctx.typeDecls)
+  if ate.err != rceNone:
+    return (malformed("UnaryOp operand type: " & ate.reason), nil)
+  if argTy.kind != rtyInt or argTy.widthBits != srcTy.widthBits:
+    return (unsupported("UnaryOp Cast " & srcTag & " -> " & dstTag &
+      " operand type does not match the cast source type"), nil)
+  let (oe, op) = decodeOperand(argNode, ctx.localNames, ctx.interns)
+  if oe.err != rceNone: return (oe, nil)
+  let (le, lx) = collapseOperandToExpr(ctx, op, env)
+  if le.err != rceNone: return (le, nil)
+  (okErr(), lx)
+
 func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
                           env: seq[CollapseEnvEntry]):
     tuple[e: Err, expr: RustExpr] =
@@ -4673,9 +4774,11 @@ func decodeCollapseRvalue(ctx: CollapseCtx; rvNode: JsonNode;
         return (unsupported("UnaryOp Neg form " & shapeName(negForm) &
           " outside the boolean Switch collapse (Wrap only)"), nil)
       negWrapOp = true
+    elif opNode.kind == JObject and soleKey(opNode) == "Cast":
+      return collapseCastExpr(ctx, opNode, payload, env)
     else:
       return (unsupported("UnaryOp operator " & shapeName(opNode) &
-        " outside the boolean Switch collapse (Not or Neg(Wrap) only)"), nil)
+        " outside the boolean Switch collapse (Not, Neg(Wrap) or Cast only)"), nil)
     let argNode = payload.elems[1]
     let argKey = soleKey(argNode)
     if argKey != "Copy" and argKey != "Move":

@@ -635,11 +635,14 @@ func selectRustWorkspacePackage*(info: RustWorkspaceInfo; projectAbs: string;
     workspaceRoot: info.workspaceRoot, packageName: m.name,
     packageDir: m.packageDir, memberRel: m.memberRel)
 
-proc cargoIdentity(subjectRoot: string):
+proc rustSubjectCargoPreflight*(subjectRoot: string):
     tuple[ok: bool, reason: string, cargo: RustCargoIdentity] {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
-  ## (b) Cargo crate identity. Cargo.lock digest mirrors run_context.nim's
+  ## (b) Cargo crate identity, also the pre-extraction subject input contract
+  ## preflight (issue #1732): the Rust lane calls this BEFORE `charon cargo`
+  ## so a lock-less subject is refused (exit 3) before extraction can create
+  ## Cargo.lock in the subject checkout. Cargo.lock digest mirrors run_context.nim's
   ## nimble.lock construction byte-for-byte (sha256FileT → raw bytes →
   ## sha256Hex); Cargo.toml digest is the same definition. Absent or
   ## unreadable → fail-closed with the offending file named.
@@ -698,7 +701,7 @@ proc rustSubjectInputContract*(root: JsonNode; subjectRoot: string;
   result.embeddedFiles = ft.embedded
 
   # (b) Cargo crate identity — v1 requires a Cargo crate.
-  let cargoStep = cargoIdentity(subjectRoot)
+  let cargoStep = rustSubjectCargoPreflight(subjectRoot)
   if not cargoStep.ok:
     result.reason = cargoStep.reason
     return
