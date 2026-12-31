@@ -702,7 +702,68 @@ suite "run-subject admission (VDA, §17.2 subject binding)":
     let decided = evaluateRestoredStateRunOutcome(state, reval,
       subjectBound = true)
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    # No findingEvidence carrier on this state → no replay-confirmed disproof
+    # evidence → FAIL/NONE (never a claimed DISPROVED without the witness).
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+
+  test "replay-confirmed findingEvidence re-decides a restored failed state to DISPROVED":
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["runAccounting"]["proofFailedCount"] = %1
+    state["findingEvidence"] = %*{
+      "u1": {
+        "claimOutcome": "clDisproved", "rowStatus": "failed",
+        "machineVerdict": "FAIL", "machineEstablished": true,
+        "counterExample": @["replay.subjectGitRef=" & "a".repeat(40),
+          "replay.treeMerkle=" & "b".repeat(40), "input.x=1",
+          "propertyViolated=(= result x)", "replay.verdict=rvAgree"],
+        "quartetPayloadDigest": "5a".repeat(32)}}
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    let decided = evaluateRestoredStateRunOutcome(state, reval,
+      subjectBound = true)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
     check decided{"runOutcome"}{"basis"}.getStr() == $rbDisproved
     check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+
+  test "cvUnresolved demotion state (machineEstablished=false) stays FAIL/NONE on read":
+    # The reviewer's regression: a failed row whose counterexample failed to
+    # replay (cvUnresolved) persists machineEstablished=false and no quartet.
+    # The read path must NOT re-decide basis=DISPROVED from proofFailedCount
+    # alone: verdict stays FAIL, basis NONE.
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["runAccounting"]["proofFailedCount"] = %1
+    state["findingEvidence"] = %*{
+      "u1": {
+        "claimOutcome": "clDisproved", "rowStatus": "failed",
+        "machineVerdict": "FAIL", "machineEstablished": false,
+        "counterExample": newJArray(), "quartetPayloadDigest": ""}}
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    let decided = evaluateRestoredStateRunOutcome(state, reval,
+      subjectBound = true)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
+    # applyRestoredStateSubjectBinding keeps the same fail-closed basis.
+    discard applyRestoredStateSubjectBinding(decided, true)  # axiom:best-effort(applied in place; state is inspected below)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+
+  test "mixed findingEvidence (one unestablished unit) → FAIL/NONE on read":
+    # All-carrier conjunction: any machineEstablished=false entry blocks the
+    # DISPROVED basis so (basis=DISPROVED, unit.unresolved) is impossible.
+    let state = freshOnlyState(executionIdentityToJson(currentCtx()))
+    state["runAccounting"]["proofFailedCount"] = %1
+    state["findingEvidence"] = %*{
+      "u1": {"claimOutcome": "clDisproved", "rowStatus": "failed",
+             "machineVerdict": "FAIL", "machineEstablished": true,
+             "counterExample": newJArray(), "quartetPayloadDigest": "5a".repeat(32)},
+      "u2": {"claimOutcome": "clDisproved", "rowStatus": "failed",
+             "machineVerdict": "FAIL", "machineEstablished": false,
+             "counterExample": newJArray(), "quartetPayloadDigest": ""}}
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    let decided = evaluateRestoredStateRunOutcome(state, reval,
+      subjectBound = true)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
 
 {.pop.}
