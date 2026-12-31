@@ -483,6 +483,191 @@ func extractRustNominalPath(tokens: seq[RustSigToken]; startPos, endPos: int):
     parts = parts[drop ..< parts.len]
   parts
 
+func scanRustImplHeader(tokens: seq[RustSigToken]; startPos: int):
+    tuple[openPos, semiPos: int, ownerPath, traitPath: seq[string]]
+    {.raises: [].} =
+  var pos = startPos
+  if rustTokIs(tokens, pos, "<"):
+    pos = skipRustAngles(tokens, pos)
+  let headerStart = pos
+  var angleDepth = 0
+  var parenDepth = 0
+  var bracketDepth = 0
+  var forPos = -1
+  var wherePos = -1
+  var openPos = -1
+  var semiPos = -1
+  while pos < tokens.len:
+    let t = tokens[pos].text
+    if t == "<":
+      inc angleDepth
+    elif t == ">" and not (pos > headerStart and tokens[pos - 1].text == "-"):
+      if angleDepth > 0:
+        dec angleDepth
+    elif t == "(":
+      inc parenDepth
+    elif t == ")":
+      if parenDepth > 0:
+        dec parenDepth
+    elif t == "[":
+      inc bracketDepth
+    elif t == "]":
+      if bracketDepth > 0:
+        dec bracketDepth
+    elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
+      if t == "for" and forPos < 0 and wherePos < 0:
+        forPos = pos
+      elif t == "where" and wherePos < 0:
+        wherePos = pos
+      elif t == "{":
+        openPos = pos
+        break
+      elif t == ";":
+        semiPos = pos
+        break
+    inc pos
+  let headerEnd =
+    if wherePos >= 0: wherePos
+    elif openPos >= 0: openPos
+    elif semiPos >= 0: semiPos
+    else: tokens.len
+  var ownerStart = headerStart
+  var ownerEnd = headerEnd
+  var traitStart = -1
+  var traitEnd = -1
+  if forPos >= 0 and forPos < headerEnd:
+    traitStart = headerStart
+    traitEnd = forPos
+    ownerStart = forPos + 1
+  let owner = extractRustNominalPath(tokens, ownerStart, ownerEnd)
+  let trait =
+    if traitStart >= 0: extractRustNominalPath(tokens, traitStart, traitEnd)
+    else: @[]
+  (openPos, semiPos, owner, trait)
+
+func scanRustTraitHeader(tokens: seq[RustSigToken]; startPos: int):
+    tuple[openPos, semiPos: int] {.raises: [].} =
+  var pos = startPos
+  var angleDepth = 0
+  var parenDepth = 0
+  var bracketDepth = 0
+  var openPos = -1
+  var semiPos = -1
+  while pos < tokens.len:
+    let t = tokens[pos].text
+    if t == "<":
+      inc angleDepth
+    elif t == ">" and not (pos > 0 and tokens[pos - 1].text == "-"):
+      if angleDepth > 0:
+        dec angleDepth
+    elif t == "(":
+      inc parenDepth
+    elif t == ")":
+      if parenDepth > 0:
+        dec parenDepth
+    elif t == "[":
+      inc bracketDepth
+    elif t == "]":
+      if bracketDepth > 0:
+        dec bracketDepth
+    elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
+      if t == "{":
+        openPos = pos
+        break
+      elif t == ";":
+        semiPos = pos
+        break
+    inc pos
+  (openPos, semiPos)
+
+func parseRustFnItem(tokens: seq[RustSigToken]; lines: seq[string];
+    pos: var int; modulePath, ownerPath, traitPath: seq[string];
+    decls: var seq[RustSigDecl]) {.raises: [].} =
+  let declLineNo = tokens[pos].line
+  inc pos
+  var name = ""
+  if pos < tokens.len and tokens[pos].kind == rskWord:
+    name = tokens[pos].text
+    inc pos
+  if name.len > 0:
+    let sigLine =
+      if declLineNo >= 1 and declLineNo <= lines.len:
+        lines[declLineNo - 1].strip()
+      else: ""
+    decls.add(RustSigDecl(name: name, kind: rdkFn, line: declLineNo,
+      signatureLine: sigLine, modulePath: modulePath,
+      ownerPath: ownerPath, traitPath: traitPath))
+  var parenDepth = 0
+  var bracketDepth = 0
+  while pos < tokens.len:
+    let t = tokens[pos].text
+    if t == "(":
+      inc parenDepth
+      inc pos
+    elif t == ")":
+      if parenDepth > 0:
+        dec parenDepth
+      inc pos
+    elif t == "[":
+      inc bracketDepth
+      inc pos
+    elif t == "]":
+      if bracketDepth > 0:
+        dec bracketDepth
+      inc pos
+    elif t == "{":
+      pos = skipRustDelimited(tokens, pos)
+      if parenDepth == 0 and bracketDepth == 0:
+        break
+    elif t == ";" and parenDepth == 0 and bracketDepth == 0:
+      inc pos
+      break
+    else:
+      inc pos
+
+func parseRustConstItem(tokens: seq[RustSigToken]; lines: seq[string];
+    pos: var int; modulePath, ownerPath, traitPath: seq[string];
+    decls: var seq[RustSigDecl]) {.raises: [].} =
+  let isStatic = tokens[pos].text == "static"
+  let declLineNo = tokens[pos].line
+  inc pos
+  if isStatic and rustTokIs(tokens, pos, "mut"):
+    inc pos
+  var name = ""
+  if pos < tokens.len and tokens[pos].kind == rskWord:
+    name = tokens[pos].text
+    inc pos
+  if name.len > 0:
+    let sigLine =
+      if declLineNo >= 1 and declLineNo <= lines.len:
+        lines[declLineNo - 1].strip()
+      else: ""
+    decls.add(RustSigDecl(name: name,
+      kind: if isStatic: rdkStatic else: rdkConst, line: declLineNo,
+      signatureLine: sigLine, modulePath: modulePath,
+      ownerPath: ownerPath, traitPath: traitPath))
+  var parenDepth = 0
+  var bracketDepth = 0
+  while pos < tokens.len:
+    let t = tokens[pos].text
+    if t == "(":
+      inc parenDepth
+    elif t == ")":
+      if parenDepth > 0:
+        dec parenDepth
+    elif t == "[":
+      inc bracketDepth
+    elif t == "]":
+      if bracketDepth > 0:
+        dec bracketDepth
+    elif t == "{":
+      pos = skipRustDelimited(tokens, pos)
+      continue
+    elif t == ";" and parenDepth == 0 and bracketDepth == 0:
+      inc pos
+      break
+    inc pos
+
 func parseRustItems(tokens: seq[RustSigToken]; lines: seq[string];
     pos: var int; modulePath, ownerPath, traitPath: seq[string];
     decls: var seq[RustSigDecl]) {.raises: [].} =
@@ -540,69 +725,17 @@ func parseRustItems(tokens: seq[RustSigToken]; lines: seq[string];
       continue
     if tok.kind == rskWord and tok.text == "impl":
       inc pos
-      if rustTokIs(tokens, pos, "<"):
-        pos = skipRustAngles(tokens, pos)
-      let headerStart = pos
-      var angleDepth = 0
-      var parenDepth = 0
-      var bracketDepth = 0
-      var forPos = -1
-      var wherePos = -1
-      var openPos = -1
-      var semiPos = -1
-      while pos < tokens.len:
-        let t = tokens[pos].text
-        if t == "<":
-          inc angleDepth
-        elif t == ">" and not (pos > headerStart and tokens[pos - 1].text == "-"):
-          if angleDepth > 0:
-            dec angleDepth
-        elif t == "(":
-          inc parenDepth
-        elif t == ")":
-          if parenDepth > 0:
-            dec parenDepth
-        elif t == "[":
-          inc bracketDepth
-        elif t == "]":
-          if bracketDepth > 0:
-            dec bracketDepth
-        elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
-          if t == "for" and forPos < 0 and wherePos < 0:
-            forPos = pos
-          elif t == "where" and wherePos < 0:
-            wherePos = pos
-          elif t == "{":
-            openPos = pos
-            break
-          elif t == ";":
-            semiPos = pos
-            break
-        inc pos
-      let headerEnd =
-        if wherePos >= 0: wherePos
-        elif openPos >= 0: openPos
-        elif semiPos >= 0: semiPos
-        else: tokens.len
-      var ownerStart = headerStart
-      var ownerEnd = headerEnd
-      var traitStart = -1
-      var traitEnd = -1
-      if forPos >= 0 and forPos < headerEnd:
-        traitStart = headerStart
-        traitEnd = forPos
-        ownerStart = forPos + 1
-      let owner = extractRustNominalPath(tokens, ownerStart, ownerEnd)
-      let trait =
-        if traitStart >= 0: extractRustNominalPath(tokens, traitStart, traitEnd)
-        else: @[]
-      if openPos >= 0:
-        inc pos
-        parseRustItems(tokens, lines, pos, modulePath, owner, trait, decls)
+      let header = scanRustImplHeader(tokens, pos)
+      if header.openPos >= 0:
+        pos = header.openPos + 1
+        parseRustItems(tokens, lines, pos, modulePath,
+                       header.ownerPath, header.traitPath, decls)
         if rustTokIs(tokens, pos, "}"):
           inc pos
-      elif semiPos >= 0:
-        pos = semiPos + 1
+      elif header.semiPos >= 0:
+        pos = header.semiPos + 1
+      else:
+        pos = tokens.len
       continue
     if tok.kind == rskWord and tok.text == "trait":
       inc pos
@@ -610,127 +743,24 @@ func parseRustItems(tokens: seq[RustSigToken]; lines: seq[string];
       if pos < tokens.len and tokens[pos].kind == rskWord:
         traitName = tokens[pos].text
         inc pos
-      var angleDepth = 0
-      var parenDepth = 0
-      var bracketDepth = 0
-      var openPos = -1
-      var semiPos = -1
-      while pos < tokens.len:
-        let t = tokens[pos].text
-        if t == "<":
-          inc angleDepth
-        elif t == ">" and not (pos > 0 and tokens[pos - 1].text == "-"):
-          if angleDepth > 0:
-            dec angleDepth
-        elif t == "(":
-          inc parenDepth
-        elif t == ")":
-          if parenDepth > 0:
-            dec parenDepth
-        elif t == "[":
-          inc bracketDepth
-        elif t == "]":
-          if bracketDepth > 0:
-            dec bracketDepth
-        elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
-          if t == "{":
-            openPos = pos
-            break
-          elif t == ";":
-            semiPos = pos
-            break
-        inc pos
-      if openPos >= 0:
-        inc pos
+      let header = scanRustTraitHeader(tokens, pos)
+      if header.openPos >= 0:
+        pos = header.openPos + 1
         parseRustItems(tokens, lines, pos, modulePath, @[traitName], @[], decls)
         if rustTokIs(tokens, pos, "}"):
           inc pos
-      elif semiPos >= 0:
-        pos = semiPos + 1
+      elif header.semiPos >= 0:
+        pos = header.semiPos + 1
+      else:
+        pos = tokens.len
       continue
     if tok.kind == rskWord and tok.text == "fn":
-      let declLineNo = tok.line
-      inc pos
-      var name = ""
-      if pos < tokens.len and tokens[pos].kind == rskWord:
-        name = tokens[pos].text
-        inc pos
-      if name.len > 0:
-        let sigLine =
-          if declLineNo >= 1 and declLineNo <= lines.len:
-            lines[declLineNo - 1].strip()
-          else: ""
-        decls.add(RustSigDecl(name: name, kind: rdkFn, line: declLineNo,
-          signatureLine: sigLine, modulePath: modulePath,
-          ownerPath: ownerPath, traitPath: traitPath))
-      var parenDepth = 0
-      var bracketDepth = 0
-      while pos < tokens.len:
-        let t = tokens[pos].text
-        if t == "(":
-          inc parenDepth
-          inc pos
-        elif t == ")":
-          if parenDepth > 0:
-            dec parenDepth
-          inc pos
-        elif t == "[":
-          inc bracketDepth
-          inc pos
-        elif t == "]":
-          if bracketDepth > 0:
-            dec bracketDepth
-          inc pos
-        elif t == "{":
-          pos = skipRustDelimited(tokens, pos)
-          if parenDepth == 0 and bracketDepth == 0:
-            break
-        elif t == ";" and parenDepth == 0 and bracketDepth == 0:
-          inc pos
-          break
-        else:
-          inc pos
+      parseRustFnItem(tokens, lines, pos, modulePath, ownerPath, traitPath,
+                      decls)
       continue
     if tok.kind == rskWord and tok.text in ["const", "static"]:
-      let isStatic = tok.text == "static"
-      let declLineNo = tok.line
-      inc pos
-      if isStatic and rustTokIs(tokens, pos, "mut"):
-        inc pos
-      var name = ""
-      if pos < tokens.len and tokens[pos].kind == rskWord:
-        name = tokens[pos].text
-        inc pos
-      if name.len > 0:
-        let sigLine =
-          if declLineNo >= 1 and declLineNo <= lines.len:
-            lines[declLineNo - 1].strip()
-          else: ""
-        decls.add(RustSigDecl(name: name,
-          kind: if isStatic: rdkStatic else: rdkConst, line: declLineNo,
-          signatureLine: sigLine, modulePath: modulePath,
-          ownerPath: ownerPath, traitPath: traitPath))
-      var parenDepth = 0
-      var bracketDepth = 0
-      while pos < tokens.len:
-        let t = tokens[pos].text
-        if t == "(":
-          inc parenDepth
-        elif t == ")":
-          if parenDepth > 0:
-            dec parenDepth
-        elif t == "[":
-          inc bracketDepth
-        elif t == "]":
-          if bracketDepth > 0:
-            dec bracketDepth
-        elif t == "{":
-          pos = skipRustDelimited(tokens, pos)
-          continue
-        elif t == ";" and parenDepth == 0 and bracketDepth == 0:
-          inc pos
-          break
-        inc pos
+      parseRustConstItem(tokens, lines, pos, modulePath, ownerPath, traitPath,
+                         decls)
       continue
     # Unknown item or macro invocation: skip its body so declarations inside
     # macro definitions/invocations are never mistaken for module items.
