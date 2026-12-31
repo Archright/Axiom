@@ -39,6 +39,7 @@ import verification/llbc_to_canonical
 import verification/rust_input_contract
 import verification/extraction_agreement
 import verification/rust_rust_pipeline
+import cli/rust_lane_cli
 
 const ProbePath = "/tmp/axiom-rust-probe/axiom_rust_probe.llbc"
 const ProbeDir = "/tmp/axiom-rust-probe"
@@ -858,3 +859,49 @@ if probePresent:
       check outcomeFailClosed(outcome)
       check outcome.agreement.verdict == eaMismatch
       check outcome.agreement.nimDigest == ""
+
+# ─── issue #1731 — workspace subjects: member directory root ────────────────
+# (resolveLaneModule lives in cli/rust_lane_cli; the workspace-member-root
+#  cases live here because this file is the allowlisted Rust subject-input
+#  contract suite and test_lane_module_resolution.nim stays untouched.)
+
+suite "resolveLaneModule — workspace member roots (issue #1731)":
+
+  test "workspace-relative lock module resolves under the workspace root " &
+      "with the member package dir present":
+    let base = getTempDir() / "lane_module_resolution_ws_rel"
+    removeDir(base)
+    createDir(base / "rustls" / "src" / "conn")
+    writeFile(base / "rustls" / "src" / "conn" / "mod.rs", "workspace module\n")
+    check resolveLaneModule("rustls/src/conn/mod.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "conn" / "mod.rs"
+
+  test "member-relative lock module resolves under the member package dir":
+    let base = getTempDir() / "lane_module_resolution_member_rel"
+    removeDir(base)
+    createDir(base / "rustls" / "src" / "conn")
+    writeFile(base / "rustls" / "src" / "conn" / "mod.rs", "member module\n")
+    check resolveLaneModule("src/conn/mod.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "conn" / "mod.rs"
+
+  test "member fallback src/lib.rs resolves when the workspace root has none":
+    let base = getTempDir() / "lane_module_resolution_member_fallback"
+    removeDir(base)
+    createDir(base / "rustls" / "src")
+    writeFile(base / "rustls" / "src" / "lib.rs", "member lib\n")
+    check resolveLaneModule("src/missing.rs", base, base / "repo",
+                            base / "rustls") ==
+      base / "rustls" / "src" / "lib.rs"
+
+  test "same module path as DISTINCT files in workspace root and member dir " &
+      "fails closed":
+    let base = getTempDir() / "lane_module_resolution_member_ambiguous"
+    removeDir(base)
+    createDir(base / "rustls" / "src")
+    createDir(base / "src")
+    writeFile(base / "src" / "same.rs", "root copy\n")
+    writeFile(base / "rustls" / "src" / "same.rs", "member copy\n")
+    check resolveLaneModule("src/same.rs", base, base / "repo",
+                            base / "rustls") == ""
