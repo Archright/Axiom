@@ -379,7 +379,7 @@ proc verifySubjectBlobPin*(lane: string; moduleRelPath: string;
 # lane's own copy stays byte-untouched until its flip PR absorbs it.
 # ---------------------------------------------------------------------------
 
-proc validateSubjectPinObject*(subject: JsonNode): Result[
+proc validateSubjectPinObject(subject: JsonNode): Result[
     tuple[modulePath: string; symbols: seq[string]; blobSha256: string],
     string] {.raises: [].} =
   ## Fail-closed subject pin: module + symbols, and the exact-commit binding
@@ -428,7 +428,7 @@ proc validateOwnershipObject*(node: JsonNode): Result[void, string] {.raises: []
         return err("spec overlay: " & field & " entries must be non-empty strings")
   Result[void, string](ok: true)
 
-proc validateCarrierPair*(node: JsonNode; defectCarrierName,
+proc validateCarrierPair(node: JsonNode; defectCarrierName,
     controlCarrierName: string): Result[tuple[
     defectSymbol, defectLines, controlSymbol, controlLines: string], string] {.
     raises: [].} =
