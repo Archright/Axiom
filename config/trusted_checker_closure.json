@@ -1979,7 +1979,7 @@
     "src/core/trusted/axiom_pragmas_procs.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b799a981906668b4ec3081f5c4af9e832d395cea"
+      "sha": "225ec7dc3d33e8ad9c4f33a1a45f4a79d1f1f15c"
     },
     "src/core/trusted/axiom_pragmas_types.nim": {
       "mode": "100644",
