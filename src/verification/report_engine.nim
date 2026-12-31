@@ -548,6 +548,7 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
     "runOutcome": %*{
       "verdict": runOutcome{"verdict"},
       "basis": runOutcome{"basis"},
+      "evidenceClass": runOutcome{"evidenceClass"},
       "gateVerdict": runOutcome{"gateVerdict"},
       "planComplete": runOutcome{"planComplete"},
       "executionComplete": runOutcome{"executionComplete"},

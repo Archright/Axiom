@@ -209,6 +209,23 @@ type
       ## Execution-bound binding provenance record (nil in static mode; the
       ## engine builds the static record at persist time from runSubject).
 
+func isClaimOnlyIntake*(intake: PropositionIntake): bool {.
+    raises: [], axiomDecision.} =
+  ## True iff the propositions document declares at least one proposition and
+  ## EVERY proposition is claim-form (lane-form absent). Claim-only runs are
+  ## evaluated purely through the claim path: the engine suppresses lane
+  ## registry payload preparation, dispatch/carrier synthesis/target routing
+  ## and pre-frontier reuse hydration, so a claim target that happens to match
+  ## a governed lane symbol can never silently adopt that lane. Malformed/v1
+  ## claim-only documents are still claim-only (zero accounting units →
+  ## INCONCLUSIVE/NONE, never lane units).
+  if intake.propositions.len == 0:
+    return false
+  for p in intake.propositions:
+    if p.form != pfClaim:
+      return false
+  true
+
 func isFortyHexClaim(s: string): bool {.raises: [].} =
   s.len == 40 and s.allCharsInSet({'0'..'9', 'a'..'f', 'A'..'F'})
 

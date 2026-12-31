@@ -103,6 +103,26 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
         result.add("FAIL verdict must carry DISPROVED, SPEC_INJECTION or NONE basis")
     elif basis.getStr != "NONE":
       result.add("BLOCKED/INCONCLUSIVE verdict must carry basis NONE")
+  # Evidence class vocabulary + basis coherence (fail-closed): DISPROVED is
+  # emitted only with an establishing class (never none); NONE basis never
+  # carries an establishing class.
+  let evidenceClass = field(ro, "evidenceClass")
+  let classOk = not evidenceClass.isNil and evidenceClass.kind == JString and
+    evidenceClass.getStr in ["none", "fresh-verification",
+      "replay-confirmed", "solver-model", "solver-proof", "mixed"]
+  if not classOk:
+    result.add("runOutcome.evidenceClass invalid")
+  elif basisOk and verdictOk:
+    let cls = evidenceClass.getStr
+    let verdictStr = verdict.getStr
+    if verdictStr == "FAIL" and basis.getStr == "DISPROVED":
+      if cls notin ["replay-confirmed", "solver-model", "mixed"]:
+        result.add("basis DISPROVED must name an establishing evidenceClass")
+    elif verdictStr == "PASS" and basis.getStr == "PROVEN":
+      if cls notin ["fresh-verification", "solver-proof", "mixed"]:
+        result.add("basis PROVEN must name a proof evidenceClass")
+    elif cls != "none":
+      result.add("non-establishing basis must carry evidenceClass none")
   # The impossible pair: basis=DISPROVED (a claimed, evidence-established
   # disproof) never coexists with a unit.unresolved diagnostic (that unit's
   # findingEvidence.machineEstablished=false / empty quartet).
@@ -154,6 +174,17 @@ suite "P5 CI result schema contract fixtures":
       enumBases.add(b.getStr())
     for b in Bases:
       check b in enumBases
+    var enumClasses: seq[string] = @[]
+    for c in schema["properties"]["runOutcome"]["properties"]["evidenceClass"]["enum"]:
+      enumClasses.add(c.getStr())
+    for c in ["none", "fresh-verification", "replay-confirmed",
+              "solver-model", "solver-proof", "mixed"]:
+      check c in enumClasses
+    var requiredHasEvidenceClass = false
+    for r in schema["properties"]["runOutcome"]["required"]:
+      if r.getStr == "evidenceClass":
+        requiredHasEvidenceClass = true
+    check requiredHasEvidenceClass
 
   for name in FixtureNames:
     test "fixture " & name & " satisfies required keys, constants and consumer checks":
@@ -221,7 +252,14 @@ suite "P5 CI result schema contract fixtures":
     # FAIL with the generic non-PASS basis NONE is valid (unreplayable /
     # non-established disproof: FAIL/NONE) and never a PASS basis.
     doc["runOutcome"]["basis"] = %"NONE"
+    doc["runOutcome"]["evidenceClass"] = %"none"
     check consumerVerdictErrors(doc).len == 0
+    # DISPROVED with a non-establishing class is rejected fail-closed.
+    var badClass = loadJson("tests/specs/ci_result_fail.json")
+    badClass["runOutcome"]["evidenceClass"] = %"none"
+    check consumerVerdictErrors(badClass).len > 0
+    badClass["runOutcome"]["evidenceClass"] = %"solver-proof"
+    check consumerVerdictErrors(badClass).len > 0
     # The impossible pair: FAIL + DISPROVED with a unit.unresolved diagnostic.
     var unestablished = loadJson("tests/specs/ci_result_fail.json")
     unestablished["diagnostics"]["items"][0]["code"] = %"unit.unresolved"
@@ -232,11 +270,14 @@ suite "P5 CI result schema contract fixtures":
                  "ci_result_inconclusive.json"]:
       var other = loadJson("tests/specs/" & name)
       other["runOutcome"]["basis"] = %"DISPROVED"
+      other["runOutcome"]["evidenceClass"] = %"replay-confirmed"
       check consumerVerdictErrors(other).len > 0
-    # PASS bases are PASS-only.
+    # PASS bases are PASS-only (with a coherent evidence class for PROVEN).
     for basisName in PassBases:
       var passDoc = loadJson("tests/specs/ci_result_pass.json")
       passDoc["runOutcome"]["basis"] = %basisName
+      if basisName != "PROVEN":
+        passDoc["runOutcome"]["evidenceClass"] = %"none"
       check consumerVerdictErrors(passDoc).len == 0
       var failDoc = loadJson("tests/specs/ci_result_fail.json")
       failDoc["runOutcome"]["basis"] = %basisName

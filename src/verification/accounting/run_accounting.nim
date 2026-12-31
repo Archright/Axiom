@@ -50,6 +50,7 @@ import core/sorter/sorter_core
 import core/metrics
 import core/types/asi_types
 import core/utils/constants
+import core/trusted/claim_projection
 import verification/obligation/identity
 from core/pure/json_parse import pureParseJson
 
@@ -123,12 +124,35 @@ type
     doDefectSatControlUnsat = "defect-sat/control-unsat"
     doDefectSatControlUnobserved = "defect-sat/control-unobserved"
 
+  EvidenceClass* = enum
+    ## Evidence class that established the run-level basis (fail-closed
+    ## companion to verdict/basis, decided ONLY by verification_decision_authority):
+    ##   none                — no positive/negative basis evidence class
+    ##                         (REUSED / NO_OBLIGATION / BLOCKED / INCONCLUSIVE /
+    ##                         FAIL with basis NONE)
+    ##   fresh-verification  — lane unit fresh invocation evidence (PASS/PROVEN)
+    ##   replay-confirmed    — lane unit replay-confirmed counterexample
+    ##                         (FAIL/DISPROVED, #1759 §2.4d conjunction)
+    ##   solver-model        — claim-path complete solver model + solver-only
+    ##                         replay-unsupported witness (FAIL/DISPROVED)
+    ##   solver-proof        — claim-path solver UNSAT proof with digest-verified
+    ##                         spec identity (PASS/PROVEN)
+    ##   mixed               — every contributing unit is established, across
+    ##                         more than one evidence class
+    ecNone = "none"
+    ecFreshVerification = "fresh-verification"
+    ecReplayConfirmed = "replay-confirmed"
+    ecSolverModel = "solver-model"
+    ecSolverProof = "solver-proof"
+    ecMixed = "mixed"
+
   RunOutcome* = object
     planComplete*: bool            ## unresolvedDecisionCount == 0 (RAW projection)
     executionComplete*: bool       ## every REQUIRED unit has ATTEMPTED evidence (RAW projection)
     verificationComplete*: bool    ## no pending/contested/unsatisfied/unresolved (RAW projection)
     verdict*: RunVerdict           ## set ONLY by verification_decision_authority (INV-X1 inversion)
     basis*: RunVerdictBasis        ## set ONLY by verification_decision_authority
+    evidenceClass*: EvidenceClass  ## set ONLY by verification_decision_authority (basis evidence class)
     reusedConditionsMet*: seq[string] ## non-empty iff basis == REUSED (5-condition labels)
     differential*: DifferentialObservation = doNone
                                    ## differential observation recorded by the engine (vocabulary
@@ -688,6 +712,12 @@ func demoteRestoredCandidateUnits*(stateJson: JsonNode): int {.raises: [].} =
     if safeGetStr(row, "satisfactionSource") != $ssFresh: continue
     let uid = safeGetStr(row, "unitId")
     if uid.len == 0: continue
+    # Claim-path units (`claim:<id>`) are NOT lane runtime rows and have no
+    # nodeReports entry: their FRESH basis is the claim-path proof predicate,
+    # verified by demoteRestoredClaimUnits/VDA against `claimOutputs`. The
+    # lane-row verified check below would otherwise demote a legitimate
+    # claim-proof satisfaction to PENDING.
+    if uid.startsWith(claimUnitIdPrefix): continue
     var sawRow = false
     var sawVerified = false
     if not persistedRows.isNil and persistedRows.kind == JArray:
@@ -704,6 +734,45 @@ func demoteRestoredCandidateUnits*(stateJson: JsonNode): int {.raises: [].} =
     row["satisfactionSource"] = %($ssNone)
     anomalies.add("FRESH basis not established for unit " & uid &
       " (persisted node rows carry no verified execution)")
+    inc result
+  if result > 0:
+    ra["satisfiedCount"] = %max(0, safeGetInt(ra, "satisfiedCount") - result)
+    ra["satisfiedByFresh"] = %max(0, safeGetInt(ra, "satisfiedByFresh") - result)
+    ra["pendingCount"] = %(safeGetInt(ra, "pendingCount") + result)
+    for anomaly in anomalies:
+      ra["anomalies"] = %appendSortedUniqueAnomaly(ra{"anomalies"}, anomaly)
+
+func demoteRestoredClaimUnits*(stateJson: JsonNode): int {.raises: [].} =
+  ## Read-path fail-closed revalidation of claim-path SATISFIED rows: a
+  ## persisted `claim:` unit keeps SATISFIED(FRESH) only when the state's
+  ## `claimOutputs` still carry the unique matching output AND the claim-path
+  ## proof predicate holds (common digest/identity binding + unsat + empty
+  ## model + no replayWitness). Any missing/tampered/duplicated output or a
+  ## non-FRESH source demotes the unit to PENDING (VDA then cannot PASS).
+  result = 0
+  if stateJson.isNil or stateJson.kind != JObject: return
+  let ra = stateJson{"runAccounting"}
+  if ra.isNil or ra.kind != JObject: return
+  let units = ra{"units"}
+  if units.isNil or units.kind != JArray: return
+  let claimOutputs = stateJson{"claimOutputs"}
+  var anomalies: seq[string] = @[]
+  for row in units.elems:
+    if row.isNil or row.kind != JObject: continue
+    let uid = safeGetStr(row, "unitId")
+    if not uid.startsWith(claimUnitIdPrefix): continue
+    if safeGetStr(row, "requirementDecision") != $rdRequired: continue
+    if safeGetStr(row, "verificationOutcome") != $voSatisfied: continue
+    var established = false
+    if safeGetStr(row, "satisfactionSource") == $ssFresh:
+      let co = claimOutputForUnit(claimOutputs, uid)
+      if not co.isNil and claimProofEstablished(co):
+        established = true
+    if established: continue
+    row["verificationOutcome"] = %($voPending)
+    row["satisfactionSource"] = %($ssNone)
+    anomalies.add("FRESH basis not established for unit " & uid &
+      " (claim proof predicate not established)")
     inc result
   if result > 0:
     ra["satisfiedCount"] = %max(0, safeGetInt(ra, "satisfiedCount") - result)
@@ -848,6 +917,115 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
     result.timeoutUnsatCount += result.unsatisfiedCount -
       (result.proofFailedCount + result.timeoutUnsatCount)
   result.runOutcome = projectRawCompleteness(result)
+
+func mergeClaimAccounting*(ra: var RunAccounting; claimOutputs: JsonNode): int {.raises: [].} =
+  ## Merge claim-path accounting units (`claim:<propositionId>`) into the run
+  ## accounting. PURE and deterministic; idempotent over the same claimOutputs.
+  ##
+  ## Each persisted claim output owns exactly one REQUIRED/OGR unit
+  ## (CONSISTENT, ATTEMPTED — the claim-path solver invocation is the runtime
+  ## verdict record):
+  ##   - common-valid `clDisproved` → UNSATISFIED/ssNone (+proofFailedCount);
+  ##     the claim-path disproof evidence predicate is evaluated by VDA from
+  ##     the same claimOutputs (a complete solver model vs. an incomplete one
+  ##     only changes basis DISPROVED vs. NONE, never fail-open);
+  ##   - common-valid `clProved` whose claim proof predicate holds → SATISFIED
+  ##     with ssFresh (the solver-proof path participates in satisfiedByFresh
+  ##     and can satisfy the run);
+  ##   - every other state (clUnknown, timeout, incomplete/tampered output,
+  ##     duplicate unit id) → PENDING/ssNone fail-closed.
+  ## Invalid/duplicate claim outputs are recorded as anomalies; a claim unit
+  ## id colliding with a lane unit marks the existing unit UNRESOLVED (never
+  ## silently merges two authorities). An existing placeholder claim row in
+  ## `ra.units` (pre-seeded from the OGR eligibility map) is updated in place.
+  result = 0
+  if claimOutputs.isNil or claimOutputs.kind != JArray or claimOutputs.len == 0:
+    return 0
+  type ClaimBuild = object
+    unitId: string
+    assessment: ClaimOutputAssessment
+    duplicate: bool
+  var builds: seq[ClaimBuild] = @[]
+  var indexById: Table[string, int] = initTable[string, int]()
+  var newAnomalies: seq[string] = @[]
+  for i, co in claimOutputs.elems:
+    let a = assessClaimOutput(co, i)
+    if not a.commonValid:
+      newAnomalies.add("claim output invalid for unit " & a.unitId &
+        " (" & a.reason & ")")
+    let existingBuild = indexById.getOrDefault(a.unitId, -1)
+    if existingBuild >= 0:
+      builds[existingBuild].duplicate = true
+      newAnomalies.add("duplicate claim output unit " & a.unitId &
+        " — claim unit held fail-closed PENDING")
+    else:
+      indexById[a.unitId] = builds.len
+      builds.add(ClaimBuild(unitId: a.unitId, assessment: a, duplicate: false))
+  var existingIdx: Table[string, int] = initTable[string, int]()
+  var prevClaimFailed = 0
+  var prevClaimAttempted = 0
+  for i, u in ra.units:
+    existingIdx[u.unitId] = i
+    if u.unitId.startsWith(claimUnitIdPrefix):
+      if u.requirementDecision == rdRequired and u.verificationOutcome == voUnsatisfied:
+        inc prevClaimFailed
+      if u.executionEvidence == eeAttempted:
+        inc prevClaimAttempted
+  var claimProofFailures = 0
+  var claimExecuted = 0
+  for b in builds:
+    var row = UnitAccounting(
+      unitId: b.unitId,
+      requirementDecision: rdRequired,
+      verificationOutcome: voPending,
+      consistency: csConsistent,
+      executionEvidence: eeAttempted,
+      satisfactionSource: ssNone)
+    if not b.duplicate and b.assessment.commonValid:
+      if b.assessment.outcome == "clDisproved":
+        row.verificationOutcome = voUnsatisfied
+      elif b.assessment.proofEstablished:
+        row.verificationOutcome = voSatisfied
+        row.satisfactionSource = ssFresh
+    let existingPos = existingIdx.getOrDefault(b.unitId, -1)
+    if existingPos >= 0:
+      let idx = existingPos
+      if not ra.units[idx].unitId.startsWith(claimUnitIdPrefix):
+        # Lane/claim id collision: fail closed without merging authorities.
+        ra.units[idx].requirementDecision = rdUnresolved
+        newAnomalies.add("claim unit id collides with lane unit " & b.unitId &
+          " — unit held UNRESOLVED fail-closed")
+        continue
+      ra.units[idx] = row
+    else:
+      ra.units.add(row)
+      existingIdx[b.unitId] = ra.units.len - 1
+      inc result
+    inc claimExecuted
+    if row.verificationOutcome == voUnsatisfied:
+      inc claimProofFailures
+  ra.units.sort(proc(a, b: UnitAccounting): int = cmp(a.unitId, b.unitId))
+  rederiveUnitDerivedCounts(ra)
+  ra.proofFailedCount = max(0, ra.proofFailedCount - prevClaimFailed) + claimProofFailures
+  ra.executedCount = max(0, ra.executedCount - prevClaimAttempted) + claimExecuted
+  ra.freshExecutionCount = max(0, ra.freshExecutionCount - prevClaimAttempted) + claimExecuted
+  ra.runOutcome = projectRawCompleteness(ra)
+  for anomaly in newAnomalies:
+    if anomaly notin ra.anomalies:
+      ra.anomalies.add(anomaly)
+  ra.anomalies.sort()
+  var deduped: seq[string] = @[]
+  for anomaly in ra.anomalies:
+    if deduped.len == 0 or deduped[^1] != anomaly:
+      deduped.add(anomaly)
+  ra.anomalies = deduped
+  const claimDerivation = "Claim-path unit claim:<propositionId>: REQUIRED (ogrGenerated) " &
+    "CONSISTENT ATTEMPTED; clDisproved → UNSATISFIED (proofFailedCount; basis " &
+    "DISPROVED only when the complete solver-model predicate holds, else NONE); " &
+    "clProved with digest-verified spec + unsat + empty model → SATISFIED(FRESH); " &
+    "other/invalid → PENDING fail-closed"
+  if claimDerivation notin ra.derivations:
+    ra.derivations.add(claimDerivation)
 
 # ---------------------------------------------------------------------------
 # Reducer
@@ -1657,6 +1835,31 @@ func deriveRunOutcome*(
     runAccounting.contestedCount == 0 and
     runAccounting.unsatisfiedCount == 0 and runAccounting.unresolvedDecisionCount == 0
 
+proc applyClaimOutputs*(runResult: var CanonicalRunResult;
+    claimOutputs: JsonNode; eligibility: JsonNode) {.raises: [].} =
+  ## Attach claim-path accounting units to a constructed CanonicalRunResult and
+  ## refresh the RAW completeness projection (planInput required ids include
+  ## the claim units the eligibility map / merge admits). Called once on the
+  ## execution path before VDA decides the run outcome; the persisted state
+  ## carries the merged runAccounting rows, so the read path re-hydrates them.
+  if claimOutputs.isNil or claimOutputs.kind != JArray or claimOutputs.len == 0:
+    return
+  discard mergeClaimAccounting(runResult.runAccounting, claimOutputs)
+  var requiredIds: seq[string] = @[]
+  if not eligibility.isNil and eligibility.kind == JObject:
+    for key, val in eligibility.fields:
+      let cls = if val.kind == JString: val.getStr() else: ""
+      if cls == "elProofCandidate" or cls == "ogrGenerated":
+        requiredIds.add(key)
+  for u in runResult.runAccounting.units:
+    if u.requirementDecision == rdRequired and
+        u.unitId.startsWith(claimUnitIdPrefix) and u.unitId notin requiredIds:
+      requiredIds.add(u.unitId)
+  requiredIds.sort()
+  runResult.runOutcome = deriveRunOutcome(
+    RunPlanInput(requiredUnitIds: requiredIds), runResult.runAccounting,
+    runResult.executionEvidence)
+
 func buildCanonicalRunResult*(
   waves: seq[JsonNode];
   eligibility: JsonNode;
@@ -1763,6 +1966,7 @@ func runOutcomeToJson*(runOutcome: RunOutcome): JsonNode {.raises: [].} =
     "verificationComplete": runOutcome.verificationComplete,
     "verdict": $runOutcome.verdict,
     "basis": $runOutcome.basis,
+    "evidenceClass": $runOutcome.evidenceClass,
     "gateVerdict": $gateVerdictProjection(runOutcome),
     "reuseConditions": reuseConditions
   }

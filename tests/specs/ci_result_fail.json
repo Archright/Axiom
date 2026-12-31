@@ -39,6 +39,7 @@
   "runOutcome": {
     "verdict": "FAIL",
     "basis": "DISPROVED",
+    "evidenceClass": "replay-confirmed",
     "gateVerdict": "FAIL",
     "planComplete": true,
     "executionComplete": false,

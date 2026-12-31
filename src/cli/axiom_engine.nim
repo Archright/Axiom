@@ -6,7 +6,7 @@ import gate/semantic_alias_mapper
 import verification/accounting/run_accounting except VerificationOutcome
 import engine/proof_certificate
 import cli/[cli_surface_generated, cli_outcome, cli_types, config_loader, external_subject_registry, lean_verify_cmd, payload_bridge, proof_gate, proposition_intake, queue_limit, kani_lane_cli, rust_lane_cli, verdict_display, version_cli, shared/baseline_snapshot_core, selection_state, frontier_selection, topology_cli, wf_render, wf_runners, wf_runners_common, wf_state]
-import core/[axiom_pragmas, types/asi_types, types/universe_types, domain_types, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, proof/proof_budget, proof/proof_integrity, results, parsers/safe_parsers, sorter/sorter_core, telemetry/metrics, topology/symbol_interning, topology/verified_set, topology/topology_engine, trusted/axiom_ir, trusted/axiom_ir_helpers, trusted/semantic_fact_types, trusted/specification_artifact, trusted/claim_authority, trusted/assurance_profile, deterministic_cas_key, trusted/fingerprint_generator, trusted/env_access, trusted/env_types, types/refactor_task_types, types/verification_tier, types/obligation_evidence, types/execution_plan, json/json_utils, crypto/hash_kernel, types/pipeline_core_types, context/run_context, utils/constants, utils/repo_root, json/std_redirect, parser_utils, trusted/pnode_to_canon, trusted/ast_to_ir]
+import core/[axiom_pragmas, types/asi_types, types/universe_types, domain_types, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, proof/proof_budget, proof/proof_integrity, results, parsers/safe_parsers, sorter/sorter_core, telemetry/metrics, topology/symbol_interning, topology/verified_set, topology/topology_engine, trusted/axiom_ir, trusted/axiom_ir_helpers, trusted/semantic_fact_types, trusted/specification_artifact, trusted/claim_authority, trusted/assurance_profile, trusted/claim_projection, deterministic_cas_key, trusted/fingerprint_generator, trusted/env_access, trusted/env_types, types/refactor_task_types, types/verification_tier, types/obligation_evidence, types/execution_plan, json/json_utils, crypto/hash_kernel, types/pipeline_core_types, context/run_context, utils/constants, utils/repo_root, json/std_redirect, parser_utils, trusted/pnode_to_canon, trusted/ast_to_ir]
 import std/[algorithm, json, monotimes, options, os, osproc, sets, strutils, tables, terminal, typedthreads, times]
 import verification/[batch_uap/ir_pipeline_runner, cert_writer, state_persistence, obligation/candidate_eligibility, obligation/verification_decision_authority, obligation/identity, obligation/lean_kernel_boundary, obligation/kernel_acceptance_authority, obligation/canonical_verification, counterexample_replay, selection/selection_digests, accounting/execution_context, cert_vault_role, certificate_manager, pipeline_state_types, unified_trajectory, universal_pipeline, vault_manifest, global_symbol_graph]
 import infrastructure/[external_ir_materializer, evidence_artifact_io, logging_facade]
@@ -4324,7 +4324,8 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
                               universeDigestStart: string;
                               reuseContext: ReuseVerificationContext;
                               subjectBound: bool = true;
-                              governedEvidenceKeys: seq[string] = @[]): CanonicalRunResult {.
+                              governedEvidenceKeys: seq[string] = @[];
+                              claimOutputs: JsonNode = nil): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── X1 canonical boundary: CanonicalRunResult ──
@@ -4342,6 +4343,10 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
   verifyReuseArtifacts(waves.waveReports)
   result = buildCanonicalRunResult(waves.waveReports, eligibilityObj,
     waves.dispatchedPerWave, reuseContext)
+  # Claim-path accounting units participate in runAccounting before VDA decides
+  # the outcome; the raw completeness projection is refreshed against the
+  # claim-aware required unit set.
+  applyClaimOutputs(result, claimOutputs, eligibilityObj)
   let censusComplete = not censusObj.isNil and censusObj.kind == JObject and
     censusObj.hasKey("candidateCount") and censusObj["candidateCount"].getInt(0) > 0 and
     censusObj.hasKey("terminal") and
@@ -4365,7 +4370,7 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
   elif differential == doNone and evidenceEstablished:
     differential = doDefectSatControlUnobserved
   let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
-    factGateActive, subjectBound, evidenceEstablished, differential)
+    factGateActive, subjectBound, evidenceEstablished, differential, claimOutputs)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 
@@ -4557,6 +4562,11 @@ proc prepRegistryFlippedLanes(prepared: var PreparedRun; sourceRoot: string):
     {.raises: [Exception], axiomEffect: IOEffect,
       tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## Verify optional lane pins and payloads and require mandatory lane docs.
+  ## Claim-only propositions documents never reach this proc (the engine skips
+  ## lane preparation entirely for `isClaimOnlyIntake`); lane and mixed
+  ## documents keep the full registry so an unrequested overlay adoption is
+  ## refused fail-closed by the submission-authority guard
+  ## (`submissionSelectionProblem`) instead of being silently filtered away.
   for entry in prepared.subjectRegistry.entries:
     let adapterOpt = capabilityAdapterFor(entry)
     if adapterOpt.isNone:
@@ -4894,6 +4904,32 @@ func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
       if unitId.len > 0 and not eligibilityObj.hasKey(unitId):
         eligibilityObj[unitId] = %"elProofCandidate"
 
+proc attachClaimAccountingEligibility(prepared: var PreparedRun) {.raises: [].} =
+  ## Admit each claim-path accounting unit (`claim:<propositionId>`) into the
+  ## eligibility map as `ogrGenerated` (REQUIRED) so the canonical OGR plan
+  ## input, runAccounting reducer and VDA all see the same claim unit universe.
+  ## Only actual evaluated claim outputs are admitted; malformed/unadmitted
+  ## claim propositions stay INCAPABLE with zero accounting units.
+  let intake = prepared.propositionIntake
+  if intake.claimOutputs.len == 0:
+    return
+  var eligibilityObj = prepared.reportJson{"eligibility"}
+  if eligibilityObj.isNil or eligibilityObj.kind != JObject:
+    eligibilityObj = newJObject()
+    prepared.reportJson["eligibility"] = eligibilityObj
+  for i, co in intake.claimOutputs:
+    let uid = claimOutputUnitId(co, i)
+    if uid.len > 0 and not eligibilityObj.hasKey(uid):
+      eligibilityObj[uid] = %"ogrGenerated"
+
+func claimOutputsNodeOf(intake: PropositionIntake): JsonNode {.raises: [].} =
+  ## Deterministic `claimOutputs` JSON array for persistence/VDA, or nil when
+  ## the intake evaluated no claim-form v2 proposition.
+  if intake.claimOutputs.len == 0: return nil
+  result = newJArray()
+  for item in intake.claimOutputs:
+    result.add(item)
+
 proc prepareProofRun(task: ProofTask; sourceRoot: string;
                      shortcutStatePathOverride: string): Result[PreparedRun, PrepareFailure] {.
   raises: [Exception], axiomEffect: IOEffect,
@@ -4919,6 +4955,12 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
       subjectRegistryRes.error))
   prepared.subjectRegistry = subjectRegistryRes.get
   prepared.propositionIntake = task.propositionIntake
+  # Claim-form-only propositions are evaluated purely through the claim path:
+  # no lane registry payload preparation/dispatch/carrier synthesis, no target
+  # routing, no frontier selection and no pre-frontier vault reuse hydration.
+  # A claim target that happens to match a governed lane symbol therefore
+  # cannot silently adopt that lane or emit foreign lane units/display blocks.
+  let claimOnly = isClaimOnlyIntake(task.propositionIntake)
   # Flipped-lane presence + pin + payload (section 2.3 rule 3, section 2.4): an entry with
   # an installed adapter is pin-verified against this run's subject root,
   # then payload-validated from ITS OWN raw document (no second semantic
@@ -4936,9 +4978,15 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
     prepared.subjectRegistry.entries, sourceRoot)
   if intakeRes.isErr():
     return err(documentRefusal(intakeRes.error))
-  let registryPrep = prepRegistryFlippedLanes(prepared, sourceRoot)
-  if not registryPrep.ok:
-    return err(registryPrep.failure)
+  # Claim-only intake skips lane preparation entirely (above). Lane and mixed
+  # documents keep the full registry preparation: unrequested overlay adoption
+  # is refused fail-closed by the submission-authority guard below
+  # (submissionSelectionProblem -> SUBMITTED_SPEC_NOT_ADOPTED), never silently
+  # filtered into a different dispatch outcome.
+  if not claimOnly:
+    let registryPrep = prepRegistryFlippedLanes(prepared, sourceRoot)
+    if not registryPrep.ok:
+      return err(registryPrep.failure)
   let effectiveQueueLimit = task.limit.resolve()
   let analysisRes = analyzeSubjectSource(sourceRoot, effectiveQueueLimit, not task.limit.isUnlimited())
   if analysisRes.isErr(): return err(internalFailure(analysisRes.error))
@@ -4950,37 +4998,47 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   # Vault resolves to the RUNTIME canonical store (data/trusted/certificates/)
   # for reading - the current-product-truth source. Reference/engineering readers
   # (src/verification/certificates/) are separate and used only by maintenance tools.
-  hydrateRunVault(prepared, bundle, sourceRoot, fresh = task.fresh)
-  let subjectResolver = makeSubjectResolver(sourceRoot, bundle.sourceContentCache)
+  # Claim-only runs force the empty/fresh hydration so no pre-hydrated lane row
+  # can enter accounting beside the claim units.
+  hydrateRunVault(prepared, bundle, sourceRoot, fresh = task.fresh or claimOnly)
   let frontierLimit = if task.limit.isUnlimited(): 0 else: effectiveQueueLimit
-  # F1: when an explicit --target is present, compute the UNRESTRICTED frontier so
-  # target pre-filtering can find the symbol even when it lies beyond the --limit
-  # boundary. selectFrontierNodes re-applies frontierLimit in its Step 3, so the
-  # effective limit is preserved for the selected prepared. No-target runs keep the
-  # original bounded computation (zero-drift).
-  prepared.computeLimit = if task.target.len > 0: 0 else: frontierLimit
-  prepared.frontier = computeInitialFrontier(prepared, bundle, prepared.computeLimit)
-  if prepared.frontier.len == 0 and effectiveQueueLimit > 0:
-    logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
-      $prepared.kernelScope.kernelSymbols.len & ")")
+  if claimOnly:
+    prepared.computeLimit = 0
+    prepared.frontier = @[]
+    prepared.preEligibilityFrontier = @[]
+    prepared.census = ExternalCandidateCensus()
+  else:
+    let subjectResolver = makeSubjectResolver(sourceRoot, bundle.sourceContentCache)
+    # F1: when an explicit --target is present, compute the UNRESTRICTED frontier so
+    # target pre-filtering can find the symbol even when it lies beyond the --limit
+    # boundary. selectFrontierNodes re-applies frontierLimit in its Step 3, so the
+    # effective limit is preserved for the selected prepared. No-target runs keep the
+    # original bounded computation (zero-drift).
+    prepared.computeLimit = if task.target.len > 0: 0 else: frontierLimit
+    prepared.frontier = computeInitialFrontier(prepared, bundle, prepared.computeLimit)
+    if prepared.frontier.len == 0 and effectiveQueueLimit > 0:
+      logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
+        $prepared.kernelScope.kernelSymbols.len & ")")
 
-  # #1744: project an accepted routed constructed-carrier target into the
-  # frontier/topology state BEFORE frontier selection, so the carrier-name
-  # target form produces the same single-match selection verdict as the
-  # governed-symbol target form (no premature frontier_selection NotFound).
-  # The selection phase snapshots the pre-eligibility frontier, builds the
-  # node indices, and applies --target filter + eligibility gate + limit in
-  # the correct order (target before automatic filtering; eligibility remains
-  # a final guard). The candidacy census is initialized inside the phase and
-  # populated only on the registry-MISS branch (external subjects only).
-  let selection = selectPreparedFrontier(prepared, task.target, subjectResolver,
-    sourceRoot, frontierLimit)
-  let preSelectLen = selection.preSelectLen
-  let postSelectLen = selection.postSelectLen
+    # #1744: project an accepted routed constructed-carrier target into the
+    # frontier/topology state BEFORE frontier selection, so the carrier-name
+    # target form produces the same single-match selection verdict as the
+    # governed-symbol target form (no premature frontier_selection NotFound).
+    # The selection phase snapshots the pre-eligibility frontier, builds the
+    # node indices, and applies --target filter + eligibility gate + limit in
+    # the correct order (target before automatic filtering; eligibility remains
+    # a final guard). The candidacy census is initialized inside the phase and
+    # populated only on the registry-MISS branch (external subjects only).
+    let selection = selectPreparedFrontier(prepared, task.target, subjectResolver,
+      sourceRoot, frontierLimit)
+    let preSelectLen = selection.preSelectLen
+    let postSelectLen = selection.postSelectLen
 
-  let targetResolution = resolvePreparedTarget(prepared, task, subjectResolver, sourceRoot)
-  if not targetResolution.ok:
-    return err(targetResolution.failure)
+    let targetResolution = resolvePreparedTarget(prepared, task, subjectResolver, sourceRoot)
+    if not targetResolution.ok:
+      return err(targetResolution.failure)
+
+    logSelectionSummary(task.target, prepared.preEligibilityFrontier, preSelectLen, postSelectLen)
 
   # Submission authority (fail-closed): every dispatch adoption must be the
   # submitted spec (specId exact match AND canonical content digest bound to
@@ -5003,8 +5061,6 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
     return err(documentRefusal(selectionProblem))
   prepared.specSelections = frozenSpecSelections(prepared.propositionIntake,
     adoptedChoices)
-
-  logSelectionSummary(task.target, prepared.preEligibilityFrontier, preSelectLen, postSelectLen)
 
   # §13.1 frozen scope policy: record what the eligibility gate excluded at
   # start and freeze the declared required set. Later-wave frontier
@@ -5084,6 +5140,7 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   # could never project PASS(REUSED) — the exact silent exclusion this phase
   # closes.
   attachPreHydratedEligibility(prepared)
+  attachClaimAccountingEligibility(prepared)
   # §13.1: the pre-run snapshot document carries the declared set.
   prepared.reportJson["declaredRequired"] = %prepared.declaredRequired
   prepared.preRun = buildPreRunContext(prepared.reportJson)
@@ -5406,10 +5463,11 @@ proc runProofPipeline*(
       continue
     governedEvidenceKeys.add(unitKey)
   governedEvidenceKeys.sort()
+  let claimOutputsNode = claimOutputsNodeOf(prepared.propositionIntake)
   let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"},
     prepared.reportJson{"census"}, waves, prepared.universeDigestStart,
     reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil,
-    governedEvidenceKeys = governedEvidenceKeys)
+    governedEvidenceKeys = governedEvidenceKeys, claimOutputs = claimOutputsNode)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,

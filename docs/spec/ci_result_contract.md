@@ -209,10 +209,14 @@ projection of the persisted proof state after:
 3. `applyRestoredStateSubjectBinding(stateJson, subjectBound)` — VDA §17.2: a
    subject-unbound state's PASS is demoted to INCONCLUSIVE.
 
-The `runOutcome` block (`verdict`, `basis`, `gateVerdict`, completeness
-booleans, `reuseConditions`, optional `readTimeRevalidation`) is copied
-verbatim from the VDA-decided state block. No field is recomputed. The `exit`
-block is the single `projectRunOutcome` adapter.
+The `runOutcome` block (`verdict`, `basis`, `evidenceClass`, `gateVerdict`,
+completeness booleans, `reuseConditions`, optional `readTimeRevalidation`) is
+copied verbatim from the VDA-decided state block. No field is recomputed. The
+`exit` block is the single `projectRunOutcome` adapter. Claim-form
+`claimOutputs` ride the state/CI document beside `display`; their accounting
+units (`claim:<propositionId>`) and the claim-path evidence predicates
+(`docs/spec/execution_accounting_contract.md` §15.2/§17.3) decide the claim
+run's verdict/evidenceClass.
 
 ### 3.4 Document layout (normative; JSON Schema in `docs/spec/schemas/axiom.ci-result.v1.schema.json`)
 
@@ -236,12 +240,13 @@ Top-level keys (all required unless marked optional):
 | `subject.proposals` | object \| null | proof-state `proposals` metadata (`axiom.proposals-meta.v1`) | propositions intake | see §3.5 |
 | `proposals` | object (optional) | same `axiom.proposals-meta.v1` record | propositions intake | present when the state came from `--proposals`/`--spec` |
 | `runOutcome.verdict` | enum `PASS\|FAIL\|BLOCKED\|INCONCLUSIVE` | VDA (`verification_decision_authority`) | **sole verdict authority** | copied verbatim |
-| `runOutcome.basis` | enum `PROVEN\|REUSED\|NO_OBLIGATION\|DISPROVED\|SPEC_INJECTION\|NONE` | VDA | sole verdict authority | PASS → `PROVEN`/`REUSED`/`NO_OBLIGATION`; FAIL → `DISPROVED` only when the failing unit's replay-confirmed evidence conjunction holds (`machineEstablished=true`, rowStatus `failed`, claimOutcome `clDisproved`, complete quartet), `SPEC_INJECTION` when a differential control carrier was SAT (the indictment is the spec injection, not the subject — `adopted_model_observation_contract` §2.6 criterion 6, §4 row 3), else `NONE` (e.g. `cvUnresolved`/unreplayable); BLOCKED/INCONCLUSIVE → `NONE` |
+| `runOutcome.basis` | enum `PROVEN\|REUSED\|NO_OBLIGATION\|DISPROVED\|SPEC_INJECTION\|NONE` | VDA | sole verdict authority | PASS → `PROVEN`/`REUSED`/`NO_OBLIGATION`; FAIL → `DISPROVED` only when every failing unit's evidence is established under its evidence class (lane: replay-confirmed `machineEstablished=true`, rowStatus `failed`, claimOutcome `clDisproved`, complete quartet; claim: complete solver model + `solverStatus=sat` + solver-only replayWitness), `SPEC_INJECTION` when a differential control carrier was SAT (the indictment is the spec injection, not the subject — `adopted_model_observation_contract` §2.6 criterion 6, §4 row 3), else `NONE` (e.g. `cvUnresolved`/unreplayable/incomplete claim model); BLOCKED/INCONCLUSIVE → `NONE` |
+| `runOutcome.evidenceClass` | enum `none\|fresh-verification\|replay-confirmed\|solver-model\|solver-proof\|mixed` | VDA | sole verdict authority | evidence class establishing the basis: `none` for FAIL-NONE/SPEC_INJECTION/REUSED/NO_OBLIGATION/BLOCKED/INCONCLUSIVE; `fresh-verification` lane PASS PROVEN; `replay-confirmed` lane FAIL DISPROVED; `solver-model` claim PATH FAIL DISPROVED (solver-only, no replay pretense); `solver-proof` claim PASS PROVEN; `mixed` only when every contributing unit is established across classes |
 | `runOutcome.differential` | optional enum `control-unsat\|control-sat\|defect-sat/control-unsat\|defect-sat/control-unobserved` | VDA (recorded by the engine) | absent when no differential lane ran; `control-sat` pairs with verdict `FAIL` and basis `SPEC_INJECTION`; `defect-sat/control-unsat` vs `defect-sat/control-unobserved` distinguishes a replay-confirmed disproof with the control observed UNSAT from one where the control was not observed |
 | `runOutcome.gateVerdict` | enum `PASS\|FAIL` | `gateVerdictProjection` | VDA projection | PASS iff verdict PASS |
 | `runOutcome.planComplete` / `executionComplete` / `verificationComplete` | boolean | `runAccounting` raw completeness | accounting projection | execution completion status |
 | `runOutcome.reuseConditions` | array<string> | VDA | verdict authority | |
-| `runOutcome.readTimeRevalidation` | object (optional) | VDA read path | verdict authority | present when the read path demoted/re-decided; `{established, demotedReusedUnits, demotedCandidateUnits, reasons}` |
+| `runOutcome.readTimeRevalidation` | object (optional) | VDA read path | verdict authority | present when the read path demoted/re-decided; `{established, demotedReusedUnits, demotedCandidateUnits, demotedClaimUnits?, reasons}` |
 | `executionIdentity` | object | `executionIdentityToJson(reuseContext)` | execution context measurement | `{executionBundleFingerprint, executionConfigDigest, toolchainIdentity, executionEpoch, verifierBuildId, platform}`; persisted record, read-time comparison appears in `runOutcome.readTimeRevalidation` |
 | `subjectStatus` | object | `attachRunSubjectStatus` | read-path measurement | `{matchesCurrent, reasons[], current}`; `matchesCurrent=false` on mismatch/unmeasurable/missing subject root |
 | `exit.axis` | enum `CONTINUE\|BLOCK\|UNRESOLVED` | `projectRunOutcome` | run-exit rule | the single run-exit rule output |
@@ -471,8 +476,8 @@ precedence order).**
 
 | Lane status for REQUIRED units | Canonical outcome | Run outcome fields | Exit fields |
 |---|---|---|---|
-| all `verified` (no `failed`/`unknown`/`error`) | SATISFIED, FRESH (invocation witness) | `verdict=PASS`, `basis=PROVEN`, `gateVerdict=PASS`, completeness all `true` | `CONTINUE`, `exitCode=0` |
-| any `failed` (replay-confirmed disproof) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`; `basis=DISPROVED` when every target row is a confirmed disproof (persisted `findingEvidence` `machineEstablished=true`), else `basis=NONE` (mixed/unestablished carrier), `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
+| all `verified` (no `failed`/`unknown`/`error`) | SATISFIED, FRESH (invocation witness) | `verdict=PASS`, `basis=PROVEN`, `evidenceClass=fresh-verification` (lane fresh; `mixed` when claim proof units also contribute), `gateVerdict=PASS`, completeness all `true` | `CONTINUE`, `exitCode=0` |
+| any `failed` (replay-confirmed disproof) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`; `basis=DISPROVED` with `evidenceClass=replay-confirmed` when every target row is a confirmed disproof (persisted `findingEvidence` `machineEstablished=true`), else `basis=NONE` (`evidenceClass=none`; mixed/unestablished carrier), `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
 | only `unknown`, or `verified` plus `unknown` and no `failed` | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | any `error` (including `blockingFailure`) | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | no `targets[]` rows (empty universe) | zero REQUIRED units | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |

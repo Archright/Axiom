@@ -440,6 +440,38 @@ is `clDisproved` and `modelComplete` is true, and every other state (including
 three-value proposition verdict set. Existing lane-form behavior and the
 `axiom-ir-v1` / `axiom-claim-ir-v1` classification are unchanged.
 
+Claim-only lane suppression and run accounting: a propositions document whose
+propositions are ALL claim-form (`isClaimOnlyIntake`) is evaluated purely
+through the claim path. The engine suppresses lane registry payload
+preparation/dispatch, carrier synthesis, target routing, frontier selection
+and pre-frontier reuse hydration, so a claim target that names a lane-governed
+symbol cannot silently adopt that lane (`adoptedSpecRef` stays absent and
+`display.units[]` is empty; the proposition rollup carries the claim display
+result). Malformed/v1 claim-only documents likewise attach zero lane units and
+decide INCONCLUSIVE/NONE. Mixed lane+claim documents keep full lane registry
+preparation; an adopted overlay the submitter did not name is refused
+fail-closed by the submission-authority guard (`submissionSelectionProblem` →
+`SUBMITTED_SPEC_NOT_ADOPTED`), never silently filtered into a different
+dispatch outcome. Claim units are accounted beside the lane units.
+
+The claim path participates in `runAccounting` through deterministic
+`claim:<propositionId>` units (eligibility `ogrGenerated` → REQUIRED /
+CONSISTENT / ATTEMPTED; `mergeClaimAccounting` + `applyClaimOutputs` in
+`run_accounting.nim`). `clDisproved` → UNSATISFIED (`proofFailedCount++`) and
+`clProved` with the claim-path proof predicate → SATISFIED(FRESH); other or
+invalid outputs stay fail-closed PENDING. The claim-path evidence predicates
+are explicit and solver-only (`src/core/trusted/claim_projection.nim`; contract
+`docs/spec/execution_accounting_contract.md` §17.3): disproof requires a
+complete model + `solverStatus=sat` + the solver-only replayWitness shape
+(observed=false/unavailable/no-adapter, modelDigest bound), proof requires
+`solverStatus=unsat` + empty model + no replayWitness + digest-verified spec
+identity (`specDigest == specificationId == certificate.specificationId`,
+recomputed identityDigest/claimId/smtScriptDigest/evidenceId). VDA decides
+FAIL/DISPROVED with `evidenceClass=solver-model` (never pretending replay),
+PASS/PROVEN with `evidenceClass=solver-proof`, and FAIL/NONE when the witness
+is not established; the read path re-validates persisted claim satisfactions
+and fails closed when `claimOutputs` lack matching `claim:` accounting units.
+
 
 ## 15. Lane definition and subject binding instantiation (2026-12-24, #1175)
 
