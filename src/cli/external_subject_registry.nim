@@ -40,8 +40,7 @@ axiomLayer "presentation"
 
 import std/[algorithm, json, options, os, strutils]
 import core/results
-import core/parser_utils
-import core/trusted/pnode_to_canon
+import core/parser_utils # classifySymbolKeyword / closed symbol-kind vocabulary SSOT
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/trusted/env_access
@@ -629,6 +628,40 @@ func templateBodyStructurallyValid(body: string; templateId: string;
     return false
   true
 
+func validateSubjectSymbolKinds(subject: JsonNode;
+    symbols: seq[string]): Result[void, string] {.raises: [].} =
+  ## Optional declared `subject.symbolKinds` map (capability disclosure input:
+  ## the subject.symbols names mapped to their Nim declaration keywords). Fail-
+  ## closed when present: it must be a JSON object mapping EXACTLY the declared
+  ## subject.symbols entries, one-to-one, to a keyword of the closed pre-sieve
+  ## vocabulary (symbolRoutineKeywords / symbolNonRoutineKeywords, shared from
+  ## core/parser_utils). Absent means undeclared (the capability projection
+  ## discloses null, never an invented reachability).
+  let kindsNode = subject{"symbolKinds"}
+  if kindsNode.isNil:
+    return Result[void, string](ok: true)
+  if kindsNode.kind != JObject:
+    return err("subject.symbolKinds must be a JSON object mapping the declared " &
+      "subject.symbols entries to declaration keywords")
+  if kindsNode.len != symbols.len:
+    return err("subject.symbolKinds must map exactly the declared " &
+      "subject.symbols entries (" & $kindsNode.len & " kinds for " &
+      $symbols.len & " symbols)")
+  for sym in symbols:
+    let kindNode = kindsNode{sym}
+    if kindNode.isNil:
+      return err("subject.symbolKinds is missing declared subject symbol \"" &
+        sym & "\"")
+    if kindNode.kind != JString:
+      return err("subject.symbolKinds[\"" & sym & "\"] must be a string")
+    if classifySymbolKeyword(kindNode.getStr("")).isNone:
+      return err("UNKNOWN subject.symbolKinds[\"" & sym &
+        "\"] declaration keyword \"" & kindNode.getStr("") &
+        "\" — closed vocabulary: " &
+        symbolRoutineKeywords.join(", ") & ", " &
+        symbolNonRoutineKeywords.join(", "))
+  Result[void, string](ok: true)
+
 func extractGoverned(raw: JsonNode;
     module: var string; symbols: var seq[string]; blob: var string): Result[void, string] {.
     raises: [].} =
@@ -658,6 +691,9 @@ func extractGoverned(raw: JsonNode;
       if s.kind != JString or s.getStr("").len == 0:
         return err("subject.symbols entries must be non-empty strings")
       symbols.add(s.getStr(""))
+    let kindsRes = validateSubjectSymbolKinds(subject, symbols)
+    if kindsRes.isErr():
+      return err(kindsRes.error)
     blob = subject{"blobSha256"}.getStr("")
   if blob.len > 0 and not isHexDigest(blob, 64):
     return err("malformed pin: subject blobSha256 must be a 64-hex digest, got " &

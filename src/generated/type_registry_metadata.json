@@ -3554,6 +3554,22 @@
     },
     {
       "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/capability_cli.nim",
+      "name": "subjectReachability",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
       "ignorable": false,
       "leanType": "Int",
       "module": "src/cli/cert_cli.nim",
@@ -7272,6 +7288,21 @@
       ],
       "resultConstraintTemplate": "",
       "returnType": "Result[",
+      "smtSort": "Int",
+      "typeCategory": "result"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Result[void, string]",
+      "module": "src/cli/external_subject_registry.nim",
+      "name": "validateSubjectSymbolKinds",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Result is not numeric",
+        "Use 'result.isOk or result.isErr' instead"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "Result[void, string]",
       "smtSort": "Int",
       "typeCategory": "result"
     },
@@ -43769,6 +43800,21 @@
       "returnType": "seq[PNode]",
       "smtSort": "(Seq PNode)",
       "typeCategory": "seq"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "Option bool",
+      "module": "src/core/parser_utils.nim",
+      "name": "classifySymbolKeyword",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Option is not numeric",
+        "Use 'isSome(result) or isNone(result)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result none) (exists ((v T)) (= result (some v))))",
+      "returnType": "Option[bool]",
+      "smtSort": "(Option bool)",
+      "typeCategory": "option"
     },
     {
       "hasAxiomHint": false,

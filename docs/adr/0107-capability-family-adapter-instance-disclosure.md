@@ -55,3 +55,12 @@ and could not read the declared subject binding at all.
   change; the output remains a deterministic pure projection in registry order.
 - No subject is required, no state directory is read, and no capability is
   decided.
+
+## Amendment (2027-01-01, #1745)
+
+ADR-0126 adds the additive per-entry fields `subjectReachable` and
+`subjectReachableReason`. They separate the adapter/equipped truth from
+whether the declared subject symbols are reachable by the verification
+frontier (derived from the document's optional `subject.symbolKinds` map
+through the closed pre-sieve vocabulary). The `status`, `laneClass`,
+`adapterEquipped`, and `specRelPath` meanings above are unchanged.

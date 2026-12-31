@@ -16,6 +16,7 @@
     "commit": "583f2c2e0bb005a82af40eed73d1dbb6ea798227",
     "module": "libp2p/utils/bytesview.nim",
     "symbols": ["toOpenArray"],
+    "symbolKinds": {"toOpenArray": "template"},
     "sourceLines": "18-19",
     "blobSha256": "e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85"
   },

@@ -16,10 +16,16 @@
 ##   3. The divergence set between capabilityAdapterFor and
 ##      laneDispatchEquipped is EMPTY — every entry's verdicts agree
 ##      (equipped ⇔ adapter present).
-##   4. The disclosure separates three concepts as distinct keys per entry:
+##   4. The disclosure separates four concepts as distinct keys per entry:
 ##      laneFamily (reusable family), adapterEquipped (dispatch truth, with
-##      legacy status mirroring it), and subjectInstance (subject-bound
-##      identity projected read-only from the entry and entry.raw).
+##      legacy status mirroring it), subjectReachable/subjectReachableReason
+##      (declared subject symbol kinds vs the closed pre-sieve vocabulary),
+##      and subjectInstance (subject-bound identity projected read-only from
+##      the entry and entry.raw).
+##   5. #1745: SPEC-LIBP2P-BV-SLICE stays EQUIPPED (adapterEquipped true) while
+##      subjectReachable is false / reason subject-symbol-kind-unsupported
+##      (its declared symbol kind is `template`); entries without a declared
+##      symbolKinds map project null (never invented).
 
 import std/[json, options, strutils, unittest]
 import ../../src/core/results
@@ -101,6 +107,8 @@ suite "capability disclosure - lane family, adapter equipped, subject instance":
     for item in caps:
       check item.hasKey("laneFamily")
       check item.hasKey("adapterEquipped")
+      check item.hasKey("subjectReachable")
+      check item.hasKey("subjectReachableReason")
       check item.hasKey("subjectInstance")
       check item.hasKey("status")
       check item.hasKey("laneClass")
@@ -108,6 +116,8 @@ suite "capability disclosure - lane family, adapter equipped, subject instance":
       check item.hasKey("specId")
       check item["adapterEquipped"].kind == JBool
       check item["laneFamily"].kind == JString
+      check item["subjectReachable"].kind in {JBool, JNull}
+      check item["subjectReachableReason"].kind in {JString, JNull}
       check item["subjectInstance"].kind == JObject
       let instance = item["subjectInstance"]
       for key in ["specRelPath", "specId", "ruleId", "precedence", "presence",
@@ -206,6 +216,38 @@ suite "capability disclosure - lane family, adapter equipped, subject instance":
         if member.getStr() == item["specRelPath"].getStr():
           found = true
       check found
+
+  test "subjectReachable discloses the declared template kind without changing status":
+    let reg = committedCatalog()
+    let doc = disclosure()
+    for i, entry in reg.entries:
+      let item = doc["capabilities"][i]
+      if entry.specId == "SPEC-LIBP2P-BV-SLICE":
+        check item["status"].getStr() == "EQUIPPED"
+        check item["adapterEquipped"].getBool() == true
+        check item["subjectReachable"].kind == JBool
+        check item["subjectReachable"].getBool() == false
+        check item["subjectReachableReason"].getStr() ==
+          "subject-symbol-kind-unsupported"
+      else:
+        check item["subjectReachable"].kind == JNull
+        check item["subjectReachableReason"].kind == JNull
+
+  test "subjectReachable projection: routine kinds true, unknown kinds null":
+    let entries = committedCatalog().entries
+    var routine = entryFor(entries, "SPEC-LIBP2P-BV-SLICE")
+    routine.raw = routine.raw.copy()
+    routine.raw["subject"]["symbolKinds"]["toOpenArray"] = %"proc"
+    let routineDoc = capabilityDisclosureJson(@[routine])
+    check routineDoc["capabilities"][0]["subjectReachable"].kind == JBool
+    check routineDoc["capabilities"][0]["subjectReachable"].getBool() == true
+    check routineDoc["capabilities"][0]["subjectReachableReason"].kind == JNull
+    var unknown = entryFor(entries, "SPEC-LIBP2P-BV-SLICE")
+    unknown.raw = unknown.raw.copy()
+    unknown.raw["subject"]["symbolKinds"]["toOpenArray"] = %"mystery"
+    let unknownDoc = capabilityDisclosureJson(@[unknown])
+    check unknownDoc["capabilities"][0]["subjectReachable"].kind == JNull
+    check unknownDoc["capabilities"][0]["subjectReachableReason"].kind == JNull
 
   test "ordering and determinism across two calls are identical":
     let first = disclosure()
