@@ -1502,6 +1502,38 @@ func callRvalueArm(env: RustTypeEnv; rv: RustRvalue):
   let rt = rustIrType(rv.callRetType)
   (true, irCall(rv.callCallee, argExprs, rt), rv.callRetType, "")
 
+func fieldReadRvalueArm(env: RustTypeEnv; rv: RustRvalue):
+    tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
+  ## v2.20 (issue #1731): the rrvFieldRead arm of rvalueExpr. The receiver
+  ## operand must be a place of the typed shared reference `&<owner>` matching
+  ## the declared owner nominal path, the field must satisfy the closed
+  ## identifier grammar and the index the closed layout cap, and the result
+  ## sort must be a closed scalar (u8/u32/u64/bool). The IR image is the
+  ## typed selector application `fieldSel|<owner>|<field>(receiver)`; the
+  ## Lean leg builds the identical irCall (INV-4 byte agreement). Distinct
+  ## (owner, field) selectors are distinct functions in the record model; no
+  ## address, aliasing, mutation or UnsafeCell meaning exists.
+  let o = operandExpr(env, rv.fieldReadOperand)
+  if not o.ok: return o
+  if o.ty.kind != rtyRef or o.ty.typeTag != "&" & rv.fieldReadOwner:
+    return (false, nil, rv.fieldReadRetType,
+      "field read receiver is not the shared reference &<owner> of the " &
+      "declared owner type")
+  if not rustFieldSelectorKeySupported(rustFieldSelectorKey(
+      rv.fieldReadOwner, rv.fieldReadName)):
+    return (false, nil, rv.fieldReadRetType,
+      "field read owner/field outside the closed selector grammar")
+  if rv.fieldReadIndex < 0 or
+      rv.fieldReadIndex > rustFieldSelectorMaxFieldIndex:
+    return (false, nil, rv.fieldReadRetType,
+      "field read index outside the closed layout cap")
+  if rv.fieldReadRetType.kind notin {rtyInt, rtyBool} or
+      not isSupportedRustType(rv.fieldReadRetType):
+    return (false, nil, rv.fieldReadRetType,
+      "field read result sort outside the closed scalar set")
+  (true, irCall(rustFieldSelectorKey(rv.fieldReadOwner, rv.fieldReadName),
+    @[o.expr], rustIrType(rv.fieldReadRetType)), rv.fieldReadRetType, "")
+
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
@@ -1699,8 +1731,8 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     boolNotRvalueArm(env, rv)
   of rrvHeapLen, rrvHeapIsEmpty:
     heapHandleRvalueArm(env, rv)
-  of rrvCall:
-    callRvalueArm(env, rv)
+  of rrvCall: callRvalueArm(env, rv)
+  of rrvFieldRead: fieldReadRvalueArm(env, rv)
 
 func rustCanonicalToIr*(c: RustCanonical): RustIrDerivation {.raises: [].} =
   ## Derive the function body IRExpr from the shared canonical (Nim leg).

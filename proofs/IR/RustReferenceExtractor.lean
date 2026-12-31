@@ -196,6 +196,8 @@ inductive RRvalue where
   | heapLen (op : ROperand)
   | heapIsEmpty (op : ROperand)
   | call (callee : String) (args : List ROperand) (retTy : RType)
+  | fieldRead (op : ROperand) (owner : String) (field : String) (idx : Nat)
+      (retTy : RType)
   deriving BEq, Repr, Inhabited
 
 /-- v1.95 (issue #983): the closed structured callee-key grammar an
@@ -278,6 +280,71 @@ def heapHandleReferentSupported (r : String) : Bool :=
 def heapHandleSupported (tag : String) : Bool :=
   let r := heapHandleReferent tag
   !r.isEmpty && heapHandleReferentSupported r
+
+/-- v2.20 (issue #1731): the closed typed field-selector key
+    `fieldSel|<owner nominal path>|<field identifier>`. The Lean leg builds the
+    identical key string the Nim leg builds (INV-4 byte agreement); the owner
+    and field grammars are read independently here. -/
+def fieldSelectorPrefix : String := "fieldSel"
+
+def fieldSelectorMaxOwnerLen : Nat := 256
+
+def fieldSelectorMaxFieldLen : Nat := 64
+
+def fieldSelectorMaxFieldIndex : Nat := 63
+
+def isAsciiIdentStart (c : Char) : Bool :=
+  (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'
+
+def isAsciiIdentChar (c : Char) : Bool :=
+  isAsciiIdentStart c || (c >= '0' && c <= '9')
+
+/-- Owner nominal-path grammar: at least two `::`-separated ASCII identifier
+    segments, every character consumed, length 1..256. -/
+def fieldSelectorOwnerSupported (owner : String) : Bool :=
+  if owner.isEmpty || owner.length > fieldSelectorMaxOwnerLen then false
+  else
+    let segs := owner.splitOn "::"
+    if segs.length < 2 then false
+    else segs.all fun seg =>
+      match seg.toList with
+      | [] => false
+      | c :: rest => isAsciiIdentStart c && rest.all isAsciiIdentChar
+
+/-- Field identifier grammar: ASCII identifier of length 1..64. -/
+def fieldSelectorFieldSupported (field : String) : Bool :=
+  if field.isEmpty || field.length > fieldSelectorMaxFieldLen then false
+  else
+    match field.toList with
+    | [] => false
+    | c :: rest => isAsciiIdentStart c && rest.all isAsciiIdentChar
+
+def fieldSelectorKey (owner field : String) : String :=
+  fieldSelectorPrefix ++ "|" ++ owner ++ "|" ++ field
+
+/-- Closed typed selector-key grammar `fieldSel|<owner>|<field>`. -/
+def fieldSelectorKeySupported (key : String) : Bool :=
+  let pfx := fieldSelectorPrefix ++ "|"
+  if !key.startsWith pfx then false
+  else
+    let rest := (key.drop pfx.length).toString
+    match rest.splitOn "|" with
+    | [owner, field] =>
+        fieldSelectorOwnerSupported owner && fieldSelectorFieldSupported field
+    | _ => false
+
+/-- The receiver of one field selector must be a SHARED reference handle
+    `&<owner>` whose referent tag equals the declared owner path. -/
+def fieldReadReceiverTag (tag : String) (owner : String) : Bool :=
+  let refTag := "&" ++ owner
+  tag == refTag && !(heapHandleReferent tag).isEmpty
+
+/-- A closed scalar result sort (u8/u32/u64/bool) of one field projection. -/
+def fieldReadRetSupported (rt : RType) : Bool :=
+  match rt with
+  | .int w s => (w == 8 || w == 32 || w == 64) && !s
+  | .boolT => true
+  | _ => false
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent wire decoder (8-byte aligned; own reading of the layout doc)
@@ -866,6 +933,30 @@ private def readRRvalue (data : ByteArray) (offset : Nat) : Option (RRvalue × N
                 | some (args, off3) =>
                   match readRType data off3 with
                   | some (rt, off4) => some (RRvalue.call callee args rt, off4)
+                  | none => none
+    -- 0x54 FieldRead (v2.20, issue #1731): operand (the receiver place) +
+    -- String owner nominal path + String field identifier + UInt64 LLBC field
+    -- index + result type. The full typed grammar is re-checked at lowering
+    -- against the receiver's declared tag and the result sort.
+    | 0x54 =>
+        match readROperand data off0 with
+        | none => none
+        | some (op, off1) =>
+          match readString data off1 with
+          | none => none
+          | some (owner, off2) =>
+            match readString data off2 with
+            | none => none
+            | some (field, off3) =>
+              match readU64 data off3 with
+              | none => none
+              | some (idxRaw, off4) =>
+                if idxRaw > UInt64.ofNat fieldSelectorMaxFieldIndex then none
+                else
+                  match readRType data off4 with
+                  | some (rt, off5) =>
+                      some (RRvalue.fieldRead op owner field idxRaw.toNat rt,
+                            off5)
                   | none => none
     | _ => none
 
@@ -2017,6 +2108,28 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
         match go args [] with
         | none => none
         | some argEs => some (IRExpr.call callee argEs, retTy)
+  | .fieldRead op owner field idx retTy =>
+      -- v2.20 (issue #1731): typed read-only field projection. The receiver
+      -- operand must be a place of the SHARED reference `&<owner>` matching
+      -- the declared owner nominal path, the (owner, field) identity must
+      -- satisfy the closed selector grammar, the index the closed layout cap,
+      -- and the result sort must be a closed scalar (u8/u32/u64/bool). The IR
+      -- image is the typed selector application
+      -- `fieldSel|<owner>|<field>(receiver)`, identical to the Nim leg's
+      -- fieldReadRvalueArm (INV-4 byte agreement).
+      if !fieldSelectorKeySupported (fieldSelectorKey owner field) then none
+      else if idx > fieldSelectorMaxFieldIndex then none
+      else if !fieldReadRetSupported retTy then none
+      else
+        match operandExpr env op with
+        | none => none
+        | some (oe, ot) =>
+          match ot with
+          | .refT tag =>
+              if !fieldReadReceiverTag tag owner then none
+              else some (IRExpr.call (fieldSelectorKey owner field) [oe],
+                          retTy)
+          | _ => none
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -2233,7 +2346,8 @@ private partial def encodeIR : IRExpr → Option ByteArray
   | .call name args =>
       let heapOk := (name == "heapLen" || name == "heapIsEmpty") && args.length == 1
       let rustCallOk := rustCallCalleeSupported name && args.length <= 8
-      if !heapOk && !rustCallOk then none
+      let fieldSelOk := fieldSelectorKeySupported name && args.length == 1
+      if !heapOk && !rustCallOk && !fieldSelOk then none
       else
         match encodeIRList encodeIR args with
         | none => none

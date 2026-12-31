@@ -468,3 +468,118 @@ suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
     var truncated = offsetCanonical
     truncated.body = truncated.body[0 ..< truncated.body.len - 1]
     check rustDisproofClaim(truncated, offsetSpec).isNone
+
+
+# ─── issue #1731: typed field-selector binder + kernel controls (v2.20) ────
+
+suite "rust_obligation_render — typed field-selector binder (issue #1731)":
+
+  proc fieldSelCanonical(fieldName = "processed"; fieldIdx = 1;
+                         scalar = "U64"; owner = "synth::State"): RustCanonical =
+    let refTy = rustRefType("&" & owner)
+    let retTy = if scalar == "Bool": rustBoolType() else: rustU64Type()
+    RustCanonical(
+      modulePath: "synth",
+      sourceIdentity: "issue-1731-typed-field-read",
+      funcName: "read_field",
+      returnPlace: "_0",
+      failureMode: rfmNoneObserved,
+      params: @[RustParam(name: "self", ty: refTy)],
+      retType: retTy,
+      body: @[
+        RustStmt(kind: rskAssign, dest: "_0",
+          rvalue: RustRvalue(kind: rrvFieldRead,
+            fieldReadOperand: RustOperand(kind: ropCopy, place: "self"),
+            fieldReadOwner: owner, fieldReadName: fieldName,
+            fieldReadIndex: fieldIdx, fieldReadRetType: retTy)),
+        RustStmt(kind: rskReturn)])
+
+  let digest = sha256Hex("issue-1731-typed-field-read-render")
+  let canonical = fieldSelCanonical()
+  let selKey = "fieldSel|synth::State|processed"
+  let binder = "fieldSel_synth__State_processed"
+  let readTerm = irCall(selKey, @[irVar("self", irTypeBitVec64())],
+                        irTypeBitVec64())
+  let specEq = irEq(irVar("result", irTypeBitVec64()), readTerm)
+  let specZero = irEq(irVar("result", irTypeBitVec64()), irLit(0))
+  let otherKey = "fieldSel|synth::State|head"
+  let otherTerm = irCall(otherKey, @[irVar("self", irTypeBitVec64())],
+                         irTypeBitVec64())
+  let specWrongField = irEq(irVar("result", irTypeBitVec64()), otherTerm)
+
+  test "typed selector renders a deterministic named Int -> Int binder":
+    check rustFieldSelectorKey("synth::State", "processed") == selKey
+    let r = renderRustObligationLean(canonical, digest, specEq)
+    check r.ok
+    check r.leanSource.contains("def read_field : (Int → Int) → Int → Int :=")
+    check r.leanSource.contains("fun " & binder & " self => (" & binder &
+      " self)")
+    check r.leanSource.contains("∀ (" & binder & " : Int → Int) (self : Int), ")
+    check r.leanSource.contains("intro " & binder & " self")
+    check r.leanSource.contains("((read_field " & binder & " self) = (" &
+      binder & " self))")
+    check rustTemplateSkeleton(r.leanSource) ==
+      "def;fun;thm;prop;intro;unfold;omega"
+    check r.templateHash in rustBoundedTemplateFamilyHashes()
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+    check rustTemplateInFamily(r.leanSource)
+    # deterministic across repeated renders
+    let again = renderRustObligationLean(canonical, digest, specEq)
+    check again.ok and again.leanSource == r.leanSource
+
+  test "two distinct fields get two independent binders":
+    let bodyOnly = renderRustObligationLean(canonical, digest,
+      irEq(irVar("result", irTypeBitVec64()), readTerm))
+    check bodyOnly.ok
+    let specTwo = irBinOp(boOr, specEq, specWrongField)
+    let r = renderRustObligationLean(canonical, digest, specTwo)
+    check r.ok
+    check r.leanSource.contains("(Int → Int) → (Int → Int) → Int → Int")
+    check r.leanSource.contains("fun " & binder &
+      " fieldSel_synth__State_head self =>")
+    check r.leanSource.contains("∀ (" & binder &
+      " : Int → Int) (fieldSel_synth__State_head : Int → Int) (self : Int), ")
+    let headBinder = "fieldSel_synth__State_head"
+    check r.leanSource.contains("(((read_field " & binder & " " & headBinder &
+      " self) = (" & binder & " self)) ∨ ((read_field " & binder & " " &
+      headBinder & " self) = (" & headBinder & " self)))")
+    check rustTemplateSkeleton(r.leanSource) ==
+      "def;fun;thm;prop;intro;unfold;omega"
+
+  test "bool field read keeps the closed family shape":
+    let bc = fieldSelCanonical(scalar = "Bool")
+    let r = renderRustObligationLean(bc, digest, specEq)
+    check r.ok
+    check r.leanSource.contains("fun " & binder & " self => (" & binder &
+      " self)")
+    check rustTemplateSkeleton(r.leanSource) ==
+      "def;fun;thm;prop;intro;unfold;omega"
+
+  test "kernel control: same-field contract accepted, wrong-field and " &
+      "constant claims declined":
+    if not lakePresent:
+      echo "  SKIP: lake not on PATH (field-selector kernel controls skipped)"
+    else:
+      let okRender = renderRustObligationLean(canonical, digest, specEq)
+      check okRender.ok
+      let okCheck = canonicalLeanKernelCheck(okRender.leanSource,
+                                             timeoutMs = 120_000)
+      check okCheck.isOk
+      let badRender = renderRustObligationLean(canonical, digest, specZero)
+      check badRender.ok
+      let badCheck = canonicalLeanKernelCheck(badRender.leanSource,
+                                              timeoutMs = 120_000)
+      check badCheck.isErr
+      # a different field of the same owner is a different function: the
+      # wrong-field spec must not verify
+      let wrongRender = renderRustObligationLean(canonical, digest,
+        specWrongField)
+      check wrongRender.ok
+      let wrongCheck = canonicalLeanKernelCheck(wrongRender.leanSource,
+                                                timeoutMs = 120_000)
+      check wrongCheck.isErr
+
+  test "typed field selector is not admitted in the compositional family":
+    let r = renderRustObligationLean(canonical, digest, specEq,
+      callees = @[RustCalleeContract(canonical: canonical, post: specEq)])
+    check not r.ok

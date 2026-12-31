@@ -198,6 +198,25 @@ type CanonicalVerificationResult* = object
 ##   "" is the fail-closed marker: callers must never emit a fabricated
 ##   theorem when lowering returns "".
 
+func isBoundedFieldSelectorSymbol(name: string): bool {.raises: [].} =
+  ## v2.20 (issue #1731): the Lean-safe field-selector binder name the Rust
+  ## renderer emits for one distinct typed selector:
+  ## `fieldSel_<mangled owner>_<field>` (optionally `_<i>` on a mangling
+  ## collision) - ASCII identifier characters only, bounded length. Anything
+  ## else stays outside the bounded subset.
+  let pfx = "fieldSel_"
+  if not name.startsWith(pfx):
+    return false
+  let rest = name[pfx.len .. ^1]
+  if rest.len == 0 or rest.len > 400:
+    return false
+  if rest[0] notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+    return false
+  for c in rest:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      return false
+  true
+
 func lowerIRExprToLean*(
   e: IRExpr;
   paramNames: HashSet[string]
@@ -267,7 +286,10 @@ func lowerIRExprToLean*(
     # with exactly ONE argument (the lowered handle place). The Lean
     # template binds them as function parameters; every other call name or
     # arity fails closed.
-    if (e.callName == "heapLen" or e.callName == "heapIsEmpty") and
+    # v2.20 (issue #1731): additionally the Lean-safe field-selector binder
+    # names `fieldSel_<i>` (one argument: the lowered receiver handle).
+    if (e.callName == "heapLen" or e.callName == "heapIsEmpty" or
+        isBoundedFieldSelectorSymbol(e.callName)) and
         e.callArgs.len == 1:
       let arg = lowerIRExprToLean(e.callArgs[0], paramNames)
       if arg.len == 0:
@@ -369,7 +391,10 @@ func lowerPostconditionToLean*[P](
     of irCall:
       # v1.83 (issue #986): the two uninterpreted heap-handle symbols only
       # (one argument each); every other call fails closed.
-      if (node.callName == "heapLen" or node.callName == "heapIsEmpty") and
+      # v2.20 (issue #1731): additionally the Lean-safe field-selector binder
+      # names `fieldSel_<i>` (one argument each).
+      if (node.callName == "heapLen" or node.callName == "heapIsEmpty" or
+          isBoundedFieldSelectorSymbol(node.callName)) and
           node.callArgs.len == 1:
         let arg = lower(node.callArgs[0])
         if arg.len == 0:

@@ -571,11 +571,126 @@ func usesHeapSymbol(e: IRExpr): bool {.raises: [].} =
       usesHeapSymbol(e.ifElse)
   else: false
 
-func heapBoundPost(postText, funcName: string): string {.raises: [].} =
-  ## v1.83 (issue #986): bind the uninterpreted heap symbols into every
-  ## application of the lowered def inside the proposition:
-  ## "(<f> p1 ..)" -> "(<f> heapLen heapIsEmpty p1 ..)".
-  postText.replace("(" & funcName & " ", "(" & funcName & " heapLen heapIsEmpty ")
+func boundPostSymbols(postText, funcName: string;
+                      symbols: seq[string]): string {.raises: [].} =
+  ## v1.83 (issue #986) / v2.20 (issue #1731): bind the uninterpreted
+  ## function symbols (heapLen/heapIsEmpty and/or typed field selectors) into
+  ## every application of the lowered def inside the proposition:
+  ## "(<f> p1 ..)" -> "(<f> s1 s2 .. p1 ..)".
+  if symbols.len == 0:
+    return postText
+  var repl = "(" & funcName
+  for sym in symbols:
+    repl.add(" " & sym)
+  repl.add(" ")
+  postText.replace("(" & funcName & " ", repl)
+
+func isFieldSelectorCallName(name: string): bool {.inline, raises: [].} =
+  ## v2.20 (issue #1731): true iff the irCall name is a typed field-selector
+  ## key (`fieldSel|<owner>|<field>`). The renderer binds each distinct key as
+  ## a Lean-safe `Int -> Int` function binder.
+  name.startsWith(rustFieldSelectorPrefix & "|")
+
+func collectFieldSelectorKeys(e: IRExpr; acc: var seq[string]) {.raises: [].} =
+  ## First-occurrence-order distinct typed field-selector keys of one IR tree.
+  if e.isNil:
+    return
+  case e.kind
+  of irCall:
+    if isFieldSelectorCallName(e.callName) and e.callName notin acc:
+      acc.add(e.callName)
+    for a in e.callArgs:
+      collectFieldSelectorKeys(a, acc)
+  of irBinOp:
+    collectFieldSelectorKeys(e.binLhs, acc)
+    collectFieldSelectorKeys(e.binRhs, acc)
+  of irUnaryOp:
+    collectFieldSelectorKeys(e.unaryArg, acc)
+  of irIf:
+    collectFieldSelectorKeys(e.ifCond, acc)
+    collectFieldSelectorKeys(e.ifThen, acc)
+    collectFieldSelectorKeys(e.ifElse, acc)
+  of irLet:
+    collectFieldSelectorKeys(e.letVal, acc)
+    collectFieldSelectorKeys(e.letBody, acc)
+  else:
+    discard
+
+func fieldSelectorBinderName(key: string): string {.raises: [].} =
+  ## v2.20 (issue #1731): the deterministic Lean-safe binder name of one typed
+  ## selector key, derived from the typed identity itself:
+  ## `fieldSel_<mangled owner>_<field>` (every non-identifier character of the
+  ## owner nominal path folded to `_`). The caller adds a `_<i>` suffix only
+  ## when two distinct keys mangle to the same base name.
+  let pfx = rustFieldSelectorPrefix & "|"
+  if not key.startsWith(pfx):
+    return ""
+  let rest = key[pfx.len .. ^1]
+  let sep = rest.find('|')
+  if sep <= 0:
+    return ""
+  let owner = rest[0 ..< sep]
+  let field = rest[sep + 1 .. ^1]
+  var n = "fieldSel_"
+  for c in owner:
+    if c in {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      n.add(c)
+    else:
+      n.add('_')
+  n.add('_')
+  n.add(field)
+  n
+
+func fieldSelectorBinders(keys: seq[string]): seq[string] {.raises: [].} =
+  ## Deterministic injective binder assignment over the first-occurrence key
+  ## order: the identity-derived base name, with `_2`, `_3`, ... appended when
+  ## two distinct keys mangle to the same base.
+  for key in keys:
+    let base = fieldSelectorBinderName(key)
+    var n = base
+    var k = 2
+    while n in result:
+      n = base & "_" & $k
+      inc k
+    result.add(n)
+
+func renameFieldSelectorCalls(e: IRExpr; keys, binders: seq[string]):
+    IRExpr {.raises: [].} =
+  ## Rewrite every typed field-selector irCall to its Lean-safe binder name;
+  ## every other node is rebuilt with the same shape (typ preserved).
+  if e.isNil:
+    return nil
+  case e.kind
+  of irCall:
+    var args: seq[IRExpr] = @[]
+    for a in e.callArgs:
+      args.add(renameFieldSelectorCalls(a, keys, binders))
+    var name = e.callName
+    let idx = keys.find(name)
+    if idx >= 0:
+      name = binders[idx]
+    IRExpr(kind: irCall, callName: name, callArgs: args, typ: e.typ)
+  of irBinOp:
+    IRExpr(kind: irBinOp, binOp: e.binOp,
+           binLhs: renameFieldSelectorCalls(e.binLhs, keys, binders),
+           binRhs: renameFieldSelectorCalls(e.binRhs, keys, binders),
+           typ: e.typ)
+  of irUnaryOp:
+    IRExpr(kind: irUnaryOp, unaryOp: e.unaryOp,
+           unaryArg: renameFieldSelectorCalls(e.unaryArg, keys, binders),
+           typ: e.typ)
+  of irIf:
+    IRExpr(kind: irIf, ifCond: renameFieldSelectorCalls(e.ifCond, keys, binders),
+           ifThen: renameFieldSelectorCalls(e.ifThen, keys, binders),
+           ifElse: renameFieldSelectorCalls(e.ifElse, keys, binders),
+           typ: e.typ)
+  of irLet:
+    IRExpr(kind: irLet, letName: e.letName,
+           letVal: renameFieldSelectorCalls(e.letVal, keys, binders),
+           letBody: renameFieldSelectorCalls(e.letBody, keys, binders),
+           isCompileTime: e.isCompileTime, typ: e.typ)
+  else:
+    e
 
 func renderRustLoopOrRecursionLean(canonical: RustCanonical;
     rustCanonicalDigest: string; specPost: IRExpr;
@@ -590,7 +705,7 @@ func renderCompositionLean(canonical: RustCanonical;
 
 func assembleStraightTemplateSource(canonical: RustCanonical; defSig: string;
     loweredBody: string; loweredPres: seq[string];
-    paramNames: HashSet[string]; heapUsed: bool; postText: string):
+    paramNames: HashSet[string]; fnSymbols: seq[string]; postText: string):
     tuple[src: string, proposition: string] {.raises: [].} =
   ## v2.13 (issue #1731): assemble the closed straight-line omega source from
   ## the lowered body/preconditions. A parameterised subject emits the
@@ -602,11 +717,11 @@ func assembleStraightTemplateSource(canonical: RustCanonical; defSig: string;
   var binder = "fun"
   var binderPart = "∀ "
   var introLine = "  intro"
-  if heapUsed:
-    binder.add(" heapLen heapIsEmpty")
-    binderPart.add("(heapLen : Int → Int) (heapIsEmpty : Int → Int) ")
-    introLine.add(" heapLen heapIsEmpty")
-  let zeroParamPlain = canonical.params.len == 0 and not heapUsed
+  for sym in fnSymbols:
+    binder.add(" " & sym)
+    binderPart.add("(" & sym & " : Int → Int) ")
+    introLine.add(" " & sym)
+  let zeroParamPlain = canonical.params.len == 0 and fnSymbols.len == 0
   var src = defSig & " :="
   if zeroParamPlain:
     src.add("\n  " & loweredBody & "\n")
@@ -615,8 +730,7 @@ func assembleStraightTemplateSource(canonical: RustCanonical; defSig: string;
       binder.add(" " & p.name)
     src.add("\n  " & binder & " => " & loweredBody & "\n")
   let needsUnfold = containsIdentToken(postText, canonical.funcName)
-  let boundPost = if heapUsed: heapBoundPost(postText, canonical.funcName)
-                  else: postText
+  let boundPost = boundPostSymbols(postText, canonical.funcName, fnSymbols)
   var proposition = ""
   if canonical.params.len == 0:
     for lowered in loweredPres:
@@ -641,7 +755,7 @@ func assembleStraightTemplateSource(canonical: RustCanonical; defSig: string;
     while paramNames.contains(hyp):
       hyp = hyp & "_h"
     introLine.add(" " & hyp)
-  if canonical.params.len > 0 or loweredPres.len > 0 or heapUsed:
+  if canonical.params.len > 0 or loweredPres.len > 0 or fnSymbols.len > 0:
     src.add(introLine & "\n")
   if needsUnfold:
     src.add("  unfold " & canonical.funcName & "\n")
@@ -705,6 +819,17 @@ func renderRustObligationLean*(canonical: RustCanonical;
 
   # 2. SSA let-inlining → the Nim lane's bounded-subset lowering applies.
   let body = inlineLets(derivation.body)
+  # 2b. v2.20 (issue #1731): distinct typed field-selector keys get
+  #     deterministic Lean-safe binder names derived from the typed identity
+  #     `(owner, field)` (first-occurrence order over body then spec); the
+  #     IR call names themselves stay the raw selector keys.
+  var selectorKeys: seq[string] = @[]
+  collectFieldSelectorKeys(body, selectorKeys)
+  collectFieldSelectorKeys(specPost, selectorKeys)
+  let selectorBinders = fieldSelectorBinders(selectorKeys)
+  let bodyRenamed = renameFieldSelectorCalls(body, selectorKeys, selectorBinders)
+  let specRenamed = renameFieldSelectorCalls(specPost, selectorKeys,
+    selectorBinders)
   var paramNames = initHashSet[string]()
   for p in canonical.params:
     if p.name.len == 0:
@@ -713,7 +838,7 @@ func renderRustObligationLean*(canonical: RustCanonical;
       return RustObligationRender(ok: false,
         reason: "'result' is reserved as the postcondition free variable")
     paramNames.incl(p.name)
-  let loweredBody = lowerIRExprToLean(body, paramNames)
+  let loweredBody = lowerIRExprToLean(bodyRenamed, paramNames)
   if loweredBody.len == 0:
     return RustObligationRender(ok: false,
       reason: "lowered body outside the bounded rendering subset")
@@ -722,9 +847,9 @@ func renderRustObligationLean*(canonical: RustCanonical;
   #    zero-parameter body with no `+` node has an EMPTY (not unrepresentable)
   #    precondition set — there is no parameter to range-bound and no overflow
   #    obligation to state.
-  let pres = buildWidthPreconditions(canonical, body)
+  let pres = buildWidthPreconditions(canonical, bodyRenamed)
   var zeroParamAdds: seq[IRExpr] = @[]
-  collectAddNodes(body, zeroParamAdds)
+  collectAddNodes(bodyRenamed, zeroParamAdds)
   if pres.len == 0 and
       not (canonical.params.len == 0 and zeroParamAdds.len == 0):
     return RustObligationRender(ok: false,
@@ -740,26 +865,33 @@ func renderRustObligationLean*(canonical: RustCanonical;
     assumptionCanonicals.add($pre.origin & ":" & canonicalizePredicate(pre.pred))
 
   # 4. The spec postcondition, `result` bound to the lowered body application.
-  let postText = lowerPostconditionToLean(specPost, canonical.funcName,
+  let postText = lowerPostconditionToLean(specRenamed, canonical.funcName,
     canonical.params, paramNames)
   if postText.len == 0:
     return RustObligationRender(ok: false,
       reason: "spec postcondition outside the bounded rendering subset (free " &
               "variables must be parameters or 'result')")
 
-  # 4b. v1.83 (issue #986): when the body or the spec mentions the
-  #     uninterpreted heap symbols, bind BOTH as Int → Int function
-  #     parameters of the def and of the theorem (conservative: every
-  #     theorem holds for EVERY interpretation). No preamble line is added,
-  #     so the closed 4-skeleton family is unchanged.
-  let heapUsed = usesHeapSymbol(body) or usesHeapSymbol(specPost)
-  if canonical.params.len == 0 and heapUsed:
-    return RustObligationRender(ok: false,
-      reason: "zero-parameter heap-binding subjects are outside the rendered " &
-              "family (fail-closed scope choice)")
-  var defSig = "def " & canonical.funcName & " : "
+  # 4b. v1.83 (issue #986) / v2.20 (issue #1731): when the body or the spec
+  #     mentions the uninterpreted heap symbols and/or typed field selectors,
+  #     bind each as an Int → Int function parameter of the def and of the
+  #     theorem (conservative: every theorem holds for EVERY interpretation).
+  #     No preamble line is added, so the closed 4-skeleton family is
+  #     unchanged.
+  let heapUsed = usesHeapSymbol(bodyRenamed) or usesHeapSymbol(specRenamed)
+  var fnSymbols: seq[string] = @[]
   if heapUsed:
-    defSig.add("(Int → Int) → (Int → Int) → ")
+    fnSymbols.add("heapLen")
+    fnSymbols.add("heapIsEmpty")
+  for b in selectorBinders:
+    fnSymbols.add(b)
+  if canonical.params.len == 0 and fnSymbols.len > 0:
+    return RustObligationRender(ok: false,
+      reason: "zero-parameter uninterpreted-symbol subjects are outside the " &
+              "rendered family (fail-closed scope choice)")
+  var defSig = "def " & canonical.funcName & " : "
+  for sym in fnSymbols:
+    defSig.add("(Int → Int) → ")
   for p in canonical.params:
     let lt = irTypeToLeanTy(rustIrType(p.ty))
     if lt.len == 0:
@@ -768,7 +900,7 @@ func renderRustObligationLean*(canonical: RustCanonical;
     defSig.add(lt & " → ")
   defSig.add("Int")
   let assembled = assembleStraightTemplateSource(canonical, defSig, loweredBody,
-    loweredPres, paramNames, heapUsed, postText)
+    loweredPres, paramNames, fnSymbols, postText)
   let src = assembled.src
   let proposition = assembled.proposition
 
@@ -874,6 +1006,13 @@ func renderStraightTemplate(canonical: RustCanonical; specPost: IRExpr;
     return RustTemplateBlock(ok: false,
       reason: "heap-handle symbols are not admitted in the compositional " &
               "template family")
+  var selectorKeys: seq[string] = @[]
+  collectFieldSelectorKeys(body, selectorKeys)
+  collectFieldSelectorKeys(specPost, selectorKeys)
+  if selectorKeys.len > 0:
+    return RustTemplateBlock(ok: false,
+      reason: "typed field-selector symbols are not admitted in the " &
+              "compositional template family")
   var defSig = "def " & defName & " : "
   var binder = "fun"
   var binderPart = "∀ "
@@ -924,7 +1063,8 @@ func firstCallExpr(e: IRExpr): IRExpr {.raises: [].} =
   if e.isNil:
     return nil
   if e.kind == irCall:
-    if e.callName == "heapLen" or e.callName == "heapIsEmpty":
+    if e.callName == "heapLen" or e.callName == "heapIsEmpty" or
+        isFieldSelectorCallName(e.callName):
       return nil
     return e
   case e.kind
