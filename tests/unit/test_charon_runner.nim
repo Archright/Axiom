@@ -240,6 +240,57 @@ block:
     "CR3b default invocation omits --features")
 
 # ---------------------------------------------------------------------------
+# CR3c — workspace package pin reaches cargo as `-p <package> --lib`
+# (issue #1731) — fake pinned charon argv proof
+# ---------------------------------------------------------------------------
+echo "=== CR3c: workspace package pin (fake pinned charon argv proof) ==="
+
+block:
+  let base = freshDir("axiom_charon_runner_cr3p")
+  let marker = base / "cargo_args"
+  let fakePath = fakePinnedCharon(base, marker)
+  let subject = freshDir("axiom_charon_runner_cr3p_subject")
+  let workDir = tempBase("axiom_charon_runner_cr3p_wd")
+  if dirExists(workDir):
+    removeDir(workDir)
+  let res = runPinnedCharonCargo(subject, workDir, fakePath,
+                                 package = "rustls", libTarget = true)
+  expect(res.ok, "CR3c workspace package pin runs ok")
+  let argv = readFile(marker)
+  expect(argv.contains("-p\nrustls\n"), "CR3c cargo receives -p rustls")
+  expect(argv.contains("--lib\n"), "CR3c cargo receives --lib")
+
+block:
+  let base = freshDir("axiom_charon_runner_cr3p_default")
+  let marker = base / "cargo_args"
+  let fakePath = fakePinnedCharon(base, marker)
+  let subject = freshDir("axiom_charon_runner_cr3p_default_subject")
+  let workDir = tempBase("axiom_charon_runner_cr3p_default_wd")
+  if dirExists(workDir):
+    removeDir(workDir)
+  let res = runPinnedCharonCargo(subject, workDir, fakePath)
+  expect(res.ok, "CR3c legacy invocation runs ok")
+  let argv = readFile(marker)
+  expect(not argv.contains("-p\n"), "CR3c legacy invocation omits -p")
+  expect(not argv.contains("--lib"), "CR3c legacy invocation omits --lib")
+
+block:
+  let base = freshDir("axiom_charon_runner_cr3p_bad")
+  let marker = base / "cargo_args"
+  let fakePath = fakePinnedCharon(base, marker)
+  let subject = freshDir("axiom_charon_runner_cr3p_bad_subject")
+  let workDir = tempBase("axiom_charon_runner_cr3p_bad_wd")
+  if dirExists(workDir):
+    removeDir(workDir)
+  let res = runPinnedCharonCargo(subject, workDir, fakePath, package = "bad pkg")
+  expect(not res.ok, "CR3c invalid package token fails closed")
+  expect(res.error == crInternal, "CR3c invalid package token is crInternal")
+  expect(res.reason.contains("invalid cargo package token"),
+    "CR3c reason names the package token rule")
+  expect(not fileExists(marker),
+    "CR3c invalid package token never reaches charon")
+
+# ---------------------------------------------------------------------------
 # CR4 — live tests (env-gated: AXIOM_CHARON_BIN)
 # ---------------------------------------------------------------------------
 echo "=== CR4: live pinned binary (env-gated) ==="

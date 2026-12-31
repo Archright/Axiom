@@ -895,19 +895,26 @@ proc verifyRustTargetCommitBinding*(projectAbs: string; lockData: JsonNode):
     relation: relations.join(","))
 
 proc resolveSpecsFile(specRefPath: string; projectAbs: string;
-    repoRoot: string): Result[string, string] {.raises: [],
+    repoRoot: string; stateRoot: string = ""): Result[string, string] {.raises: [],
     axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Resolve the specRef's path half against the anchors it can honestly name:
-  ## the repo root (the committed, repo-relative form), the subject root, and
-  ## the subject root's bare sidecar name. First existing path wins; none →
-  ## explicit not-ok (fail-closed — no silent spec substitution).
-  let candidates = @[repoRoot / specRefPath, projectAbs / specRefPath,
+  ## the repo root (the committed, repo-relative form), the subject root, the
+  ## subject root's bare sidecar name, and (issue #1731, zero-footprint clean
+  ## subjects) the state root's `data/` directory next to the scope lock
+  ## (`$AXIOM_STATE_DIR/data/<specRef>` / its bare sidecar name). First
+  ## existing path wins; none → explicit not-ok (fail-closed — no silent spec
+  ## substitution).
+  var candidates = @[repoRoot / specRefPath, projectAbs / specRefPath,
                      projectAbs / splitFile(specRefPath).name]
+  if stateRoot.len > 0:
+    candidates.add(stateRoot / "data" / specRefPath)
+    candidates.add(stateRoot / "data" / splitFile(specRefPath).name)
   for c in candidates:
     if fileExists(c):
       return ok(c)
   err("specRef path '" & specRefPath &
-      "' does not resolve against the repo root or the subject root (fail-closed)")
+      "' does not resolve against the repo root, the subject root, or the " &
+      "state root data directory (fail-closed)")
 
 ## ---------------------------------------------------------------------------
 ## v1.93 (issue #977): signature-stage declared-spec decode attempt
@@ -974,7 +981,7 @@ proc signatureStageReason*(bodyReason: string;
   "out-of-subset grammar (fail-closed): " & parts
 
 proc specEntryFor(specRef: string; symbol: string; projectAbs: string;
-    repoRoot: string): Result[JsonNode, string] {.
+    repoRoot: string; stateRoot: string = ""): Result[JsonNode, string] {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## "<path>#<symbol>" → the subject-owned spec object in axiom.specs.json.
@@ -988,7 +995,7 @@ proc specEntryFor(specRef: string; symbol: string; projectAbs: string;
   if frag != symbol:
     return err("specRef fragment '" & frag & "' does not match the declared symbol '" &
                symbol & "' (fail-closed)")
-  let fileRes = resolveSpecsFile(pathPart, projectAbs, repoRoot)
+  let fileRes = resolveSpecsFile(pathPart, projectAbs, repoRoot, stateRoot)
   if fileRes.isErr:
     return err(fileRes.error)
   var specs: JsonNode
@@ -1009,7 +1016,7 @@ proc specEntryFor(specRef: string; symbol: string; projectAbs: string;
   ok(entry)
 
 proc resolveLaneModule*(lockModule: string; projectAbs: string;
-    repoRoot: string): string {.
+    repoRoot: string; packageDir: string = ""): string {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## The declaration's own scope-lock module entry, resolved; the subject's
   ## src/lib.rs is the fallback (the crate's only module). "" = unresolvable
@@ -1020,21 +1027,30 @@ proc resolveLaneModule*(lockModule: string; projectAbs: string;
   ## ambiguous subject binding — no candidate is chosen, the identity bundle
   ## gaps. Only an unambiguous owner (exactly one tree holds the file, or
   ## both joins name the SAME file) resolves.
-  let inRepo = normalizePathEnd(repoRoot / lockModule)
-  let inSubject = normalizePathEnd(projectAbs / lockModule)
-  let repoHit = fileExists(inRepo)
-  let subjectHit = fileExists(inSubject)
-  if subjectHit and repoHit:
-    if inSubject == inRepo:
-      return inSubject
-    return ""
-  if subjectHit:
-    return inSubject
-  if repoHit:
-    return inRepo
+  ## issue #1731 (workspace subjects): `packageDir` is the selected workspace
+  ## member directory — a member-relative lock module (`src/conn/mod.rs`)
+  ## resolves there, while a workspace-relative lock module
+  ## (`rustls/src/conn/mod.rs`) resolves against the workspace-root subject.
+  var roots: seq[string] = @[repoRoot, projectAbs]
+  if packageDir.len > 0 and packageDir != projectAbs:
+    roots.add(packageDir)
+  var hit = ""
+  for root in roots:
+    let candidate = normalizePathEnd(root / lockModule)
+    if fileExists(candidate):
+      if hit.len == 0:
+        hit = candidate
+      elif hit != candidate:
+        return ""  # ambiguous owner across distinct trees (audit F4)
+  if hit.len > 0:
+    return hit
   let fallback = projectAbs / "src" / "lib.rs"
   if fileExists(fallback):
     return fallback
+  if packageDir.len > 0 and packageDir != projectAbs:
+    let memberFallback = packageDir / "src" / "lib.rs"
+    if fileExists(memberFallback):
+      return memberFallback
   ""
 
 proc subjectSourceFingerprint*(subjectRoot: string): string {.
@@ -1412,7 +1428,7 @@ func firstCommandToken(cmd: string): string {.raises: [].} =
   t[0 ..< i]
 
 proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: string;
-    log: var seq[string]): Result[bool, CliError] {.
+    log: var seq[string]; packageDir: string = ""): Result[bool, CliError] {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## (issues #669/#668) Fail closed BEFORE any vault/extraction side effect:
@@ -1434,7 +1450,7 @@ proc rustLanePreflight(lockData: JsonNode; projectAbs, repoRoot, charonExe: stri
     if sym.len == 0:
       continue
     let modName = entry{"module"}.getStr()
-    if resolveLaneModule(modName, projectAbs, repoRoot).len == 0:
+    if resolveLaneModule(modName, projectAbs, repoRoot, packageDir).len == 0:
       return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
         "[AXIOM] rust lane preflight (fail-closed): declared target '" & sym &
         "' names module '" & modName & "' which resolves in neither the repo " &
@@ -1600,6 +1616,7 @@ type RustLaneRunState = object
 
 type RustLaneSweepConfig = object
   projectAbs: string
+  packageDir: string
   stateRoot: string
   repoRoot: string
   vaultDir: string
@@ -1811,12 +1828,17 @@ func rustLaneTargetRefusalMessage*(e: RustLaneTargetError;
 func rustLaneWorkspaceHint*(text: string): string {.raises: [].} =
   ## Pure #1292 failure-mode-3 diagnostic text (diagnostic only; never widens
   ## acceptance). "" when the manifest declares no [workspace] table.
+  ## issue #1731: a workspace root IS a supported subject root — the lane
+  ## selects one workspace package and extracts it with `-p <package> --lib`.
+  ## The hint now names that selection when a target still resolves to no
+  ## extraction declaration.
   if declaresWorkspaceTable(text):
-    " The subject root declares a [workspace] table: the extraction runs " &
-      "without a package selection, so the produced LLBC may carry a default " &
-      "member (e.g. an examples binary) instead of the crate that declares " &
-      "this target. v1 supports single-crate subjects only — a workspace root " &
-      "is not a supported subject root (issue #1292)."
+    " The subject root declares a [workspace] table (issue #1292 follow-up): " &
+      "the extraction is pinned to ONE workspace package with " &
+      "`-p <package> --lib`, selected from the declared rust_targets module " &
+      "paths / symbol crate prefix. The requested target was not found in " &
+      "that package's LLBC — name the full structured target path, or a " &
+      "module under the member directory that declares it."
   else:
     ""
 
@@ -1836,8 +1858,8 @@ proc rustLaneWorkspaceSubjectHint(projectAbs: string): string {.
   rustLaneWorkspaceHint(manText)
 
 proc measureSingleRustLaneClaim(selection: RustLaneTargetSelection;
-    declared: Table[string, JsonNode]; projectAbs, repoRoot: string;
-    features: seq[string]): LaneClaimIdentity {.
+    declared: Table[string, JsonNode]; projectAbs, repoRoot, stateRoot: string;
+    features: seq[string]; packageDir: string = ""): LaneClaimIdentity {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   result = LaneClaimIdentity(
@@ -1856,7 +1878,7 @@ proc measureSingleRustLaneClaim(selection: RustLaneTargetSelection;
   if specRefTxt.len == 0:
     result.gapReason = "scope-lock entry has an empty specRef"
     return
-  let specRes = specEntryFor(specRefTxt, name, projectAbs, repoRoot)
+  let specRes = specEntryFor(specRefTxt, name, projectAbs, repoRoot, stateRoot)
   if specRes.isErr:
     result.gapReason = "spec sidecar unmeasurable: " & specRes.error
     return
@@ -1865,7 +1887,7 @@ proc measureSingleRustLaneClaim(selection: RustLaneTargetSelection;
     result.gapReason = "spec entry has an empty 'post'"
     return
   let moduleAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
-                                    projectAbs, repoRoot)
+                                    projectAbs, repoRoot, packageDir)
   if moduleAbs.len == 0:
     result.gapReason = "subject module not found (fail-closed): declared '" &
       lockEntry{"module"}.getStr() & "'"
@@ -1907,14 +1929,15 @@ proc prepareRustLaneCandidateIdentity(cfg: RustLaneSweepConfig;
       let lockEntry = cfg.declared[name]
       let specRefTxt = lockEntry{"specRef"}.getStr()
       let modAbs = resolveLaneModule(lockEntry{"module"}.getStr(),
-                                     cfg.projectAbs, cfg.repoRoot)
+                                     cfg.projectAbs, cfg.repoRoot, cfg.packageDir)
       if specRefTxt.len == 0:
         tclaim.gapReason = "scope-lock entry has an empty specRef"
       elif modAbs.len == 0:
         tclaim.gapReason = "subject module not found (fail-closed): declared '" &
           lockEntry{"module"}.getStr() & "'"
       else:
-        let specRes = specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot)
+        let specRes = specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot,
+                                   cfg.stateRoot)
         if specRes.isErr:
           tclaim.gapReason = "spec sidecar unmeasurable: " & specRes.error
         else:
@@ -1952,6 +1975,9 @@ proc handleUndeclaredRustCandidate(cfg: RustLaneSweepConfig;
   let guardModuleCandidate = cfg.projectAbs / "src" / "lib.rs"
   if fileExists(guardModuleCandidate):
     guardModulePath = guardModuleCandidate
+  elif cfg.packageDir.len > 0 and
+      fileExists(cfg.packageDir / "src" / "lib.rs"):
+    guardModulePath = cfg.packageDir / "src" / "lib.rs"
   let rec = rustGuardObligationAttempt(cfg.llbcText, name,
                                        projectRoot = cfg.repoRoot,
                                        timeoutMs = 60_000,
@@ -2073,7 +2099,7 @@ proc prepareDeclaredRustCalleeContracts(cfg: RustLaneSweepConfig;
     return (false, @[], "callee '" & callKey &
       "' is not a certified inner function (fail-closed): " & calleeRes.reason)
   let calleeSpec = specEntryFor(cfg.declared[callKey]{"specRef"}.getStr(),
-    callKey, cfg.projectAbs, cfg.repoRoot)
+    callKey, cfg.projectAbs, cfg.repoRoot, cfg.stateRoot)
   if calleeSpec.isErr:
     return (false, @[], "callee '" & callKey & "' contract unresolvable " &
       "(fail-closed): " & calleeSpec.error)
@@ -2099,7 +2125,7 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
   for p in outcome.producer.canonical.params:
     specEnv.add((name: p.name, ty: p.ty))
   let specRes = specEntryFor(cfg.declared[name]{"specRef"}.getStr(), name,
-                             cfg.projectAbs, cfg.repoRoot)
+                             cfg.projectAbs, cfg.repoRoot, cfg.stateRoot)
   if specRes.isErr:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error", specRes.error))
     inc st.errorCount
@@ -2125,7 +2151,8 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     inc st.errorCount
     return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   let lockModule = cfg.declared[name]{"module"}.getStr()
-  let modulePath = resolveLaneModule(lockModule, cfg.projectAbs, cfg.repoRoot)
+  let modulePath = resolveLaneModule(lockModule, cfg.projectAbs, cfg.repoRoot,
+                                     cfg.packageDir)
   if modulePath.len == 0:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "subject module not found (fail-closed): declared '" & lockModule & "'"))
@@ -2305,7 +2332,8 @@ proc processRustLaneCandidate(cfg: RustLaneSweepConfig;
       ## `unknown` and the reason carries the exact decode outcome.
       let specRefTxt = cfg.declared[name]{"specRef"}.getStr()
       let specRes = if specRefTxt.len > 0:
-                      specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot)
+                      specEntryFor(specRefTxt, name, cfg.projectAbs, cfg.repoRoot,
+                                   cfg.stateRoot)
                     else:
                       Result[JsonNode, string](ok: false,
                         err: "scope-lock entry has an empty specRef")
@@ -2444,6 +2472,100 @@ func applyRustLaneReportSummary(st: var RustLaneRunState;
   st.log.add("[AXIOM][rust-lane] done: verified=" & $st.verified & "/" & $total &
           " failed=" & $st.failed & " unknown=" & $st.unknownCount & " error=" & $st.errorCount)
 
+type RustLaneWorkspaceBinding = object
+  subjectRoot: string
+  packageName: string
+  packageDir: string
+  memberRel: string
+  isWorkspace: bool
+
+func resolveRustLaneWorkspace(wsInfo: RustWorkspaceInfo; projectAbs: string;
+    lockData: JsonNode; target: string):
+    Result[RustLaneWorkspaceBinding, CliError] {.raises: [].} =
+  ## issue #1731: select the ONE workspace package for the extraction from the
+  ## declared rust_targets (module prefix / symbol crate prefix; a single
+  ## --target disambiguates a multi-package lock). Fail-closed on any
+  ## unresolvable or multi-package selection.
+  var mods: seq[string] = @[]
+  var syms: seq[string] = @[]
+  for entry in lockData{"rust_targets"}.elems:
+    mods.add(entry{"module"}.getStr())
+    syms.add(entry{"symbol"}.getStr())
+  let sel = selectRustWorkspacePackage(wsInfo, projectAbs, mods, syms, target)
+  if not sel.ok:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane workspace package selection failed (fail-closed): " &
+      sel.reason))
+  let subjectRoot = if sel.isWorkspace: sel.workspaceRoot else: projectAbs
+  let packageDir = if sel.isWorkspace and sel.packageDir.len > 0:
+                     sel.packageDir
+                   else: subjectRoot
+  ok(RustLaneWorkspaceBinding(subjectRoot: subjectRoot,
+    packageName: sel.packageName, packageDir: packageDir,
+    memberRel: sel.memberRel, isWorkspace: sel.isWorkspace))
+
+type RustLaneWorkspacePrep = object
+  lockData: JsonNode
+  declared: Table[string, JsonNode]
+  declaredModules: Table[string, string]
+  subjectRoot: string
+  packageDir: string
+  packageName: string
+  memberRel: string
+  isWorkspace: bool
+
+proc prepareRustLaneWorkspaceRun(projectAbs, stateRoot, repoRoot, target: string;
+    bindSubjectCommit: bool; log: var seq[string]):
+    Result[RustLaneWorkspacePrep, CliError] {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## issue #1731: workspace-aware subject preparation. A clean workspace root
+  ## (or a member directory) resolves through `cargo metadata --no-deps`; a
+  ## non-workspace subject keeps the legacy single-crate path (no cargo probe,
+  ## no package flag). The effective subject root is the workspace root: LLBC
+  ## local paths, dep-info paths, the Cargo.lock/Cargo.toml identity and the
+  ## source fingerprint all bind against it. Also loads the scope lock (signature
+  ## binding over repo + workspace + subject roots), binds the external-subject
+  ## commit and selects the ONE workspace package for the extraction.
+  let wsInfo = discoverRustWorkspace(projectAbs)
+  if not wsInfo.ok:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane workspace subject resolution failed (fail-closed): " &
+      wsInfo.reason))
+  let wsSubjectRoot = if wsInfo.isWorkspace: wsInfo.workspaceRoot else: projectAbs
+  let lockRes = loadScopeLock(stateRoot, [repoRoot, wsSubjectRoot, projectAbs])
+  if lockRes.isErr:
+    return err(lockRes.error)
+  let lockData = lockRes.get()
+  if bindSubjectCommit:
+    let commitBinding = verifyRustTargetCommitBinding(wsSubjectRoot, lockData)
+    if commitBinding.checked and not commitBinding.ok:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane refuses an external subject scope lock whose " &
+        "rust_targets[].commit does not bind to the measured subject " &
+        "(fail-closed): " & commitBinding.reason))
+    if commitBinding.checked:
+      log.add("[AXIOM][rust-lane] scope lock commit binding: targets=" &
+        $lockData{"rust_targets"}.len & " relations=" & commitBinding.relation)
+  var declared = initTable[string, JsonNode]()
+  var declaredModules = initTable[string, string]()
+  for entry in lockData{"rust_targets"}.elems:
+    declared[entry{"symbol"}.getStr()] = entry
+    declaredModules[entry{"symbol"}.getStr()] = entry{"module"}.getStr()
+  let wsBindRes = resolveRustLaneWorkspace(wsInfo, projectAbs, lockData, target)
+  if wsBindRes.isErr:
+    return err(wsBindRes.error)
+  let wsBind = wsBindRes.get()
+  if wsBind.isWorkspace:
+    log.add("[AXIOM][rust-lane] workspace subject: root=" & wsBind.subjectRoot &
+      " package=" & wsBind.packageName & " member=" &
+      (if wsBind.memberRel.len > 0: wsBind.memberRel else: ".") &
+      " extraction=-p " & wsBind.packageName & " --lib")
+  ok(RustLaneWorkspacePrep(lockData: lockData, declared: declared,
+    declaredModules: declaredModules, subjectRoot: wsBind.subjectRoot,
+    packageDir: wsBind.packageDir, packageName: wsBind.packageName,
+    memberRel: wsBind.memberRel, isWorkspace: wsBind.isWorkspace))
+
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     bindSubjectCommit: bool = false):
     Result[RustLaneCliReport, CliError] {.
@@ -2456,26 +2578,18 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   ## repo-fixture path keeps the historical fixture commits (default false).
   var st: RustLaneRunState
   let repoRoot = resolveRepoRoot()
-
-  let lockRes = loadScopeLock(stateRoot, [repoRoot, projectAbs])
-  if lockRes.isErr:
-    return err(lockRes.error)
-  let lockData = lockRes.get()
-  if bindSubjectCommit:
-    let commitBinding = verifyRustTargetCommitBinding(projectAbs, lockData)
-    if commitBinding.checked and not commitBinding.ok:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        "[AXIOM] rust lane refuses an external subject scope lock whose " &
-        "rust_targets[].commit does not bind to the measured subject " &
-        "(fail-closed): " & commitBinding.reason))
-    if commitBinding.checked:
-      st.log.add("[AXIOM][rust-lane] scope lock commit binding: targets=" &
-        $lockData{"rust_targets"}.len & " relations=" & commitBinding.relation)
-  var declared = initTable[string, JsonNode]()
-  var declaredModules = initTable[string, string]()
-  for entry in lockData{"rust_targets"}.elems:
-    declared[entry{"symbol"}.getStr()] = entry
-    declaredModules[entry{"symbol"}.getStr()] = entry{"module"}.getStr()
+  let prepRes = prepareRustLaneWorkspaceRun(projectAbs, stateRoot, repoRoot,
+                                            target, bindSubjectCommit, st.log)
+  if prepRes.isErr:
+    return err(prepRes.error)
+  let prep = prepRes.get()
+  let lockData = prep.lockData
+  let declared = prep.declared
+  let declaredModules = prep.declaredModules
+  let subjectRoot = prep.subjectRoot
+  let packageDir = prep.packageDir
+  let wsPackageName = prep.packageName
+  let wsIsWorkspace = prep.isWorkspace
 
   let request = if target.len > 0: some(target) else: none(string)
   st.declaredModules = declaredModules
@@ -2503,7 +2617,8 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   st.selection = selection
 
   let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
-  let preflight = rustLanePreflight(lockData, projectAbs, repoRoot, charonExe, st.log)
+  let preflight = rustLanePreflight(lockData, subjectRoot, repoRoot, charonExe,
+                                    st.log, packageDir)
   if preflight.isErr:
     return err(preflight.error)
 
@@ -2521,9 +2636,11 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
       "[AXIOM] Rust feature scope: " & binding.error & RustFeatureScopeRecovery))
 
-  let workDir = stateNamespace / sha256Hex(projectAbs)[0 ..< 16]
-  let run = runPinnedCharonCargo(projectAbs, workDir, charonExe, features,
-                                 rustScope.monomorphize)
+  let workDir = stateNamespace / sha256Hex(subjectRoot)[0 ..< 16]
+  let run = runPinnedCharonCargo(subjectRoot, workDir, charonExe, features,
+                                 rustScope.monomorphize,
+                                 package = wsPackageName,
+                                 libTarget = wsIsWorkspace)
   st.log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
 
@@ -2542,7 +2659,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
 
   if not run.ok:
     emitRustLaneExtractionFailure(st, lockData, run)
-    return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
+    return ok(finishRustLaneRun(st, subjectRoot, stateRoot, repoRoot, workDir, run))
 
   var llbcText = ""
   var llbcRoot: JsonNode = nil
@@ -2551,7 +2668,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     llbcRoot = parseJson(llbcText)
   except CatchableError as e:
     emitRustLaneUnreadableLlbc(st, lockData, e.msg)
-    return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
+    return ok(finishRustLaneRun(st, subjectRoot, stateRoot, repoRoot, workDir, run))
   let declCoverage = llbcFunDeclCoverage(llbcRoot)
   let declNames = declCoverage.names
   let rawDeclCount = llbcRawFunDeclCount(llbcRoot)
@@ -2567,12 +2684,12 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     let targetErr = selRes.error
     var msg = rustLaneTargetRefusalMessage(targetErr)
     if targetErr.kind == rlteNotFound:
-      msg.add(rustLaneWorkspaceSubjectHint(projectAbs))
+      msg.add(rustLaneWorkspaceSubjectHint(subjectRoot))
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: msg))
   let resolved = selRes.get()
   st.selection = resolved
   st.laneClaim = measureSingleRustLaneClaim(resolved, declared,
-    projectAbs, repoRoot, features)
+    subjectRoot, repoRoot, stateRoot, features, packageDir)
 
   let localLedgerDir = resolveEvidenceCasLocalDir()
   var extractionLedger = none(LedgerTransport)
@@ -2585,7 +2702,8 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
           "; repo=" & ledgerRepo)
 
   var cfg: RustLaneSweepConfig
-  cfg.projectAbs = projectAbs
+  cfg.projectAbs = subjectRoot
+  cfg.packageDir = packageDir
   cfg.stateRoot = stateRoot
   cfg.repoRoot = repoRoot
   cfg.vaultDir = vaultDir
@@ -2596,7 +2714,7 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   cfg.llbcText = llbcText
   cfg.llbcRoot = llbcRoot
   cfg.preparedDoc = prepareLlbcDocument(llbcRoot)
-  cfg.precomputedContract = rustSubjectInputContract(llbcRoot, projectAbs, depInfoPath)
+  cfg.precomputedContract = rustSubjectInputContract(llbcRoot, subjectRoot, depInfoPath)
   cfg.depInfoPath = depInfoPath
   cfg.llbcPath = llbcPath
   cfg.extractionLedger = extractionLedger
@@ -2605,6 +2723,6 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   cfg.charonVersionLine = run.versionLine
   runRustLaneSweep(cfg, st, resolved)
   applyRustLaneReportSummary(st, selectionLen(resolved), rawDeclCount, declCoverage)
-  return ok(finishRustLaneRun(st, projectAbs, stateRoot, repoRoot, workDir, run))
+  return ok(finishRustLaneRun(st, subjectRoot, stateRoot, repoRoot, workDir, run))
 
 {.pop.}
