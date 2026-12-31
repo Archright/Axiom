@@ -4157,6 +4157,13 @@ type
       ## `modulePath & "::" & fnName`, the unit-evidence row key. A RECORD
       ## of the dispatch decision, never a priority recomputation; the
       ## display consumes it to resolve each unit's adoptedSpecRef.
+    specSelections*: seq[SelectedSpec]
+      ## The single frozen submission->adoption selection record (frozen at
+      ## prepare after dispatch authorization): one entry per adopted overlay
+      ## binding submittedSpecId/submittedSpecDigest to adoptedSpecId/
+      ## adoptedSpecRelPath/adoptedSpecDigest. Consumed by the display
+      ## proposition rollup and the persisted proposals metadata; never a
+      ## second priority recomputation.
     propositionIntake*: PropositionIntake
       ## BYOA 5.1: the run's accepted propositions intake (empty = no
       ## --proposals run). The display rollup's capability facts come from
@@ -4897,6 +4904,28 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
   if not targetResolution.ok:
     return err(targetResolution.failure)
 
+  # Submission authority (fail-closed): every dispatch adoption must be the
+  # submitted spec (specId exact match AND canonical content digest bound to
+  # the intake-frozen overlay digest). A dispatch winner the submitter did not
+  # name refuses the run here, before any wave runs or any certificate is
+  # minted (SUBMITTED_SPEC_NOT_ADOPTED / SUBMITTED_SPEC_DIGEST_MISMATCH).
+  var adoptedChoices: seq[AdoptedSpecChoice] = @[]
+  for adopted in prepared.adoptedSpecRefs:
+    var digest = ""
+    for entry in prepared.subjectRegistry.entries:
+      if entry.specRelPath == adopted.specRelPath:
+        digest = entry.specDigest
+        break
+    adoptedChoices.add(AdoptedSpecChoice(unitKey: adopted.unitKey,
+      specRelPath: adopted.specRelPath, specId: adopted.specId,
+      specDigest: digest))
+  let selectionProblem = submissionSelectionProblem(prepared.propositionIntake,
+    adoptedChoices, prepared.subjectRegistry.entries)
+  if selectionProblem.len > 0:
+    return err(documentRefusal(selectionProblem))
+  prepared.specSelections = frozenSpecSelections(prepared.propositionIntake,
+    adoptedChoices)
+
   logSelectionSummary(task.target, prepared.preEligibilityFrontier, preSelectLen, postSelectLen)
 
   # §13.1 frozen scope policy: record what the eligibility gate excluded at
@@ -4963,7 +4992,8 @@ func claimPropositionRollup(intake: PropositionIntake;
   none(PropositionRollupDisplay)
 
 proc resolveSubjectProvenanceNodes(intake: PropositionIntake; sourceRoot: string;
-    runSubject: JsonNode): Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string] {.
+    runSubject: JsonNode; specSelections: seq[SelectedSpec] = @[]):
+    Result[tuple[subjectBindingNode, proposalsNode: JsonNode], string] {.
     raises: [Exception, IOEffect], axiomEffect: IOEffect,
     tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
   ## P1/P2 provenance records (docs/spec/ci_result_contract.md). Execution-bound:
@@ -4999,7 +5029,8 @@ proc resolveSubjectProvenanceNodes(intake: PropositionIntake; sourceRoot: string
     if intake.propositions.len > 0:
       proposalsMetaJson(intake.documentSha256, intake.agentId, intake.agentVersion,
         intake.subjectRepository, intake.subjectCommit, intake.target,
-        intake.propositions, intake.overlaySpecRelPaths)
+        intake.propositions, intake.overlaySpecRelPaths,
+        intake.overlaySpecSelections, specSelections)
     else: nil
   ok((subjectBindingNode, proposalsNode))
 
@@ -5099,15 +5130,14 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
             attempted: false,
             verdict: ""))
         continue
-      # Catalog-resolvable lane-form proposition: the dispatch-winner record
-      # (the lane's own specId — adoptedSpecRefs is the dispatch decision's
-      # record, never a recomputation) decides LANE_NOT_EQUIPPED vs attempted.
-      var winner = none(tuple[unitKey, specRelPath, specId: string])
-      for adopted in prepared.adoptedSpecRefs:
-        if adopted.specId == p.specId:
-          winner = some(adopted)
-          break
-      if winner.isNone:
+      # Catalog-resolvable lane-form proposition: the frozen selection record
+      # (SelectedSpec, built at prepare from the authorized dispatch adoption)
+      # is the single consumed source deciding LANE_NOT_EQUIPPED vs attempted.
+      # A submitted spec whose dispatch adoption did not happen (superseded by
+      # another explicitly submitted spec's precedence) stays INCAPABLE; an
+      # unauthorized adoption never reaches this point (prepare failed closed).
+      let selected = selectionForSubmittedSpec(prepared.specSelections, p.specId)
+      if selected.isNone:
         propositionRollup.add(PropositionRollupDisplay(
           id: p.id,
           capabilityStatus: propositionCapabilityIncapableSpelling,
@@ -5115,12 +5145,13 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
           attempted: false,
           verdict: ""))
         continue
+      let selection = selected.get
       # Attempted: the verdict projects from the SAME inputs the unit block
       # consumed (collectUnitQuartet + the run verdict) via the exported
       # propositionVerdictOf — no second decision path. The 4th conjunct is
       # the unit's serialized §2.1 vdVerified observation (DEBT#531).
       let unitLeg = collectUnitQuartet(runResult, waves.unitEvidence,
-        winner.get.unitKey)
+        selection.unitKey)
       propositionRollup.add(PropositionRollupDisplay(
         id: p.id,
         capabilityStatus: propositionCapabilityCapableSpelling,
@@ -5153,7 +5184,8 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
     else:
       newJArray()),
     "authoritative": false}
-  let provenanceRes = resolveSubjectProvenanceNodes(intake, sourceRoot, runSubject)
+  let provenanceRes = resolveSubjectProvenanceNodes(intake, sourceRoot, runSubject,
+    prepared.specSelections)
   if provenanceRes.isErr():
     return err(provenanceRes.error)
   let persisted = renderPersist(prepared.statePath, runResult, prepared.preRun,
