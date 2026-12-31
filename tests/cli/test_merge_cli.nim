@@ -5850,3 +5850,101 @@ suite "adjudicateRotation -- Amendment A50 rotation companions (#1752 submitted 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A51 rotation companions (#1760 differential control carrier)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/cli/axiom_engine.nim",
+    "100644 blob b02\tsrc/infrastructure/external_ir_materializer.nim",
+    "100644 blob b03\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob b04\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob b05\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+    "100644 blob b06\tsrc/verification/batch_uap/loop_driver.nim",
+    "100644 blob b07\tsrc/verification/batch_uap/private/types.nim",
+    "100644 blob b08\tsrc/verification/batch_uap/stages.nim",
+    "100644 blob b09\tsrc/verification/obligation/verification_decision_authority.nim",
+    "100644 blob b10\tsrc/verification/report_engine.nim",
+    "100644 blob b11\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/cli/axiom_engine.nim",
+    "100644 blob a02\tsrc/infrastructure/external_ir_materializer.nim",
+    "100644 blob a03\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob a04\tsrc/verification/batch_uap/ir_pipeline_runner.nim",
+    "100644 blob a05\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+    "100644 blob a06\tsrc/verification/batch_uap/loop_driver.nim",
+    "100644 blob a07\tsrc/verification/batch_uap/private/types.nim",
+    "100644 blob a08\tsrc/verification/batch_uap/stages.nim",
+    "100644 blob a09\tsrc/verification/obligation/verification_decision_authority.nim",
+    "100644 blob a10\tsrc/verification/report_engine.nim",
+    "100644 blob a11\tsrc/cli/merge_cli.nim")
+  let a51Companions = @[
+    "tests/unit/differential_control_observation_test.nim"]
+  let a51Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/ci_result_contract.md",
+    "docs/spec/schemas/axiom.ci-result.v1.schema.json",
+    "src/cli/axiom_engine.nim",
+    "src/infrastructure/external_ir_materializer.nim",
+    "src/verification/accounting/run_accounting.nim",
+    "src/verification/batch_uap/ir_pipeline_runner.nim",
+    "src/verification/batch_uap/loop_depth_scheduler.nim",
+    "src/verification/batch_uap/loop_driver.nim",
+    "src/verification/batch_uap/private/types.nim",
+    "src/verification/batch_uap/stages.nim",
+    "src/verification/obligation/verification_decision_authority.nim",
+    "src/verification/report_engine.nim",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "tests/cli/test_ci_result_contract.nim",
+    "tests/cli/test_merge_cli.nim"] & a51Companions
+
+  test "the measured A51 differential-control delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a51Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A51 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "tests/unit/differential_control_observation_test.nim.bak",
+      "tests/unit/differential_control_observation_test_v2.nim",
+      "tests/unit/differential_control_observation_v2.nim",
+      "src/verification/batch_uap/loop_driver.nim.bak",
+      "src/verification/batch_uap/loop_driver_v2.nim",
+      "src/verification/accounting/run_accounting.nim.bak",
+      "src/cli/axiom_engine.nim.bak",
+      "tests/cli/test_ci_result_contract_v2.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a51Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A51 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a51Companions & @["tests/unit/differential_control_observation_test_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A51 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a51Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1
