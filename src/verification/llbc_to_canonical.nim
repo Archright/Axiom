@@ -520,9 +520,16 @@ func looksLikeTyPayload(payload: JsonNode): bool =
   ## WITHIN the Ty space).
   if payload.isNil or payload.kind != JObject or payload.fields.len != 1:
     return false
+  # Complete pinned charon 0.1.281 TyKind tag set
+  # (charon/src/ast/type_level/types.rs): Scalar, Array, Slice, Adt, Ref,
+  # RawPtr, FnDef, FnPtr, DynTrait, Pattern, Never, TypeVar, TraitType,
+  # PtrMetadata, Error. Omitting Slice/Array/PtrMetadata dropped valid intern
+  # definitions and surfaced named out-of-subset refusals as unresolved type
+  # ids (issue #1734).
   for k, _ in payload.fields:
-    return k in ["Scalar", "Adt", "TypeVar", "Literal", "Never", "Ref",
-                 "RawPtr", "TraitType", "DynTrait", "Arrow", "Error"]
+    return k in ["Scalar", "Array", "Slice", "Adt", "Ref", "RawPtr",
+                 "FnDef", "FnPtr", "DynTrait", "Pattern", "Never",
+                 "TypeVar", "TraitType", "PtrMetadata", "Error"]
   false
 
 func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =

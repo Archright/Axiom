@@ -2485,6 +2485,61 @@ suite "issue #977 - typed &mut references and opaque ADT signatures":
     check not isSupportedRustType(rustAdtType(""))
     check not isSupportedRustType(rustRefType(""))
 
+suite "issue #1734 - Slice type intern resolves to a named out-of-subset reason":
+
+  test "&mut [u8] and &mut [u32] parameters are interned, not unresolved":
+    let u8Ref = opaqueTypeValue(4, unsignedScalarPayload("U8"))
+    let u32Ref = opaqueTypeValue(5, unsignedScalarPayload("U32"))
+    let sliceU8 = %*{"Slice": [u8Ref, newJNull()]}
+    let sliceU32 = %*{"Slice": [u32Ref, newJNull()]}
+    let mutSliceU8 = %*{"Value": [90, {"Ref": [
+      newJNull(), {"Deduplicated": 35}, "Mut"]}]}
+    let mutSliceU32 = %*{"Value": [91, {"Ref": [
+      newJNull(), {"Deduplicated": 36}, "Mut"]}]}
+    var doc = parseJson(AddFixture)
+    doc["translated"]["type_decls"] = %*[
+      {"def_id": 0, "ty": {"Value": [35, sliceU8]}},
+      {"def_id": 1, "ty": {"Value": [36, sliceU32]}}
+    ]
+    doc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("write_digit_pair", mutSliceU8, u8Ref, "buffer",
+                    %*[{"kind": "Return"}]),
+      opaqueFunDecl("shl1_internal", mutSliceU32, u32Ref, "bits",
+                    %*[{"kind": "Return"}])
+    ]
+    for (name, sliceTag) in [("synth::write_digit_pair", "Slice"),
+                             ("synth::shl1_internal", "Slice")]:
+      let r = llbcFunctionToCanonical(doc, name)
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("type shape '" & sliceTag & "'")
+      check r.reason.contains("outside the closed signature type tag grammar")
+      check not r.reason.contains("unresolved interned type id")
+
+  test "direct Slice and PtrMetadata payloads resolve to named unsupported reasons":
+    let u8Ref = opaqueTypeValue(4, unsignedScalarPayload("U8"))
+    let sliceRef = opaqueTypeValue(95, %*{"Slice": [u8Ref, newJNull()]})
+    let metaRef = opaqueTypeValue(96, %*{"PtrMetadata": u8Ref})
+    var doc = parseJson(AddFixture)
+    doc["translated"]["fun_decls"] = %*[
+      opaqueFunDecl("slice_direct", sliceRef, u8Ref, "xs",
+                    %*[{"kind": "Return"}]),
+      opaqueFunDecl("meta_direct", metaRef, u8Ref, "xs",
+                    %*[{"kind": "Return"}])
+    ]
+    let sr = llbcFunctionToCanonical(doc, "synth::slice_direct")
+    check not sr.ok
+    check sr.error == rceUnsupportedGrammar
+    check sr.reason.contains("type shape 'Slice'")
+    check sr.reason.contains("outside the closed v1 set")
+    check not sr.reason.contains("unresolved interned type id")
+    let mr = llbcFunctionToCanonical(doc, "synth::meta_direct")
+    check not mr.ok
+    check mr.error == rceUnsupportedGrammar
+    check mr.reason.contains("type shape 'PtrMetadata'")
+    check mr.reason.contains("outside the closed v1 set")
+    check not mr.reason.contains("unresolved interned type id")
+
 suite "issue #977 - opaque type tag grammar (domain SSOT in rust_canonical)":
 
   test "nominal path and non-tuple ADT tag spelling":
