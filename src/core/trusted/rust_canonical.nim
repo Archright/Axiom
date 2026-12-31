@@ -408,21 +408,23 @@ type
                      ## application `callCallee(args)`; the compositional
                      ## renderer discharges it with the callee's certified
                      ## contract theorem.
-    rrvFieldRead     ## v2.20 (issue #1731) typed read-only field projection:
+    rrvFieldRead     ## v2.21 (issue #1731) typed read-only field projection:
                      ## the measured `Assign d <- Use(Copy Projection(
                      ## Projection(Local self, Deref), Field [null, k]))` over
                      ## a typed shared reference `&Owner` of a monomorphic
                      ## plain struct. `fieldReadOperand` is the receiver place
-                     ## (the `&Owner` handle), `fieldReadOwner` the owner
-                     ## nominal path (`rustls::msgs::deframer::Deframer`),
-                     ## `fieldReadName` the LLBC field identifier
-                     ## (`processed`), `fieldReadIndex` the LLBC layout field
-                     ## index, `fieldReadRetType` the closed scalar result
-                     ## sort. Semantics: the typed field selector
-                     ## `rustFieldSelectorKey(owner, name)(receiver)` — a
-                     ## per-(owner, field) independent selector function in the
-                     ## record model; NO address, aliasing, mutation or
-                     ## UnsafeCell semantics is claimed.
+                     ## (the `&Owner` handle), `fieldReadIdentity` is the
+                     ## structured identity derived from the Charon LLBC type
+                     ## tables (`ownerType` rtyAdt, `receiverType` shared
+                     ## rtyRef `&<owner>`, `ownerAdtId` the type_decls index,
+                     ## `fieldName`, `fieldPath` single-step layout path,
+                     ## `fieldType` declared scalar), and `fieldReadRetType`
+                     ## is the result sort (required equal to `fieldType`).
+                     ## Semantics: the typed selector
+                     ## `rustFieldSelectorKey(ownerType.typeTag, fieldName)(
+                     ## receiver)` — a per-(owner, field) independent selector
+                     ## function in the record model; NO address, aliasing,
+                     ## mutation or UnsafeCell semantics is claimed.
 
   RustExprKind* = enum
     rexOperand       ## leaf: Copy/Move/Constant
@@ -607,6 +609,23 @@ type
       recArgExprs*: seq[RustExpr]
       recMeasureParam*: int
 
+  RustFieldReadIdentity* = object
+    ## v2.21 (issue #1731): structured typed identity of one read-only field
+    ## projection, derived from the Charon LLBC type tables (never from source
+    ## text): ownerType is the rtyAdt owner struct referent (typeTag = owner
+    ## nominal path from type_decls item_meta.name); receiverType is the
+    ## receiver's declared shared reference rtyRef (`&<owner>`); ownerAdtId
+    ## is the type_decls index (Adt id / def_id); fieldName is the LLBC Struct
+    ## field identifier at fieldPath[0]; fieldPath is the LLBC layout field
+    ## index path (closed single step `[k]`, 0..63); fieldType is the declared
+    ## field type decoded from type_decls (closed scalar u8/u32/u64/bool).
+    ownerType*: RustType
+    receiverType*: RustType
+    ownerAdtId*: int
+    fieldName*: string
+    fieldPath*: seq[int]
+    fieldType*: RustType
+
   RustRvalue* = object
     case kind*: RustRvalueKind
     of rrvUse:
@@ -666,9 +685,7 @@ type
       callRetType*: RustType
     of rrvFieldRead:
       fieldReadOperand*: RustOperand
-      fieldReadOwner*: string
-      fieldReadName*: string
-      fieldReadIndex*: int
+      fieldReadIdentity*: RustFieldReadIdentity
       fieldReadRetType*: RustType
 
   RustStmtKind* = enum
@@ -1105,6 +1122,12 @@ const
     ## Maximum length of the field identifier of one field selector.
   rustFieldSelectorMaxFieldIndex* = 63
     ## Maximum LLBC layout field index admitted for one field projection.
+  rustFieldSelectorMaxOwnerDeclId* = 1_000_000
+    ## Closed cap for the LLBC type_decls index (Adt id / def_id) carried by a
+    ## typed field identity.
+  rustFieldSelectorMaxFieldPathDepth* = 1
+    ## Closed cap for the LLBC field projection path depth admitted by this
+    ## single-step slice (`Field [null, k]` only; nested chains fail closed).
 
 template rustFieldSelectorKey*(owner, field: string): string =
   ## v2.20 (issue #1731): the deterministic selector-key spelling of one
@@ -1183,26 +1206,68 @@ template rustFieldSelectorKeySupported*(key: string): bool =
   ## (template; see rustFieldSelectorOwnerSupported).
   fieldSelKeySupported(key)
 
+func fieldReadScalarSortEqual(a, b: RustType): bool {.raises: [].} =
+  ## v2.21 (issue #1731): exact closed-scalar equality between the declared
+  ## LLBC field type and the destination result sort.
+  a.kind == b.kind and a.widthBits == b.widthBits and
+    a.signedness == b.signedness and a.typeTag == b.typeTag
+
+func fieldReadIdentityValid(id: RustFieldReadIdentity): bool {.raises: [].} =
+  ## v2.21 (issue #1731): re-check every typed component of the structured
+  ## field identity: the owner is a closed rtyAdt nominal path, the receiver
+  ## is its shared reference `&<owner>` (owner type tag matches receiver), the
+  ## type_decls id is bounded, the field name/path satisfy the closed grammar
+  ## and path caps, the declared field type is a closed scalar and the
+  ## selector key spelling is valid.
+  if id.ownerType.kind != rtyAdt or not isSupportedRustType(id.ownerType):
+    return false
+  if not fieldSelOwnerSupported(id.ownerType.typeTag): return false
+  if id.receiverType.kind != rtyRef or not isSupportedRustType(id.receiverType):
+    return false
+  if id.receiverType.typeTag != rustRefTypeTag(false, id.ownerType.typeTag):
+    return false
+  if id.ownerAdtId < 0 or id.ownerAdtId > rustFieldSelectorMaxOwnerDeclId:
+    return false
+  if not fieldSelFieldSupported(id.fieldName): return false
+  if id.fieldPath.len != rustFieldSelectorMaxFieldPathDepth: return false
+  if id.fieldPath[0] < 0 or id.fieldPath[0] > rustFieldSelectorMaxFieldIndex:
+    return false
+  if id.fieldType.kind notin {rtyInt, rtyBool}: return false
+  if not isSupportedRustType(id.fieldType): return false
+  fieldSelKeySupported(rustFieldSelectorKey(id.ownerType.typeTag, id.fieldName))
+
 func validateRustFieldRead(rv: RustRvalue): RustCanonicalError {.raises: [].} =
-  ## v2.20 (issue #1731): the rrvFieldRead validation arm: a non-constant
-  ## receiver place operand, an owner nominal path, a field identifier, an
-  ## LLBC layout index 0..63 and a closed scalar result sort (u8/u32/u64 or
-  ## bool). The receiver place's declared type tag is re-checked against the
-  ## owner by both INV-4 derivations; kept out of validateRustRvalue for the
-  ## 150-SLOC check-arch budget.
+  ## v2.21 (issue #1731): the rrvFieldRead validation arm re-checks the
+  ## non-constant receiver operand, the full structured typed identity, the
+  ## closed scalar result sort and its exact equality to the declared field
+  ## type. The receiver parameter's declared type tag is re-checked against
+  ## the identity by validateRustFieldReadReceiver (validateRustCanonical) and
+  ## independently by both INV-4 derivations.
   if rv.fieldReadOperand.kind == ropConstant: return rceUnsupportedGrammar
   let a = validateRustOperand(rv.fieldReadOperand)
   if a != rceNone: return a
-  if not fieldSelOwnerSupported(rv.fieldReadOwner) or
-      not fieldSelFieldSupported(rv.fieldReadName):
-    return rceUnsupportedGrammar
-  if rv.fieldReadIndex < 0 or
-      rv.fieldReadIndex > rustFieldSelectorMaxFieldIndex:
+  if not fieldReadIdentityValid(rv.fieldReadIdentity):
     return rceUnsupportedGrammar
   if rv.fieldReadRetType.kind notin {rtyInt, rtyBool} or
       not isSupportedRustType(rv.fieldReadRetType):
     return rceUnsupportedGrammar
+  if not fieldReadScalarSortEqual(rv.fieldReadIdentity.fieldType,
+      rv.fieldReadRetType):
+    return rceUnsupportedGrammar
   rceNone
+
+func validateRustFieldReadReceiver(c: RustCanonical; rv: RustRvalue):
+    RustCanonicalError {.raises: [].} =
+  ## v2.21 (issue #1731): canonical-level re-check that the receiver operand
+  ## names a declared shared-reference parameter whose type tag equals the
+  ## identity's receiverType (the owner type tag matches the receiver).
+  for p in c.params:
+    if p.name == rv.fieldReadOperand.place:
+      if p.ty.kind == rtyRef and
+          p.ty.typeTag == rv.fieldReadIdentity.receiverType.typeTag:
+        return rceNone
+      return rceUnsupportedGrammar
+  rceUnsupportedGrammar
 
 func validateF64ConstOperand(op: RustOperand): RustCanonicalError {.raises: [].} =
   ## v1.33-v1.39 (issue #984): an operand that is either an f64 place or an
@@ -1385,6 +1450,9 @@ func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].}
       if s.dest.len == 0: return rceMalformed
       let rvErr = validateRustRvalue(s.rvalue)
       if rvErr != rceNone: return rvErr
+      if s.rvalue.kind == rrvFieldRead:
+        let recvErr = validateRustFieldReadReceiver(c, s.rvalue)
+        if recvErr != rceNone: return recvErr
       if s.dest in assigned:
         return rceMalformed  ## single-assignment (SSA-fresh places, measured
                              ## probe shape); re-assignment is not v1 grammar

@@ -316,11 +316,20 @@ const
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
   rwFieldRead* = 0x54'u8
-  ## v2.20 (issue #1731): typed read-only field projection. Payload = operand
-  ## (the receiver place) + str owner nominal path + str field identifier +
-  ## uint64 LLBC field index + type (result sort). Additive on wire version
-  ## 3: every existing tag encoding stays byte-identical and older readers
-  ## reject the unknown tag with rweUnsupportedKind.
+  ## v2.20 (issue #1731): legacy pre-correction field-read tag. Its payload
+  ## (owner string + field string + index + result sort, without the structured
+  ## owner/receiver/type_decls identity) is superseded by the v2.21 additive tag
+  ## 0x55 below; it is retained as a reserved constant and is neither emitted
+  ## nor accepted by the v2.21 decoder (fail-closed on the legacy tag).
+  rwFieldReadStructured* = 0x55'u8
+  ## v2.21 (issue #1731): typed read-only field projection with a structured
+  ## identity derived from the LLBC type tables. Payload = operand (receiver
+  ## place) + type ownerType (rtyAdt) + type receiverType (shared rtyRef) +
+  ## uint64 ownerAdtId (type_decls index) + str fieldName + uint64 pathLen +
+  ## pathLen * uint64 layout indices + type fieldType (declared LLBC field
+  ## sort) + type retType (result sort). Additive on wire version 3: every
+  ## existing tag encoding stays byte-identical and older readers reject the
+  ## unknown tag with rweUnsupportedKind.
   rwCall* = 0x53'u8
   ## v1.95 (issue #983): interprocedural straight-line call to a certified
   ## free function. Payload = str callee key + uint64 arity + operand* +
@@ -893,12 +902,20 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
       if not ao.ok: return ao
     serializeTypeWire(buf, rv.callRetType)
   of rrvFieldRead:
-    writeTagAligned(buf, rwFieldRead)
+    writeTagAligned(buf, rwFieldReadStructured)
     let a = serializeOperandWire(buf, rv.fieldReadOperand)
     if not a.ok: return a
-    writeStrAligned(buf, rv.fieldReadOwner)
-    writeStrAligned(buf, rv.fieldReadName)
-    writeU64Aligned(buf, uint64(rv.fieldReadIndex))
+    let ot = serializeTypeWire(buf, rv.fieldReadIdentity.ownerType)
+    if not ot.ok: return ot
+    let rt = serializeTypeWire(buf, rv.fieldReadIdentity.receiverType)
+    if not rt.ok: return rt
+    writeU64Aligned(buf, uint64(rv.fieldReadIdentity.ownerAdtId))
+    writeStrAligned(buf, rv.fieldReadIdentity.fieldName)
+    writeU64Aligned(buf, uint64(rv.fieldReadIdentity.fieldPath.len))
+    for step in rv.fieldReadIdentity.fieldPath:
+      writeU64Aligned(buf, uint64(step))
+    let ft = serializeTypeWire(buf, rv.fieldReadIdentity.fieldType)
+    if not ft.ok: return ft
     serializeTypeWire(buf, rv.fieldReadRetType)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
@@ -1433,35 +1450,54 @@ func deserializeCallWire(r: var WireReader; outRv: out RustRvalue;
 func deserializeFieldReadWire(r: var WireReader; outRv: out RustRvalue;
                               err: out RustWireError;
                               outKind: var string): bool =
-  ## v2.20 (issue #1731): the rrvFieldRead payload (receiver operand, owner
-  ## nominal path, field identifier, LLBC field index, result sort). The
-  ## grammar itself is re-checked by canonical validation; lengths and the
-  ## index are bounded here. The owner/field strings use tryReadStr AFTER the
-  ## operand so the read position stays the wire position (the operand
-  ## reader advances on aligned offsets).
+  ## v2.21 (issue #1731): the rrvFieldRead structured payload (receiver
+  ## operand, ownerType rtyAdt, receiverType shared rtyRef, ownerAdtId,
+  ## fieldName, single-step field path, fieldType, retType). Lengths, caps and
+  ## the path depth are bounded here; canonical validation re-checks the full
+  ## typed grammar and cross-component equality. The string/type readers run
+  ## AFTER the operand so the read position stays the wire position (the
+  ## operand reader advances on aligned offsets).
   var op: RustOperand
   if not deserializeOperandWire(r, op, err, outKind):
     return false
-  var owner: string
-  if not r.tryReadStr(owner) or owner.len == 0 or
-      owner.len > rustFieldSelectorMaxOwnerLen:
-    outKind = "fieldread-owner"
+  var ownerTy: RustType
+  if not deserializeTypeWire(r, ownerTy, err, outKind):
+    return false
+  var receiverTy: RustType
+  if not deserializeTypeWire(r, receiverTy, err, outKind):
+    return false
+  var adtId: uint64
+  if not r.tryReadU64(adtId) or adtId > uint64(rustFieldSelectorMaxOwnerDeclId):
+    outKind = "fieldread-owner-adt-id"
     return false
   var name: string
   if not r.tryReadStr(name) or name.len == 0 or
       name.len > rustFieldSelectorMaxFieldLen:
     outKind = "fieldread-name"
     return false
-  var idx: uint64
-  if not r.tryReadU64(idx) or idx > uint64(rustFieldSelectorMaxFieldIndex):
-    outKind = "fieldread-index"
+  var pathLen: uint64
+  if not r.tryReadU64(pathLen) or
+      pathLen != uint64(rustFieldSelectorMaxFieldPathDepth):
+    outKind = "fieldread-path-depth"
+    return false
+  var path: seq[int] = @[]
+  for i in 0 ..< int(pathLen):
+    var step: uint64
+    if not r.tryReadU64(step) or step > uint64(rustFieldSelectorMaxFieldIndex):
+      outKind = "fieldread-path-index"
+      return false
+    path.add(int(step))
+  var fieldTy: RustType
+  if not deserializeTypeWire(r, fieldTy, err, outKind):
     return false
   var retTy: RustType
   if not deserializeTypeWire(r, retTy, err, outKind):
     return false
   outRv = RustRvalue(kind: rrvFieldRead, fieldReadOperand: op,
-    fieldReadOwner: owner, fieldReadName: name,
-    fieldReadIndex: int(idx), fieldReadRetType: retTy)
+    fieldReadIdentity: RustFieldReadIdentity(ownerType: ownerTy,
+      receiverType: receiverTy, ownerAdtId: int(adtId), fieldName: name,
+      fieldPath: path, fieldType: fieldTy),
+    fieldReadRetType: retTy)
   true
 
 func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
@@ -1598,7 +1634,7 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     deserializeOneOperandRvalue(r, rrvHeapIsEmpty, outRv, err, outKind)
   of uint64(rwCall):
     deserializeCallWire(r, outRv, err, outKind)
-  of uint64(rwFieldRead):
+  of uint64(rwFieldReadStructured):
     deserializeFieldReadWire(r, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
