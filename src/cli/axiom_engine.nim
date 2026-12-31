@@ -287,7 +287,27 @@ proc prepareBatchIrExecution(
     let domain = jrpcErrclassDomain.get
     for i in 0 ..< domain.instances.len:
       requiredIrKeys.incl(errclassResultKey(domain, i))
+  # Differential CONTROL carriers are observational, never a REQUIRED unit
+  # (censusEligibilityMap records them elNoObligation): they execute beside
+  # the claim scope so their expected UNSAT is OBSERVED (an unexecuted control
+  # leaves the injection guard unmeasured). The claim scope slice stays the
+  # fetch filter for every claim entry.
+  var controlKeys = initHashSet[string]()
+  for e in externalCandidates:
+    if e.carrierRole == "crControl":
+      controlKeys.incl(e.entry.sourcePath & "::" & e.entry.name)
   var irEntries = scopeIrEntriesToRequiredKeys(irPool, requiredIrKeys, getCurrentDir())
+  if controlKeys.len > 0:
+    for ce in scopeIrEntriesToRequiredKeys(irPool, controlKeys, getCurrentDir()):
+      var present = false
+      for existing in irEntries:
+        if existing.entry.sourcePath == ce.entry.sourcePath and
+            existing.entry.name == ce.entry.name and
+            existing.funcDef.name == ce.funcDef.name:
+          present = true
+          break
+      if not present:
+        irEntries.add(ce)
   # Measurement is execution-scoped: only the entries actually handed to the
   # IR worker pay the main-thread parse/completeness cost. The fetch-pool
   # width is unchanged (VKD ratchet remains authoritative for fetch).
@@ -297,7 +317,8 @@ proc prepareBatchIrExecution(
     for request in requests:
       capture.observeAttemptInput(sorterNodeIdString(request.nodeId), request.sourceCode, ir = false)
     for ve in irEntries:
-      if ve.funcDef.name == ve.entry.name:
+      if ve.funcDef.name == ve.entry.name and
+          ve.carrierRole != crControl:
         capture.observeAttemptInput(normalizeScopeModulePath(ve.entry.sourcePath) & "::" & ve.funcDef.name,
           ve.entry.sourceContent, ir = true)
     onWritten = proc(unitId, commitId, body, journalDigest: string) {.raises: [], gcsafe.} =
@@ -599,6 +620,10 @@ proc buildBatchVerificationReport(
   # Verification-axis observability: IR pipeline failures of kernel units are
   # here (and in the IR batch summary + ERROR logs) without coupling the exit
   reportJson["irPipelineFailures"] = %irPipelineFailures
+  # Differential observation (the control half of a differential pair was
+  # executed beside the claim scope): present only when a control ran.
+  if batchReport.differential.len > 0:
+    reportJson["differential"] = %batchReport.differential
 
   # Reference COPY of already-decided records (no new authority); the wave
   # loop merges these into the run's unitEvidence map and nothing here is
@@ -615,6 +640,10 @@ proc buildBatchVerificationReport(
         capture.observeAttemptClaim(modulePath & "::" & r.funcName,
           r.proofSourceSha256, r.verifiedClaim.get, r.evidence)
       if modulePath.len == 0 or r.funcName.len == 0:
+        continue
+      # Differential CONTROL carriers are observations, never claims: they
+      # carry no claim evidence row (the claim map holds the defect half).
+      if r.controlCarrier:
         continue
       let key = modulePath & "::" & r.funcName
       if unitEvidence.hasKey(key):
@@ -1606,7 +1635,10 @@ proc synthesizeJrpcErrclassCandidates*(examinedFn, modulePath: string;
       census.eligible.add(ExternalIrEntry(entry: waveEntry,
         funcDef: entries[i].funcDef, parseBound: entries[i].parseBound))
     else:
-      census.eligible.add(entries[i])
+      var controlEntry = entries[i]
+      controlEntry.carrierRole = "crControl"
+      controlEntry.controlOf = modulePath & "::" & examinedFn
+      census.eligible.add(controlEntry)
   logInfo("axiom_engine", "json-rpc errclass carriers synthesized (hash-bound " &
     "adoption " & domain.adoption.adoptedSpecHash[0 ..< 12] & "…): " &
     $domain.instances.len & " carriers (" & carrierNames[0] & " + " &
@@ -1782,7 +1814,8 @@ proc synthesizeTomlD2AgentCandidate*(examinedFn, modulePath: string;
       funcDef: defect.funcDef, parseBound: defect.parseBound))
   if controlRecord.censusEligible:
     census.eligible.add(ExternalIrEntry(entry: control.entry,
-      funcDef: control.funcDef, parseBound: control.parseBound))
+      funcDef: control.funcDef, parseBound: control.parseBound,
+      carrierRole: "crControl", controlOf: modulePath & "::" & examinedFn))
   logInfo("axiom_engine", "toml d2-agent overlay carriers synthesized: " &
     D2AgentDefectCarrierName & " (gate " & defect.funcDef.name & "=" &
     $domain.defectGates & ") + " & D2AgentControlCarrierName &
@@ -1973,7 +2006,8 @@ proc synthesizeNimLibp2pBytesviewSliceCandidate*(examinedFn, modulePath: string;
       funcDef: defect.funcDef, parseBound: defect.parseBound))
   if controlRecord.censusEligible:
     census.eligible.add(ExternalIrEntry(entry: control.entry,
-      funcDef: control.funcDef, parseBound: control.parseBound))
+      funcDef: control.funcDef, parseBound: control.parseBound,
+      carrierRole: "crControl", controlOf: modulePath & "::" & examinedFn))
   logInfo("axiom_engine", "nim-libp2p bytesview slice carriers synthesized: " &
     BvSliceLenDefectCarrierName & " (model " & $domain.defectModel & ") + " &
     BvSliceLenControlCarrierName & " (model " & $domain.controlModel & ")" &
@@ -2147,7 +2181,8 @@ proc synthesizeNimLibp2pTicketWaitCandidate*(examinedFn, modulePath: string;
       funcDef: defect.funcDef, parseBound: defect.parseBound))
   if controlRecord.censusEligible:
     census.eligible.add(ExternalIrEntry(entry: control.entry,
-      funcDef: control.funcDef, parseBound: control.parseBound))
+      funcDef: control.funcDef, parseBound: control.parseBound,
+      carrierRole: "crControl", controlOf: modulePath & "::" & examinedFn))
   logInfo("axiom_engine", "nim-libp2p ticket wait carriers synthesized: " &
     TicketWaitDefectCarrierName & " (model " & $domain.defectModel & ") + " &
     TicketWaitControlCarrierName & " (model " & $domain.controlModel & ")" &
@@ -2386,7 +2421,10 @@ proc synthesizeNimSidecarCandidates*(examinedFn, modulePath: string;
     census.eligible.add(ExternalIrEntry(entry: waveEntry,
       funcDef: defectIrEntry.funcDef, parseBound: defectIrEntry.parseBound))
   if controlRecord.censusEligible:
-    census.eligible.add(controlIrEntry)
+    var stampedControl = controlIrEntry
+    stampedControl.carrierRole = "crControl"
+    stampedControl.controlOf = modulePath & "::" & examinedFn
+    census.eligible.add(stampedControl)
   logInfo("axiom_engine", "sidecar carriers synthesized (hash-bound adoption " &
     domain.adoption.adoptedSpecHash[0 ..< 12] & "…): " &
     sidecarCarrierName(domain, "defect") & " [" & domain.propositions[0].preText &
@@ -3098,7 +3136,9 @@ proc publishExternalCandidate*(census: var ExternalCandidateCensus;
     if waveRename != wrOwnName:
       waveEntry.name = examinedFn
     census.eligible.add(ExternalIrEntry(entry: waveEntry, funcDef: composite,
-      parseBound: parseBound))
+      parseBound: parseBound,
+      carrierRole: (if waveRename == wrOwnName: "crControl" else: ""),
+      controlOf: (if waveRename == wrOwnName: modulePath & "::" & examinedFn else: "")))
     logInfo("axiom_engine", "external subject candidate accepted: " &
       candidateName &
       " eligibility=" & $record.eligibility &
@@ -3702,6 +3742,12 @@ type
       ## §13.1 out-of-scope failure channel, accumulated across waves (deduped,
       ## order-stable): kernel-registry units whose IR verification failed.
       ## They surface in scopeObservability — never in persistFailures (R8).
+    differential*: string
+      ## Differential observation of this run (run_accounting.
+      ## DifferentialObservation vocabulary): "" = no differential lane ran,
+      ## "control-unsat" (control carrier observed UNSAT), "control-sat"
+      ## (control SAT — the spec-injection indictment, fails the run closed),
+      ## "defect-sat/control-unsat" | "defect-sat/control-unobserved".
 
   WaveStepOutcome* = object
     ## What one wave produced, including the re-hydrated verified set.
@@ -3711,6 +3757,7 @@ type
     requestCount*: int
     dispatchedIds*: seq[string]
     verifiedSet*: VerifiedSet
+    differential*: string
 
 proc wavePayload(inputs: WaveInputs; frontier: seq[SorterNodeId];
                  planPath: string):
@@ -3810,7 +3857,10 @@ proc runOneWave(inputs: WaveInputs; engine: var AxiomEngine; frontier: seq[Sorte
     requestCount: requests.len,
     dispatchedIds: dispatchedIds,
     # RE-HYDRATE verifiedSet: pick up newly written vault certs from this wave
-    verifiedSet: rehydratedSet)
+    verifiedSet: rehydratedSet,
+    differential: (block:
+      let d = json.parseJson(verifyRes.get().outputJson){"differential"}
+      if d.isNil: "" else: d.getStr("")))
 
 proc claimWaveNodes(frontier: seq[SorterNodeId]; attempted: var HashSet[string]): HashSet[string] =
   ## Mark every node in this wave attempted and return the per-wave dispatched
@@ -3940,6 +3990,12 @@ proc runVerificationWaves(inputs: WaveInputs; engine: var AxiomEngine;
         let s = f.getStr("")
         if s.len > 0 and s notin result.irPipelineFailures:
           result.irPipelineFailures.add(s)
+    # Differential observation accumulation: a control SAT is the strongest
+    # fact (fail-closed indictment), else a control UNSAT observation sticks.
+    if step.differential == "control-sat":
+      result.differential = "control-sat"
+    elif step.differential == "control-unsat" and result.differential.len == 0:
+      result.differential = "control-unsat"
     result.dispatchedPerWave.add(step.dispatchedIds)
     result.mergedNodeReports.add(step.report.orchestrationNodeReports)
     result.mergedRequestCount += step.requestCount
@@ -4297,8 +4353,19 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
   let evidenceEstablished = evidenceEstablishedFor(result, waves.unitEvidence,
     governedEvidenceKeys)
+  # Differential observation composition (adopted_model_observation_contract
+  # §2.6 criterion 6, §4 row 3): a control SAT is the fail-closed indictment;
+  # otherwise a control UNSAT observed beside a replay-confirmed disproof is
+  # distinguishable from one where the control was not observed.
+  var differential = parseDifferential(waves.differential)
+  if differential in {doControlUnsat, doDefectSatControlUnsat}:
+    differential =
+      if evidenceEstablished: doDefectSatControlUnsat
+      else: doControlUnsat
+  elif differential == doNone and evidenceEstablished:
+    differential = doDefectSatControlUnobserved
   let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
-    factGateActive, subjectBound, evidenceEstablished)
+    factGateActive, subjectBound, evidenceEstablished, differential)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 

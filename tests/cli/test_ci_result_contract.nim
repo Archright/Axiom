@@ -13,7 +13,7 @@ const
   FixtureNames = ["ci_result_pass.json", "ci_result_fail.json",
     "ci_result_blocked.json", "ci_result_inconclusive.json"]
   Verdicts = ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"]
-  Bases = ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "NONE"]
+  Bases = ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "SPEC_INJECTION", "NONE"]
   PassBases = ["PROVEN", "REUSED", "NO_OBLIGATION"]
 
 proc loadJson(rel: string): JsonNode =
@@ -99,8 +99,8 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
       # is established (machineEstablished / quartet complete) and the
       # generic non-PASS basis NONE otherwise (cvUnresolved/cvSpurious
       # demotion or an unreplayable counterexample). PASS bases are PASS-only.
-      if basis.getStr notin ["DISPROVED", "NONE"]:
-        result.add("FAIL verdict must carry DISPROVED or NONE basis")
+      if basis.getStr notin ["DISPROVED", "SPEC_INJECTION", "NONE"]:
+        result.add("FAIL verdict must carry DISPROVED, SPEC_INJECTION or NONE basis")
     elif basis.getStr != "NONE":
       result.add("BLOCKED/INCONCLUSIVE verdict must carry basis NONE")
   # The impossible pair: basis=DISPROVED (a claimed, evidence-established

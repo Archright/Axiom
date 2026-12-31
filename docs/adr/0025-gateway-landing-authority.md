@@ -2238,7 +2238,25 @@ configuration; the prior text is unchanged.
 
 **Approval record (slot)**: Amendment A50 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A49 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
 
-## Amendment A51 (2027-01-01)
+## Amendment A51 (2026-12-31)
+
+**Scope**: finite amendment of A2 (i) for the differential control carrier observation fix (issue #1760). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix edits the trusted-closure members `src/cli/axiom_engine.nim` (control role stamping and differential observation composition), `src/infrastructure/external_ir_materializer.nim` (`carrierRole`/`controlOf`), `src/verification/accounting/run_accounting.nim` (`DifferentialObservation` vocabulary), `src/verification/batch_uap/ir_pipeline_runner.nim` (control carrier stamping), `src/verification/batch_uap/loop_depth_scheduler.nim`, `src/verification/batch_uap/loop_driver.nim` (examined-keyed claim map, control observation terminal), `src/verification/batch_uap/private/types.nim`, `src/verification/batch_uap/stages.nim` (`psndControlTerminal`), `src/verification/obligation/verification_decision_authority.nim` (`SPEC_INJECTION` fail-closed), `src/verification/report_engine.nim` and `src/cli/merge_cli.nim` (this registration); it re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry, and updates `docs/spec/ci_result_contract.md`, `docs/spec/schemas/axiom.ci-result.v1.schema.json`, `docs/adr/**` (RotationAdrGlob) and `tests/cli/test_ci_result_contract.nim` (all already admitted). The path below is the exact remaining companion measured by the PR #1780 merge_group ROT_ALLOWLIST verdict: the new unit contract pinning the differential control role, the claim-map ownership rule and the fail-closed `SPEC_INJECTION` basis.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following path:
+
+   - `tests/unit/differential_control_observation_test.nim`
+
+2. **Scope bound**: this authorizes the listed exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A51 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1760 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/differential_control_observation_test.nim` pins the VDA `SPEC_INJECTION` verdict, the differential observation vocabulary and the claim-map ownership rule.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A51 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A50 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A52 (2027-01-01)
 
 **Scope**: finite amendment of A2 (i) for the six-axis accounting/evidence model and constructed-only subject intake fix (issues #1750, #1753, #1745). This decision is binding and append-only; the prior text is unchanged.
 
@@ -2258,8 +2276,8 @@ configuration; the prior text is unchanged.
 
 2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
 
-3. **Verification**: the A51 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1750/#1753/#1745 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+3. **Verification**: the A52 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1750/#1753/#1745 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
 
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
-**Approval record (slot)**: Amendment A51 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A50 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+**Approval record (slot)**: Amendment A52 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A51 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

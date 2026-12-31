@@ -114,6 +114,14 @@ type
     ## violated property, and the replay record folds. Empty on every other
     ## path; projected into ProofCertificate.counterExample (slot pre-exists).
     counterExample*: seq[string] = @[]
+    controlCarrier*: bool = false
+      ## Differential CONTROL carrier marker (crControl).
+      ## Set on the result stamped from an entry carrying
+      ## `ValidatedIrEntry.carrierRole == crControl`: the control is a
+      ## solver-level injection guard (adopted_model_observation_contract §2.6
+      ## criterion 6, §4 row 3), never a claim obligation. The observation is
+      ## recorded as differential evidence by the engine; it never enters the
+      ## claim/conjunction evidence path.
 
   ## W4-B: Cached deserialization — avoids double deserializeIRFuncDef.
   ## Value type (not ref) for safe move semantics across call boundaries.
@@ -142,6 +150,9 @@ type
     observedCompleteness*: Option[CompletenessEvidence] = none(CompletenessEvidence)
       ## Current-generation completeness measured on the main thread from the
       ## same captured source observation as `sourceBindingInventory`.
+    carrierRole*: CarrierRole = crClaim
+      ## Differential role carried from the census record that produced this
+      ## entry (`crControl` = observational injection guard, never a claim).
 
   SelectionReport* = object
     ## Integrity report for topology-to-registry mapping.
@@ -1593,6 +1604,7 @@ proc runIrPipeline*(ve: ValidatedIrEntry,
                              generatedCount)
   result.obligationVerdict.obligationCount = generatedCount
   result.carrierName = carrierBindingFor(ve)
+  result.controlCarrier = ve.carrierRole == crControl
   if result.verifiedClaim.isSome and ve.entry.sourceContent.len > 0:
     result.proofSourceSha256 = sha256Hex(ve.entry.sourceContent)
 
@@ -1942,8 +1954,15 @@ proc selectProofCandidates*(limit: int; kernelTotal: int; targetVkd: string; ver
 
   # Process external candidates through the same eligibility gate.
   for ext in externalCandidates:
-    let ve = ValidatedIrEntry(entry: ext.entry, funcDef: ext.funcDef,
+    var ve = ValidatedIrEntry(entry: ext.entry, funcDef: ext.funcDef,
                               parseBound: ext.parseBound)
+    # Differential role: a control carrier (the observational injection guard)
+    # rides its own carrier name and is stamped `crControl` from its census
+    # record; every other candidate is the claim carrier. A control is
+    # selected by the same gate and its result is accounted as the control
+    # observation (never as a claim obligation).
+    if ext.carrierRole == "crControl":
+      ve.carrierRole = crControl
     if isCandidateEligible(ve):
       result.add(ve)
 

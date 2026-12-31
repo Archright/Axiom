@@ -347,7 +347,8 @@ type
   PreSieveNodeDecision* = enum
     psndProceed,          ## admission granted — continue the obligation pipeline
     psndDisproofTerminal, ## block overridden by a scoped vsDisproved — failed terminal
-    psndPreSieved         ## fatal structural block stands — PRE-SIEVED terminal
+    psndPreSieved,        ## fatal structural block stands — PRE-SIEVED terminal
+    psndControlTerminal   ## differential control observed UNSAT → control terminal
 
 func preSieveAttemptsObligations*(decision: PreSieveNodeDecision): bool {.raises: [].} =
   ## P6 obligation-attempt accounting keyed off the shared decision: exactly
@@ -356,12 +357,17 @@ func preSieveAttemptsObligations*(decision: PreSieveNodeDecision): bool {.raises
 
 func decideBlockedNodeTerminal*(
     hasScopedIrResult: bool;
-    irDisproved: bool
+    irDisproved: bool;
+    irControlUnsat: bool = false
 ): PreSieveNodeDecision {.raises: [].} =
   ## Terminal/carve-out leg for a node that is already blocked without a sieve
   ## verdict in hand (sequential UAP request-build failure): terminal unless
-  ## the claim-scoped IR evidence is a vsDisproved carve-out.
-  if hasScopedIrResult and irDisproved:
+  ## the claim-scoped IR evidence is a vsDisproved carve-out, or the node is a
+  ## differential control carrier whose adopted-model obligation was observed
+  ## UNSAT (the control's expected observation, never a PRE-SIEVED verdict).
+  if hasScopedIrResult and irControlUnsat:
+    psndControlTerminal
+  elif hasScopedIrResult and irDisproved:
     psndDisproofTerminal
   else:
     psndPreSieved
@@ -371,14 +377,15 @@ proc decidePreSieveNode*(
     blockThreshold: float;
     hasScopedIrResult: bool;
     irDisproved: bool;
+    irControlUnsat: bool = false;
     constructedAdmitted: bool = false
 ): PreSieveNodeDecision {.raises: [].} =
   ## Full pre-sieve admission decision. `sieveVerdict` is the verdict as
   ## returned by runPreSieveStage; the relaxation is re-applied here so the
   ## rule is self-contained (idempotent — a relaxed-open verdict already has
   ## blocked=false). A standing block is terminal only when it is fatal AND no
-  ## scoped vsDisproved carves it out; opinion-fusion blocks and relaxed-open
-  ## verdicts proceed.
+  ## scoped vsDisproved / control-UNSAT observation carves it out; opinion-fusion
+  ## blocks and relaxed-open verdicts proceed.
   var verdict = sieveVerdict
   if verdict.blocked and verdict.probabilityScore < blockThreshold:
     verdict.blocked = false
@@ -388,6 +395,10 @@ proc decidePreSieveNode*(
     # WP4-j C4: a block produced purely by structural opinion fusion is a
     # strategy failure, never a candidate failure.
     return psndProceed
+  if hasScopedIrResult and irControlUnsat:
+    return psndControlTerminal
+  if hasScopedIrResult and irDisproved:
+    return psndDisproofTerminal
   # A claim-scoped IR result for this node is stronger than the symbol-kind
   # pre-sieve: the pipeline already produced an IR-adjudicated claim for the
   # node (e.g. a validated constructed-only carrier for a template subject).
@@ -395,8 +406,6 @@ proc decidePreSieveNode*(
   # vsDisproved still routes to the proof-level disproof terminal, and any
   # other scoped result proceeds to the IR terminal where the claim is read.
   if hasScopedIrResult:
-    if irDisproved:
-      return psndDisproofTerminal
     # A non-disproved probeed admits a fatal symbol-kind block ONLY when the
     # node is an explicitly admitted constructed-only subject (the IR result
     # carries a synthesized carrier identity). An unmarked non-routine node

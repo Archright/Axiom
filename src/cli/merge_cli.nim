@@ -1395,7 +1395,22 @@ const
     # Enumeration only -- no globs (A4 rule); non-member production src/ stays
     # outside (A2 (i)). Authority: ADR-0025 Amendment A50.
     "docs/spec/nim_stew_base36_sidecar_contract.md",
-    # Amendment A51 (2027-01-01, #1750/#1753/#1745 accounting axes and
+    # Amendment A51 (2026-12-31, #1760 differential control carrier
+    # observation): the rotation subject edits trusted-closure members
+    # axiom_engine.nim, external_ir_materializer.nim, run_accounting.nim,
+    # ir_pipeline_runner.nim, loop_depth_scheduler.nim, loop_driver.nim,
+    # private/types.nim, stages.nim, verification_decision_authority.nim,
+    # report_engine.nim and this registration, re-anchors the closure pin, and
+    # regenerates the A6 type registry; docs/spec/ci_result_contract.md,
+    # docs/spec/schemas/axiom.ci-result.v1.schema.json and
+    # tests/cli/test_ci_result_contract.nim are already admitted. The path
+    # below is the exact remaining companion measured by the PR #1780
+    # merge_group ROT_ALLOWLIST verdict: the new unit contract for the control
+    # carrier observation role. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A51.
+    "tests/unit/differential_control_observation_test.nim",
+    # Amendment A52 (2027-01-01, #1750/#1753/#1745 accounting axes and
     # constructed-only subject intake): the rotation subject edits trusted-
     # closure members axiom_engine.nim, external_subject_registry.nim,
     # capability_cli.nim, upstream_report_cli.nim, report_engine.nim,
@@ -1407,7 +1422,7 @@ const
     # below are the exact remaining companions measured by the PR #1777
     # merge_group ROT_ALLOWLIST verdict. Enumeration only -- no globs (A4
     # rule); non-member production src/ stays outside (A2 (i)). Authority:
-    # ADR-0025 Amendment A51.
+    # ADR-0025 Amendment A52.
     "config/spec/nim_libp2p_bytesview_slice.json",
     "data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json",
     "docs/evidence/bytesview_current_release_reproduction_2027-01-01.md",
