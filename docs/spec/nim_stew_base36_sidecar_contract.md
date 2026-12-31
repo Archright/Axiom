@@ -60,7 +60,30 @@ The frozen unsupported example: `result == length * 2` → parser rejection (tra
 3. **D3 (proposition)**: preconditions = the adopted pre (retyped); postcondition = the adopted post with `result` β-spliced onto a fresh clone of the original body — EXACTLY once (fail-closed splice count) — plus the free-variable guard (nothing beyond the value parameter). The carrier's formal list is the MODEL's variable set: exactly the one referenced value parameter. The original signature's remaining formals (the typedesc discriminator) are not value parameters — the solver cannot bind them, and the replay's exact-input gate requires every formal to carry a model binding (a retained formal demotes every replay fail-closed; measured 2026-10-19). The original signature stays pinned by the adoption's subject blob; the typedesc formal renders in the replay call as the MEASURED carrier token (§5). Carrier completeness bits mirror the C_out carrier: `translationLossFree`/`propositionRegionLossFree` = true (the carried region IS the original body, materialized whole under the scope guards), `bindingUniverseComplete`/`lossOutsideBindingRegions` carried from the materialization; the renderers and solver re-decide downstream, fail-closed. The entry declares `expectedObligation = true` (pre AND post are present) — a zero-obligation outcome is a scope mismatch, never a silent no-op.
 4. **D4 (route + census)**: one carrier per proposition — `<symbol>_sidecar_defect` (wave-faced under the EXAMINED symbol; the disproof attributes to the frontier node) and `<symbol>_sidecar_control` (rides under its own name; its UNSAT is the differential's injection guard). Each carrier's parse bound is the §2.1a single-origin claim-carrier measurement (`measureClaimCarrierParseBoundComponents`: ONE EA leg on the original symbol + the deterministic derivation digest folding `nim-sidecar-expr-v1|rule=<ruleId>|kind=<kind>` + the measured typedesc carrier token).
 
-**Routing precedence**: the sidecar arm precedes the C_out arm. Both govern the same frozen symbol (`stew/base36.nim` `decodedLength`); the sidecar's hash-bound adoption is the binding that mechanically pins BOTH the proposition content AND the subject bytes, so when its sidecar is present and validates, the adopted propositions govern the symbol. (Documented consequence: with the sidecar committed, the C_out carrier is superseded at the routing gate for this symbol; C_out synthesis remains fully exercised at the unit level.)
+**Routing authority (submission-bound, fail-closed)**: dispatch still visits
+the registry by (precedence, specRelPath), so the sidecar arm precedes the
+C_out arm when both govern the same frozen symbol (`stew/base36.nim`
+`decodedLength`). Precedence and presencePolicy are implementation policies,
+NOT authority to substitute a spec the submitter did not name. A propositions
+run therefore binds every dispatch adoption to the submitted spec set
+(`submissionSelectionProblem`, `src/cli/proposition_intake.nim`): the adopted
+specId must equal a submitted lane-form specId AND the adopted overlay's
+canonical content digest (`specIdentity`) must equal the digest frozen from
+the overlay intake installed under `$AXIOM_STATE_DIR/specs/`. A dispatch
+winner the submitter did not name (or whose digest differs) refuses the run
+before any wave runs or any certificate is minted, with the named reason
+`SUBMITTED_SPEC_NOT_ADOPTED` (digest mismatch detail
+`SUBMITTED_SPEC_DIGEST_MISMATCH`). With the sidecar committed, a document
+that submits only `SPEC-B36-COUT` therefore fails closed instead of adopting
+the sidecar; a document that submits `SPEC-B36-SIDECAR` adopts and runs the
+sidecar. When a document explicitly submits both specs, both are authorized
+and the precedence winner (sidecar) governs the shared symbol while the
+non-winner submitted proposition stays `INCAPABLE{LANE_NOT_EQUIPPED}` per the
+frozen selection record, never by silent substitution. The
+single frozen `SelectedSpec` record (submittedSpecId, submittedSpecDigest,
+adoptedSpecRef) is consumed by dispatch authorization, the display
+proposition rollup, and the persisted proposals metadata/capsule path. C_out
+synthesis remains fully exercised at the unit level.
 
 ## 5. Model↔original correspondence — STRONGER than the d2 carriers
 

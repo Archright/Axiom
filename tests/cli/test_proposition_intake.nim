@@ -20,6 +20,7 @@ import cli/proposition_intake
 import cli/verdict_display
 import core/results
 import core/utils/repo_root
+import core/trusted/specification_artifact
 
 const fixtureSpecDir = repoRootConst() / "tests" / "fixtures" / "spec_overlays"
 const fixtureSpecId = "SPEC-FIXTURE-CONSTRUCTED-GATE"
@@ -510,6 +511,122 @@ suite "loadExternalSubjectRegistry overlayDir shadow-merge":
     let res = loadExternalSubjectRegistry(fixtureSpecDir, overlayDir = overlayDir)
     check not res.ok
     check res.error.contains("same-precedence")
+
+suite "intake freezes submitted overlay identities (submission authority)":
+  test "installed overlay selection records the spec id and canonical digest":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let stateDir = freshStateDir("submitted_identity")
+    createDir(stateDir)
+    defer: removeDir(stateDir)
+    let propsPath = stateDir / "propositions.json"
+    writeFile(propsPath, pretty(validPropositionsJson()))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir)
+    check res.ok
+    let intake = res.value
+    check intake.overlaySpecRelPaths == @[fixtureSpecRelPath]
+    check intake.overlaySpecSelections.len == 1
+    let sel = intake.overlaySpecSelections[0]
+    check sel.specRelPath == fixtureSpecRelPath
+    check sel.specId == fixtureSpecId
+    check sel.specDigest.len == 64
+    let doc = parseJson(readFile(stateDir / "specs" / fixtureSpecRelPath))
+    let specRes = explicitSpecFromOverlay(doc)
+    check specRes.isOk
+    check specRes.get().specIdentity == sel.specDigest
+    check submittedLaneSpecIds(intake) == @[fixtureSpecId]
+
+  test "submitted COUT intake digest equals the COUT spec identity; sidecar not installed":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let stateDir = freshStateDir("submitted_cout")
+    createDir(stateDir)
+    defer: removeDir(stateDir)
+    var doc = validPropositionsJson(specId = "SPEC-B36-COUT",
+      target = "stew/base36.nim::decodedLength")
+    let propsPath = stateDir / "propositions.json"
+    writeFile(propsPath, pretty(doc))
+    let res = ingestPropositionsFile(propsPath, stateDirOverride = stateDir)
+    check res.ok
+    let intake = res.value
+    check intake.overlaySpecRelPaths == @["nim_stew_base36_cout_spec.json"]
+    check intake.overlaySpecSelections.len == 1
+    check intake.overlaySpecSelections[0].specId == "SPEC-B36-COUT"
+    check intake.overlaySpecSelections[0].specDigest.len == 64
+    check intake.overlaySpecSelections[0].specDigest !=
+      "3f55eaa79f3708894a04d62bc7ac32c9e2a8fe84d4f575348318d7290d237ea8"
+    check not fileExists(stateDir / "specs" / "nim_stew_base36_sidecar.json")
+    check submittedLaneSpecIds(intake) == @["SPEC-B36-COUT"]
+    # The submitted COUT proposition is authorized; accepting the unsubmitted
+    # sidecar overlay would be the silent substitution defect.
+    let regRes = loadExternalSubjectRegistry(repoRootConst() / "config" / "spec")
+    check regRes.isOk
+    var sidecarEntry: RegistryEntry
+    for entry in regRes.get().entries:
+      if entry.specId == "SPEC-B36-SIDECAR":
+        sidecarEntry = entry
+    let problem = submissionSelectionProblem(intake, @[AdoptedSpecChoice(
+      unitKey: "stew/base36.nim::decodedLength",
+      specRelPath: sidecarEntry.specRelPath, specId: sidecarEntry.specId,
+      specDigest: sidecarEntry.specDigest)], regRes.get().entries)
+    check problem.startsWith("SUBMITTED_SPEC_NOT_ADOPTED:")
+
+  test "a document explicitly submitting both same-target specs installs both":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let stateDir = freshStateDir("submitted_both")
+    createDir(stateDir)
+    defer: removeDir(stateDir)
+    var doc = validPropositionsJson(specId = "SPEC-B36-COUT",
+      target = "stew/base36.nim::decodedLength")
+    doc{"propositions"}.add(%*{
+      "id": "b36-2",
+      "specId": "SPEC-B36-SIDECAR",
+      "target": "stew/base36.nim::decodedLength",
+      "source_location": {"file": "stew/base36.nim", "line": 57},
+      "explanation": "explicit second spec"
+    })
+    let propsPath = stateDir / "propositions.json"
+    writeFile(propsPath, pretty(doc))
+    let res = ingestPropositionsFile(propsPath, stateDirOverride = stateDir)
+    check res.ok
+    let intake = res.value
+    check "nim_stew_base36_cout_spec.json" in intake.overlaySpecRelPaths
+    check "nim_stew_base36_sidecar.json" in intake.overlaySpecRelPaths
+    check intake.overlaySpecSelections.len == 2
+    check submittedLaneSpecIds(intake) == @["SPEC-B36-COUT", "SPEC-B36-SIDECAR"]
+    let regRes = loadExternalSubjectRegistry(repoRootConst() / "config" / "spec")
+    check regRes.isOk
+    var sidecarEntry: RegistryEntry
+    for entry in regRes.get().entries:
+      if entry.specId == "SPEC-B36-SIDECAR":
+        sidecarEntry = entry
+    # Precedence winner (sidecar) is one of the explicitly submitted specs:
+    # authorized, not a substitution.
+    check submissionSelectionProblem(intake, @[AdoptedSpecChoice(
+      unitKey: "stew/base36.nim::decodedLength",
+      specRelPath: sidecarEntry.specRelPath, specId: sidecarEntry.specId,
+      specDigest: sidecarEntry.specDigest)], regRes.get().entries) == ""
+
+  test "installed overlay digest mismatch fails intake closed":
+    delEnv(subjectRepositoryEnv)
+    delEnv(subjectCommitEnv)
+    let stateDir = freshStateDir("installed_mismatch")
+    createDir(stateDir)
+    defer: removeDir(stateDir)
+    let propsPath = stateDir / "propositions.json"
+    writeFile(propsPath, pretty(validPropositionsJson()))
+    let res = ingestPropositionsFile(propsPath, specDir = fixtureSpecDir,
+      stateDirOverride = stateDir)
+    check res.ok
+    # A tampered installed overlay no longer yields the frozen digest.
+    var installed = parseJson(readFile(stateDir / "specs" / fixtureSpecRelPath))
+    installed["canonicalSpecIR"] = %*["tampered"]
+    writeFile(stateDir / "specs" / fixtureSpecRelPath, pretty(installed))
+    let reread = explicitSpecFromOverlay(installed)
+    check reread.isOk
+    check reread.get().specIdentity != res.value.overlaySpecSelections[0].specDigest
 
 
 suite "claim-form typed IR capability reasons":

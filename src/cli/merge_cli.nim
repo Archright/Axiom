@@ -1379,7 +1379,22 @@ const
     "tests/fixtures/rust/axiom_const_probe/Cargo.toml",
     "tests/fixtures/rust/axiom_const_probe/README.md",
     "tests/fixtures/rust/axiom_const_probe/axiom_const_probe.llbc",
-    "tests/fixtures/rust/axiom_const_probe/src/lib.rs"]
+    "tests/fixtures/rust/axiom_const_probe/src/lib.rs",
+    # Amendment A50 (2026-12-31, #1752 submission-bound spec selection):
+    # the rotation subject edits trusted-closure members axiom_engine.nim,
+    # cert_cli.nim, external_subject_registry.nim, proposition_intake.nim and
+    # this registration, re-anchors the closure pin, regenerates the A6 type
+    # registry, and updates docs/spec/byo_agent_proposition_contract.md,
+    # docs/spec/ci_result_contract.md, docs/spec/schemas/
+    # axiom.ci-result.v1.schema.json, tests/cli/test_cert_cli.nim,
+    # tests/cli/test_ci_contract.nim, tests/cli/test_proposition_intake.nim and
+    # tests/unit/test_external_subject_registry.nim (all already admitted).
+    # The path below is the exact remaining companion measured by the PR #1763
+    # merge_group ROT_ALLOWLIST verdict: the sidecar routing contract whose
+    # substitution clause is amended to require submitted-spec authority.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A50.
+    "docs/spec/nim_stew_base36_sidecar_contract.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

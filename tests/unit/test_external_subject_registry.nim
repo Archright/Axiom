@@ -51,6 +51,7 @@ import ../../src/core/trusted/specification_artifact
 import ../../src/infrastructure/external_ir_materializer
 import ../../src/cli/axiom_engine
 import ../../src/cli/external_subject_registry
+import ../../src/cli/proposition_intake
 import ../../src/verification/obligation/candidate_eligibility
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
@@ -853,6 +854,119 @@ suite "PreparedRun.adoptedSpecRefs — per-unit first-wins recording":
     prepared.adoptedSpecRefs.add((unitKey: "m::f",
       specRelPath: "config/spec/a.json", specId: "SPEC-A"))
     check adoptedSpecRefFor(prepared, "m::g").isNone()
+
+  test "registry entries carry the canonical spec content digest":
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    check regRes.isOk
+    for entry in regRes.get().entries:
+      let fromDoc = explicitSpecFromOverlay(entry.raw)
+      check fromDoc.isOk
+      check entry.specDigest == fromDoc.get().specIdentity
+      check entry.specDigest.len == 64
+    var sidecarDigest = ""
+    var coutDigest = ""
+    for entry in regRes.get().entries:
+      if entry.specId == "SPEC-B36-SIDECAR":
+        sidecarDigest = entry.specDigest
+        check entry.specDigest ==
+          "3f55eaa79f3708894a04d62bc7ac32c9e2a8fe84d4f575348318d7290d237ea8"
+        check entry.specDigest ==
+          entry.raw{"adoption"}{"adoptedSpecHash"}.getStr("")
+      if entry.specId == "SPEC-B36-COUT":
+        coutDigest = entry.specDigest
+    check sidecarDigest.len == 64
+    check coutDigest.len == 64
+    check sidecarDigest != coutDigest
+
+suite "submission authority - submitted spec must equal adopted spec + digest":
+  proc intakeWith(ids: seq[string]; digestOverride = ""): PropositionIntake =
+    var intake: PropositionIntake
+    intake.propositions = @[]
+    for i, id in ids:
+      intake.propositions.add(PropositionInput(
+        id: "p" & $i, target: "m::f", form: pfLane, specId: id))
+    intake.overlaySpecSelections = @[]
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    doAssert regRes.isOk
+    for entry in regRes.get().entries:
+      if entry.specId in ids:
+        var digest = entry.specDigest
+        if digestOverride.len > 0:
+          digest = digestOverride
+        intake.overlaySpecSelections.add(OverlaySpecSelection(
+          specRelPath: entry.specRelPath, specId: entry.specId,
+          specDigest: digest))
+    intake
+
+  proc adoptedFor(intake: PropositionIntake; specId: string): AdoptedSpecChoice =
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    doAssert regRes.isOk
+    for entry in regRes.get().entries:
+      if entry.specId == specId:
+        return AdoptedSpecChoice(unitKey: "m::f",
+          specRelPath: entry.specRelPath, specId: entry.specId,
+          specDigest: entry.specDigest)
+
+  test "submitted COUT adopting SIDECAR fails closed SUBMITTED_SPEC_NOT_ADOPTED":
+    let intake = intakeWith(@["SPEC-B36-COUT"])
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    let problem = submissionSelectionProblem(intake,
+      @[adoptedFor(intake, "SPEC-B36-SIDECAR")], regRes.get().entries)
+    check problem.startsWith("SUBMITTED_SPEC_NOT_ADOPTED:")
+    check "SPEC-B36-SIDECAR" in problem
+    check "SPEC-B36-COUT" in problem
+    check frozenSpecSelections(intake, @[]).len == 0
+    check selectionForSubmittedSpec(@[], "SPEC-B36-COUT").isNone
+
+  test "submitted spec adopted with matching digest is authorized":
+    let intake = intakeWith(@["SPEC-B36-COUT"])
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    let choice = adoptedFor(intake, "SPEC-B36-COUT")
+    check submissionSelectionProblem(intake, @[choice],
+      regRes.get().entries) == ""
+    let frozen = frozenSpecSelections(intake, @[choice])
+    check frozen.len == 1
+    check frozen[0].submittedSpecId == "SPEC-B36-COUT"
+    check frozen[0].adoptedSpecId == "SPEC-B36-COUT"
+    check frozen[0].submittedSpecDigest == choice.specDigest
+    check frozen[0].adoptedSpecDigest == choice.specDigest
+    check frozen[0].adoptedSpecRelPath == choice.specRelPath
+    let picked = selectionForSubmittedSpec(frozen, "SPEC-B36-COUT")
+    check picked.isSome
+    check picked.get.unitKey == "m::f"
+    check selectionForSubmittedSpec(frozen, "SPEC-B36-SIDECAR").isNone
+
+  test "digest mismatch fails closed SUBMITTED_SPEC_DIGEST_MISMATCH":
+    let intake = intakeWith(@["SPEC-B36-COUT"], digestOverride = repeat('a', 64))
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    let problem = submissionSelectionProblem(intake,
+      @[adoptedFor(intake, "SPEC-B36-COUT")], regRes.get().entries)
+    check problem.startsWith("SUBMITTED_SPEC_NOT_ADOPTED:")
+    check "SUBMITTED_SPEC_DIGEST_MISMATCH" in problem
+
+  test "explicitly submitting both specs authorizes the precedence winner":
+    let intake = intakeWith(@["SPEC-B36-COUT", "SPEC-B36-SIDECAR"])
+    let regRes = loadExternalSubjectRegistry(
+      repoRootConst() / "config" / "spec")
+    let sidecar = adoptedFor(intake, "SPEC-B36-SIDECAR")
+    check submissionSelectionProblem(intake, @[sidecar],
+      regRes.get().entries) == ""
+    let frozen = frozenSpecSelections(intake, @[sidecar])
+    check selectionForSubmittedSpec(frozen, "SPEC-B36-SIDECAR").isSome
+    check selectionForSubmittedSpec(frozen, "SPEC-B36-COUT").isNone
+
+  test "a non-propositions run has no submission authority to violate":
+    var intake: PropositionIntake
+    check submittedLaneSpecIds(intake).len == 0
+    check submissionSelectionProblem(intake,
+      @[AdoptedSpecChoice(unitKey: "m::f", specRelPath: "x.json",
+        specId: "ANY", specDigest: "")], @[]) == ""
 
 
 # ---------------------------------------------------------------------------
