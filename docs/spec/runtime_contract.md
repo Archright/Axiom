@@ -194,12 +194,12 @@ ax version --preflight [--json] [--lane <lane>]...
 | `platform` | `{os, arch, id}` — `id` is the normalized `<os>-<arch>` tag. |
 | `contract` | `{schemaVersion, axiomVersion, path}` of the loaded contract. |
 | `supportedPlatform` | boolean: `platform.id` is in `supportedPlatforms`. |
-| `lanes` | Echo of requested/selected lanes, sorted and deduplicated (may be empty). |
+| `lanes` | Echo of requested lanes in request order for `ax version --preflight`; for `ax prove` intent evaluation, the sorted, deduplicated union of explicit and intent lanes (may be empty). |
 | `intentLanes` | Execution-intent lanes derived for the run (sorted; empty for `ax version --preflight` and for non-replay runs). |
 | `status` | `READY` or `NOT_READY`. |
 | `ok` | `status == "READY"`. |
 | `components` | One record per manifest component: `name`, `requirement`, `requiredFor`, `condition`, `expectedVersion`, `versionMatch`, `probe`, `officialSource`, `sourceAssetSha256`, `failureReason`, `checked`, `present`, `observed`, `ok`, `status` (`OK`, `NOT_SELECTED`, `NOT_APPLICABLE`, `NOT_REQUIRED`, `BLOCKED`). `NOT_APPLICABLE` = condition not triggered on this path (ok=true, honest skip). `NOT_SELECTED` = applicable to the execution intent but not selected into the plan (ok=false, fail-closed). |
-| `blockers` | Array of `{component, status, expectedVersion, reason}`: one `platform` blocker when unsupported; one per component that is not `ok` (checked and unsatisfied, or `NOT_SELECTED` intent component). `reason` is the manifest `failureReason` for checked components and the intent-not-selected explanation for `NOT_SELECTED`. |
+| `blockers` | Array of blocker objects: one `{component: "platform", reason}` when the platform is unsupported; one `{component, status, expectedVersion, reason}` per component that is not `ok` (checked and unsatisfied, or `NOT_SELECTED` intent component). `reason` is the manifest `failureReason` for checked components and the intent-not-selected explanation for `NOT_SELECTED`. |
 
 ### 3.3 Exit codes and fail-closed behavior
 
