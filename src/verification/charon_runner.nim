@@ -54,6 +54,7 @@ import std/[os, strutils]
 import core/axiom_pragmas
 import infrastructure/process_utils  # execCmdWithTimeout — the bounded-subprocess SSOT (never re-implemented)
 import verification/extraction_provenance  # PinnedCharonPinCommit / PinnedCharonVersion — the pin SSOT
+import verification/rust_input_contract  # isRustCargoPackageToken — workspace package token grammar
 import verification/verification_subject  # isHexOfLen
 
 # ---------------------------------------------------------------------------
@@ -225,12 +226,19 @@ func invalidFeatureToken(features: seq[string]): string {.raises: [].} =
 
 func charonCargoCommand(charonExe, destFile, targetDir: string;
                         features: seq[string];
-                        monomorphize: bool = false): string {.raises: [].} =
+                        monomorphize: bool = false;
+                        package: string = "";
+                        libTarget: bool = false): string {.raises: [].} =
   ## v1.95 (issue #983): an opt-in `--monomorphize` flag (the measured charon
   ## 0.1.281 `charon cargo --monomorphize` form: it instantiates generic
   ## functions, emitting `Instantiated` name-path elements); absent by
   ## default, so the default invocation is byte-identical to the pre-v1.95
   ## command.
+  ## issue #1731: workspace subjects pin the extraction to ONE cargo package
+  ## with `-p <package>` and `--lib` (the measured clean-rustls workspace form:
+  ## `charon cargo --dest-file ... -- --target-dir ... -p rustls --lib`); both
+  ## are absent by default, so a legacy single-crate invocation stays
+  ## byte-identical.
   result = "\"" & charonExe & "\" cargo"
   if monomorphize:
     result.add(" --monomorphize")
@@ -238,6 +246,10 @@ func charonCargoCommand(charonExe, destFile, targetDir: string;
   # writing/rewriting Cargo.lock in the subject checkout (zero-footprint).
   result.add(" --dest-file \"" & destFile &
              "\" -- --locked --target-dir \"" & targetDir & "\"")
+  if package.len > 0:
+    result.add(" -p \"" & package & "\"")
+  if libTarget:
+    result.add(" --lib")
   if features.len > 0:
     result.add(" --features \"" & features.join(",") & "\"")
 
@@ -251,7 +263,9 @@ func cargoFailureReason(code: int; output: string): string {.raises: [].} =
 proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
     charonExe: string = "charon";
     features: seq[string] = @[];
-    monomorphize: bool = false): CharonRunResult {.
+    monomorphize: bool = false;
+    package: string = "";
+    libTarget: bool = false): CharonRunResult {.
     raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## The pinned extraction run: identity gate → `charon cargo` → explicit
   ## not-ok on every deviation (see the module docstring for the staged
@@ -278,6 +292,10 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
     return CharonRunResult(ok: false, error: crInternal,
       reason: "invalid cargo feature token in the extraction request: '" &
               badFeature & "' (fail-closed)")
+  if package.len > 0 and not isRustCargoPackageToken(package):
+    return CharonRunResult(ok: false, error: crInternal,
+      reason: "invalid cargo package token in the extraction request: '" &
+              package & "' (fail-closed)")
 
   # ① The identity gate — a non-matching Charon NEVER reaches cargo.
   let probe = probeCharonVersion(charonExe)
@@ -309,7 +327,7 @@ proc runPinnedCharonCargo*(subjectRoot: string; workDir: string;
   # crate discovery), stderr folded into the captured output. The feature
   # set is one validated comma-joined token list after `--` (cargo options).
   let cmd = charonCargoCommand(charonExe, destFile, targetDir, features,
-                               result.monomorphize)
+                               result.monomorphize, package, libTarget)
   let (output, code) = execCmdWithTimeout(cmd, workingDir = subjectRoot, timeoutMs = CharonCargoTimeoutMs)
   if code != 0:
     result.error = crRunFailed
