@@ -315,6 +315,12 @@ const
   ## Additive on wire version 3: every existing tag encoding stays
   ## byte-identical and older readers reject the unknown tag with
   ## rweUnsupportedKind.
+  rwFieldRead* = 0x54'u8
+  ## v2.20 (issue #1731): typed read-only field projection. Payload = operand
+  ## (the receiver place) + str owner nominal path + str field identifier +
+  ## uint64 LLBC field index + type (result sort). Additive on wire version
+  ## 3: every existing tag encoding stays byte-identical and older readers
+  ## reject the unknown tag with rweUnsupportedKind.
   rwCall* = 0x53'u8
   ## v1.95 (issue #983): interprocedural straight-line call to a certified
   ## free function. Payload = str callee key + uint64 arity + operand* +
@@ -886,6 +892,14 @@ func serializeRvalueWire(buf: var seq[byte]; rv: RustRvalue): RustWireOutcome =
       let ao = serializeOperandWire(buf, a)
       if not ao.ok: return ao
     serializeTypeWire(buf, rv.callRetType)
+  of rrvFieldRead:
+    writeTagAligned(buf, rwFieldRead)
+    let a = serializeOperandWire(buf, rv.fieldReadOperand)
+    if not a.ok: return a
+    writeStrAligned(buf, rv.fieldReadOwner)
+    writeStrAligned(buf, rv.fieldReadName)
+    writeU64Aligned(buf, uint64(rv.fieldReadIndex))
+    serializeTypeWire(buf, rv.fieldReadRetType)
 
 func serializeStmtWire(buf: var seq[byte]; s: RustStmt): RustWireOutcome =
   case s.kind
@@ -1416,6 +1430,40 @@ func deserializeCallWire(r: var WireReader; outRv: out RustRvalue;
     callRetType: retTy)
   true
 
+func deserializeFieldReadWire(r: var WireReader; outRv: out RustRvalue;
+                              err: out RustWireError;
+                              outKind: var string): bool =
+  ## v2.20 (issue #1731): the rrvFieldRead payload (receiver operand, owner
+  ## nominal path, field identifier, LLBC field index, result sort). The
+  ## grammar itself is re-checked by canonical validation; lengths and the
+  ## index are bounded here. The owner/field strings use tryReadStr AFTER the
+  ## operand so the read position stays the wire position (the operand
+  ## reader advances on aligned offsets).
+  var op: RustOperand
+  if not deserializeOperandWire(r, op, err, outKind):
+    return false
+  var owner: string
+  if not r.tryReadStr(owner) or owner.len == 0 or
+      owner.len > rustFieldSelectorMaxOwnerLen:
+    outKind = "fieldread-owner"
+    return false
+  var name: string
+  if not r.tryReadStr(name) or name.len == 0 or
+      name.len > rustFieldSelectorMaxFieldLen:
+    outKind = "fieldread-name"
+    return false
+  var idx: uint64
+  if not r.tryReadU64(idx) or idx > uint64(rustFieldSelectorMaxFieldIndex):
+    outKind = "fieldread-index"
+    return false
+  var retTy: RustType
+  if not deserializeTypeWire(r, retTy, err, outKind):
+    return false
+  outRv = RustRvalue(kind: rrvFieldRead, fieldReadOperand: op,
+    fieldReadOwner: owner, fieldReadName: name,
+    fieldReadIndex: int(idx), fieldReadRetType: retTy)
+  true
+
 func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
                             err: out RustWireError; outKind: var string): bool =
   err = rweMalformed
@@ -1550,6 +1598,8 @@ func deserializeRvalueWire*(r: var WireReader; outRv: out RustRvalue;
     deserializeOneOperandRvalue(r, rrvHeapIsEmpty, outRv, err, outKind)
   of uint64(rwCall):
     deserializeCallWire(r, outRv, err, outKind)
+  of uint64(rwFieldRead):
+    deserializeFieldReadWire(r, outRv, err, outKind)
   else:
     err = rweUnsupportedKind
     outKind = "rvalue-tag/" & $tag

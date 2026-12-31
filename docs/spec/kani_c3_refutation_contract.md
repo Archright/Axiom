@@ -162,7 +162,7 @@ not assign `runOutcome.verdict`.
 
 | Observation description from the tool output | Canonical accounting unit submitted to VDA | Run outcome recorded by the report |
 |---|---|---|
-| Exact expected assertion failure | REQUIRED / UNSATISFIED / ATTEMPTED / fresh; `proofFailedCount=1` | `verdict=FAIL`, `basis=DISPROVED`, `gateVerdict=FAIL`, `verificationComplete=false` |
+| Exact expected assertion failure | REQUIRED / UNSATISFIED / ATTEMPTED / fresh; `proofFailedCount=1` | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL`, `verificationComplete=false` |
 | Kani `Success` on the docs assertion | REQUIRED / PENDING / ATTEMPTED | `INCONCLUSIVE`; no positive claim, no PASS |
 | Any other failure, timeout, unsupported, solver error | REQUIRED / PENDING / ATTEMPTED or an input error | `INCONCLUSIVE`; never `FAIL` from an unclassified instrument failure |
 | Tool/identity/schema mismatch | no canonical unit | `INVALID_INPUT` / operational failure; no report claiming a verdict |

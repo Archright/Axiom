@@ -143,7 +143,7 @@
         },
         "basis": {
           "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "NONE"],
-          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS, DISPROVED for a proof-level FAIL, NONE for BLOCKED/INCONCLUSIVE."
+          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS; DISPROVED for a proof-level FAIL whose failing unit's replay-confirmed evidence conjunction holds (machineEstablished=true, rowStatus failed, claimOutcome clDisproved, complete quartet); NONE for FAIL without established disproof evidence (e.g. cvUnresolved/unreplayable) and for BLOCKED/INCONCLUSIVE."
         },
         "gateVerdict": {
           "enum": ["PASS", "FAIL"],
