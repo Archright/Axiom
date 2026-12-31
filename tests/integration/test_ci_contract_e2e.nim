@@ -11,7 +11,7 @@
 ## (blobSha256 = sha256 of gateAccept's module). Contract:
 ## docs/spec/ci_result_contract.md + docs/spec/runtime_contract.md.
 
-import std/[json, os, osproc, strutils, times, unittest]
+import std/[json, os, osproc, streams, strutils, times, unittest]
 
 import cli/axiom_engine
 import cli/cli_outcome
@@ -20,6 +20,7 @@ import cli/proposition_intake
 import cli/report_cli
 import cli/version
 import cli/version_cli
+import core/crypto/hash_kernel
 import core/results
 import core/utils/constants
 import core/utils/decision_algebra
@@ -299,6 +300,162 @@ suite "Phase C external-subject fixture E2E":
     check "SUBJECT_MISMATCH" in badRes.error.msg
     check not dirExists(stateDir / ".axiom" / "rust-lane")
     check not fileExists(statePath)
+
+
+  test "ax prove replay execution intent: missing/wrong Nim fails closed at preflight naming nim (#1746)":
+    # A synthetic replay-stamping spec installed in a temporary AXIOM_ROOT
+    # catalog (copied runtime contract + copied committed catalog + one
+    # synthetic d2 overlay re-pinned to a synthetic subject module) is
+    # submitted by the proposals document under its own specId. Intake resolves
+    # it from that catalog, installs the overlay, the pin verifies against the
+    # synthetic module, and the replay-stamping carrier target is synthesized.
+    # The preflight gate in prepareProofRun derives the execution-intent lane
+    # from the frozen replay-stamping selection and fails closed BEFORE any
+    # wave/replay when the intent-required Nim is absent or wrong-version.
+    let base = freshDir("preflight_intent")
+    let tempRoot = base / "root"
+    createDir(tempRoot / "config" / "runtime")
+    copyFile(repoRootConst() / "config" / "runtime" / "axiom.runtime-contract.json",
+      tempRoot / "config" / "runtime" / "axiom.runtime-contract.json")
+    # The committed d2 overlay is removed from the temporary catalog so the
+    # synthetic re-pinned spec is the sole d2 entry (the registry is the sole
+    # authority; the proposal names the synthetic specId).
+    copyDir(repoRootConst() / "config" / "spec", tempRoot / "config" / "spec")
+    removeFile(tempRoot / "config" / "spec" / "toml_d2_agent_spec.json")
+    let subject = base / "subject"
+    createDir(subject / "toml_serialization")
+    let moduleText = "proc nonws*(lex: var int, skip: static[bool]): char = ' '\n" &
+      "proc scanSingleLineString*[T](lex: var int, res: var T, kind: static[bool]) =\n" &
+      "  discard\n" &
+      "proc scanMultiLineString*[T](lex: var int, res: var T, kind: static[bool]) =\n" &
+      "  discard\n" &
+      "proc scanString*(s: string): int =\n" &
+      "  s.len\n"
+    writeFile(subject / "toml_serialization" / "lexer.nim", moduleText)
+    var overlay = parseFile(repoRootConst() / "config" / "spec" /
+      "toml_d2_agent_spec.json")
+    overlay["specId"] = %"SPEC-TOML-D2-PREFLIGHT-FIXTURE"
+    overlay["precedence"] = %55
+    overlay["subject"]["blobSha256"] = %sha256Hex(moduleText)
+    writeFile(tempRoot / "config" / "spec" / "toml_d2_agent_preflight_fixture.json",
+      pretty(overlay))
+    discard git(subject, @["init", "-q"])
+    discard git(subject, @["config", "user.email", "ax@test"])
+    discard git(subject, @["config", "user.name", "ax"])
+    discard git(subject, @["remote", "add", "origin",
+      "https://github.com/acme/replay-fixture.git"])
+    discard git(subject, @["add", "-A"])
+    discard git(subject, @["commit", "-qm", "fixture subject"])
+    let projectCommit = git(subject, @["rev-parse", "HEAD"]).strip()
+    let stateDir = base / "state"
+    createDir(stateDir / "data")
+    createDir(stateDir / "logs")
+    copyFile(repoRootConst() / "data" / "verification_scope.lock",
+      stateDir / "data" / "verification_scope.lock")
+    copyFile(repoRootConst() / "data" / "baseline.json",
+      stateDir / "data" / "baseline.json")
+    let propsPath = base / "proposals.json"
+    writeProposals(propsPath, "acme/replay-fixture", projectCommit,
+      %*[{
+        "id": "p1",
+        "target": "toml_serialization/lexer.nim::d2StringGateReject",
+        "specId": "SPEC-TOML-D2-PREFLIGHT-FIXTURE",
+        "source_location": {"file": "toml_serialization/lexer.nim", "line": 1},
+        "explanation": "replay intent preflight fixture"
+      }])
+    # Controlled PATH: git symlinked (subject measurement / ls-files), z3 via
+    # AXIOM_Z3_PATH, no nim in the first case; fake wrong-version nim in the
+    # second.
+    let fakeBin = base / "bin"
+    createDir(fakeBin)
+    let realGit = findExe("git")
+    doAssert realGit.len > 0, "git must be on PATH for the test environment"
+    createSymlink(realGit, fakeBin / "git")
+    let realZ3 = findExe("z3")
+    let savedPath = getEnv("PATH", "")
+    let savedZ3 = getEnv("AXIOM_Z3_PATH", "")
+    let savedStateDir = getEnv("AXIOM_STATE_DIR", "")
+    let savedRoot = getEnv("AXIOM_ROOT", "")
+    let savedVault = getEnv("AXIOM_PROVE_VAULT_DIR", "")
+    putEnv("PATH", fakeBin)
+    if realZ3.len > 0: putEnv("AXIOM_Z3_PATH", realZ3)
+    else: delEnv("AXIOM_Z3_PATH")
+    putEnv("AXIOM_STATE_DIR", stateDir)
+    putEnv("AXIOM_ROOT", tempRoot)
+    putEnv("AXIOM_PROVE_VAULT_DIR", base / "vault")
+    defer:
+      putEnv("PATH", savedPath)
+      if savedZ3.len > 0: putEnv("AXIOM_Z3_PATH", savedZ3)
+      else: delEnv("AXIOM_Z3_PATH")
+      if savedStateDir.len > 0: putEnv("AXIOM_STATE_DIR", savedStateDir)
+      else: delEnv("AXIOM_STATE_DIR")
+      if savedRoot.len > 0: putEnv("AXIOM_ROOT", savedRoot)
+      else: delEnv("AXIOM_ROOT")
+      if savedVault.len > 0: putEnv("AXIOM_PROVE_VAULT_DIR", savedVault)
+      else: delEnv("AXIOM_PROVE_VAULT_DIR")
+    # Case 1: Nim absent from PATH -> fail closed at preflight, nim named.
+    let missingRes = runAxiomEngineCli(@["--proposals", propsPath,
+      "--project", subject, "--subject-binding", "execution-bound", "--fresh"])
+    check missingRes.isErr
+    if missingRes.isErr:
+      check missingRes.error.kind == CliOutcome.INVALID_INPUT
+      check "RUNTIME_PREFLIGHT_NOT_READY" in missingRes.error.msg
+      check "nim" in missingRes.error.msg
+      check "2.2.10" in missingRes.error.msg
+      check "counterexample-replay" in missingRes.error.msg
+    check not fileExists(stateDir / "logs" / "ax_proof_state.json")
+    # Case 2: wrong Nim version present -> still fail closed, same blocker.
+    let fakeNim = fakeBin / "nim"
+    writeFile(fakeNim,
+      "#!/bin/sh\necho 'Nim Compiler Version 2.1.0 [Linux: amd64]'\n")
+    setFilePermissions(fakeNim, {fpUserRead, fpUserWrite, fpUserExec})
+    let wrongRes = runAxiomEngineCli(@["--proposals", propsPath,
+      "--project", subject, "--subject-binding", "execution-bound", "--fresh"])
+    check wrongRes.isErr
+    if wrongRes.isErr:
+      check wrongRes.error.kind == CliOutcome.INVALID_INPUT
+      check "RUNTIME_PREFLIGHT_NOT_READY" in wrongRes.error.msg
+      check "nim" in wrongRes.error.msg
+      check "2.2.10" in wrongRes.error.msg
+    check not fileExists(stateDir / "logs" / "ax_proof_state.json")
+    # Case 3: matching Nim version -> the intent gate emits READY and opens
+    # the replay path. Exercised through the built binary when present (the
+    # test-unit build requires bin/ax), bounded so the run is terminated once
+    # the gate log is observed.
+    if fileExists(repoRootConst() / "bin" / "ax"):
+      removeFile(fakeNim)
+      writeFile(fakeNim,
+        "#!/bin/sh\necho 'Nim Compiler Version 2.2.10 [Linux: amd64]'\n")
+      setFilePermissions(fakeNim, {fpUserRead, fpUserWrite, fpUserExec})
+      let readyProc = startProcess(repoRootConst() / "bin" / "ax",
+        args = ["prove", "--proposals", propsPath, "--project", subject,
+                "--subject-binding", "execution-bound", "--fresh"],
+        options = {poStdErrToStdOut})
+      defer:
+        try:
+          if readyProc.running:
+            readyProc.terminate()
+        except CatchableError:
+          discard # axiom:best-effort(best-effort terminate of the bounded test child process)
+        try:
+          readyProc.close()
+        except CatchableError:
+          discard # axiom:best-effort(best-effort close of the bounded test child process)
+      var readyOutput = ""
+      for _ in 0 ..< 400:
+        if "runtime preflight: READY" in readyOutput:
+          break
+        if not readyProc.running:
+          break
+        try:
+          readyOutput.add(readyProc.outputStream.readLine() & "\n")
+        except CatchableError:
+          break
+        sleep(50)
+      check "runtime preflight: READY for execution intent lane(s) [counterexample-replay]" in
+        readyOutput
+    # Zero footprint: the subject checkout is untouched.
+    check git(subject, @["status", "--porcelain", "--untracked-files=all"]).strip.len == 0
 
   test "runtime preflight: READY on the host contract, exit 0, legacy version line unchanged":
     let res = buildPreflightDocument(repoRootConst(), @[])
