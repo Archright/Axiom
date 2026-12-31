@@ -4969,6 +4969,7 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
           id: p.id,
           capabilityStatus: propositionCapabilityIncapableSpelling,
           capabilityReason: $seedReason.get,
+          capabilityDetail: incapableDetail(intake, p.id),
           attempted: false,
           verdict: ""))
         continue
@@ -5493,13 +5494,20 @@ proc ingestCliPropositions(
     if witnessProblem.len > 0:
       return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: witnessProblem), intake)
     var incapableLines: seq[string] = @[]
+    var diagnosticLines: seq[string] = @[]
     for seed in intake.incapableSeeds:
       incapableLines.add(seed.id & "=" & $seed.reason)
+      let detail = incapableDetail(intake, seed.id)
+      if detail.len > 0:
+        diagnosticLines.add(seed.id & "=" & detail)
     logInfo("axiom_engine", "PROPOSITIONS_INTAKE: agent=" & intake.agentId &
       "/" & intake.agentVersion & " subject=" & intake.subjectRepository &
       "@" & intake.subjectCommit & " specs=" & intake.overlaySpecRelPaths.join(",") &
       " propositions=" & $intake.propositions.len &
       " incapable=[" & incapableLines.join(",") & "]" &
+      (if diagnosticLines.len > 0:
+        " claimDiagnostics=[" & diagnosticLines.join("; ") & "]"
+      else: "") &
       " binding=" & $intake.subjectBindingMode &
       (if intake.subjectBindingMode == sbmExecutionBound:
         " measured=" & intake.effectiveSubjectRepository & "@" &
@@ -5637,6 +5645,7 @@ func buildRustLaneDisplay*(laneReport: JsonNode; intake: PropositionIntake;
           id: p.id,
           capabilityStatus: propositionCapabilityIncapableSpelling,
           capabilityReason: $seedReason.get,
+          capabilityDetail: incapableDetail(intake, p.id),
           attempted: false, verdict: ""))
         continue
       if p.form == pfClaim:
