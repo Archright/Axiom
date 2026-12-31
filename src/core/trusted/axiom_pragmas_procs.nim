@@ -213,6 +213,697 @@ func rustTargetFnName(symbol: string): string {.raises: [].} =
   let sep = symbol.rfind("::")
   if sep < 0: symbol else: symbol[sep + 2 ..< symbol.len]
 
+# ── Structured Rust signature path resolution (issue #1733) ───────────────
+#
+# A scope-lock `symbol` is a Rust path: crate/module prefix, optional impl or
+# trait owner, then the item name (e.g. `rust_decimal::decimal::flags` for the
+# free function, `rust_decimal::decimal::Decimal::flags` for the method). The
+# old resolver used only the last segment and took the first textual match,
+# so a method and a free function with the same name in one module bound to
+# the same declaration. The pure scanner below parses the module source into
+# declarations with their module/impl/trait context; resolution binds the
+# full path and refuses ambiguity instead of choosing the first match.
+
+type
+  RustSigTokenKind = enum rskWord, rskPunct
+
+  RustSigToken = object
+    kind: RustSigTokenKind
+    text: string
+    line: int
+
+  RustSigDeclKind = enum rdkFn, rdkConst, rdkStatic
+
+  RustSigDecl = object
+    name: string
+    kind: RustSigDeclKind
+    line: int
+    signatureLine: string
+    modulePath: seq[string]
+    ownerPath: seq[string]
+    traitPath: seq[string]
+
+  RustSigResolveStatus = enum rrsFound, rrsNotFound, rrsAmbiguous, rrsMalformed
+
+  RustSigResolveResult = object
+    status: RustSigResolveStatus
+    decl: RustSigDecl
+    candidates: seq[string]
+
+func isRustSigWordStart(c: char): bool {.raises: [].} =
+  c in {'a'..'z', 'A'..'Z', '_'}
+
+func isRustSigWordContinue(c: char): bool {.raises: [].} =
+  c in {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+
+func rustRawStringPrefix(src: string; i: int):
+    tuple[ok: bool, quoteAt, hashes: int] {.raises: [].} =
+  var j = i
+  if j < src.len and src[j] in {'b', 'c'}:
+    inc j
+  if j >= src.len or src[j] != 'r':
+    return (false, -1, 0)
+  inc j
+  var hashes = 0
+  while j < src.len and src[j] == '#':
+    inc hashes
+    inc j
+  if j < src.len and src[j] == '"':
+    return (true, j, hashes)
+  (false, -1, 0)
+
+func lexRustSource(src: string): seq[RustSigToken] {.raises: [].} =
+  ## Comment/string-aware tokenizer for declaration structure. Comments,
+  ## string literals (including raw strings) and char literals are skipped so
+  ## braces or keywords inside them never affect the item parser.
+  var i = 0
+  var line = 1
+  let n = src.len
+  while i < n:
+    let c = src[i]
+    if c == '\n':
+      inc line
+      inc i
+      continue
+    if c in {' ', '\t', '\r'}:
+      inc i
+      continue
+    if c == '/' and i + 1 < n and src[i + 1] == '/':
+      i += 2
+      while i < n and src[i] != '\n':
+        inc i
+      continue
+    if c == '/' and i + 1 < n and src[i + 1] == '*':
+      var depth = 1
+      i += 2
+      while i < n and depth > 0:
+        if src[i] == '\n':
+          inc line
+          inc i
+        elif src[i] == '/' and i + 1 < n and src[i + 1] == '*':
+          inc depth
+          i += 2
+        elif src[i] == '*' and i + 1 < n and src[i + 1] == '/':
+          dec depth
+          i += 2
+        else:
+          inc i
+      continue
+    let raw = rustRawStringPrefix(src, i)
+    if raw.ok:
+      var j = raw.quoteAt + 1
+      while j < n:
+        if src[j] == '\n':
+          inc line
+        if src[j] == '"':
+          var k = j + 1
+          var hashes = 0
+          while hashes < raw.hashes and k < n and src[k] == '#':
+            inc hashes
+            inc k
+          if hashes == raw.hashes:
+            j = k
+            break
+        inc j
+      i = j
+      continue
+    if c == '"':
+      inc i
+      while i < n:
+        if src[i] == '\\':
+          if i + 1 < n:
+            if src[i + 1] == '\n':
+              inc line
+            i += 2
+          else:
+            inc i
+        elif src[i] == '"':
+          inc i
+          break
+        else:
+          if src[i] == '\n':
+            inc line
+          inc i
+      continue
+    if c == '\'':
+      if i + 1 < n and src[i + 1] == '\\':
+        var j = i + 2
+        while j < n and src[j] != '\'':
+          if src[j] == '\n':
+            inc line
+          inc j
+        i = if j < n: j + 1 else: j
+        continue
+      if i + 2 < n and src[i + 2] == '\'':
+        i += 3
+        continue
+      result.add(RustSigToken(kind: rskPunct, text: "'", line: line))
+      inc i
+      continue
+    if isRustSigWordStart(c):
+      let start = i
+      inc i
+      while i < n and isRustSigWordContinue(src[i]):
+        inc i
+      result.add(RustSigToken(kind: rskWord, text: src[start ..< i], line: line))
+      continue
+    if c in {'0'..'9'}:
+      let start = i
+      inc i
+      while i < n and src[i] in {'0'..'9', 'a'..'z', 'A'..'Z', '_'}:
+        inc i
+      result.add(RustSigToken(kind: rskWord, text: src[start ..< i], line: line))
+      continue
+    if c == ':' and i + 1 < n and src[i + 1] == ':':
+      result.add(RustSigToken(kind: rskPunct, text: "::", line: line))
+      i += 2
+      continue
+    result.add(RustSigToken(kind: rskPunct, text: $c, line: line))
+    inc i
+
+func rustTokIs(tokens: seq[RustSigToken]; pos: int; text: string): bool {.raises: [].} =
+  pos >= 0 and pos < tokens.len and tokens[pos].text == text
+
+func skipRustDelimited(tokens: seq[RustSigToken]; pos: int): int {.raises: [].} =
+  if pos < 0 or pos >= tokens.len:
+    return pos
+  let open = tokens[pos].text
+  var close = ""
+  if open == "{":
+    close = "}"
+  elif open == "(":
+    close = ")"
+  elif open == "[":
+    close = "]"
+  else:
+    return pos + 1
+  var depth = 1
+  var i = pos + 1
+  while i < tokens.len and depth > 0:
+    if tokens[i].text == open:
+      inc depth
+    elif tokens[i].text == close:
+      dec depth
+    inc i
+  i
+
+func skipRustAngles(tokens: seq[RustSigToken]; pos: int): int {.raises: [].} =
+  if not rustTokIs(tokens, pos, "<"):
+    return pos
+  var depth = 1
+  var i = pos + 1
+  while i < tokens.len and depth > 0:
+    let t = tokens[i].text
+    if t == "<":
+      inc depth
+    elif t == ">" and not (i > pos and tokens[i - 1].text == "-"):
+      dec depth
+    inc i
+  i
+
+func skipRustItemBody(tokens: seq[RustSigToken]; pos: int): int {.raises: [].} =
+  var parenDepth = 0
+  var bracketDepth = 0
+  var i = pos
+  while i < tokens.len:
+    let t = tokens[i].text
+    if t == "(":
+      inc parenDepth
+    elif t == ")":
+      if parenDepth > 0:
+        dec parenDepth
+    elif t == "[":
+      inc bracketDepth
+    elif t == "]":
+      if bracketDepth > 0:
+        dec bracketDepth
+    elif t == "{" and parenDepth == 0 and bracketDepth == 0:
+      return skipRustDelimited(tokens, i)
+    elif t == ";" and parenDepth == 0 and bracketDepth == 0:
+      return i + 1
+    inc i
+  i
+
+func extractRustNominalPath(tokens: seq[RustSigToken]; startPos, endPos: int):
+    seq[string] {.raises: [].} =
+  var i = startPos
+  while i < endPos:
+    let t = tokens[i].text
+    if t == "'":
+      i += 2
+    elif t in ["&", "*", "mut", "dyn", "impl", "const"]:
+      inc i
+    else:
+      break
+  if i >= endPos:
+    return @[]
+  if tokens[i].text in ["[", "(", "!", "fn"]:
+    return @[]
+  var parts: seq[string] = @[]
+  var expectIdent = true
+  while i < endPos:
+    if tokens[i].kind == rskWord:
+      if not expectIdent:
+        break
+      parts.add(tokens[i].text)
+      expectIdent = false
+      inc i
+      if i < endPos and tokens[i].text == "<":
+        i = skipRustAngles(tokens, i)
+        break
+    elif tokens[i].text == "::":
+      expectIdent = true
+      inc i
+    else:
+      break
+  var drop = 0
+  while drop < parts.len and parts[drop] in ["crate", "self", "super"]:
+    inc drop
+  if drop > 0:
+    parts = parts[drop ..< parts.len]
+  parts
+
+func parseRustItems(tokens: seq[RustSigToken]; lines: seq[string];
+    pos: var int; modulePath, ownerPath, traitPath: seq[string];
+    decls: var seq[RustSigDecl]) {.raises: [].} =
+  while pos < tokens.len:
+    let tok = tokens[pos]
+    if tok.text == "}":
+      break
+    if tok.text == ";":
+      inc pos
+      continue
+    if tok.text == "#":
+      inc pos
+      if rustTokIs(tokens, pos, "!"):
+        inc pos
+      if rustTokIs(tokens, pos, "["):
+        pos = skipRustDelimited(tokens, pos)
+      continue
+    if tok.kind == rskWord and tok.text == "pub":
+      inc pos
+      if rustTokIs(tokens, pos, "("):
+        pos = skipRustDelimited(tokens, pos)
+      continue
+    if tok.kind == rskWord and tok.text in ["unsafe", "async", "default", "auto"]:
+      inc pos
+      continue
+    if tok.kind == rskWord and tok.text == "extern":
+      inc pos
+      if rustTokIs(tokens, pos, "{"):
+        pos = skipRustDelimited(tokens, pos)
+      elif rustTokIs(tokens, pos, "crate"):
+        pos = skipRustItemBody(tokens, pos)
+      continue
+    if tok.kind == rskWord and tok.text == "const":
+      let nxtPos = pos + 1
+      if nxtPos < tokens.len and tokens[nxtPos].kind == rskWord and
+          tokens[nxtPos].text in ["fn", "unsafe", "async", "extern"]:
+        inc pos
+        continue
+    if tok.kind == rskWord and tok.text == "mod":
+      inc pos
+      if pos < tokens.len and tokens[pos].kind == rskWord:
+        let modName = tokens[pos].text
+        inc pos
+        if rustTokIs(tokens, pos, "{"):
+          inc pos
+          parseRustItems(tokens, lines, pos, modulePath & @[modName],
+                         ownerPath, traitPath, decls)
+          if rustTokIs(tokens, pos, "}"):
+            inc pos
+        else:
+          while pos < tokens.len and tokens[pos].text != ";":
+            inc pos
+          if pos < tokens.len:
+            inc pos
+      continue
+    if tok.kind == rskWord and tok.text == "impl":
+      inc pos
+      if rustTokIs(tokens, pos, "<"):
+        pos = skipRustAngles(tokens, pos)
+      let headerStart = pos
+      var angleDepth = 0
+      var parenDepth = 0
+      var bracketDepth = 0
+      var forPos = -1
+      var wherePos = -1
+      var openPos = -1
+      var semiPos = -1
+      while pos < tokens.len:
+        let t = tokens[pos].text
+        if t == "<":
+          inc angleDepth
+        elif t == ">" and not (pos > headerStart and tokens[pos - 1].text == "-"):
+          if angleDepth > 0:
+            dec angleDepth
+        elif t == "(":
+          inc parenDepth
+        elif t == ")":
+          if parenDepth > 0:
+            dec parenDepth
+        elif t == "[":
+          inc bracketDepth
+        elif t == "]":
+          if bracketDepth > 0:
+            dec bracketDepth
+        elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
+          if t == "for" and forPos < 0 and wherePos < 0:
+            forPos = pos
+          elif t == "where" and wherePos < 0:
+            wherePos = pos
+          elif t == "{":
+            openPos = pos
+            break
+          elif t == ";":
+            semiPos = pos
+            break
+        inc pos
+      let headerEnd =
+        if wherePos >= 0: wherePos
+        elif openPos >= 0: openPos
+        elif semiPos >= 0: semiPos
+        else: tokens.len
+      var ownerStart = headerStart
+      var ownerEnd = headerEnd
+      var traitStart = -1
+      var traitEnd = -1
+      if forPos >= 0 and forPos < headerEnd:
+        traitStart = headerStart
+        traitEnd = forPos
+        ownerStart = forPos + 1
+      let owner = extractRustNominalPath(tokens, ownerStart, ownerEnd)
+      let trait =
+        if traitStart >= 0: extractRustNominalPath(tokens, traitStart, traitEnd)
+        else: @[]
+      if openPos >= 0:
+        inc pos
+        parseRustItems(tokens, lines, pos, modulePath, owner, trait, decls)
+        if rustTokIs(tokens, pos, "}"):
+          inc pos
+      elif semiPos >= 0:
+        pos = semiPos + 1
+      continue
+    if tok.kind == rskWord and tok.text == "trait":
+      inc pos
+      var traitName = ""
+      if pos < tokens.len and tokens[pos].kind == rskWord:
+        traitName = tokens[pos].text
+        inc pos
+      var angleDepth = 0
+      var parenDepth = 0
+      var bracketDepth = 0
+      var openPos = -1
+      var semiPos = -1
+      while pos < tokens.len:
+        let t = tokens[pos].text
+        if t == "<":
+          inc angleDepth
+        elif t == ">" and not (pos > 0 and tokens[pos - 1].text == "-"):
+          if angleDepth > 0:
+            dec angleDepth
+        elif t == "(":
+          inc parenDepth
+        elif t == ")":
+          if parenDepth > 0:
+            dec parenDepth
+        elif t == "[":
+          inc bracketDepth
+        elif t == "]":
+          if bracketDepth > 0:
+            dec bracketDepth
+        elif angleDepth == 0 and parenDepth == 0 and bracketDepth == 0:
+          if t == "{":
+            openPos = pos
+            break
+          elif t == ";":
+            semiPos = pos
+            break
+        inc pos
+      if openPos >= 0:
+        inc pos
+        parseRustItems(tokens, lines, pos, modulePath, @[traitName], @[], decls)
+        if rustTokIs(tokens, pos, "}"):
+          inc pos
+      elif semiPos >= 0:
+        pos = semiPos + 1
+      continue
+    if tok.kind == rskWord and tok.text == "fn":
+      let declLineNo = tok.line
+      inc pos
+      var name = ""
+      if pos < tokens.len and tokens[pos].kind == rskWord:
+        name = tokens[pos].text
+        inc pos
+      if name.len > 0:
+        let sigLine =
+          if declLineNo >= 1 and declLineNo <= lines.len:
+            lines[declLineNo - 1].strip()
+          else: ""
+        decls.add(RustSigDecl(name: name, kind: rdkFn, line: declLineNo,
+          signatureLine: sigLine, modulePath: modulePath,
+          ownerPath: ownerPath, traitPath: traitPath))
+      var parenDepth = 0
+      var bracketDepth = 0
+      while pos < tokens.len:
+        let t = tokens[pos].text
+        if t == "(":
+          inc parenDepth
+          inc pos
+        elif t == ")":
+          if parenDepth > 0:
+            dec parenDepth
+          inc pos
+        elif t == "[":
+          inc bracketDepth
+          inc pos
+        elif t == "]":
+          if bracketDepth > 0:
+            dec bracketDepth
+          inc pos
+        elif t == "{":
+          pos = skipRustDelimited(tokens, pos)
+          if parenDepth == 0 and bracketDepth == 0:
+            break
+        elif t == ";" and parenDepth == 0 and bracketDepth == 0:
+          inc pos
+          break
+        else:
+          inc pos
+      continue
+    if tok.kind == rskWord and tok.text in ["const", "static"]:
+      let isStatic = tok.text == "static"
+      let declLineNo = tok.line
+      inc pos
+      if isStatic and rustTokIs(tokens, pos, "mut"):
+        inc pos
+      var name = ""
+      if pos < tokens.len and tokens[pos].kind == rskWord:
+        name = tokens[pos].text
+        inc pos
+      if name.len > 0:
+        let sigLine =
+          if declLineNo >= 1 and declLineNo <= lines.len:
+            lines[declLineNo - 1].strip()
+          else: ""
+        decls.add(RustSigDecl(name: name,
+          kind: if isStatic: rdkStatic else: rdkConst, line: declLineNo,
+          signatureLine: sigLine, modulePath: modulePath,
+          ownerPath: ownerPath, traitPath: traitPath))
+      var parenDepth = 0
+      var bracketDepth = 0
+      while pos < tokens.len:
+        let t = tokens[pos].text
+        if t == "(":
+          inc parenDepth
+        elif t == ")":
+          if parenDepth > 0:
+            dec parenDepth
+        elif t == "[":
+          inc bracketDepth
+        elif t == "]":
+          if bracketDepth > 0:
+            dec bracketDepth
+        elif t == "{":
+          pos = skipRustDelimited(tokens, pos)
+          continue
+        elif t == ";" and parenDepth == 0 and bracketDepth == 0:
+          inc pos
+          break
+        inc pos
+      continue
+    # Unknown item or macro invocation: skip its body so declarations inside
+    # macro definitions/invocations are never mistaken for module items.
+    let before = pos
+    if tok.kind == rskWord:
+      pos = skipRustItemBody(tokens, pos + 1)
+    else:
+      inc pos
+    if pos <= before:
+      pos = before + 1
+
+func parseRustSignatureDecls(source: string): seq[RustSigDecl] {.raises: [].} =
+  let tokens = lexRustSource(source)
+  let lines = source.splitLines()
+  var pos = 0
+  parseRustItems(tokens, lines, pos, @[], @[], @[], result)
+
+func rustDeclDisplayPath(d: RustSigDecl): string {.raises: [].} =
+  var parts: seq[string] = @[]
+  for s in d.modulePath:
+    parts.add(s)
+  for s in d.ownerPath:
+    parts.add(s)
+  for s in d.traitPath:
+    parts.add(s)
+  parts.add(d.name)
+  parts.join("::")
+
+func rustDeclKindLabel(k: RustSigDeclKind): string {.raises: [].} =
+  case k
+  of rdkFn: "fn"
+  of rdkConst: "const"
+  of rdkStatic: "static"
+
+func rustDeclDescriptor(d: RustSigDecl): string {.raises: [].} =
+  rustDeclDisplayPath(d) & " (" & rustDeclKindLabel(d.kind) &
+    " at line " & $d.line & ")"
+
+func rustSeqEndsWith(hay, needle: seq[string]): bool {.raises: [].} =
+  if needle.len > hay.len:
+    return false
+  let off = hay.len - needle.len
+  for i in 0 ..< needle.len:
+    if hay[off + i] != needle[i]:
+      return false
+  true
+
+func rustModulePathFromRel(moduleRel: string): seq[string] {.raises: [].} =
+  ## Derive the module path from a crate-relative source path: `src/lib.rs`
+  ## and `src/main.rs` are the crate root; `src/foo.rs` and `src/foo/mod.rs`
+  ## are `foo`; `src/foo/bar.rs` is `foo::bar`. A path outside a `src/` tree
+  ## falls back to its file stem.
+  let rel = moduleRel.replace("\\", "/")
+  var tail = rel
+  let srcAt = rel.rfind("/src/")
+  if srcAt >= 0:
+    tail = rel[srcAt + 5 ..< rel.len]
+  elif rel.startsWith("src/"):
+    tail = rel[4 ..< rel.len]
+  else:
+    let slash = rel.rfind('/')
+    tail = if slash >= 0: rel[slash + 1 ..< rel.len] else: rel
+  if tail.endsWith(".rs"):
+    tail = tail[0 ..< tail.len - 3]
+  if tail in ["lib", "main"]:
+    return @[]
+  var parts: seq[string] = @[]
+  for p in tail.split('/'):
+    if p.len > 0:
+      parts.add(p)
+  if parts.len > 0 and parts[^1] == "mod":
+    parts = parts[0 ..< parts.len - 1]
+  parts
+
+func rustDeclMatchDepth(d: RustSigDecl; qualifier: seq[string];
+    fileModulePath: seq[string]): int {.raises: [].} =
+  let base = fileModulePath & d.modulePath & d.ownerPath
+  if d.traitPath.len == 0:
+    if not rustSeqEndsWith(qualifier, base):
+      return -1
+    let prefixLen = qualifier.len - base.len
+    # The only segment allowed before module+owner is the optional crate name.
+    if prefixLen > 1:
+      return -1
+    return base.len
+  if not rustSeqEndsWith(qualifier, d.traitPath):
+    return -1
+  let traitStart = qualifier.len - d.traitPath.len
+  let preTrait = qualifier[0 ..< traitStart]
+  if base.len == 0:
+    return if preTrait.len <= 1: d.traitPath.len else: -1
+  if base.len > preTrait.len:
+    return -1
+  for start in 0 .. 1:
+    if start + base.len > preTrait.len:
+      continue
+    var ok = true
+    for i in 0 ..< base.len:
+      if preTrait[start + i] != base[i]:
+        ok = false
+        break
+    if ok:
+      return base.len + d.traitPath.len
+  -1
+
+func splitRustSymbolPath(symbol: string): seq[string] {.raises: [].} =
+  if symbol.len == 0:
+    return @[]
+  var cur = ""
+  var i = 0
+  while i < symbol.len:
+    if i + 1 < symbol.len and symbol[i] == ':' and symbol[i + 1] == ':':
+      if cur.len == 0:
+        return @[]
+      result.add(cur)
+      cur = ""
+      i += 2
+    else:
+      if symbol[i] == ':':
+        return @[]
+      cur.add(symbol[i])
+      inc i
+  if cur.len == 0:
+    return @[]
+  result.add(cur)
+
+func resolveRustSignatureDecl(source, symbol, moduleRel: string):
+    RustSigResolveResult {.raises: [].} =
+  let segments = splitRustSymbolPath(symbol)
+  if segments.len == 0:
+    return RustSigResolveResult(status: rrsMalformed)
+  let itemName = segments[segments.len - 1]
+  let qualifier =
+    if segments.len > 1: segments[0 ..< segments.len - 1]
+    else: @[]
+  let fileModulePath = rustModulePathFromRel(moduleRel)
+  let decls = parseRustSignatureDecls(source)
+  var nameMatches: seq[RustSigDecl] = @[]
+  for d in decls:
+    if d.name == itemName:
+      nameMatches.add(d)
+  if nameMatches.len == 0:
+    return RustSigResolveResult(status: rrsNotFound)
+  if qualifier.len == 0:
+    if nameMatches.len == 1:
+      return RustSigResolveResult(status: rrsFound, decl: nameMatches[0])
+    var cands: seq[string] = @[]
+    for d in nameMatches:
+      cands.add(rustDeclDescriptor(d))
+    return RustSigResolveResult(status: rrsAmbiguous, candidates: cands)
+  var bestDepth = -1
+  var best: seq[RustSigDecl] = @[]
+  for d in nameMatches:
+    let depth = rustDeclMatchDepth(d, qualifier, fileModulePath)
+    if depth < 0:
+      continue
+    if depth > bestDepth:
+      bestDepth = depth
+      best = @[d]
+    elif depth == bestDepth:
+      best.add(d)
+  if best.len == 0:
+    var cands: seq[string] = @[]
+    for d in nameMatches:
+      cands.add(rustDeclDescriptor(d))
+    return RustSigResolveResult(status: rrsNotFound, candidates: cands)
+  if best.len == 1:
+    return RustSigResolveResult(status: rrsFound, decl: best[0])
+  var cands: seq[string] = @[]
+  for d in best:
+    cands.add(rustDeclDescriptor(d))
+  RustSigResolveResult(status: rrsAmbiguous, candidates: cands)
+
 const
   RustFeatureNameStartChars = {'a'..'z', 'A'..'Z', '0'..'9', '_'}
   RustFeatureNameChars = {'a'..'z', 'A'..'Z', '0'..'9', '_', '-', '.', '+', '/'}
@@ -286,32 +977,46 @@ func verifyRustSignatureBindingFromSources*(moduleSources: Table[string, string]
     let source = moduleSources.getOrDefault(moduleRel)
     let displayPath = modulePaths.getOrDefault(moduleRel, moduleRel)
     let fnName = rustTargetFnName(symbol)
-    let declLine = findRustSignatureLine(source, fnName)
-    if declLine.len == 0:
+    let resolved = resolveRustSignatureDecl(source, symbol, moduleRel)
+    case resolved.status
+    of rrsMalformed:
+      return RustSignatureBinding(checked: true, ok: false,
+        reason: "rust_targets[" & $i & "] symbol malformed: '" & symbol &
+                "' is not a '::'-separated item path (fail-closed)")
+    of rrsNotFound:
       # Diagnose the real absence instead of claiming a missing fn: the v1
       # subset admits const/static items, so "no 'fn X'" was factually wrong
       # for a symbol the lock declares as a constant (#1294, #494 class).
-      var hint = ""
-      for rawLine in source.splitLines():
-        let line = rawLine.strip()
-        if line.len == 0 or line.startsWith("//"): continue
-        for kw in ["fn", "const", "static"]:
-          if line.find(kw & " " & fnName) >= 0:
-            hint = " (a '" & kw & " " & fnName & "' declaration exists but did not parse as a signature line)"
-            break
-        if hint.len > 0: break
+      var reason = "rust_targets[" & $i & "] signature line not found: module '" &
+        displayPath & "' declares no 'fn|const|static " & fnName & "' matching '" &
+        symbol & "'"
+      if resolved.candidates.len > 0:
+        reason.add(" (declarations with that item name exist but none matches " &
+          "the structured path: " & resolved.candidates.join(", ") & ")")
+      reason.add(" (fail-closed)")
+      return RustSignatureBinding(checked: true, ok: false, reason: reason)
+    of rrsAmbiguous:
       return RustSignatureBinding(checked: true, ok: false,
-        reason: "rust_targets[" & $i & "] signature line not found: module '" &
-                displayPath & "' declares no 'fn|const|static " & fnName & "'" &
-                hint & " (fail-closed)")
-    let recomputed = rustSignatureDigest(declLine)
-    if recomputed != declared:
-      return RustSignatureBinding(checked: true, ok: false,
-        reason: "rust_targets[" & $i & "].signatureHash mismatch: declared '" &
-                declared & "' != recomputed '" & recomputed & "' for " & symbol &
-                " at " & displayPath & " (canonical line: \"" &
-                canonicalRustSignatureLine(declLine) & "\")")
-    inc bound
+        reason: "rust_targets[" & $i & "] signature path ambiguous: " &
+          $resolved.candidates.len & " declarations match '" & symbol &
+          "' in module '" & displayPath & "': " &
+          resolved.candidates.join(", ") &
+          " — first-match is never taken silently (fail-closed)")
+    of rrsFound:
+      let declLine = resolved.decl.signatureLine
+      if declLine.len == 0:
+        return RustSignatureBinding(checked: true, ok: false,
+          reason: "rust_targets[" & $i & "] signature line not found: module '" &
+                  displayPath & "' declares no 'fn|const|static " & fnName &
+                  "' (fail-closed)")
+      let recomputed = rustSignatureDigest(declLine)
+      if recomputed != declared:
+        return RustSignatureBinding(checked: true, ok: false,
+          reason: "rust_targets[" & $i & "].signatureHash mismatch: declared '" &
+                  declared & "' != recomputed '" & recomputed & "' for " & symbol &
+                  " at " & displayPath & " (canonical line: \"" &
+                  canonicalRustSignatureLine(declLine) & "\")")
+      inc bound
   RustSignatureBinding(checked: true, ok: true, boundTargets: bound)
 
 func validateRustTargetEntry(entry: JsonNode; idx: int): string {.raises: [].} =
