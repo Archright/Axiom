@@ -5850,3 +5850,102 @@ suite "adjudicateRotation -- Amendment A50 rotation companions (#1752 submitted 
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A51 rotation companions (#1750/#1753/#1745 accounting axes)":
+  let b = lineSet(
+    "100644 blob b10\tsrc/cli/action_plan_cli.nim",
+    "100644 blob b11\tsrc/cli/axiom_engine.nim",
+    "100644 blob b12\tsrc/cli/capability_cli.nim",
+    "100644 blob b13\tsrc/cli/external_subject_registry.nim",
+    "100644 blob b14\tsrc/cli/upstream_report_cli.nim",
+    "100644 blob b15\tsrc/cli/merge_cli.nim",
+    "100644 blob b16\tsrc/core/trusted/pnode_to_canon.nim",
+    "100644 blob b17\tsrc/core/trusted/private/obligation_smt_lowering.nim",
+    "100644 blob b18\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob b19\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+    "100644 blob b20\tsrc/verification/batch_uap/loop_driver.nim",
+    "100644 blob b21\tsrc/verification/batch_uap/stages.nim",
+    "100644 blob b22\tsrc/verification/extraction_agreement.nim",
+    "100644 blob b23\tsrc/verification/report_engine.nim",
+    "100644 blob b24\ttests/unit/phase_x10_accounting_test.nim",
+    "100644 blob b25\ttests/unit/test_external_subject_registry.nim",
+    "100644 blob b26\ttests/unit/test_lane_dispatch_equipped.nim",
+    "100644 blob b27\ttests/unit/test_upstream_report_cli.nim",
+    "100644 blob b28\ttests/verification/test_extraction_agreement.nim")
+  let h = lineSet(
+    "100644 blob a10\tsrc/cli/action_plan_cli.nim",
+    "100644 blob a11\tsrc/cli/axiom_engine.nim",
+    "100644 blob a12\tsrc/cli/capability_cli.nim",
+    "100644 blob a13\tsrc/cli/external_subject_registry.nim",
+    "100644 blob a14\tsrc/cli/upstream_report_cli.nim",
+    "100644 blob a15\tsrc/cli/merge_cli.nim",
+    "100644 blob a16\tsrc/core/trusted/pnode_to_canon.nim",
+    "100644 blob a17\tsrc/core/trusted/private/obligation_smt_lowering.nim",
+    "100644 blob a18\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob a19\tsrc/verification/batch_uap/loop_depth_scheduler.nim",
+    "100644 blob a20\tsrc/verification/batch_uap/loop_driver.nim",
+    "100644 blob a21\tsrc/verification/batch_uap/stages.nim",
+    "100644 blob a22\tsrc/verification/extraction_agreement.nim",
+    "100644 blob a23\tsrc/verification/report_engine.nim",
+    "100644 blob a24\ttests/unit/phase_x10_accounting_test.nim",
+    "100644 blob a25\ttests/unit/test_external_subject_registry.nim",
+    "100644 blob a26\ttests/unit/test_lane_dispatch_equipped.nim",
+    "100644 blob a27\ttests/unit/test_upstream_report_cli.nim",
+    "100644 blob a28\ttests/verification/test_extraction_agreement.nim")
+  let a51Companions = @[
+    "config/spec/nim_libp2p_bytesview_slice.json",
+    "data/bug_attribution/SPEC-LIBP2P-BV-SLICE.json",
+    "docs/evidence/bytesview_current_release_reproduction_2027-01-01.md",
+    "docs/spec/bug_attribution_grounds_file.md",
+    "docs/spec/nim_libp2p_bytesview_slice_contract.md",
+    "docs/spec/upstream_reporting_contract.md",
+    "tests/unit/binding_lowering_nest_test.nim",
+    "tests/unit/test_bug_attribution_grounds.nim",
+    "tests/unit/test_libp2p_bytesview_binding.nim"]
+  let a51Delta = @[
+    "config/trusted_checker_closure.json",
+    "src/cli/action_plan_cli.nim",
+    "src/cli/axiom_engine.nim",
+    "src/cli/capability_cli.nim",
+    "src/cli/external_subject_registry.nim",
+    "src/cli/upstream_report_cli.nim",
+    "src/cli/merge_cli.nim",
+    "src/core/trusted/pnode_to_canon.nim",
+    "src/core/trusted/private/obligation_smt_lowering.nim",
+    "src/generated/build_metadata.json",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/run_accounting.nim",
+    "src/verification/batch_uap/loop_depth_scheduler.nim",
+    "src/verification/batch_uap/loop_driver.nim",
+    "src/verification/batch_uap/stages.nim",
+    "src/verification/extraction_agreement.nim",
+    "src/verification/report_engine.nim",
+    "tests/unit/phase_x10_accounting_test.nim",
+    "tests/unit/test_external_subject_registry.nim",
+    "tests/unit/test_lane_dispatch_equipped.nim",
+    "tests/unit/test_upstream_report_cli.nim",
+    "tests/verification/test_extraction_agreement.nim"] & a51Companions
+
+  test "the measured A51 accounting-axes delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a51Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A51 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/nim_libp2p_bytesview_slice_contract.md.bak",
+      "docs/spec/upstream_reporting_contract_v2.md",
+      "config/spec/nim_libp2p_bytesview_slice.json.bak",
+      "tests/unit/test_bug_attribution_grounds_v2.nim",
+      "tests/unit/test_libp2p_bytesview_binding.nim.bak",
+      "src/cli/run_accounting_v2.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a51Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
