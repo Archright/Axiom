@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c12f1dd71f50af40868daff5ecdd3b7840060d43"
+      "sha": "adfd9d248ce436467bca61e7468268b2841862d0"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -4134,7 +4134,7 @@
     "src/verification/report_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bcc7cf7473541f34dc17c3bd516638e55be626b4"
+      "sha": "14f31644c59fc873f254d488ec4e817808f391d7"
     },
     "src/verification/reporter.nim": {
       "mode": "100644",
