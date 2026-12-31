@@ -4006,8 +4006,8 @@ proc buildNodeIndices(analysis: TopologyAnalysis):
     result.fnIdx[nid] = n.functionName
     result.moduleIdx[nid] = n.modulePath
 
-proc logSelectionSummary(target: string; preEligibilityFrontier: seq[SorterNodeId];
-                         preSelectLen, postSelectLen: int) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc logSelectionSummaryImpl(target: string; preEligibilityFrontier: seq[SorterNodeId];
+                             preSelectLen, postSelectLen: int) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Log what the --target filter and the eligibility gate each removed.
   if target.len > 0:
     var targetMatches: seq[SorterNodeId] = @[]
@@ -4021,6 +4021,12 @@ proc logSelectionSummary(target: string; preEligibilityFrontier: seq[SorterNodeI
   if postSelectLen < preSelectLen:
     logInfo("axiom_engine", "frontier eligibility gate: excluded " & $(preSelectLen - postSelectLen) &
       " non-proof-candidate candidate(s); eligible=" & $postSelectLen)
+
+template logSelectionSummary*(target: string;
+    preEligibilityFrontier: seq[SorterNodeId];
+    preSelectLen, postSelectLen: int): untyped =
+  logSelectionSummaryImpl(target, preEligibilityFrontier, preSelectLen,
+    postSelectLen)
 
 proc rankBySelectionScore(frontier: var seq[SorterNodeId]; selState: NodeSelectionState) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Ranked selection: re-order frontier by selection score (least-selected
@@ -4669,6 +4675,96 @@ proc checkFrontierEligibility(
   classifyExternalCandidate(fnName, modulePath, subjectResolver, prepared.census,
     sourceRoot)
 
+proc routeCarrierTargetIntoSelection(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string):
+    HashSet[string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Route a target that names no frontier node to a constructed carrier
+  ## BEFORE frontier selection (#1744). A constructed carrier has no
+  ## subject-parse topology node, so selection would otherwise log NotFound
+  ## before `resolvePreparedTarget` synthesizes and projects it. Routing is
+  ## adapter-driven (no lane/spec-id special case): each registry adapter
+  ## decides whether the target routes; accepted synthesis projects the
+  ## synthetic node into the frontier and topology state and returns the
+  ## unit keys whose eligibility that accepted synthesis established.
+  result = initHashSet[string]()
+  if target.len == 0:
+    return
+  let indices = buildNodeIndices(prepared.analysis)
+  var namesFrontierNode = false
+  for nodeId in prepared.frontier:
+    let nid = sorterNodeIdString(nodeId)
+    if target.contains("::"):
+      let colonPos = target.find("::")
+      let targetModule = target[0 ..< colonPos]
+      let targetFn = target[colonPos + 2 .. ^1]
+      if indices.fnIdx.getOrDefault(nid, "") == targetFn and
+          indices.moduleIdx.getOrDefault(nid, "") == targetModule:
+        namesFrontierNode = true
+        break
+    elif nid.contains(target):
+      namesFrontierNode = true
+      break
+  if namesFrontierNode:
+    return
+  for entry in prepared.subjectRegistry.entries:
+    let adapterOpt = capabilityAdapterFor(entry)
+    if adapterOpt.isNone:
+      continue
+    let payloadOpt = registryPayloadFor(prepared, entry.specRelPath)
+    if payloadOpt.isNone:
+      continue
+    let routed = adapterOpt.get.routeTarget(payloadOpt.get, target)
+    if not routed.routed:
+      continue
+    let synth = adapterOpt.get.synthesize(routed.fnName, routed.modulePath,
+      payloadOpt.get, subjectResolver, prepared.census, sourceRoot)
+    if synth.isErr():
+      # Leave an unresolved route to resolvePreparedTarget's refusal path so
+      # the existing fail-closed diagnostics and outcome stay authoritative.
+      continue
+    if synth.value:
+      prepared.adoptedSpecRefs.add((routed.modulePath & "::" & routed.fnName,
+        entry.specRelPath, entry.specId))
+      projectRoutedCarrierIntoSelection(prepared, routed.modulePath,
+        routed.fnName)
+      result.incl(routed.modulePath & "::" & routed.fnName)
+    break
+
+proc selectPreparedFrontierImpl(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string;
+    frontierLimit: int): tuple[preSelectLen, postSelectLen: int]
+    {.raises: [], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## #1744 frontier selection phase: project an accepted routed carrier
+  ## target into the frontier/topology state BEFORE selection so the
+  ## carrier-name target form produces the same single-match selection
+  ## verdict as the governed-symbol target form (and no premature NotFound
+  ## diagnostic). Returns the pre/post-selection lengths for the summary log.
+  prepared.census = ExternalCandidateCensus()
+  let routedCarrierUnits = routeCarrierTargetIntoSelection(prepared, target,
+    subjectResolver, sourceRoot)
+  prepared.preEligibilityFrontier = prepared.frontier
+  let nodeIndices = buildNodeIndices(prepared.analysis)
+  var local = prepared
+  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
+    if (modulePath & "::" & fnName) in routedCarrierUnits:
+      return true
+    checkFrontierEligibility(fnName, modulePath, local, subjectResolver,
+      sourceRoot)
+  result.preSelectLen = local.frontier.len
+  local.frontier = selectFrontierNodes(local.preEligibilityFrontier,
+    target, nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit,
+    isEligible)
+  result.postSelectLen = local.frontier.len
+  prepared = local
+
+template selectPreparedFrontier*(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string;
+    frontierLimit: int): untyped =
+  selectPreparedFrontierImpl(prepared, target, subjectResolver, sourceRoot,
+    frontierLimit)
+
 func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
   ## Admit verified pre-hydrated reuse rows as proof candidates.
   if prepared.preHydratedReuseRows.len > 0:
@@ -4756,30 +4852,19 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
     logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
       $prepared.kernelScope.kernelSymbols.len & ")")
 
-  # Save pre-eligibility frontier so --target can find its symbol even when
-  # --limit would have selected a different node that is later excluded by the
-  # eligibility gate.
-  prepared.preEligibilityFrontier = prepared.frontier
-  let nodeIndices = buildNodeIndices(bundle.analysis)
-
-  # Candidacy census, one record per external-subject candidate the frontier
-  # eligibility gate examined. This is the census' only data source, and it is
-  # populated exclusively on the registry-MISS branch - kernel-registry entries
-  # never appear here, which is what scopes the census to external subjects.
-  prepared.census = ExternalCandidateCensus()
-  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
-    checkFrontierEligibility(fnName, modulePath, prepared, subjectResolver, sourceRoot)
-
-  # Apply --target filter and eligibility gate in the correct order:
-  # --target applies BEFORE automatic frontier filtering (eligibility gate + limit).
-  # This ensures that a targeted symbol is found even when --limit selects a
-  # different node first and the eligibility gate then removes that node,
-  # leaving the frontier empty. Eligibility is still enforced as a final guard -
-  # an explicitly targeted non-eligible symbol is still excluded.
-  let preSelectLen = prepared.frontier.len
-  prepared.frontier = selectFrontierNodes(prepared.preEligibilityFrontier, task.target,
-    nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit, isEligible)
-  let postSelectLen = prepared.frontier.len
+  # #1744: project an accepted routed constructed-carrier target into the
+  # frontier/topology state BEFORE frontier selection, so the carrier-name
+  # target form produces the same single-match selection verdict as the
+  # governed-symbol target form (no premature frontier_selection NotFound).
+  # The selection phase snapshots the pre-eligibility frontier, builds the
+  # node indices, and applies --target filter + eligibility gate + limit in
+  # the correct order (target before automatic filtering; eligibility remains
+  # a final guard). The candidacy census is initialized inside the phase and
+  # populated only on the registry-MISS branch (external subjects only).
+  let selection = selectPreparedFrontier(prepared, task.target, subjectResolver,
+    sourceRoot, frontierLimit)
+  let preSelectLen = selection.preSelectLen
+  let postSelectLen = selection.postSelectLen
 
   let targetResolution = resolvePreparedTarget(prepared, task, subjectResolver, sourceRoot)
   if not targetResolution.ok:
