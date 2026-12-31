@@ -1579,8 +1579,12 @@ proc synthesizeJrpcErrclassCandidates*(examinedFn, modulePath: string;
       derivationRule)
     if carrierRes.isErr:
       return err(carrierRes.error)
-    let record = classifyCandidateForCensus(carrierRes.get.entry,
+    var record = classifyCandidateForCensus(carrierRes.get.entry,
       carrierRes.get.funcDef)
+    # Instance 1 is the claim carrier; instances 2.. are CONTROL carriers
+    # (observational, never claim obligations).
+    if i > 0:
+      record.carrierRole = crControl
     census.records.add(record)
     records.add(record)
     entries.add(carrierRes.get)
@@ -1758,7 +1762,8 @@ proc synthesizeTomlD2AgentCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     # The eligible DEFECT entry is WAVE-FACING: the pipeline attributes
@@ -1948,7 +1953,8 @@ proc synthesizeNimLibp2pBytesviewSliceCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     # The eligible DEFECT entry is WAVE-FACING: the pipeline attributes
@@ -2128,7 +2134,8 @@ proc synthesizeNimLibp2pTicketWaitCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     var waveEntry = defect.entry
@@ -2282,7 +2289,11 @@ proc synthesizeSidecarCarrier(fd: IRFuncDef; target: string; paramTy: IRType;
   # no-obligation scope contract treats expectedObligation=true with zero
   # derived obligations as a scope mismatch (fail), never a silent no-op.
   entry.expectedObligation = true
-  let record = classifyCandidateForCensus(entry, composite)
+  var record = classifyCandidateForCensus(entry, composite)
+  # The sidecar proposition role is the carrier role: "control" is the
+  # differential's observational injection guard, never a claim obligation.
+  if prop.kind == "control":
+    record.carrierRole = crControl
   # sec 2.1a single-origin claim-carrier measurement: ONE EA leg for the
   # overlay's original subject symbol plus the deterministic result-splice
   # derivation digest, plus the measured typedesc carrier token the S6
@@ -3069,7 +3080,11 @@ proc publishExternalCandidate*(census: var ExternalCandidateCensus;
     # no-obligation scope contract treats expectedObligation=true with zero
     # derived obligations as a scope mismatch (fail), never a silent no-op.
     entry.expectedObligation = true
-  let record = classifyCandidateForCensus(entry, composite)
+  var record = classifyCandidateForCensus(entry, composite)
+  # The CONTROL member of a differential pair (wrOwnName) is observational:
+  # it is never a claim obligation (CarrierRole.crControl).
+  if waveRename == wrOwnName:
+    record.carrierRole = crControl
   census.records.add(record)
   if record.censusEligible:
     # The eligible entry is WAVE-FACING: the pipeline attributes results to
@@ -3991,8 +4006,8 @@ proc buildNodeIndices(analysis: TopologyAnalysis):
     result.fnIdx[nid] = n.functionName
     result.moduleIdx[nid] = n.modulePath
 
-proc logSelectionSummary(target: string; preEligibilityFrontier: seq[SorterNodeId];
-                         preSelectLen, postSelectLen: int) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc logSelectionSummaryImpl(target: string; preEligibilityFrontier: seq[SorterNodeId];
+                             preSelectLen, postSelectLen: int) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Log what the --target filter and the eligibility gate each removed.
   if target.len > 0:
     var targetMatches: seq[SorterNodeId] = @[]
@@ -4006,6 +4021,12 @@ proc logSelectionSummary(target: string; preEligibilityFrontier: seq[SorterNodeI
   if postSelectLen < preSelectLen:
     logInfo("axiom_engine", "frontier eligibility gate: excluded " & $(preSelectLen - postSelectLen) &
       " non-proof-candidate candidate(s); eligible=" & $postSelectLen)
+
+template logSelectionSummary*(target: string;
+    preEligibilityFrontier: seq[SorterNodeId];
+    preSelectLen, postSelectLen: int): untyped =
+  logSelectionSummaryImpl(target, preEligibilityFrontier, preSelectLen,
+    postSelectLen)
 
 proc rankBySelectionScore(frontier: var seq[SorterNodeId]; selState: NodeSelectionState) {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Ranked selection: re-order frontier by selection score (least-selected
@@ -4209,10 +4230,35 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
         specId: adopted.specId))
   none(tuple[specRelPath, specId: string])
 
+func evidenceEstablishedFor(runResult: CanonicalRunResult;
+    unitEvidence: JsonNode; governedKeys: seq[string]): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Replay-confirmed disproof evidence (§17 rule 1 basis gate): the governed
+  ## evidence carrier (`governedKeys` — the exact set `appendDisplayAndPersist`
+  ## projects into `findingEvidence`: unitEvidence keys resolving to an adopted
+  ## spec entry) must be non-empty and EVERY unit's §2.4d conjunction must hold
+  ## (`machineEstablishedOf(collectUnitQuartet(...))` — the SAME producer the
+  ## display + findingEvidence persistence consume). A cvUnresolved/cvSpurious
+  ## demotion leaves counterExample empty → the quartet never completes →
+  ## false → VDA emits FAIL/NONE, never a claimed DISPROVED. All-carrier (not
+  ## any) so a state with any `machineEstablished=false` unit never coexists
+  ## with DISPROVED and the CI diagnostic pairing (unit.unresolved,
+  ## basis=DISPROVED) is impossible; the read path applies the identical
+  ## all-entry check over `findingEvidence`.
+  if governedKeys.len == 0:
+    return false
+  for key in governedKeys:
+    let leg = collectUnitQuartet(runResult, unitEvidence, key)
+    if not machineEstablishedOf(leg):
+      return false
+  true
+
 proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
                               universeDigestStart: string;
                               reuseContext: ReuseVerificationContext;
-                              subjectBound: bool = true): CanonicalRunResult {.
+                              subjectBound: bool = true;
+                              governedEvidenceKeys: seq[string] = @[]): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── X1 canonical boundary: CanonicalRunResult ──
@@ -4239,8 +4285,10 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
                         eligibilityObj.kind == JObject and eligibilityObj.len > 0,
     source: "canonical_ogr_eligibility")
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
+  let evidenceEstablished = evidenceEstablishedFor(result, waves.unitEvidence,
+    governedEvidenceKeys)
   let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
-    factGateActive, subjectBound)
+    factGateActive, subjectBound, evidenceEstablished)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 
@@ -4654,6 +4702,96 @@ proc checkFrontierEligibility(
   classifyExternalCandidate(fnName, modulePath, subjectResolver, prepared.census,
     sourceRoot)
 
+proc routeCarrierTargetIntoSelection(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string):
+    HashSet[string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Route a target that names no frontier node to a constructed carrier
+  ## BEFORE frontier selection (#1744). A constructed carrier has no
+  ## subject-parse topology node, so selection would otherwise log NotFound
+  ## before `resolvePreparedTarget` synthesizes and projects it. Routing is
+  ## adapter-driven (no lane/spec-id special case): each registry adapter
+  ## decides whether the target routes; accepted synthesis projects the
+  ## synthetic node into the frontier and topology state and returns the
+  ## unit keys whose eligibility that accepted synthesis established.
+  result = initHashSet[string]()
+  if target.len == 0:
+    return
+  let indices = buildNodeIndices(prepared.analysis)
+  var namesFrontierNode = false
+  for nodeId in prepared.frontier:
+    let nid = sorterNodeIdString(nodeId)
+    if target.contains("::"):
+      let colonPos = target.find("::")
+      let targetModule = target[0 ..< colonPos]
+      let targetFn = target[colonPos + 2 .. ^1]
+      if indices.fnIdx.getOrDefault(nid, "") == targetFn and
+          indices.moduleIdx.getOrDefault(nid, "") == targetModule:
+        namesFrontierNode = true
+        break
+    elif nid.contains(target):
+      namesFrontierNode = true
+      break
+  if namesFrontierNode:
+    return
+  for entry in prepared.subjectRegistry.entries:
+    let adapterOpt = capabilityAdapterFor(entry)
+    if adapterOpt.isNone:
+      continue
+    let payloadOpt = registryPayloadFor(prepared, entry.specRelPath)
+    if payloadOpt.isNone:
+      continue
+    let routed = adapterOpt.get.routeTarget(payloadOpt.get, target)
+    if not routed.routed:
+      continue
+    let synth = adapterOpt.get.synthesize(routed.fnName, routed.modulePath,
+      payloadOpt.get, subjectResolver, prepared.census, sourceRoot)
+    if synth.isErr():
+      # Leave an unresolved route to resolvePreparedTarget's refusal path so
+      # the existing fail-closed diagnostics and outcome stay authoritative.
+      continue
+    if synth.value:
+      prepared.adoptedSpecRefs.add((routed.modulePath & "::" & routed.fnName,
+        entry.specRelPath, entry.specId))
+      projectRoutedCarrierIntoSelection(prepared, routed.modulePath,
+        routed.fnName)
+      result.incl(routed.modulePath & "::" & routed.fnName)
+    break
+
+proc selectPreparedFrontierImpl(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string;
+    frontierLimit: int): tuple[preSelectLen, postSelectLen: int]
+    {.raises: [], axiomEffect: IOEffect,
+      tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## #1744 frontier selection phase: project an accepted routed carrier
+  ## target into the frontier/topology state BEFORE selection so the
+  ## carrier-name target form produces the same single-match selection
+  ## verdict as the governed-symbol target form (and no premature NotFound
+  ## diagnostic). Returns the pre/post-selection lengths for the summary log.
+  prepared.census = ExternalCandidateCensus()
+  let routedCarrierUnits = routeCarrierTargetIntoSelection(prepared, target,
+    subjectResolver, sourceRoot)
+  prepared.preEligibilityFrontier = prepared.frontier
+  let nodeIndices = buildNodeIndices(prepared.analysis)
+  var local = prepared
+  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
+    if (modulePath & "::" & fnName) in routedCarrierUnits:
+      return true
+    checkFrontierEligibility(fnName, modulePath, local, subjectResolver,
+      sourceRoot)
+  result.preSelectLen = local.frontier.len
+  local.frontier = selectFrontierNodes(local.preEligibilityFrontier,
+    target, nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit,
+    isEligible)
+  result.postSelectLen = local.frontier.len
+  prepared = local
+
+template selectPreparedFrontier*(prepared: var PreparedRun; target: string;
+    subjectResolver: ModuleContentResolver; sourceRoot: string;
+    frontierLimit: int): untyped =
+  selectPreparedFrontierImpl(prepared, target, subjectResolver, sourceRoot,
+    frontierLimit)
+
 func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
   ## Admit verified pre-hydrated reuse rows as proof candidates.
   if prepared.preHydratedReuseRows.len > 0:
@@ -4741,30 +4879,19 @@ proc prepareProofRun(task: ProofTask; sourceRoot: string;
     logInfo("axiom_engine", "NO_ADMISSIBLE_VKD_CANDIDATE: no admissible kernel-scope candidate available (kernelScope.kernelSymbols.len=" &
       $prepared.kernelScope.kernelSymbols.len & ")")
 
-  # Save pre-eligibility frontier so --target can find its symbol even when
-  # --limit would have selected a different node that is later excluded by the
-  # eligibility gate.
-  prepared.preEligibilityFrontier = prepared.frontier
-  let nodeIndices = buildNodeIndices(bundle.analysis)
-
-  # Candidacy census, one record per external-subject candidate the frontier
-  # eligibility gate examined. This is the census' only data source, and it is
-  # populated exclusively on the registry-MISS branch - kernel-registry entries
-  # never appear here, which is what scopes the census to external subjects.
-  prepared.census = ExternalCandidateCensus()
-  let isEligible = proc(fnName, modulePath: string): bool {.raises: [].} =
-    checkFrontierEligibility(fnName, modulePath, prepared, subjectResolver, sourceRoot)
-
-  # Apply --target filter and eligibility gate in the correct order:
-  # --target applies BEFORE automatic frontier filtering (eligibility gate + limit).
-  # This ensures that a targeted symbol is found even when --limit selects a
-  # different node first and the eligibility gate then removes that node,
-  # leaving the frontier empty. Eligibility is still enforced as a final guard -
-  # an explicitly targeted non-eligible symbol is still excluded.
-  let preSelectLen = prepared.frontier.len
-  prepared.frontier = selectFrontierNodes(prepared.preEligibilityFrontier, task.target,
-    nodeIndices.fnIdx, nodeIndices.moduleIdx, frontierLimit, isEligible)
-  let postSelectLen = prepared.frontier.len
+  # #1744: project an accepted routed constructed-carrier target into the
+  # frontier/topology state BEFORE frontier selection, so the carrier-name
+  # target form produces the same single-match selection verdict as the
+  # governed-symbol target form (no premature frontier_selection NotFound).
+  # The selection phase snapshots the pre-eligibility frontier, builds the
+  # node indices, and applies --target filter + eligibility gate + limit in
+  # the correct order (target before automatic filtering; eligibility remains
+  # a final guard). The candidacy census is initialized inside the phase and
+  # populated only on the registry-MISS branch (external subjects only).
+  let selection = selectPreparedFrontier(prepared, task.target, subjectResolver,
+    sourceRoot, frontierLimit)
+  let preSelectLen = selection.preSelectLen
+  let postSelectLen = selection.postSelectLen
 
   let targetResolution = resolvePreparedTarget(prepared, task, subjectResolver, sourceRoot)
   if not targetResolution.ok:
@@ -4954,6 +5081,7 @@ proc appendDisplayAndPersist(prepared: PreparedRun; proofReport: var ProofReport
           id: p.id,
           capabilityStatus: propositionCapabilityIncapableSpelling,
           capabilityReason: $seedReason.get,
+          capabilityDetail: incapableDetail(intake, p.id),
           attempted: false,
           verdict: ""))
         continue
@@ -5114,9 +5242,23 @@ proc runProofPipeline*(
     return err(internalFailure(leanVerifyRes.error))
   let leanVerifyJson = leanVerifyRes.get()
 
+  # The governed evidence carrier keys — the exact set appendDisplayAndPersist
+  # projects into findingEvidence (adopted spec entry + resolvable registry
+  # raw). Passed to VDA's evidence-established gate so the execution decision
+  # and the restored-state read decision evaluate the same carrier.
+  var governedEvidenceKeys: seq[string] = @[]
+  for unitKey in keys(waves.unitEvidence):
+    let adopted = adoptedSpecRefFor(prepared, unitKey)
+    if adopted.isNone:
+      continue
+    if registryEntryRawFor(prepared, adopted.get.specRelPath).isNone:
+      continue
+    governedEvidenceKeys.add(unitKey)
+  governedEvidenceKeys.sort()
   let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"},
     prepared.reportJson{"census"}, waves, prepared.universeDigestStart,
-    reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil)
+    reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil,
+    governedEvidenceKeys = governedEvidenceKeys)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,
@@ -5229,14 +5371,15 @@ proc buildExternalReplayClaimCarrier*(projection, grounds, overlay: JsonNode;
     "cacheHit": false, "dependencyDepth": 0}]}
   let eligibility = %*{unitKey: "elProofCandidate"}
   var runResult = buildCanonicalRunResult(@[wave], eligibility, @[@[unitKey]])
-  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
-    NoObligationProvenance(universeEnumerated: true,
-      source: "canonical_ogr_eligibility"), false)
-  if runResult.runOutcome.verdict != vrFail:
-    return err("external replay claim machine row did not project to FAIL (fail-closed)")
   let unitLeg = collectUnitQuartet(runResult, unitEvidence, unitKey)
   if not unitLeg.quartetComplete:
     return err("external replay claim counterexample quartet is incomplete (fail-closed)")
+  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
+    NoObligationProvenance(universeEnumerated: true,
+      source: "canonical_ogr_eligibility"), false,
+    evidenceEstablished = machineEstablishedOf(unitLeg))
+  if runResult.runOutcome.verdict != vrFail:
+    return err("external replay claim machine row did not project to FAIL (fail-closed)")
   let unitBlock = buildBugVerdictDisplayJson(runResult, unitEvidence, probe,
     overlay, specRelPath, specId, unitKey)
   if unitBlock.isNil:
@@ -5478,13 +5621,20 @@ proc ingestCliPropositions(
     if witnessProblem.len > 0:
       return (false, CliError(kind: CliOutcome.INVALID_INPUT, msg: witnessProblem), intake)
     var incapableLines: seq[string] = @[]
+    var diagnosticLines: seq[string] = @[]
     for seed in intake.incapableSeeds:
       incapableLines.add(seed.id & "=" & $seed.reason)
+      let detail = incapableDetail(intake, seed.id)
+      if detail.len > 0:
+        diagnosticLines.add(seed.id & "=" & detail)
     logInfo("axiom_engine", "PROPOSITIONS_INTAKE: agent=" & intake.agentId &
       "/" & intake.agentVersion & " subject=" & intake.subjectRepository &
       "@" & intake.subjectCommit & " specs=" & intake.overlaySpecRelPaths.join(",") &
       " propositions=" & $intake.propositions.len &
       " incapable=[" & incapableLines.join(",") & "]" &
+      (if diagnosticLines.len > 0:
+        " claimDiagnostics=[" & diagnosticLines.join("; ") & "]"
+      else: "") &
       " binding=" & $intake.subjectBindingMode &
       (if intake.subjectBindingMode == sbmExecutionBound:
         " measured=" & intake.effectiveSubjectRepository & "@" &
@@ -5559,8 +5709,27 @@ func buildRustLaneCanonicalRun*(laneReport: JsonNode;
   wave["summary"] = %*{"totalNodes": rows.len}
   var runResult = buildCanonicalRunResult(@[wave], eligibility, @[dispatched],
     reuseContext)
+  # A lane `failed` row exists ONLY for a replay-confirmed disproof
+  # (classifyIssuanceBlock: `counterexampleConfirmed` — the counterexample was
+  # replayed against the real subject and agreed). The unconfirmed kernel
+  # decline (cvUnresolved precedent) classifies `unknown` (PENDING), never
+  # `failed`. The canonical evidence-established signal for the Rust lane is
+  # the all-carrier conjunction: every declared target row is a confirmed
+  # disproof (`failed`) and there is at least one. A mixed batch with an
+  # unknown/error/verified row stays FAIL/NONE (a state with any
+  # non-established row never claims DISPROVED; persisted below as
+  # findingEvidence machineEstablished=status=="failed").
+  var rustEvidenceEstablished = dispatched.len > 0
+  if not targets.isNil and targets.kind == JArray:
+    for row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      if row{"status"}.getStr("") != "failed":
+        rustEvidenceEstablished = false
+        break
   runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
-    NoObligationProvenance(), false)
+    NoObligationProvenance(), false,
+    evidenceEstablished = rustEvidenceEstablished)
   var preRun = newJObject()
   preRun["summary"] = %*{"totalNodes": rows.len}
   preRun["eligibility"] = eligibility
@@ -5622,6 +5791,7 @@ func buildRustLaneDisplay*(laneReport: JsonNode; intake: PropositionIntake;
           id: p.id,
           capabilityStatus: propositionCapabilityIncapableSpelling,
           capabilityReason: $seedReason.get,
+          capabilityDetail: incapableDetail(intake, p.id),
           attempted: false, verdict: ""))
         continue
       if p.form == pfClaim:
@@ -5691,10 +5861,38 @@ proc persistRustLaneCanonicalState*(stateRoot, projectAbs: string;
   let statePath = stateRoot / "logs" / "ax_proof_state.json"
   let display = buildRustLaneDisplay(laneReport, intake,
     $canonical.runResult.runOutcome.verdict)
+  var rustFindingEvidence: JsonNode = nil
+  let targets = laneReport{"targets"}
+  if not targets.isNil and targets.kind == JArray:
+    rustFindingEvidence = newJObject()
+    for i, row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      let uid = rustLaneCanonicalUnitId(row, i)
+      if uid.len == 0:
+        continue
+      let status = row{"status"}.getStr("")
+      # A lane `failed` row is replay-confirmed by construction (only
+      # `counterexampleConfirmed` classifies `failed`); the lane report carries
+      # no §2.2 quartet payload, so counterExample stays empty (never
+      # fabricated) and the persisted conjunction fact is machineEstablished.
+      let established = status == "failed"
+      rustFindingEvidence[uid] = %*{
+        "claimOutcome": (if status == "verified": "clProved"
+                         elif status == "failed": "clDisproved" else: ""),
+        "rowStatus": status,
+        "machineVerdict": $canonical.runResult.runOutcome.verdict,
+        "machineEstablished": established,
+        "counterExample": @[],
+        "quartetPayloadDigest": "",
+        "subjectCommit": (if runSubject.isNil: ""
+                          else: runSubject{"commit"}.getStr("")),
+        "subjectBlob": ""}
   let persisted = renderPersist(statePath, canonical.runResult,
     canonical.preRun, canonical.projections,
     display = display,
-    findingEvidence = nil, freshness = nil, unitEvidenceRefs = nil,
+    findingEvidence = rustFindingEvidence, freshness = nil,
+    unitEvidenceRefs = nil,
     runSubject = runSubject, claimOutputs = claimOutputsNode,
     subjectBinding = provenanceRes.get.subjectBindingNode,
     proposalsMeta = provenanceRes.get.proposalsNode)

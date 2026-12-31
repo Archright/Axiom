@@ -25,7 +25,13 @@ SatisfactionSource: FRESH | REUSED | PRE_SIEVED
 RunOutcome (Plan 1 — INV-X1 inversion, §9):
   raw completeness projections: planComplete, executionComplete, verificationComplete
   run-level verdict + verbal basis: verdict ∈ {PASS, FAIL, BLOCKED, INCONCLUSIVE}
-                                     basis ∈ {PROVEN, NO_OBLIGATION, REUSED, NONE}
+                                     basis ∈ {PROVEN, NO_OBLIGATION, REUSED, DISPROVED, NONE}
+    PASS outcomes carry PROVEN, NO_OBLIGATION, or REUSED.
+    FAIL outcomes carry DISPROVED only when the failing unit's replay-confirmed
+    evidence conjunction holds (rowStatus=failed ∧ claimOutcome=clDisproved ∧
+    complete §2.2 quartet — `machineEstablishedOf`); otherwise FAIL carries NONE
+    (proof-level failure without a claimed disproof, e.g. cvUnresolved).
+    BLOCKED and INCONCLUSIVE outcomes carry NONE.
   authority: verification_decision_authority.evaluateRunOutcome — the SOLE
              run-verdict producer (only it may produce PASS; §17)
 ```
@@ -38,6 +44,15 @@ RunOutcome (Plan 1 — INV-X1 inversion, §9):
   `no_obligation` report is evidence about the report, never about the obligation.
   Units with no eligibility/OGR basis in the data are **UNRESOLVED** (never
   NOT_REQUIRED — fail-closed).
+- **Observational control carriers (`CarrierRole.crControl`)** are not claim
+  obligations. `censusEligibilityMap` records a control-role census record as
+  `elNoObligation` (NOT_REQUIRED) beside the claim/examined unit, so an
+  unattempted control cannot mask the claim unit's verdict with a PENDING
+  REQUIRED row. An explicitly targeted control is still REQUIRED (the selected
+  proof frontier overrides every frontier node to `elProofCandidate`).
+  Controls are recorded only alongside a non-control unit: an
+  all-observational eligibility map is not an enumerated obligation universe
+  and can never project PASS(NO_OBLIGATION).
 - **Axis 2 (VerificationOutcome)** is defined only for REQUIRED units. PENDING means
   the unit reached no terminal satisfaction/unsatisfaction disposition.
 - **Axis 3 (Consistency)** is a report-consistency property, **not** an outcome.
@@ -481,7 +496,20 @@ serial-style `verified + cacheHit=true` row (byte-identical unit rows).
   UNSATISFIED rows stay in the raw `unsatisfiedCount`/`timeoutUnsatCount`
   aggregates (the timeout→UNSATISFIED aggregation expression is NEVER
   rewritten) and VDA interprets them as **INCONCLUSIVE** — never mixed into
-  FAIL. CONTESTED / unresolved enumeration → INCONCLUSIVE as well.
+  FAIL. CONTESTED / unresolved enumeration → INCONCLUSIVE as well. A FAIL
+  outcome carries the negative basis `DISPROVED` (`RunVerdictBasis.rbDisproved`)
+  **only when the failing unit's evidence is established**: the §2.4d unit
+  conjunction holds for every unit in the evidence carrier — row status
+  `failed` ∧ claim outcome `clDisproved` ∧ complete §2.2 replay quartet
+  (the shared `machineEstablishedOf(collectUnitQuartet(...))` producer; on the
+  read path the persisted `findingEvidence[].machineEstablished` /
+  `rowStatus` / `claimOutcome` record). A `cvUnresolved` / `cvSpurious` replay
+  demotion, an unreplayable counterexample, or a mixed carrier containing any
+  `machineEstablished=false` unit keeps `verdict=FAIL` but records
+  `basis=NONE` (pre-`DISPROVED` behavior): a failure without a claimed
+  disproof. `DISPROVED` therefore means "we refuted it and can show the
+  witness", distinguishable from both an incomplete run
+  (`BLOCKED`/`INCONCLUSIVE`, basis `NONE`) and an unconfirmed failure.
 - **NO_OBLIGATION conditions (Plan 1)**: PASS(NO_OBLIGATION) requires a
   non-empty universe (units ≥ 1), every unit NOT_REQUIRED
   (`requiredCount == 0 ∧ unresolvedDecisionCount == 0`), and
@@ -618,9 +646,15 @@ raw state (RunAccounting + universe/REUSED evidence)
 ┌────────────────────────────────────────────────────────────────────┐
 │ VDA decision tree (precedence top-down; ONLY VDA may produce PASS) │
 ├────────────────────────────────────────────────────────────────────┤
-│ 1. proofFailedCount ≥ 1           → FAIL        basis NONE          │
+│ 1. proofFailedCount ≥ 1: FAIL; basis DISPROVED iff evidence       │
+│    established, else basis NONE                                    │
 │    (proof-level failure only: counterexample/UNSATISFIED after     │
-│     a genuine attempt — status=failed rows)                        │
+│     a genuine attempt — status=failed rows. Evidence established   │
+│     = every unit in the evidence carrier satisfies the §2.4d       │
+│     conjunction: rowStatus=failed ∧ claimOutcome=clDisproved ∧     │
+│     complete §2.2 quartet — machineEstablishedOf(collectUnitQuartet │
+│     ); a cvUnresolved/cvSpurious demotion or unreplayable           │
+│     counterexample stays FAIL/NONE)                                │
 │ 2. timeoutUnsatCount ≥ 1          → INCONCLUSIVE (raw timeout —     │
 │    the accounting's timeout→UNSATISFIED aggregation is never       │
 │    rewritten; VDA interprets it — never mixed into FAIL)           │
@@ -646,6 +680,12 @@ raw state (RunAccounting + universe/REUSED evidence)
 └────────────────────────────────────────────────────────────────────┘
 ```
 
+- **Basis vocabulary**: PASS outcomes carry PROVEN, REUSED, or NO_OBLIGATION;
+  a FAIL outcome carries DISPROVED when the replay-confirmed evidence
+  conjunction holds and NONE otherwise; BLOCKED and INCONCLUSIVE outcomes
+  always carry NONE. The CI-result pairing `basis=DISPROVED` +
+  `diagnostics[].code=unit.unresolved` is impossible by construction (a
+  `machineEstablished=false` unit forbids the DISPROVED basis).
 - `gateVerdict` in the report's `runOutcome` block is a serialization
   projection: `PASS` iff `verdict == PASS`, else `FAIL`.
 - The unit-level analogue stays: only VDA may produce `vdVerified`
@@ -679,7 +719,13 @@ record, or any mismatch demotes that unit to PENDING (fail-closed); a fresh
 row is untouched. No second authority or duplicated semantic state is added:
 the row binding is the same §15.3 basis the reducer applied at execution time.
 
-- rules 1-6 and 10 are **unchanged**. A proof-level FAIL, a timeout, a PENDING
+- rules 1-6 and 10 are **unchanged** (with rule 1's `DISPROVED` basis gated
+  by the restored `findingEvidence` evidence conjunction — the read path never
+  upgrades a `failed` row to `DISPROVED` unless every persisted evidence entry
+  has `rowStatus=failed`, `claimOutcome=clDisproved`, and
+  `machineEstablished=true`, so an old `basis=NONE` state with
+  `machineEstablished=false` stays `FAIL/NONE`; an old state whose stored
+  witness was replay-confirmed re-decides to `FAIL/DISPROVED`). A proof-level FAIL, a timeout, a PENDING
   unit, a contested or unresolved enumeration are facts of the run itself and
   are not identity-dependent — an unbound envelope must never obtain a MORE
   favourable verdict by hiding them.

@@ -357,6 +357,34 @@ suite "P1 execution-bound intake (real git checkout)":
 # P2 canonical CI result projection
 # ---------------------------------------------------------------------------
 
+proc establishedQuartet(): seq[string] =
+  ## The §2.2 quartet shape a replay-confirmed disproof persists (the four
+  ## groups g1..g4 the shared `collectUnitQuartet` producer classifies).
+  @["replay.subjectGitRef=" & "a".repeat(40),
+    "replay.treeMerkle=" & "b".repeat(40),
+    "input.x=1",
+    "propertyViolated=(= result x)",
+    "replay.verdict=rvAgree"]
+
+proc addWitnessEvidence(state: JsonNode; unit: string;
+    replayEstablished: bool; blob: string = "cd".repeat(32)) =
+  ## Attach the WP-B `findingEvidence` carrier to a synthetic state: a
+  ## replay-confirmed disproof (machineEstablished=true, complete quartet)
+  ## vs the cvUnresolved remnant (machineEstablished=false, empty quartet).
+  let lines = if replayEstablished: establishedQuartet() else: @[]
+  state["findingEvidence"] = %*{
+    unit: {
+      "claimOutcome": "clDisproved",
+      "rowStatus": "failed",
+      "machineVerdict": state["runOutcome"]["verdict"],
+      "machineEstablished": replayEstablished,
+      "counterExample": lines,
+      "quartetPayloadDigest": (if replayEstablished: "5a".repeat(32) else: ""),
+      "subjectCommit": state["runSubject"]["commit"].getStr(""),
+      "subjectBlob": blob
+    }
+  }
+
 proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: ReuseVerificationContext] =
   ## Build a persisted proof-state document whose execution identity equals
   ## the CURRENT context measured at `repo`, so the read path establishes it.
@@ -432,11 +460,12 @@ proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: R
       "satisfactionSource": "NONE"
     })
   ra["units"] = units
+  let persistedBasis = if unitStatus == "failed": "DISPROVED" else: "NONE"
   var state = %*{
     "schemaVersion": axiomReportSchemaVersion,
     "runAccounting": ra,
     "runOutcome": {
-      "verdict": "FAIL", "basis": "NONE", "gateVerdict": "FAIL",
+      "verdict": "FAIL", "basis": persistedBasis, "gateVerdict": "FAIL",
       "planComplete": true, "executionComplete": true, "verificationComplete": false,
       "reuseConditions": []
     },
@@ -487,13 +516,15 @@ suite "P2 canonical CI result projection":
   test "FAIL state projects FAIL (summary telemetry ignored) exit 1":
     let base = freshTempDir("cifail")
     let repo = subjectRepo(base)
-    let built = makeSyntheticState(repo, "failed")
+    var built = makeSyntheticState(repo, "failed")
+    addWitnessEvidence(built.state, "u1", true)
     let statePath = writeState(base, "fail", built.state)
     let docRes = buildCiResultDocument(statePath, CiResultFacts(
       axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
     check docRes.isOk
     let doc = docRes.get
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "DISPROVED"
     check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
     check doc["exit"]["axis"].getStr == "BLOCK"
     check doc["exit"]["exitCode"].getInt == 1
@@ -576,7 +607,9 @@ suite "P2 canonical CI result projection":
 
 proc addUnitState(state: JsonNode; unit: string; blob: string;
     machineEstablished: bool; claimOutcome: string = "clDisproved";
-    rowStatus: string = "failed") =
+    rowStatus: string = "failed";
+    counterExample: seq[string] = @[];
+    quartetPayloadDigest: string = "") =
   ## Attach one governed unit's findingEvidence + display unit to a synthetic
   ## state (the same root-level carriers ax prove persists).
   if state{"findingEvidence"}.isNil:
@@ -586,8 +619,8 @@ proc addUnitState(state: JsonNode; unit: string; blob: string;
     "rowStatus": rowStatus,
     "machineVerdict": state["runOutcome"]["verdict"],
     "machineEstablished": machineEstablished,
-    "counterExample": [],
-    "quartetPayloadDigest": "",
+    "counterExample": counterExample,
+    "quartetPayloadDigest": quartetPayloadDigest,
     "subjectCommit": state["runSubject"]["commit"],
     "subjectBlob": blob
   }
@@ -605,7 +638,9 @@ suite "P6 optional Core-resolved diagnostics":
     var built = makeSyntheticState(repo, "failed")
     let unit = "fixture_gate_subject/fixture_gate_subject.nim::gateAccept"
     let blob = subjectModuleBlob(repo)
-    addUnitState(built.state, unit, blob, true)
+    addUnitState(built.state, unit, blob, true,
+      counterExample = establishedQuartet(),
+      quartetPayloadDigest = "5a".repeat(32))
     let statePath = writeState(base, "diag", built.state)
     let docRes = buildCiResultDocument(statePath, CiResultFacts(
       axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
@@ -633,7 +668,11 @@ suite "P6 optional Core-resolved diagnostics":
     check loc["endLine"].getInt >= loc["line"].getInt
     check loc["blobSha256"].getStr == blob
 
-  test "non-established non-PASS unit stays unresolved/warning with location":
+  test "non-established non-PASS unit stays unresolved/warning with location and never DISPROVED":
+    # An unreplayable counterexample (cvUnresolved / cvSpurious demotion) is
+    # still a proof-level FAIL, but the basis must NOT claim a disproof the
+    # recorded witness does not establish: FAIL/NONE + unit.unresolved. The
+    # pairing (basis=DISPROVED, unit.unresolved) is impossible by construction.
     let base = freshTempDir("p6unres")
     let repo = subjectRepo(base)
     var built = makeSyntheticState(repo, "failed")
@@ -643,10 +682,18 @@ suite "P6 optional Core-resolved diagnostics":
     let docRes = buildCiResultDocument(statePath, CiResultFacts(
       axiomVersion: "0.7.3", binarySha256: "aa".repeat(32), subjectRoot: repo))
     check docRes.isOk
-    let item = docRes.get["diagnostics"]["items"][0]
-    check item["code"].getStr == "unit.unresolved"
-    check item["severity"].getStr == "warning"
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr() == "FAIL"
+    check doc["runOutcome"]["basis"].getStr() == "NONE"
+    check doc["exit"]["exitCode"].getInt == 1
+    let item = doc["diagnostics"]["items"][0]
+    check item["code"].getStr() == "unit.unresolved"
+    check item["severity"].getStr() == "warning"
     check item["location"].kind == JObject
+    # The impossible pair: basis=DISPROVED never coexists with unit.unresolved.
+    for diagItem in doc["diagnostics"]["items"]:
+      check not (doc["runOutcome"]["basis"].getStr() == "DISPROVED" and
+        diagItem["code"].getStr() == "unit.unresolved")
 
   test "canonical PASS unit is verified/info and never a verdict source":
     let base = freshTempDir("p6pass")
@@ -986,23 +1033,29 @@ suite "P3 Rust subject-lane canonical state mapping":
     check doc["diagnostics"]["items"][0]["code"].getStr == "unit.verified"
     check doc["diagnostics"]["items"][0]["location"].kind == JNull
 
-  test "failed target persists FAIL/BLOCK and ci-result exit 1":
+  test "failed target persists FAIL/DISPROVED (replay-confirmed lane row) and ci-result exit 1":
+    # A lane `failed` row exists only for a replay-confirmed disproof
+    # (counterexampleConfirmed); its findingEvidence carries
+    # machineEstablished=true so the read path re-decides FAIL/DISPROVED.
     let base = freshTempDir("rustfail")
     let repo = subjectRepo(base)
     let statePath = persistRustState(base, repo,
       rustLaneReport(@[("subset_crate::checked_add_u8", "failed")]))
     let state = parseFile(statePath)
     check state["runOutcome"]["verdict"].getStr == "FAIL"
-    check state["runOutcome"]["basis"].getStr == "NONE"
+    check state["runOutcome"]["basis"].getStr == "DISPROVED"
     check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check state["findingEvidence"]["subset_crate::checked_add_u8"]["machineEstablished"].getBool
     let repRes = runReportCli(@["--ci-result", "--state-file", statePath,
       "--subject-root", repo])
     check repRes.isOk
     check repRes.get.exitCode == 1
     let doc = parseJson(repRes.get.outputJson)
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "DISPROVED"
     check doc["exit"]["axis"].getStr == OutcomeBlock
     check doc["exit"]["exitCode"].getInt == 1
+    check doc["diagnostics"]["items"][0]["code"].getStr == "unit.disproved"
 
   test "unknown-only target persists INCONCLUSIVE/UNRESOLVED and exit 1":
     let base = freshTempDir("rustunknown")
@@ -1044,6 +1097,10 @@ suite "P3 Rust subject-lane canonical state mapping":
       ("subset_crate::add_f64", "unknown")]))
     let failState = parseFile(mixedFail)
     check failState["runOutcome"]["verdict"].getStr == "FAIL"
+    # Mixed batch: the `unknown` row's findingEvidence is machineEstablished=
+    # false, so the evidence-established conjunction is not met → FAIL/NONE
+    # (never a claimed DISPROVED beside a unit.unresolved diagnostic).
+    check failState["runOutcome"]["basis"].getStr == "NONE"
     check failState["runOutcome"]["gateVerdict"].getStr == "FAIL"
     let mixedUnknown = persistRustState(base / "b", repo, rustLaneReport(@[
       ("subset_crate::checked_add_u8", "verified"),

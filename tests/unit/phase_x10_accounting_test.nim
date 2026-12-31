@@ -14,8 +14,9 @@
 ##  5. Run-level verdict (INV-X1 inversion) — run_accounting preserves raw
 ##     state and NEVER derives a gate verdict; the runOutcome verdict/basis
 ##     are decided EXCLUSIVELY by verification_decision_authority:
-##     PASS(PROVEN) / PASS(NO_OBLIGATION) / PASS(REUSED) / FAIL (proof-level
-##     only) / BLOCKED / INCONCLUSIVE (timeout·infra·evidence·vacuous·skipped)
+##     PASS(PROVEN) / PASS(NO_OBLIGATION) / PASS(REUSED) / FAIL(DISPROVED)
+##     (proof-level only) / BLOCKED(NONE) / INCONCLUSIVE(NONE)
+##     (timeout·infra·evidence·vacuous·skipped)
 ##  6. REUSED 5-condition per-row re-verification (Plan 1 wiring of
 ##     workunit_fingerprint_cas_contract.md §6.1): (a) subject fingerprint,
 ##     (b) execution-bundle fingerprint, (c) execution-config digest,
@@ -338,7 +339,10 @@ suite "run-level verdict (VDA, INV-X1 inversion)":
     check decided.basis == rbNone
     check gateVerdictProjection(decided) == gvFail
 
-  test "unsatisfied (runtime failed) → FAIL (proof-level failure only)":
+  test "unsatisfied (runtime failed) without evidence-established → FAIL/NONE":
+    # proofFailedCount alone decides FAIL (proof-level); the DISPROVED basis
+    # additionally requires the replay-confirmed evidence signal. Without it
+    # (the default — fail-closed) the basis is NONE.
     let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
     let elig = makeEligibility([(UnitA, ProofCandidate)])
     let acc = reduceRunAccounting(waves, elig)
@@ -350,6 +354,66 @@ suite "run-level verdict (VDA, INV-X1 inversion)":
     let decided = evaluateRunOutcome(acc,
       NoObligationProvenance(universeEnumerated: true, source: "test"), false)
     check decided.verdict == vrFail
+    check decided.basis == rbNone
+    check gateVerdictProjection(decided) == gvFail
+    let j = runOutcomeToJson(decided)
+    check j["verdict"].getStr() == "FAIL"
+    check j["basis"].getStr() == "NONE"
+    check j["gateVerdict"].getStr() == "FAIL"
+
+  test "unsatisfied (runtime failed) + replay-confirmed evidence → FAIL(DISPROVED)":
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.proofFailedCount == 1
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false,
+      evidenceEstablished = true)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check gateVerdictProjection(decided) == gvFail
+    let j = runOutcomeToJson(decided)
+    check j["verdict"].getStr() == "FAIL"
+    check j["basis"].getStr() == "DISPROVED"
+    check j["gateVerdict"].getStr() == "FAIL"
+
+  test "cvUnresolved replay demotion (evidence not established) → FAIL/NONE":
+    # #1754 regression: a candidate SAT model whose replay failed
+    # (cvUnresolved) still yields a status=failed row (proofFailedCount=1),
+    # but the counterexample quartet never completed. basis must stay NONE.
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.proofFailedCount == 1
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false,
+      evidenceEstablished = false)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+    let j = runOutcomeToJson(decided)
+    check j["verdict"].getStr() == "FAIL"
+    check j["basis"].getStr() == "NONE"
+    check j["gateVerdict"].getStr() == "FAIL"
+
+  test "observational control (NOT_REQUIRED) does not mask FAIL(DISPROVED)":
+    # #1743: an unattempted control is NOT_REQUIRED (observational), so it is
+    # neither a PENDING required unit nor a second satisfied unit; the claim
+    # unit's proof-level failure with replay-confirmed evidence decides
+    # FAIL(DISPROVED) with executionComplete.
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate), (UnitB, NoObligation)])
+    let acc = reduceRunAccounting(waves, elig)
+    check acc.requiredCount == 1
+    check acc.notRequiredCount == 1
+    check acc.pendingCount == 0
+    check acc.proofFailedCount == 1
+    check acc.runOutcome.executionComplete
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false,
+      evidenceEstablished = true)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check decided.executionComplete == true
     check gateVerdictProjection(decided) == gvFail
 
   test "timeout-only UNSATISFIED → INCONCLUSIVE (never mixed into FAIL)":
