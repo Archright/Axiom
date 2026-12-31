@@ -563,6 +563,8 @@ proc buildCiResultDocument*(stateFilePath: string; facts: CiResultFacts): Result
   }
   if runOutcome.hasKey("readTimeRevalidation"):
     doc["runOutcome"]["readTimeRevalidation"] = runOutcome{"readTimeRevalidation"}
+  if runOutcome.hasKey("differential"):
+    doc["runOutcome"]["differential"] = runOutcome{"differential"}
   if not stateJson{"display"}.isNil:
     doc["display"] = stateJson{"display"}
   if not stateJson{"claimOutputs"}.isNil:

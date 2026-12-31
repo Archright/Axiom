@@ -249,7 +249,8 @@ func makeRunOutcomeVerdict(
   factGateActive: bool;
   identityBound: bool = true;
   subjectBound: bool = true;
-  evidenceEstablished: bool = false
+  evidenceEstablished: bool = false;
+  differential: DifferentialObservation = doNone
 ): RunOutcome {.raises: [].} =
   ## Private run-verdict constructor — the SINGLE run-level PASS production
   ## point (the KAA analogue of makeVerifiedDecision). Only the evaluate*
@@ -281,11 +282,20 @@ func makeRunOutcomeVerdict(
   result = RunOutcome(
     planComplete: accounting.runOutcome.planComplete,
     executionComplete: accounting.runOutcome.executionComplete,
-    verificationComplete: accounting.runOutcome.verificationComplete
+    verificationComplete: accounting.runOutcome.verificationComplete,
+    differential: differential
   )
   # Verdict precedence (decision tree, contract §17 — FAIL 축소: FAIL is
   # exclusively proof-level; everything else classifies down/inconclusive).
-  if accounting.proofFailedCount >= 1:
+  # Differential control SAT: the indictment is the spec injection itself,
+  # not the subject (adopted_model_observation_contract §2.6 criterion 6,
+  # §4 row 3). Fail-closed and ranked ahead of every other proof-level
+  # branch: a SAT control never yields PASS/BLOCKED/INCONCLUSIVE and never
+  # claims a subject DISPROOF. VDA assigns basis SPEC_INJECTION here.
+  if differential == doControlSat:
+    result.verdict = vrFail
+    result.basis = rbSpecInjection
+  elif accounting.proofFailedCount >= 1:
     result.verdict = vrFail
     result.basis = if evidenceEstablished: rbDisproved else: rbNone
   elif accounting.timeoutUnsatCount >= 1:
@@ -328,7 +338,8 @@ proc evaluateRunOutcome*(
   noObligation: NoObligationProvenance;
   factGateActive: bool;
   subjectBound: bool = true;
-  evidenceEstablished: bool = false
+  evidenceEstablished: bool = false;
+  differential: DifferentialObservation = doNone
 ): RunOutcome {.raises: [].} =
   ## Run-level decision boundary (INV-X1 inversion): the ONLY authority that
   ## may produce a run-level PASS. Input = raw accounting state + universe
@@ -339,7 +350,7 @@ proc evaluateRunOutcome*(
   ## record a measurable commit/tree (§17.2). `evidenceEstablished` defaults to
   ## false (fail-closed: a caller without the witness never obtains DISPROVED).
   makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true,
-    subjectBound, evidenceEstablished)
+    subjectBound, evidenceEstablished, differential)
 
 # ---------------------------------------------------------------------------
 # Read path — restored state (contract §15.3 + §17.1 + §17.2)
@@ -432,13 +443,15 @@ func evaluateRestoredStateRunOutcome*(
   if stateJson.isNil or stateJson.kind != JObject: return stateJson
   let demotedCandidates = demoteRestoredCandidateUnits(stateJson)
   let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
+  let priorDifferential = stateJson{"runOutcome"}{"differential"}.getStr("")
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
     restoredStateFactGateActive(stateJson),
     reval.established,
     subjectBound,
-    restoredStateEvidenceEstablished(stateJson))
+    restoredStateEvidenceEstablished(stateJson),
+    parseDifferential(priorDifferential))
   let outcomeJson = runOutcomeToJson(outcome)
   if not reval.established or demoted > 0 or demotedCandidates > 0 or not subjectBound:
     var reasons = newJArray()
@@ -480,7 +493,8 @@ func applyRestoredStateSubjectBinding*(
     restoredStateFactGateActive(stateJson),
     identityBound,
     subjectBound,
-    restoredStateEvidenceEstablished(stateJson))
+    restoredStateEvidenceEstablished(stateJson),
+    parseDifferential(prior{"differential"}.getStr("")))
   let outcomeJson = runOutcomeToJson(outcome)
   if not revalidation.isNil:
     outcomeJson["readTimeRevalidation"] = revalidation

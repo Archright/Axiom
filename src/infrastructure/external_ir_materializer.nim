@@ -71,6 +71,15 @@ type
       ## relational composite is populated at its synthesis site (main
       ## thread) with the two ORIGINAL symbols' EA legs; the selection
       ## boundary re-measures only entries that arrive empty.
+    carrierRole*: string = ""
+      ## Differential role of this candidate's carrier as classified by the
+      ## census record that produced it: "crControl" = the observational
+      ## control carrier (solver-level injection guard, never a claim
+      ## obligation). Empty = claim carrier.
+    controlOf*: string = ""
+      ## The examined unit key (`module::examined`) this candidate's control
+      ## observes; empty = none. Filled by the synthesizer so the engine can
+      ## record the differential outcome without re-deriving the lane.
 
 # ---------------------------------------------------------------------------
 # Declaration-kind taxonomy

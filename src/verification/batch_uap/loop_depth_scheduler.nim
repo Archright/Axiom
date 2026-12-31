@@ -108,6 +108,12 @@ type
     ## block threshold — the SAME decision inputs the sequential path
     ## consumes for the shared admission rule (stages.decidePreSieveNode).
     disprovedNodes: HashSet[string]
+    ## Differential control parity input: nodes whose claim-scoped IR evidence
+    ## is a CONTROL carrier observed UNSAT (crControl, expected observation of
+    ## the solver-level injection guard) — the same decision input the
+    ## sequential path consumes for the shared admission rule
+    ## (stages.decidePreSieveNode).
+    controlUnsatNodes: HashSet[string]
     blockThreshold: float
     claimBindings: Table[string, ParallelClaimBinding]
 
@@ -321,10 +327,24 @@ func applyParallelPreSieveStage(
     ctx: ptr ParallelNodeContext; binding: ParallelClaimBinding;
     res: var ParallelNodeResult): bool =
   let isDisproved = nodeIdStr in ctx[].disprovedNodes
+  let isControlUnsat = nodeIdStr in ctx[].controlUnsatNodes
   let preSieveDecision = decidePreSieveNode(
-    sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved)
+    sieveResult.sieveVerdict, ctx.blockThreshold, isDisproved, isDisproved,
+    isControlUnsat)
   # case-converted: preSieveDecision
-  if preSieveDecision == psndPreSieved:
+  if preSieveDecision == psndControlTerminal:
+    ## Differential control carrier observed UNSAT — parallel mirror of the
+    ## sequential stage-1 control terminal: the injection guard fired, the
+    ## node is accounted as the control observation (never PRE-SIEVED).
+    res.nodeReport = OrchestrationNodeReport(
+      nodeId: item.nodeId,
+      status: orchestrationVerified,
+      evidenceLogJson: "CONTROL-OBSERVED-UNSAT",
+      assuranceTier: "z3-verified",
+      tierResolution: "resolved"
+    )
+    return true
+  elif preSieveDecision == psndPreSieved:
     res.nodeReport = OrchestrationNodeReport(
       nodeId: item.nodeId,
       status: orchestrationPreSievedUnverifiable,
@@ -736,6 +756,7 @@ proc buildParallelNodeContext(
     workUnitIdentities: Table[string, WorkUnitIdentity];
     reuseContext: ReuseVerificationContext;
     obligationBearingNodes, disprovedNodes: HashSet[string];
+    controlUnsatNodes: HashSet[string];
     claimBindings: Table[string, ParallelClaimBinding];
     blockThreshold: float): ParallelNodeContext =
   # Create local context for sequential processing
@@ -761,6 +782,7 @@ proc buildParallelNodeContext(
   ctx.sourceFileContentCache = sourceFileContentCache
   ctx.obligationBearingNodes = obligationBearingNodes
   ctx.disprovedNodes = disprovedNodes
+  ctx.controlUnsatNodes = controlUnsatNodes
   ctx.claimBindings = claimBindings
   ctx.blockThreshold = blockThreshold
   ctx
@@ -962,7 +984,8 @@ proc runParallelDepthBatchUap*(
   collectedRefactorTasks: var seq[RefactorTask];
   workUnitIdentities: Table[string, WorkUnitIdentity];
   reuseContext: ReuseVerificationContext;
-  onWritten: CertificateWriteObserver = nil
+  onWritten: CertificateWriteObserver = nil;
+  controlUnsatNodes: HashSet[string] = initHashSet[string]()
 ): bool {.raises: [CatchableError].} =  ## returns true to continue, false if depth failed
   # Build request lookup table for O(1) access
   let requestMap = buildRequestMap(requests)
@@ -977,7 +1000,7 @@ proc runParallelDepthBatchUap*(
   var ctx = buildParallelNodeContext(state, requests, requestMap, vaultDir,
     topologyAnalysis, maxRounds, tfSourceCache, ioAxiomCount,
     workUnitIdentities, reuseContext, obligationBearingNodes, disprovedNodes,
-    claimBindings, blockThreshold)
+    controlUnsatNodes, claimBindings, blockThreshold)
   var results = executeParallelDepthNodes(pendingItems, nodeTfSeq, addr ctx, workerCount)
   mergeParallelDepthResults(pendingItems, results, vaultDir, sourceRoot, workUnitIdentities,
     onWritten, progressSink, obligationAttemptCounts, report, uapResults,
