@@ -124,6 +124,7 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
     return ""
   var defName = ""
   var afterLemma = false
+  var zeroParamDef = false
   var toks: seq[string] = @[]
   for rawLine in leanSource.splitLines():
     let line = rawLine.strip()
@@ -136,7 +137,13 @@ func rustTemplateSkeleton*(leanSource: string): string {.raises: [].} =
         return ""
       defName = rest[0 ..< nameEnd]
       afterLemma = false
+      # v2.13 (issue #1731): a zero-parameter def header carries no arrow
+      # (`def f : Int :=`); its single body line is classified as `zeroBody`.
+      zeroParamDef = not line.contains("→")
       toks.add("def")
+    elif zeroParamDef and defName.len > 0:
+      toks.add("zeroBody")
+      zeroParamDef = false
     elif line.startsWith("def ") and line.contains("_go : "):
       let rest = line["def ".len .. ^1]
       let nameEnd = rest.find(' ')
@@ -222,6 +229,13 @@ func rustBoundedTemplateFamilyHashes*(): seq[string] {.raises: [].} =
     # by the callee lemma application.
     "def;fun;privThm;lemmaProp;intro;unfold;omega;def;fun;thm;prop;intro;" &
       "unfold;exactPost",
+    # v2.13 (issue #1731): the zero-parameter / const family: a zero-param def
+    # (`def f : Int :=\n  <body>`) with no fun binder and no intro line (or an
+    # intro line when a zero-parameter precondition is present).
+    "def;zeroBody;thm;prop;unfold;omega",
+    "def;zeroBody;thm;prop;omega",
+    "def;zeroBody;thm;prop;intro;unfold;omega",
+    "def;zeroBody;thm;prop;intro;omega",
   ]
   for s in skeletons:
     result.add(sha256Hex(RustBoundedTemplateVersion & "|" & s))
@@ -574,6 +588,66 @@ func renderCompositionLean(canonical: RustCanonical;
     rustCanonicalDigest: string; specPost: IRExpr;
     callees: seq[RustCalleeContract]): RustObligationRender {.raises: [].}
 
+func assembleStraightTemplateSource(canonical: RustCanonical; defSig: string;
+    loweredBody: string; loweredPres: seq[string];
+    paramNames: HashSet[string]; heapUsed: bool; postText: string):
+    tuple[src: string, proposition: string] {.raises: [].} =
+  ## v2.13 (issue #1731): assemble the closed straight-line omega source from
+  ## the lowered body/preconditions. A parameterised subject emits the
+  ## `fun <params> =>` def line, a `∀ (<p> : Int) ..., ` proposition and an
+  ## `intro ...` line; a zero-parameter subject emits the lowered body as the
+  ## single def line (a bare `fun =>` is not Lean), a quantifier-free
+  ## proposition (only zero-parameter preconditions, when present) and no
+  ## `intro` line unless a precondition was emitted.
+  var binder = "fun"
+  var binderPart = "∀ "
+  var introLine = "  intro"
+  if heapUsed:
+    binder.add(" heapLen heapIsEmpty")
+    binderPart.add("(heapLen : Int → Int) (heapIsEmpty : Int → Int) ")
+    introLine.add(" heapLen heapIsEmpty")
+  let zeroParamPlain = canonical.params.len == 0 and not heapUsed
+  var src = defSig & " :="
+  if zeroParamPlain:
+    src.add("\n  " & loweredBody & "\n")
+  else:
+    for p in canonical.params:
+      binder.add(" " & p.name)
+    src.add("\n  " & binder & " => " & loweredBody & "\n")
+  let needsUnfold = containsIdentToken(postText, canonical.funcName)
+  let boundPost = if heapUsed: heapBoundPost(postText, canonical.funcName)
+                  else: postText
+  var proposition = ""
+  if canonical.params.len == 0:
+    for lowered in loweredPres:
+      proposition.add("(" & lowered & ") → ")
+    proposition.add(boundPost)
+  else:
+    binderPart.add("(")
+    for i, p in canonical.params:
+      if i > 0:
+        binderPart.add(") (")
+      binderPart.add(p.name & " : Int")
+    binderPart.add("), ")
+    for lowered in loweredPres:
+      binderPart.add(lowered & " → ")
+    proposition = binderPart & boundPost
+  src.add("\ntheorem " & canonical.funcName & "_post :\n")
+  src.add("  " & proposition & " := by\n")
+  for p in canonical.params:
+    introLine.add(" " & p.name)
+  for i in 0 ..< loweredPres.len:
+    var hyp = "h" & $i
+    while paramNames.contains(hyp):
+      hyp = hyp & "_h"
+    introLine.add(" " & hyp)
+  if canonical.params.len > 0 or loweredPres.len > 0 or heapUsed:
+    src.add(introLine & "\n")
+  if needsUnfold:
+    src.add("  unfold " & canonical.funcName & "\n")
+  src.add("  omega\n")
+  (src, proposition)
+
 func renderRustObligationLean*(canonical: RustCanonical;
                                rustCanonicalDigest: string;
                                specPost: IRExpr;
@@ -596,10 +670,6 @@ func renderRustObligationLean*(canonical: RustCanonical;
       reason: "canonical failed validation: " & rustCanonicalErrorReason(v))
   if canonical.funcName.len == 0:
     return RustObligationRender(ok: false, reason: "canonical has no function name")
-  if canonical.params.len == 0:
-    return RustObligationRender(ok: false,
-      reason: "zero-parameter subjects are outside the rendered family v1 " &
-              "(fail-closed scope choice)")
   if rustCanonicalDigest.len != 64:
     return RustObligationRender(ok: false,
       reason: "rustCanonicalDigest is not a SHA256 hex digest")
@@ -648,9 +718,15 @@ func renderRustObligationLean*(canonical: RustCanonical;
     return RustObligationRender(ok: false,
       reason: "lowered body outside the bounded rendering subset")
 
-  # 3. The two-origin width precondition set.
+  # 3. The two-origin width precondition set. v2.13 (issue #1731): a
+  #    zero-parameter body with no `+` node has an EMPTY (not unrepresentable)
+  #    precondition set — there is no parameter to range-bound and no overflow
+  #    obligation to state.
   let pres = buildWidthPreconditions(canonical, body)
-  if pres.len == 0:
+  var zeroParamAdds: seq[IRExpr] = @[]
+  collectAddNodes(body, zeroParamAdds)
+  if pres.len == 0 and
+      not (canonical.params.len == 0 and zeroParamAdds.len == 0):
     return RustObligationRender(ok: false,
       reason: "width preconditions unrepresentable for the recorded types")
   var loweredPres: seq[string] = @[]
@@ -677,15 +753,13 @@ func renderRustObligationLean*(canonical: RustCanonical;
   #     theorem holds for EVERY interpretation). No preamble line is added,
   #     so the closed 4-skeleton family is unchanged.
   let heapUsed = usesHeapSymbol(body) or usesHeapSymbol(specPost)
+  if canonical.params.len == 0 and heapUsed:
+    return RustObligationRender(ok: false,
+      reason: "zero-parameter heap-binding subjects are outside the rendered " &
+              "family (fail-closed scope choice)")
   var defSig = "def " & canonical.funcName & " : "
-  var binder = "fun"
-  var binderPart = "∀ "
-  var introLine = "  intro"
   if heapUsed:
     defSig.add("(Int → Int) → (Int → Int) → ")
-    binder.add(" heapLen heapIsEmpty")
-    binderPart.add("(heapLen : Int → Int) (heapIsEmpty : Int → Int) ")
-    introLine.add(" heapLen heapIsEmpty")
   for p in canonical.params:
     let lt = irTypeToLeanTy(rustIrType(p.ty))
     if lt.len == 0:
@@ -693,35 +767,10 @@ func renderRustObligationLean*(canonical: RustCanonical;
         reason: "param type outside the width-uniform Int domain")
     defSig.add(lt & " → ")
   defSig.add("Int")
-  for p in canonical.params:
-    binder.add(" " & p.name)
-  var src = defSig & " :=\n  " & binder & " => " & loweredBody & "\n"
-
-  let needsUnfold = containsIdentToken(postText, canonical.funcName)
-  let boundPost = if heapUsed: heapBoundPost(postText, canonical.funcName)
-                  else: postText
-  binderPart.add("(")
-  for i, p in canonical.params:
-    if i > 0:
-      binderPart.add(") (")
-    binderPart.add(p.name & " : Int")
-  binderPart.add("), ")
-  for lowered in loweredPres:
-    binderPart.add(lowered & " → ")
-  let proposition = binderPart & boundPost
-  src.add("\ntheorem " & canonical.funcName & "_post :\n")
-  src.add("  " & proposition & " := by\n")
-  for p in canonical.params:
-    introLine.add(" " & p.name)
-  for i in 0 ..< loweredPres.len:
-    var hyp = "h" & $i
-    while paramNames.contains(hyp):
-      hyp = hyp & "_h"
-    introLine.add(" " & hyp)
-  src.add(introLine & "\n")
-  if needsUnfold:
-    src.add("  unfold " & canonical.funcName & "\n")
-  src.add("  omega\n")
+  let assembled = assembleStraightTemplateSource(canonical, defSig, loweredBody,
+    loweredPres, paramNames, heapUsed, postText)
+  let src = assembled.src
+  let proposition = assembled.proposition
 
   # 6. Identity digests — the co-binding triple the mint gate re-derives.
   let obligationId = computeObligationId(
@@ -1948,8 +1997,7 @@ func rustClaimForSignal(canonical: RustCanonical; specPost: IRExpr;
   if specPost.isNil or validateRustCanonical(canonical) != rceNone:
     return none(VerifiedClaim)
   let derivation = rustCanonicalToIr(canonical)
-  if not derivation.ok or canonical.funcName.len == 0 or
-      canonical.params.len == 0:
+  if not derivation.ok or canonical.funcName.len == 0:
     return none(VerifiedClaim)
   var funcDef = rustCanonicalToIrFuncDef(canonical, specPost)
   var pres: seq[IRExpr] = @[]
