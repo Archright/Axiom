@@ -191,6 +191,7 @@ type
     id*: string
     capabilityStatus*: string  ## "CAPABLE" | "INCAPABLE"
     capabilityReason*: string  ## INCAPABLE reason spelling ("" on CAPABLE)
+    capabilityDetail*: string  ## optional actionable diagnostic ("" when none)
     attempted*: bool           ## an engine lane actually attempted this proposition
     verdict*: string           ## "DISPROVED" | "NOT_DISPROVED" | "UNKNOWN" ("" = null)
 
@@ -593,7 +594,10 @@ func propositionsToJson*(rollup: seq[PropositionRollupDisplay]): JsonNode =
   for r in rollup:
     let capability =
       if r.capabilityStatus == propositionCapabilityIncapableSpelling:
-        %*{"status": r.capabilityStatus, "reason": r.capabilityReason}
+        var cap = %*{"status": r.capabilityStatus, "reason": r.capabilityReason}
+        if r.capabilityDetail.len > 0:
+          cap["detail"] = %r.capabilityDetail
+        cap
       else:
         %*{"status": r.capabilityStatus}
     let verdictNode =

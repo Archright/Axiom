@@ -220,7 +220,9 @@ reason for it. Existing lane-form behavior and unknown-logic
 - An expression containing `boUnsupported` maps to
   `UNSUPPORTED_CLAIM_OPERATOR`: this is an explicit unsupported IR operator.
 - An expression that is not a complete parse (including trailing tokens) maps
-  to `MALFORMED_CLAIM_IR`, before the type and serialization checks.
+  to `MALFORMED_CLAIM_IR`, before the type and serialization checks. The
+  intake also records the deterministic malformed-IR diagnostic described
+  below (stable code, grammar pointer, expected shape, offending token).
 - A complete expression that is not Bool-typed maps to `CLAIM_NOT_BOOLEAN`:
   claims must be Boolean.
 - A complete Bool expression that does not round-trip byte-identically through
@@ -235,6 +237,39 @@ truth source. The classification order is the table order above. The result is
 an intake capability fact only (`attempted=false`, `verdict=null`); it never
 constitutes subject binding, evidence, adoption, or a proof verdict. Multiple
 or relational targets remain outside this schema-v2 scalar-target lane.
+
+Canonical examples and closed-grammar note:
+
+- `axiom-ir-v1` accepts one canonical serialized `IRExpr` string. A valid
+  claim-form proposition is:
+
+  ```json
+  {"id": "claim-1", "target": "module::symbol", "logic": "axiom-ir-v1",
+   "expression": "BIN(boEq,V(n:BV64),L(5))"}
+  ```
+
+  The canonical always-true Bool expression is `BIN(boEq,L(0),L(0))`
+  (always-false: `BIN(boEq,L(0),L(1))`).
+- The `IRExpr` grammar is closed. It has no bare `true`/`false` literal and
+  no `L(true)`/`L(false)` Bool literal: `L(n)` is an integer (`BV64`)
+  literal. Bool terms are formed by comparisons (`BIN(boEq,...)`,
+  `BIN(boLe,...)`), Boolean operators (`BIN(boAnd,...)`, `BIN(boOr,...)`,
+  `UN(uoNot,...)`), or Bool-returning builtins/casts. An expression such as
+  `"true"` is `MALFORMED_CLAIM_IR`; it is not accepted as a Bool literal.
+- A valid structured claim example:
+
+  ```json
+  {"id": "claim-2", "target": "module::symbol", "logic": "axiom-claim-ir-v1",
+   "expression": "{\"version\":1,\"targets\":[\"module::symbol\"],\"post\":[\"BIN(boEq,V(n:BV64),L(5))\"]}"}
+  ```
+- A `MALFORMED_CLAIM_IR` seed carries an actionable diagnostic: stable code
+  `MALFORMED_CLAIM_IR`, grammar pointer
+  `docs/spec/byo_agent_proposition_contract.md#14` (or `#14.1` / `#14.2`
+  for structured claims), the expected canonical shape, and the offending
+  token (with its offset where available). It is surfaced in the
+  `PROPOSITIONS_INTAKE` log line as `claimDiagnostics=[<id>=<detail>]` and in
+  the `display.propositions[]` rollup as `capability.detail`; the closed
+  `capability.reason` token is unchanged.
 
 
 ### 14.1 Structured claim IR (`axiom-claim-ir-v1`)
@@ -255,7 +290,10 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v1"`. The
   as `axiom-ir-v1`: `UNSUPPORTED_QUANTIFIER`, `UNSUPPORTED_CLAIM_OPERATOR`,
   `MALFORMED_CLAIM_IR`, `CLAIM_NOT_BOOLEAN`, or `NONCANONICAL_CLAIM_IR`.
 - Unknown JSON keys, non-object or non-string entries, duplicate targets, and
-  a claim with no pre/post clause map to `MALFORMED_CLAIM_IR`.
+  a claim with no pre/post clause map to `MALFORMED_CLAIM_IR` with the
+  diagnostic detail of section 14 (grammar pointer
+  `docs/spec/byo_agent_proposition_contract.md#14.1`, expected shape, and the
+  offending key/clause token).
 - A schema-valid single-target structured claim maps to
   `CLAIM_LANE_NOT_EQUIPPED`: it is retained as an `INCAPABLE` capability fact
   only, with `attempted=false`, `verdict=null`, no overlay installed, and no
@@ -303,7 +341,9 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
   type mismatch maps to `CLAIM_TYPE_MISMATCH`.
 - Unknown JSON keys, duplicate function or parameter names, duplicate targets,
   non-object/non-string entries, and missing or empty `post` map to
-  `MALFORMED_CLAIM_IR`.
+  `MALFORMED_CLAIM_IR` with the diagnostic detail of section 14 (grammar pointer
+  `docs/spec/byo_agent_proposition_contract.md#14.2`, expected shape, and the
+  offending key/clause token).
 - Free variables are the `V(name:TYPE)` nodes in `pre`/`post`; they are
   implicitly universally quantified at the claim level. `fixture` and `pre`
   restrict the domain. A variable name that collides with a function name or a
