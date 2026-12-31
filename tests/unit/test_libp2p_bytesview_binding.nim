@@ -45,7 +45,7 @@ import ../../src/core/trusted/verification_result_types as vrt
 
 putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_libp2p_bv_test_state")
 
-# The BYTE-EXACT pinned subject module (Archright/nim-libp2p @ d9e8769c,
+# The BYTE-EXACT pinned subject module (Archright/nim-libp2p @ 583f2c2e,
 # fix/bytesview-toopenarray-slice-bounds, libp2p/utils/bytesview.nim, blob
 # sha256 e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85).
 # The fixture is a COPY for the out-of-tree replay: the subject tree itself is

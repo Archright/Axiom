@@ -227,6 +227,17 @@ proc runExtractionAgreement*(
     return
   let defNode = findFuncDefP(ast, funcName, "")
   if defNode.isNil:
+    let declKind = findDeclarationKindP(ast, funcName)
+    if declKind.len > 0:
+      # The symbol EXISTS but is declared as a kind outside the certified
+      # func/proc extraction subset (e.g. template). Distinguish this from a
+      # genuinely missing symbol; never spell it as a missing-func internal
+      # error.
+      result.verdict = eaUnsupported
+      result.reason = "UNSUPPORTED_SUBJECT_SYMBOL_KIND(" & declKind &
+        "): symbol '" & funcName & "' is declared as " & declKind &
+        " (outside the func/proc extraction subset)"
+      return
     result.reason = "func '" & funcName & "' not found in source"
     return
   let canon = pnodeToCanon(defNode)

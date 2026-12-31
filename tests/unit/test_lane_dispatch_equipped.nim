@@ -21,7 +21,7 @@
 ##      legacy status mirroring it), and subjectInstance (subject-bound
 ##      identity projected read-only from the entry and entry.raw).
 
-import std/[json, options, unittest]
+import std/[json, options, strutils, unittest]
 import ../../src/core/results
 import ../../src/cli/axiom_engine
 import ../../src/cli/capability_cli
@@ -217,3 +217,34 @@ suite "capability disclosure - lane family, adapter equipped, subject instance":
       check caps[i]["specRelPath"].getStr() == entry.specRelPath
       check caps[i]["specId"].getStr() == entry.specId
     check first["axiomVersion"].kind == JString
+
+suite "capability disclosure - reachability field (issue #1750)":
+
+  test "every entry carries reachability.reachable == adapterEquipped and a reason":
+    let doc = disclosure()
+    for item in doc["capabilities"]:
+      check item.hasKey("reachability")
+      let reach = item["reachability"]
+      check reach.kind == JObject
+      check reach["reachable"].kind == JBool
+      check reach["reachable"].getBool() == item["adapterEquipped"].getBool()
+      check reach["reason"].kind == JString
+      check reach["reason"].getStr().len > 0
+
+  test "an unreachable (not-equipped) spec is never claimed reachable":
+    for item in disclosure()["capabilities"]:
+      if item["specId"].getStr() == "SPEC-LIBP2P-VARINT-RT":
+        check not item["adapterEquipped"].getBool()
+        check not item["reachability"]["reachable"].getBool()
+        check item["reachability"]["reason"].getStr().contains("adapter not equipped")
+
+  test "bytesview declares constructed-only intake and is reachable through it":
+    let reg = committedCatalog()
+    let entry = entryFor(reg.entries, "SPEC-LIBP2P-BV-SLICE")
+    check entry.subjectIntake.isSome
+    let doc = capabilityDisclosureJson(@[entry])
+    let item = doc["capabilities"][0]
+    check item["adapterEquipped"].getBool()
+    check item["reachability"]["reachable"].getBool()
+    check item["reachability"]["reason"].getStr().contains("constructed-only")
+

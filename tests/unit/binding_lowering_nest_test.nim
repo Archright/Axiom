@@ -16,7 +16,7 @@
 ## as stdout: Z3 prints an answer even when it has already rejected the script,
 ## so "sat" on stdout proves nothing on its own.
 
-import std/[os, osproc, sequtils, strutils, unittest]
+import std/[os, osproc, options, sequtils, strutils, unittest]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/private/obligation_smt_lowering
@@ -76,6 +76,37 @@ proc runZ3(z3Bin: string; script, tag: string): tuple[outText: string, exitCode:
     ("Z3_UNAVAILABLE", -1)
 
 # ---------------------------------------------------------------------------
+
+suite "obligation lowering: structural subject binding (funcDef) without result use":
+
+  test "funcDef supplied + proposition not reading result emits structural define-fun without a let":
+    let fn = IRFuncDef(
+      name: "sliceLenModel",
+      params: @[IRFuncParam(name: "e", ty: irTypeBitVec64())],
+      retType: irTypeBitVec64(),
+      body: irVar("e", irTypeBitVec64()))
+    let prop = irEq(irVar("e", irTypeBitVec64()), irVar("e", irTypeBitVec64()))
+    let lowered = lowerObligationToSmt(prop, SmtLoweringContext(
+      logic: slQfBv, rlimit: 10000, obligationKind: targetSlice,
+      funcDef: some(fn)))
+    check not lowered.empty
+    check lowered.errorMsg == ""
+    check lowered.smtScript.contains("(define-fun sliceLenModel_impl ((e (_ BitVec 64))) (_ BitVec 64)")
+    check lowered.smtScript.contains("(assert (not (= e e)))")
+    check not lowered.smtScript.contains("(let ((result")
+
+  test "funcDef with inexpressible body and no result use keeps the historical script":
+    let fn = IRFuncDef(
+      name: "opaqueModel",
+      params: @[IRFuncParam(name: "e", ty: irTypeBitVec64())],
+      retType: irTypeBitVec64(),
+      body: irCall("unsupportedCall", @[irVar("e", irTypeBitVec64())]))
+    let prop = irEq(irVar("e", irTypeBitVec64()), irVar("e", irTypeBitVec64()))
+    let lowered = lowerObligationToSmt(prop, SmtLoweringContext(
+      logic: slQfBv, rlimit: 10000, obligationKind: targetSlice,
+      funcDef: some(fn)))
+    check not lowered.empty
+    check lowered.errorMsg == ""
 
 suite "obligation lowering: source bindings → nested SMT let":
 
