@@ -2991,6 +2991,223 @@ func emitAssign(w: var StmtWalker; dest: string; rv: RustRvalue): Err =
   w.c.body.add(RustStmt(kind: rskAssign, dest: dest, rvalue: rv))
   okErr()
 
+func decodeFieldOwnerStruct(payload: JsonNode; typeDecls: JsonNode):
+    tuple[e: Err, owner: string, fields: JsonNode] =
+  ## v2.20 (issue #1731): the owner of a typed field projection must be a
+  ## monomorphic plain struct in `type_decls` (`kind.Struct`, every field a
+  ## named non-positional field, no type/const generics). Returns the owner
+  ## nominal path and the struct field list. Generic owners, positional/tuple
+  ## structs, enums/unions and malformed entries fail closed with named
+  ## reasons.
+  let notOwner = "field read owner outside the closed typed-struct shape: "
+  let adt = jField(payload, "Adt")
+  if adt.isNil or adt.kind != JObject:
+    return (unsupported(notOwner & "referent " & shapeName(payload) &
+      " is not a nominal Adt"), "", nil)
+  let adtId = jIdx(jField(adt, "id"))
+  if adtId < 0:
+    return (malformed("malformed field read owner Adt id"), "", nil)
+  if typeDecls.isNil or typeDecls.kind != JArray or
+      adtId >= typeDecls.elems.len:
+    return (unsupported(notOwner & "Adt id " & $adtId &
+      " outside the type_decls range"), "", nil)
+  let td = typeDecls.elems[adtId]
+  if td.isNil or td.kind != JObject:
+    return (malformed("type_decls[" & $adtId & "] is not an object"), "", nil)
+  let defId = jIdx(jField(td, "def_id"))
+  if defId >= 0 and defId != adtId:
+    return (malformed("type_decls[" & $adtId & "] carries def_id " & $defId &
+      " != its array index (Q11 pin violated)"), "", nil)
+  let gen = jField(adt, "generics")
+  if gen.isNil or gen.kind != JObject:
+    return (malformed("field read owner Adt without generics object"), "", nil)
+  for k in ["types", "const_generics", "trait_refs"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray:
+      return (malformed("field read owner Adt generics '" & k &
+        "' is not an array"), "", nil)
+    if arr.elems.len > 0:
+      return (unsupported(notOwner & "generic Adt owner (non-empty '" & k &
+        "') - monomorphic owners only"), "", nil)
+  let tdGen = jField(td, "generics")
+  if tdGen.isNil or tdGen.kind != JObject:
+    return (malformed("type_decls[" & $adtId & "] without generics object"),
+            "", nil)
+  for k in ["types", "const_generics", "trait_clauses"]:
+    let arr = jField(tdGen, k)
+    if not arr.isNil and arr.kind == JArray and arr.elems.len > 0:
+      return (unsupported(notOwner & "generic struct owner (non-empty '" & k &
+        "') - monomorphic owners only"), "", nil)
+  let kindNode = jField(td, "kind")
+  if kindNode.isNil or kindNode.kind != JObject or kindNode.fields.len != 1 or
+      not kindNode.fields.hasKey("Struct"):
+    return (unsupported(notOwner & "type_decls[" & $adtId & "] kind " &
+      shapeName(kindNode) & " (plain structs only)"), "", nil)
+  let fields = jField(kindNode, "Struct")
+  if fields.isNil or fields.kind != JArray or fields.elems.len == 0:
+    return (malformed("field read owner struct without a fields array"), "", nil)
+  for f in fields.elems:
+    let fName = jField(f, "name")
+    let positional = jField(f, "is_positional")
+    if fName.isNil or fName.kind != JString or fName.str.len == 0 or
+        positional.isNil or positional.kind != JBool or positional.bval:
+      return (unsupported(notOwner & "positional or unnamed struct field " &
+        "(named fields only)"), "", nil)
+  let (ne, path) = nominalPathFromName(jField(jField(td, "item_meta"), "name"),
+                                       "field read owner")
+  if ne.err != rceNone:
+    return (ne, "", nil)
+  (okErr(), path, fields)
+
+func decodeFieldProjection(place: JsonNode):
+    tuple[e: Err, localNode: JsonNode, idx: int] =
+  ## v2.20 (issue #1731): the outer shape of one typed field projection place:
+  ##   Projection(<base>, Field [null, k])   with 0 <= k <= 63
+  ## Returns the base place and the LLBC layout field index. A nested `Field`
+  ## chain (`self.a.b`), a variant downcast (`Field [Some(v), k]`), `Index` and
+  ## every other projection kind fail closed with a named reason.
+  let notField = "field read place outside the closed typed-projection " &
+    "shape (single Field over a shared &Owner): "
+  if place.isNil or place.kind != JObject:
+    return (malformed("malformed field read place " & shapeName(place)), nil, 0)
+  let outerKind = jField(place, "kind")
+  if outerKind.isNil or outerKind.kind != JObject or
+      outerKind.fields.len != 1 or soleKey(outerKind) != "Projection":
+    return (unsupported(notField & "place kind " & shapeName(outerKind)), nil, 0)
+  let outer = jField(outerKind, "Projection")
+  if outer.kind != JArray or outer.elems.len != 2:
+    return (malformed("malformed field read projection payload"), nil, 0)
+  let step = outer.elems[1]
+  if step.kind != JObject or soleKey(step) != "Field":
+    return (unsupported(notField & "projection " & shapeName(step) &
+      " (Deref + Field only)"), nil, 0)
+  let fp = jField(step, "Field")
+  if fp.kind != JArray or fp.elems.len != 2:
+    return (malformed("malformed Field projection payload"), nil, 0)
+  if fp.elems[0].kind != JNull:
+    return (unsupported(notField & "variant downcast Field [" &
+      shapeName(fp.elems[0]) & ", ...] (plain struct fields only)"), nil, 0)
+  let idx = jIdx(fp.elems[1])
+  if idx < 0:
+    return (malformed("malformed Field index " & shapeName(fp.elems[1])),
+            nil, 0)
+  if idx > rustFieldSelectorMaxFieldIndex:
+    return (unsupported(notField & "field index " & $idx &
+      " over the closed cap " & $rustFieldSelectorMaxFieldIndex), nil, 0)
+  (okErr(), outer.elems[0], idx)
+
+func decodeFieldReceiver(base: JsonNode; localNames: Table[int, string];
+    interns: LlbcInternTables):
+    tuple[e: Err, name: string, ownerPayload: JsonNode] =
+  ## v2.20 (issue #1731): the receiver of one typed field projection:
+  ##   Projection(Local <self>, Deref)   with the local's declared type a
+  ## SHARED reference `&Owner`. Returns the receiver place name and the
+  ## referent type payload (the owner type the caller resolves). A `&mut`
+  ## receiver, a non-reference receiver, a nested projection over the receiver
+  ## and a missing type annotation fail closed with a named reason.
+  let notField = "field read receiver outside the closed shape " &
+    "(Projection(Local, Deref) over a shared &Owner): "
+  if base.isNil or base.kind != JObject:
+    return (malformed("malformed field read base place"), "", nil)
+  let baseKind = jField(base, "kind")
+  if baseKind.isNil or baseKind.kind != JObject or
+      baseKind.fields.len != 1 or soleKey(baseKind) != "Projection":
+    return (unsupported(notField & "base place kind " & shapeName(baseKind) &
+      " (nested field chains and Index fail closed)"), "", nil)
+  let deref = jField(baseKind, "Projection")
+  if deref.kind != JArray or deref.elems.len != 2:
+    return (malformed("malformed Deref projection payload"), "", nil)
+  if deref.elems[1].kind != JString or deref.elems[1].str != "Deref":
+    return (unsupported(notField & "base projection " &
+      shapeName(deref.elems[1]) & " (Deref only)"), "", nil)
+  let localNode = deref.elems[0]
+  let localKind = jField(localNode, "kind")
+  if localKind.isNil or localKind.kind != JObject or
+      localKind.fields.len != 1 or soleKey(localKind) != "Local":
+    return (unsupported(notField & "Deref base " & shapeName(localKind) &
+      " (plain local only)"), "", nil)
+  let lidx = jIdx(jField(localKind, "Local"))
+  let baseName = localNames.getOrDefault(lidx, "")
+  if lidx < 0 or baseName.len == 0:
+    return (malformed("field read on unknown local index " & $lidx), "", nil)
+  let recvTyRef = jField(localNode, "ty")
+  if recvTyRef.isNil or recvTyRef.kind != JObject:
+    return (unsupported(notField & "receiver local without a type annotation"),
+            "", nil)
+  let (re, recvPayload) = resolveTypePayload(recvTyRef, interns)
+  if re.err != rceNone: return (re, "", nil)
+  let refPayload = jField(recvPayload, "Ref")
+  if refPayload.isNil:
+    return (unsupported(notField & "receiver type " & shapeName(recvPayload) &
+      " is not a reference"), "", nil)
+  let (pe, mutableRef) = refMutabilityOf(refPayload.elems[2])
+  if pe.err != rceNone: return (pe, "", nil)
+  if mutableRef:
+    return (unsupported(notField & "receiver type is a mutable reference " &
+      "&mut (shared &Owner only; mutation fails closed)"), "", nil)
+  let inner = refPayload.elems[1]
+  if inner.isNil or inner.kind == JNull:
+    return (unsupported(notField & "shared reference without a referent"),
+            "", nil)
+  let (ire, ownerPayload) = resolveTypePayload(inner, interns)
+  if ire.err != rceNone: return (ire, "", nil)
+  (okErr(), baseName, ownerPayload)
+
+func decodeFieldReadPlace(place: JsonNode; localNames: Table[int, string];
+    interns: LlbcInternTables; typeDecls: JsonNode):
+    tuple[e: Err, base: string, owner: string, fieldName: string,
+          fieldIndex: int, retTy: RustType] =
+  ## v2.20 (issue #1731): the measured typed read-only field projection
+  ##   Assign d <- Use(Copy Projection(Projection(Local self, Deref),
+  ##                                   Field [null, k]))
+  ## over one plain local of a shared reference `&Owner` where `Owner` is a
+  ## monomorphic named struct in `type_decls`. Produces the receiver local
+  ## name, the owner nominal path, the LLBC field IDENTIFIER, the LLBC layout
+  ## field index and the decoded result sort. The place's declared type must
+  ## equal the struct field's decoded type (a type mismatch fails closed), so
+  ## the recorded identity is the real (owner, field, sort) triple the LLBC
+  ## document states - never a spelling guessed from the source text.
+  let (pre, base, idx) = decodeFieldProjection(place)
+  if pre.err != rceNone: return (pre, "", "", "", 0, rustU8Type())
+  let (rre, baseName, ownerPayload) = decodeFieldReceiver(base, localNames,
+    interns)
+  if rre.err != rceNone: return (rre, "", "", "", 0, rustU8Type())
+  let (oe, owner, fields) = decodeFieldOwnerStruct(ownerPayload, typeDecls)
+  if oe.err != rceNone: return (oe, "", "", "", 0, rustU8Type())
+  if idx >= fields.elems.len:
+    return (unsupported("field read place field index " & $idx &
+      " outside the owner struct field count " & $fields.elems.len),
+      "", "", "", 0, rustU8Type())
+  let field = fields.elems[idx]
+  let fName = jField(field, "name")
+  if fName.isNil or fName.kind != JString or fName.str.len == 0:
+    return (unsupported("field read place struct field without a name"),
+            "", "", "", 0, rustU8Type())
+  if not rustFieldSelectorKeySupported(rustFieldSelectorKey(owner, fName.str)):
+    return (unsupported("field read place owner/field '" & owner & "'/'" &
+      fName.str & "' outside the closed selector grammar"), "", "", "", 0,
+      rustU8Type())
+  let (fde, fpayload) = resolveTypePayload(jField(field, "ty"), interns)
+  if fde.err != rceNone: return (fde, "", "", "", 0, rustU8Type())
+  let (fte, fieldTy) = decodeTypePayload(fpayload, interns, typeDecls)
+  if fte.err != rceNone: return (fte, "", "", "", 0, rustU8Type())
+  if fieldTy.kind notin {rtyInt, rtyBool} or not isSupportedRustType(fieldTy):
+    return (unsupported("field read place field '" & fName.str &
+      "' type is not a closed scalar (u8/u32/u64/bool)"), "", "", "", 0,
+      rustU8Type())
+  let resTyRef = jField(place, "ty")
+  if resTyRef.isNil or resTyRef.kind != JObject:
+    return (unsupported("field read place without a type annotation"),
+            "", "", "", 0, rustU8Type())
+  let (re2, retTy) = decodeTypeRef(resTyRef, interns, typeDecls)
+  if re2.err != rceNone: return (re2, "", "", "", 0, rustU8Type())
+  if retTy.kind != fieldTy.kind or retTy.widthBits != fieldTy.widthBits or
+      retTy.signedness != fieldTy.signedness:
+    return (unsupported("field read place result type does not match the " &
+      "declared struct field type (type mismatch)"), "", "", "", 0,
+      rustU8Type())
+  (okErr(), baseName, owner, fName.str, idx, retTy)
+
 func decodeUseAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
                      dest: string): Err =
   let payload = jField(rvNode, "Use")
@@ -3012,7 +3229,30 @@ func decodeUseAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   if w.pending.active:
     return malformed("statement between the checked-add tuple assign " &
       "and its overflow assert/extraction")
-  let (oe, op) = decodeOperand(payload.elems[0], w.localNames, w.interns)
+  let argNode = payload.elems[0]
+  if argNode.kind == JObject and argNode.fields.len == 1:
+    let ak = soleKey(argNode)
+    if ak == "Copy" or ak == "Move":
+      let opPayload = jField(argNode, ak)
+      let opKind = jField(opPayload, "kind")
+      if not opKind.isNil and opKind.kind == JObject and
+          opKind.fields.len == 1 and soleKey(opKind) == "Projection":
+        ## v2.20 (issue #1731): a typed read-only field projection over a
+        ## shared reference lowers to rrvFieldRead carrying the typed field
+        ## identity (owner nominal path, field identifier, LLBC index, sort).
+        let fd = decodeFieldReadPlace(opPayload, w.localNames, w.interns,
+          w.typeDecls)
+        if fd.e.err != rceNone: return fd.e
+        var opnd: RustOperand
+        if ak == "Copy":
+          opnd = RustOperand(kind: ropCopy, place: fd.base)
+        else:
+          opnd = RustOperand(kind: ropMove, place: fd.base)
+        return emitAssign(w, dest, RustRvalue(kind: rrvFieldRead,
+          fieldReadOperand: opnd,
+          fieldReadOwner: fd.owner, fieldReadName: fd.fieldName,
+          fieldReadIndex: fd.fieldIndex, fieldReadRetType: fd.retTy))
+  let (oe, op) = decodeOperand(argNode, w.localNames, w.interns)
   if oe.err != rceNone: return oe
   emitAssign(w, dest, RustRvalue(kind: rrvUse, operand: op))
 

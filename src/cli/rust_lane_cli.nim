@@ -426,6 +426,81 @@ func specHeapTermCall(name: string; arg: SpecParseResult):
                  binRhs: irLit(1), typ: irTypeBool()),
     sort: rustBoolType(), isProp: true, reason: "")
 
+func specFieldTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
+                       resultTy: RustType): SpecParseResult {.raises: [].} =
+  ## v2.20 (issue #1731): the closed typed FIELD-SELECTOR term of the spec
+  ## grammar: `field(<param-ident>, <field-ident>)`. The first argument must
+  ## be a bare parameter identifier declared in the environment whose sort is
+  ## a SHARED reference `&<owner>` (an owner nominal path satisfying the closed
+  ## selector grammar); the second a bare Rust field identifier. The term
+  ## lowers through the domain SSOT (`rustFieldSelectorKey`) to the SAME
+  ## typed selector IR application the body derivation produces
+  ## (`fieldSel|<owner>|<field>(param)`), with the width-uniform integer sort.
+  ## A non-parameter / non-shared-reference first argument, a `&mut` owner, a
+  ## non-identifier field and a missing `,`/`)` fail closed with named reasons.
+  while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+  let pStart = pos
+  if pos >= s.len or not (s[pos] in {'a'..'z'} or s[pos] in {'A'..'Z'} or
+      s[pos] == '_'):
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(...) first argument must be a declared parameter " &
+      "identifier - outside the closed grammar")
+  inc pos
+  while pos < s.len and (s[pos] in {'a'..'z'} or s[pos] in {'A'..'Z'} or
+      s[pos] in {'0'..'9'} or s[pos] == '_'):
+    inc pos
+  let paramName = s[pStart ..< pos]
+  var found = false
+  var paramTy = rustU8Type()
+  for e in env:
+    if e.name == paramName:
+      found = true
+      paramTy = e.ty
+      break
+  if not found:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(" & paramName & ", ...) first argument is not a " &
+      "declared subject parameter - outside the closed grammar")
+  if paramTy.kind != rtyRef or rustHeapHandleReferent(paramTy.typeTag).len == 0:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(" & paramName & ", ...) first argument must be a " &
+      "shared reference &Owner parameter (&mut and value parameters fail " &
+      "closed) - outside the closed grammar")
+  let owner = rustHeapHandleReferent(paramTy.typeTag)
+  while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+  if pos >= s.len or s[pos] != ',':
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(...) expected ',' - outside the closed grammar")
+  inc pos
+  while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+  let fStart = pos
+  if pos >= s.len or not (s[pos] in {'a'..'z'} or s[pos] in {'A'..'Z'} or
+      s[pos] == '_'):
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(...) second argument must be a bare Rust field " &
+      "identifier - outside the closed grammar")
+  inc pos
+  while pos < s.len and (s[pos] in {'a'..'z'} or s[pos] in {'A'..'Z'} or
+      s[pos] in {'0'..'9'} or s[pos] == '_'):
+    inc pos
+  let fieldName = s[fStart ..< pos]
+  while pos < s.len and s[pos] in {' ', '\t'}: inc pos
+  if pos >= s.len or s[pos] != ')':
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(...) expected ')' - outside the closed grammar")
+  inc pos
+  let key = rustFieldSelectorKey(owner, fieldName)
+  if not rustFieldSelectorOwnerSupported(owner) or
+      not rustFieldSelectorFieldSupported(fieldName):
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field(" & paramName & ", " & fieldName &
+      ") owner/field outside the closed typed selector grammar - fail-closed")
+  let e = IRExpr(kind: irCall, callName: key,
+                 callArgs: @[irVar(paramName, irTypeBitVec64())],
+                 typ: irTypeBitVec64())
+  SpecParseResult(ok: true, expr: e, sort: rustU64Type(), isProp: false,
+                  reason: "")
+
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                  resultTy: RustType): SpecParseResult {.raises: [].} =
   ## primary := ident | is_finite "(" specOr ")" | is_nan "(" specOr ")" |
@@ -558,6 +633,13 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
             "spec 'post' " & name & "(...) expected ')' - outside the closed grammar")
         inc pos
         return specHeapTermCall(name, arg)
+    if name == "field":
+      ## v2.20 (issue #1731): the typed field-selector term.
+      var p = pos
+      while p < s.len and s[p] in {' ', '\t'}: inc p
+      if p < s.len and s[p] == '(':
+        pos = p + 1
+        return specFieldTermCall(s, pos, env, resultTy)
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
@@ -581,6 +663,13 @@ func specRefDiscriminantLiteral(handle, lit: SpecParseResult): bool {.
   handle.sort.kind == rtyRef and lit.sort.kind == rtyInt and
     lit.expr.kind == irLit and handle.expr.kind == irVar
 
+func isFieldSelectorTerm(r: SpecParseResult): bool {.raises: [].} =
+  ## v2.20 (issue #1731): true iff a spec term is a typed field-selector
+  ## application `fieldSel|<owner>|<field>(param)` (one argument).
+  r.sort.kind == rtyInt and r.expr.kind == irCall and
+    r.expr.callName.startsWith(rustFieldSelectorPrefix & "|") and
+    r.expr.callArgs.len == 1
+
 func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
     raises: [].} =
   ## Equality family (== / !=, issue #977): int, bool, opaque same-tag handles,
@@ -598,6 +687,17 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
       lhs.sort.kind == rhs.sort.kind and
       lhs.sort.typeTag == rhs.sort.typeTag:
     expr = irEq(lhs.expr, rhs.expr)
+  elif lhs.sort.kind == rtyBool and isFieldSelectorTerm(rhs) or
+      rhs.sort.kind == rtyBool and isFieldSelectorTerm(lhs):
+    ## v2.20 (issue #1731): a bool `result` (or bool parameter) compared with a
+    ## typed field selector. The spec grammar has no field table, so a field
+    ## selector term carries the opaque integer token sort; a bool-value
+    ## operand is embedded as its 0/1 value exactly as the body derivation
+    ## embeds bools (specBoolValueExpr) and compared with the selector's token.
+    let boolSide = if lhs.sort.kind == rtyBool: lhs else: rhs
+    let selSide = if lhs.sort.kind == rtyBool: rhs else: lhs
+    expr = irEq(specBoolValueExpr(boolSide.expr, boolSide.sort,
+                                  boolSide.isProp), selSide.expr)
   elif specRefDiscriminantLiteral(lhs, rhs) or
       specRefDiscriminantLiteral(rhs, lhs):
     ## issue #977 (typed shared ref): the enum-tag read compares the typed shared
