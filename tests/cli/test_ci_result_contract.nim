@@ -86,7 +86,8 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
     if gate.getStr != expectedGate:
       result.add("runOutcome.gateVerdict contradicts runOutcome.verdict")
   let basis = field(ro, "basis")
-  if basis.isNil or basis.kind != JString or basis.getStr notin Bases:
+  let basisOk = not basis.isNil and basis.kind == JString and basis.getStr in Bases
+  if not basisOk:
     result.add("runOutcome.basis invalid")
   elif verdictOk:
     let verdictStr = verdict.getStr
@@ -94,10 +95,25 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
       if basis.getStr notin PassBases:
         result.add("PASS verdict must carry a PASS basis")
     elif verdictStr == "FAIL":
-      if basis.getStr != "DISPROVED":
-        result.add("FAIL verdict must carry the DISPROVED basis")
+      # FAIL is proof-level: it carries DISPROVED when the disproof evidence
+      # is established (machineEstablished / quartet complete) and the
+      # generic non-PASS basis NONE otherwise (cvUnresolved/cvSpurious
+      # demotion or an unreplayable counterexample). PASS bases are PASS-only.
+      if basis.getStr notin ["DISPROVED", "NONE"]:
+        result.add("FAIL verdict must carry DISPROVED or NONE basis")
     elif basis.getStr != "NONE":
       result.add("BLOCKED/INCONCLUSIVE verdict must carry basis NONE")
+  # The impossible pair: basis=DISPROVED (a claimed, evidence-established
+  # disproof) never coexists with a unit.unresolved diagnostic (that unit's
+  # findingEvidence.machineEstablished=false / empty quartet).
+  let diag = field(doc, "diagnostics")
+  if basisOk and basis.getStr == "DISPROVED" and not diag.isNil and
+      diag.kind == JObject:
+    let items = field(diag, "items")
+    if not items.isNil and items.kind == JArray:
+      for item in items.elems:
+        if field(item, "code").getStr == "unit.unresolved":
+          result.add("basis DISPROVED coexists with unit.unresolved")
   let exit = field(doc, "exit")
   if exit.isNil or exit.kind != JObject:
     result.add("missing exit")
@@ -197,14 +213,20 @@ suite "P5 CI result schema contract fixtures":
         "runOutcome").len > 0
       check consumerVerdictErrors(doc).len > 0
 
-  test "negative basis DISPROVED is FAIL-only (and FAIL requires it)":
+  test "negative basis DISPROVED is FAIL-only (FAIL carries DISPROVED or NONE)":
     var doc = loadJson("tests/specs/ci_result_fail.json")
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
     check doc["runOutcome"]["basis"].getStr == "DISPROVED"
     check consumerVerdictErrors(doc).len == 0
-    # FAIL with the generic non-PASS basis NONE is rejected.
+    # FAIL with the generic non-PASS basis NONE is valid (unreplayable /
+    # non-established disproof: FAIL/NONE) and never a PASS basis.
     doc["runOutcome"]["basis"] = %"NONE"
-    check consumerVerdictErrors(doc).len > 0
+    check consumerVerdictErrors(doc).len == 0
+    # The impossible pair: FAIL + DISPROVED with a unit.unresolved diagnostic.
+    var unestablished = loadJson("tests/specs/ci_result_fail.json")
+    unestablished["diagnostics"]["items"][0]["code"] = %"unit.unresolved"
+    unestablished["diagnostics"]["items"][0]["severity"] = %"warning"
+    check consumerVerdictErrors(unestablished).len > 0
     # PASS/BLOCKED/INCONCLUSIVE must never carry the negative basis.
     for name in ["ci_result_pass.json", "ci_result_blocked.json",
                  "ci_result_inconclusive.json"]:
