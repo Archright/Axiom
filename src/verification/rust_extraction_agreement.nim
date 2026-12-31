@@ -103,6 +103,45 @@ func sameRustSort(a, b: RustType): bool {.raises: [].} =
   of rtyRef, rtyAdt: a.typeTag == b.typeTag
   else: true
 
+func sameRustScalarSort(a, b: RustType): bool {.raises: [].} =
+  ## Scalar comparison sort/width compatibility (issue #1735): the two
+  ## operands must have the same scalar kind, width and signedness.
+  a.kind == b.kind and a.widthBits == b.widthBits and
+    a.signedness == b.signedness
+
+func rustComparisonTypeLabel(t: RustType): string {.raises: [].} =
+  case t.kind
+  of rtyInt: "u" & $t.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef: "ref " & t.typeTag
+  of rtyAdt: "adt " & t.typeTag
+
+func scalarComparisonSortError(form: RustBinOpForm; l, r: RustType):
+    string {.raises: [].} =
+  ## "" when the straight-line comparison form is admitted for the operand
+  ## sorts; otherwise the named fail-closed reason. Mirrors the producer
+  ## admission (llbc_to_canonical.comparisonSortAdmission): integer pairs
+  ## require the same sort/width, bool admits Eq/Ne only, f64 keeps the
+  ## IEEE-754 predicate path, and opaque handles keep same-sort identity Eq.
+  if l.kind == rtyFloat and r.kind == rtyFloat:
+    return ""
+  if l.kind == rtyInt and r.kind == rtyInt:
+    if not sameRustScalarSort(l, r):
+      return "integer operand sorts/widths differ (" &
+        rustComparisonTypeLabel(l) & " vs " & rustComparisonTypeLabel(r) & ")"
+    return ""
+  if l.kind == rtyBool and r.kind == rtyBool:
+    if form notin {rboEq, rboNe}:
+      return "ordering is not defined for bool operands (bool admits Eq/Ne only)"
+    if not sameRustScalarSort(l, r):
+      return "bool operand sorts/widths differ"
+    return ""
+  if form == rboEq and sameRustSort(l, r):
+    return ""
+  "mixed operand sorts " & rustComparisonTypeLabel(l) & " and " &
+    rustComparisonTypeLabel(r) & " are not admitted"
+
 func envLookup(env: RustTypeEnv; name: string): tuple[found: bool, ty: RustType] {.raises: [].} =
   for entry in env:
     if entry.name == name:
@@ -125,7 +164,7 @@ func irBinOpRust(op: BinOpKind; l, r: IRExpr): IRExpr {.raises: [].} =
   ## Smart-constructor typ discipline (recomputeTyp equivalence): comparisons
   ## and boolean combinators are irtBool, arithmetic takes the lhs type.
   let t = case op
-          of boEq, boLt, boLtU, boAnd, boOr: irTypeBool()
+          of boEq, boLt, boLe, boGt, boGe, boLtU, boAnd, boOr: irTypeBool()
           else: l.typ
   IRExpr(kind: irBinOp, binOp: op, binLhs: l, binRhs: r, typ: t)
 
@@ -1466,14 +1505,17 @@ func callRvalueArm(env: RustTypeEnv; rv: RustRvalue):
 func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr, ty: RustType, err: string] {.raises: [].} =
   ## Rvalue → IR + result type.
   ##   Use          → the operand's expression
-  ##   BinaryOp(Eq) -> irBinOp(boEq, l, r) for scalar/opaque operands; for two
-  ##                  f64 operands (v1.12, issue #984) the exact IEEE-754
-  ##                  equality predicate rustF64EqPredicate(l, r); result bool
+  ##   BinaryOp(Eq) -> irBinOp(boEq, l, r) for same-sort scalar/opaque
+  ##                  operands; for two f64 operands (v1.12, issue #984) the
+  ##                  exact IEEE-754 equality predicate rustF64EqPredicate(l, r)
+  ##   BinaryOp(Ne) -> irNot(boEq(l, r)) for same-sort scalar operands, and
+  ##                  the negated IEEE equality for two f64 operands
   ##   BinaryOp(Lt/Le/Gt/Ge) -> (v1.17, issue #984) on two f64 operands the
   ##                  exact IEEE-754 ordering predicates rustF64LtPredicate /
-  ##                  rustF64LePredicate (operands swapped for Gt/Ge); scalar
-  ##                  Lt keeps irBinOp(boLt); every other operand sort on an
-  ##                  ordering form stays fail-closed.
+  ##                  rustF64LePredicate (operands swapped for Gt/Ge); issue
+  ##                  #1735 admits same-sort/width integers as boLt/boLe/boGt/
+  ##                  boGe; bool ordering, mixed sorts/widths and every other
+  ##                  operand sort stay fail-closed.
   ##   IsFinite     -> rustF64IsFinitePredicate(operand); result bool (v1.9,
   ##                  issue #984: the measured f64::is_finite intrinsic call;
   ##                  operand MUST be an rtyFloat place)
@@ -1519,26 +1561,29 @@ func rvalueExpr(env: RustTypeEnv; rv: RustRvalue): tuple[ok: bool, expr: IRExpr,
     if not l.ok: return l
     let r = operandExpr(env, rv.rhs)
     if not r.ok: return r
-    if (not isScalarRustType(l.ty) or not isScalarRustType(r.ty)) and
-        not sameRustSort(l.ty, r.ty):
+    if rv.form notin {rboEq, rboNe, rboLt, rboLe, rboGt, rboGe}:
       return (false, nil, rustBoolType(),
-              "non-scalar handle BinaryOp outside the closed grammar")
+              "BinaryOp form " & $rv.form &
+              " outside the straight-line comparison grammar")
+    let sortErr = scalarComparisonSortError(rv.form, l.ty, r.ty)
+    if sortErr.len > 0:
+      return (false, nil, rustBoolType(), sortErr)
     if l.ty.kind == rtyFloat and r.ty.kind == rtyFloat:
       let fx = f64BinaryOpFormExpr(rv.form, l.expr, r.expr)
       if fx.ok:
         return (true, fx.expr, rustBoolType(), "")
-    if rv.form in {rboLe, rboGt, rboGe, rboNe}:
       return (false, nil, rustBoolType(),
-              "ordering form outside the closed grammar " &
-              "(two f64 operands only for Le/Gt/Ge/Ne)")
-    if rv.form == rboLt and not (isScalarRustType(l.ty) and
-                                 isScalarRustType(r.ty)):
-      return (false, nil, rustBoolType(),
-              "ordering form on non-f64 non-scalar operands outside the " &
-              "closed grammar")
-    let op = if rv.form == rboLt: boLt else: boEq
-    (true, irBinOpRust(op, l.expr, r.expr),
-     RustType(kind: rtyBool, widthBits: 1, signedness: rsgUnsigned), "")
+              "f64 BinaryOp form outside the comparison grammar")
+    if rv.form == rboNe:
+      return (true, irNot(irBinOpRust(boEq, l.expr, r.expr)),
+              rustBoolType(), "")
+    let op = case rv.form
+             of rboEq: boEq
+             of rboLt: boLt
+             of rboLe: boLe
+             of rboGt: boGt
+             else: boGe
+    (true, irBinOpRust(op, l.expr, r.expr), rustBoolType(), "")
   of rrvAddChecked:
     let l = operandExpr(env, rv.addLhs)
     if not l.ok: return l

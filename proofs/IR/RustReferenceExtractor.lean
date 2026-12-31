@@ -984,6 +984,26 @@ private def isScalarRType : RType -> Bool
   | .boolT => true
   | _ => false
 
+/-- Scalar comparison sort/width compatibility (issue #1735): the two
+    operands must have the same scalar kind, width and signedness. -/
+private def sameScalarRType : RType -> RType -> Bool
+  | .int wa sa, .int wb sb => wa == wb && sa == sb
+  | .boolT, .boolT => true
+  | .f64T, .f64T => true
+  | _, _ => false
+
+/-- Integer ordering comparison (issue #1735): only same-sort/width integer
+    operands are admitted; bool ordering, mixed sorts and opaque handles
+    fail closed. -/
+private def scalarIntCmp (op : BinOp) (lt rt : RType) (le re : IRExpr) :
+    Option (IRExpr × RType) :=
+  match lt, rt with
+  | .int _ _, .int _ _ =>
+      if sameScalarRType lt rt then
+        some (IRExpr.binOp op le re, RType.boolT)
+      else none
+  | _, _ => none
+
 /-- Operand → IR + the operand's canonical type.
     Copy and Move are reads of the same value - identical irVar.
     v1.7 opaque handles never carry a constant value (both legs fail closed).
@@ -1754,31 +1774,38 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
         | some (re, rt) =>
           match form with
           | .eq =>
-              if (!isScalarRType lt || !isScalarRType rt) &&
-                  !sameRTypeKind lt rt then none
-              else if lt == RType.f64T && rt == RType.f64T then
+              if lt == RType.f64T && rt == RType.f64T then
                 some (f64EqPredicate le re, RType.boolT)
-              else some (IRExpr.binOp BinOp.eq le re, RType.boolT)
+              else if isScalarRType lt && isScalarRType rt then
+                if sameScalarRType lt rt then
+                  some (IRExpr.binOp BinOp.eq le re, RType.boolT)
+                else none
+              else if sameRTypeKind lt rt then
+                some (IRExpr.binOp BinOp.eq le re, RType.boolT)
+              else none
           | .lt =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (f64LtPredicate le re, RType.boolT)
-              else if !isScalarRType lt || !isScalarRType rt then none
-              else some (IRExpr.binOp BinOp.lt le re, RType.boolT)
+              else scalarIntCmp BinOp.lt lt rt le re
           | .le =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (f64LePredicate le re, RType.boolT)
-              else none
+              else scalarIntCmp BinOp.le lt rt le re
           | .gt =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (f64LtPredicate re le, RType.boolT)
-              else none
+              else scalarIntCmp BinOp.gt lt rt le re
           | .ge =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (f64LePredicate re le, RType.boolT)
-              else none
+              else scalarIntCmp BinOp.ge lt rt le re
           | .ne =>
               if lt == RType.f64T && rt == RType.f64T then
                 some (IRExpr.unaryOp UnaryOp.not_ (f64EqPredicate le re),
+                      RType.boolT)
+              else if isScalarRType lt && isScalarRType rt &&
+                  sameScalarRType lt rt then
+                some (IRExpr.unaryOp UnaryOp.not_ (IRExpr.binOp BinOp.eq le re),
                       RType.boolT)
               else none
           | .and_ =>
@@ -2127,12 +2154,15 @@ private def encodeIRType : IRType → Option ByteArray
   | _ => none
 
 /-- Nim BinOpKind ordinals (axiom_ir.nim): boAdd = 0, boSub = 1, boLt = 9,
-    boAnd = 13, boOr = 14, boEq = 15. The Rust subset produces only these
-    forms. -/
+    boLe = 10, boGt = 11, boGe = 12, boAnd = 13, boOr = 14, boEq = 15,
+    boLtU = 16. The Rust subset produces only these forms. -/
 private def binOpNum : BinOp → Option UInt64
   | .add => some 0
   | .sub => some 1
   | .lt => some 9
+  | .le => some 10
+  | .gt => some 11
+  | .ge => some 12
   | .and_ => some 13
   | .or_ => some 14
   | .eq => some 15

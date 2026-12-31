@@ -2209,7 +2209,7 @@
     "src/core/trusted/private/obligation_smt_lowering.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "1b7f80e2d03269e360c4bbb0505c41f62fe4896f"
+      "sha": "71612cb6df3b21336c4b34f401162332807ebe48"
     },
     "src/core/trusted/private/semantic_identity.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8b9a702d4c0923d5d518603a396359bc92e34e81"
+      "sha": "41ff7649270f03b1a95963301ab4e5d9a817d309"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -4154,7 +4154,7 @@
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "895bc8767754f1da1c1cf15536964ff3eab1dad6"
+      "sha": "add3062f73ed6fbc0ae838611e60fa4df0bd8bba"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",

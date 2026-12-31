@@ -2186,28 +2186,47 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
     check not dec.ok
     check dec.error == rweUnsupportedKind
 
-  test "ordering forms on non-f64 operands fail closed in the derivation":
+  test "integer ordering forms lower to the integer comparison ops; mixed sorts fail closed":
     let f = rustF64Type()
     let u = rustU64Type()
-    for form in [rboLe, rboGt, rboGe]:
+    for (form, op) in [(rboLt, boLt), (rboLe, boLe), (rboGt, boGt),
+                       (rboGe, boGe)]:
       check validateRustCanonical(mkOrdCanonical(form, u, u)) == rceNone
       let derU = rustCanonicalToIr(mkOrdCanonical(form, u, u))
-      check not derU.ok
-      check derU.error.contains("ordering")
+      check derU.ok
+      if derU.ok:
+        check derU.body.kind == irIf
+        check derU.body.ifCond.kind == irBinOp
+        check derU.body.ifCond.binOp == op
+        check derU.body.ifCond.typ.kind == irtBool
     for form in [rboLt, rboLe, rboGt, rboGe]:
       let derMix = rustCanonicalToIr(mkOrdCanonical(form, f, u))
       check not derMix.ok
+      check derMix.error.contains("mixed operand sorts")
 
-  test "scalar Lt keeps boLt; scalar Le/Gt/Ge fail closed":
-    let u = rustU64Type()
-    let derLt = rustCanonicalToIr(mkOrdCanonical(rboLt, u, u))
-    check derLt.ok
-    check derLt.body.kind == irIf
-    check derLt.body.ifCond.kind == irBinOp
-    check derLt.body.ifCond.binOp == boLt
-    for form in [rboLe, rboGt, rboGe]:
-      let der = rustCanonicalToIr(mkOrdCanonical(form, u, u))
-      check not der.ok
+  test "scalar ordering admits same-width integers; width mismatch and bool ordering fail closed":
+    let u64 = rustU64Type()
+    let u32 = rustU32Type()
+    for (form, op) in [(rboLt, boLt), (rboLe, boLe), (rboGt, boGt),
+                       (rboGe, boGe)]:
+      let der = rustCanonicalToIr(mkOrdCanonical(form, u64, u64))
+      check der.ok
+      if der.ok:
+        check der.body.kind == irIf
+        check der.body.ifCond.kind == irBinOp
+        check der.body.ifCond.binOp == op
+      let derW = rustCanonicalToIr(mkOrdCanonical(form, u64, u32))
+      check not derW.ok
+      check derW.error.contains("integer operand sorts/widths differ")
+    for form in [rboLt, rboLe, rboGt, rboGe]:
+      let derB = rustCanonicalToIr(mkOrdCanonical(form, rustBoolType(),
+                                                  rustBoolType()))
+      check not derB.ok
+      check derB.error.contains("bool admits Eq/Ne only")
+    for form in [rboEq, rboNe]:
+      let derB = rustCanonicalToIr(mkOrdCanonical(form, rustBoolType(),
+                                                  rustBoolType()))
+      check derB.ok
 
   test "ordering inside a collapsed Expr tree: f64 Lt admitted, non-f64 Le/Gt/Ge fail closed":
     let f = rustF64Type()
@@ -2262,6 +2281,61 @@ suite "issue #984 v1.17 - canonical BinaryOp ordering on f64 lowers to IEEE orde
       canonicalizePredicate(rustF64LePredicate(yv, xv))
     let derLeU = rustCanonicalToIr(mkExprOrd(rboLe, u))
     check not derLeU.ok
+
+# ---------------------------------------------------------------------------
+# Suite 3d3: issue #1735 - scalar integer comparison BinaryOps
+# ---------------------------------------------------------------------------
+
+proc mkScalarCmp1735(ty: RustType; form: RustBinOpForm;
+                     fnName = "scalar_cmp"): RustCanonical =
+  RustCanonical(
+    modulePath: "synth",
+    sourceIdentity: "src/lib.rs:1:0-1:1",
+    funcName: fnName,
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[RustParam(name: "x", ty: ty), RustParam(name: "y", ty: ty)],
+    retType: rustBoolType(),
+    body: @[
+      RustStmt(kind: rskAssign, dest: "_0",
+        rvalue: RustRvalue(kind: rrvBinaryOp, form: form,
+          lhs: RustOperand(kind: ropCopy, place: "x"),
+          rhs: RustOperand(kind: ropCopy, place: "y"))),
+      RustStmt(kind: rskReturn)
+    ])
+
+suite "issue #1735 - scalar integer comparison BinaryOps lower to the IR ops":
+
+  let widths = [("u8", rustU8Type()), ("u32", rustU32Type()),
+                ("u64", rustU64Type()), ("usize", rustU64Type())]
+  let forms = [("Eq", rboEq, boEq, false), ("Ne", rboNe, boEq, true),
+               ("Lt", rboLt, boLt, false), ("Le", rboLe, boLe, false),
+               ("Gt", rboGt, boGt, false), ("Ge", rboGe, boGe, false)]
+
+  test "u8/u32/u64/usize six forms validate, lower and agree with Lean INV-4":
+    for (wName, ty) in widths:
+      for (fName, form, op, isNe) in forms:
+        checkpoint(wName & " " & fName)
+        let c = mkScalarCmp1735(ty, form)
+        check validateRustCanonical(c) == rceNone
+        let der = rustCanonicalToIr(c)
+        check der.ok
+        if der.ok:
+          check der.body.kind == irIf
+          check der.body.ifCond.typ.kind == irtBool
+          if isNe:
+            check der.body.ifCond.kind == irUnaryOp
+            check der.body.ifCond.unaryOp == uoNot
+            check der.body.ifCond.unaryArg.kind == irBinOp
+            check der.body.ifCond.unaryArg.binOp == boEq
+          else:
+            check der.body.ifCond.kind == irBinOp
+            check der.body.ifCond.binOp == op
+        if lakePresent and leanProjectBuilt:
+          let verdict = runRustExtractionAgreement(c, projectRoot = RepoRoot)
+          check verdict.verdict == eaAgree
+          check verdict.nimDigest.len == 64
+          check verdict.nimDigest == verdict.leanDigest
 
 # ---------------------------------------------------------------------------
 # Suite 3e: canonical-level is_sign_negative rvalue (v1.13, pure, always runs)
@@ -4436,7 +4510,7 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("f64 ordering admits two f64 operands")
+      check r.reason.contains("scalar comparison form 'Lt' is not admitted")
       check r.reason.contains("destination type is not bool")
 
     test "ordering with a mutated non-f64 operand type fails closed":
@@ -4463,8 +4537,8 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::lt_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("f64 ordering admits two f64 operands")
-      check r.reason.contains("operand type is not f64")
+      check r.reason.contains("scalar comparison form 'Lt' is not admitted")
+      check r.reason.contains("mixed operand sorts")
 
     test "an unmeasured BinaryOp form stays fail-closed with the historical reason":
       var g = parseLlbcFile(FixturePath)
@@ -4488,7 +4562,8 @@ if fixturePresent:
       check not r.ok
       check r.error == rceUnsupportedGrammar
       check r.reason ==
-        "BinaryOp form 'Mul' outside the closed v1 grammar (AddChecked and Eq only)"
+        "BinaryOp form 'Mul' outside the closed v1 grammar (AddChecked and " &
+        "comparison forms Eq/Ne/Lt/Le/Gt/Ge only)"
 
     test "is_normal_f / is_subnormal_f: the Call lowers to the exponent rvalues":
       for (expFn, expLag) in [("is_normal_f", 0), ("is_subnormal_f", 1)]:
@@ -5240,6 +5315,49 @@ if fixturePresent and lakePresent and leanProjectBuilt:
       let kernelResult = canonicalLeanKernelCheck(rend.leanSource,
         timeoutMs = 180_000)
       check not kernelResult.isOk
+
+# ---------------------------------------------------------------------------
+# Suite 6g2: issue #1735 - real Lean kernel check of scalar integer comparisons
+# ---------------------------------------------------------------------------
+
+if lakePresent and leanProjectBuilt:
+  suite "issue #1735 - real Lean kernel check of scalar integer comparisons":
+
+    let widthKernelCases = [("u8", rustU8Type()), ("u32", rustU32Type()),
+                            ("u64", rustU64Type()), ("usize", rustU64Type())]
+    let kernelFormCases = [("Le", "<=", "<", rboLe),
+                           ("Gt", ">", ">=", rboGt),
+                           ("Ge", ">=", ">", rboGe),
+                           ("Ne", "!=", "==", rboNe)]
+
+    test "u8/u32/u64/usize <=, >, >=, != accept the correct post and reject a wrong one":
+      for (wName, ty) in widthKernelCases:
+        for (opName, okSym, badSym, form) in kernelFormCases:
+          checkpoint(wName & " " & opName)
+          let c = mkScalarCmp1735(ty, form,
+            "scalar_cmp_" & wName & "_" & opName)
+          let env = @[(name: "x", ty: ty), (name: "y", ty: ty)]
+          let okPost = parseClosedSpecPost("result == (x " & okSym & " y)",
+                                           env, rustBoolType())
+          check okPost.ok
+          if okPost.ok:
+            let okRend = renderRustObligationLean(c, "0".repeat(64),
+                                                  okPost.expr)
+            check okRend.ok
+            if okRend.ok:
+              check rustTemplateInFamily(okRend.leanSource)
+              check canonicalLeanKernelCheck(okRend.leanSource,
+                timeoutMs = 120_000).isOk
+          let badPost = parseClosedSpecPost("result == (x " & badSym & " y)",
+                                            env, rustBoolType())
+          check badPost.ok
+          if badPost.ok:
+            let badRend = renderRustObligationLean(c, "0".repeat(64),
+                                                   badPost.expr)
+            check badRend.ok
+            if badRend.ok:
+              check not canonicalLeanKernelCheck(badRend.leanSource,
+                timeoutMs = 120_000).isOk
 
 # ---------------------------------------------------------------------------
 # Suite 6h: v1.18 - real Lean kernel check of the rendered exponent-class artifacts
@@ -7903,16 +8021,26 @@ suite "issue #984 v1.32 - canonical BinaryOp Ne on f64 lowers to the negated IEE
     check canonicalizePredicate(der.body.ifCond) ==
       canonicalizePredicate(irNot(rustF64EqPredicate(x, y)))
 
-  test "rboNe on non-f64 or mixed operands fails closed in the derivation":
+  test "rboNe on same-sort integer/bool admits; mixed sorts and width mismatch fail closed":
     let u = rustU64Type()
+    let u32 = rustU32Type()
     let f = rustF64Type()
-    check validateRustCanonical(mkNeCanonical(rboNe, u, u)) == rceNone
+    let b = rustBoolType()
     let derU = rustCanonicalToIr(mkNeCanonical(rboNe, u, u))
-    check not derU.ok
-    check derU.error.contains("ordering form outside the closed grammar")
-    check derU.error.contains("Le/Gt/Ge/Ne")
+    check derU.ok
+    check derU.body.kind == irIf
+    check derU.body.ifCond.kind == irUnaryOp
+    check derU.body.ifCond.unaryOp == uoNot
+    check derU.body.ifCond.unaryArg.kind == irBinOp
+    check derU.body.ifCond.unaryArg.binOp == boEq
+    let derB = rustCanonicalToIr(mkNeCanonical(rboNe, b, b))
+    check derB.ok
+    let derW = rustCanonicalToIr(mkNeCanonical(rboNe, u, u32))
+    check not derW.ok
+    check derW.error.contains("integer operand sorts/widths differ")
     let derMix = rustCanonicalToIr(mkNeCanonical(rboNe, f, u))
     check not derMix.ok
+    check derMix.error.contains("mixed operand sorts")
 
   test "Ne inside a collapsed Expr tree: f64 admitted in v1.47, scalar int admitted in #985 v1.91, mixed stays fail-closed":
     let f = rustF64Type()
@@ -8045,8 +8173,8 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::ne_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("f64 inequality admits two f64 operands")
-      check r.reason.contains("operand type is not f64")
+      check r.reason.contains("scalar comparison form 'Ne' is not admitted")
+      check r.reason.contains("mixed operand sorts")
 
     test "a mutated BinaryOp(Ne) with a non-bool destination stays fail-closed":
       var g = parseLlbcFile(FixturePath)
@@ -8072,7 +8200,7 @@ if fixturePresent:
       let r = llbcFunctionToCanonical(g.root, "axiom_f64_probe::ne_f")
       check not r.ok
       check r.error == rceUnsupportedGrammar
-      check r.reason.contains("f64 inequality admits two f64 operands")
+      check r.reason.contains("scalar comparison form 'Ne' is not admitted")
       check r.reason.contains("destination type is not bool")
 
 # ---------------------------------------------------------------------------
