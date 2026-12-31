@@ -39,7 +39,7 @@
     "src/cli/action_plan_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "86a39de43fbd4f7aef1787f0d64f820dbe6a1f2c"
+      "sha": "9d6ec96b5634f4644d0820ef97226ca5ab91fdfe"
     },
     "src/cli/admission_cli.nim": {
       "mode": "100644",
@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "51db9c85de7a158bf81f60eddd674f082526d87d"
+      "sha": "e7591a83bd3aee9e92d0baa721d6b67fdba69152"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -74,7 +74,7 @@
     "src/cli/capability_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3e5c3963c554efc95fd066def16d17ac709374a7"
+      "sha": "f8f2c3d60ff360ab03af2bc0055329e4f5348040"
     },
     "src/cli/cert_cli.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ffe536c5e45f1ff52cc03a9e2c65775db4b1c582"
+      "sha": "adfd9d248ce436467bca61e7468268b2841862d0"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8bd910313ec009cd435b1abdd94d3604c8b72465"
+      "sha": "13f2cfd452fa9edb4038c54f9f2206097d9c8269"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -314,7 +314,7 @@
     "src/cli/upstream_report_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a32bd101a6ab56a6e8a1191f1f7c93f5b5fdea54"
+      "sha": "e065c271c8a26e7391612bd9ce5f231789145159"
     },
     "src/cli/vacuity_classifier.nim": {
       "mode": "100644",
@@ -2154,7 +2154,7 @@
     "src/core/trusted/pnode_to_canon.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "43128b163413c2517c1a5557736e11708d9f525d"
+      "sha": "369b11db2f785e3ea5b7971db570444bf4ff1d67"
     },
     "src/core/trusted/private/chc_build_result.nim": {
       "mode": "100644",
@@ -2209,7 +2209,7 @@
     "src/core/trusted/private/obligation_smt_lowering.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5699330076e190ceeb40a58edb4bf55cfb3ce890"
+      "sha": "942298b2e54011bea771fa2d8eb8d1c74d30c11f"
     },
     "src/core/trusted/private/semantic_identity.nim": {
       "mode": "100644",
@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7d5abfee3747719ddec17e4098516ab1608d524e"
+      "sha": "ce839b0146454fac7185177633acbec2adabf202"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3499,12 +3499,12 @@
     "src/verification/batch_uap/loop_depth_scheduler.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e05457c11a1ff4ba23e2aa255d3ac573fe0f79c8"
+      "sha": "e870aa280b0396ee7d392b68202e548c358509ba"
     },
     "src/verification/batch_uap/loop_driver.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "2c50d5c17fedb0cb6ffb136c5d379654495f9b4e"
+      "sha": "ecc22b8bb6137f838120c402bb16ac11e7e22a13"
     },
     "src/verification/batch_uap/loop_topology.nim": {
       "mode": "100644",
@@ -3539,7 +3539,7 @@
     "src/verification/batch_uap/stages.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "83ce223e0edd701dce45171355b3514aaaa47855"
+      "sha": "8a7137d44b7195b7a48ded05bb9ccc9befce9933"
     },
     "src/verification/batch_uap/unsat_core_cache.nim": {
       "mode": "100644",
@@ -3694,7 +3694,7 @@
     "src/verification/extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0c9691b121fbdd09827220ac90103ef2b3258c2d"
+      "sha": "7baa71c31554d37f5b1898727fc53f727f9205f7"
     },
     "src/verification/extraction_provenance.nim": {
       "mode": "100644",
@@ -4134,7 +4134,7 @@
     "src/verification/report_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3fd10b20adbc8b92d74d626b8fc6b8b6f5b6966a"
+      "sha": "0a2dfa85b9e29ba82e2ce7cbdade852ade3fa0ec"
     },
     "src/verification/reporter.nim": {
       "mode": "100644",
