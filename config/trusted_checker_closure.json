@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "da94a3ddd48d6a9e43b1c4d3882429b883d617d5"
+      "sha": "c3596e65e85dba977cd3098ac92fbc46b3405ee1"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "30544956d190a616e01f4564e87ab99d8957a755"
+      "sha": "2339c26d77946fc5e44beaf4de416706aef0bec1"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",

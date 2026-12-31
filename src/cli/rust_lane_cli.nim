@@ -1267,12 +1267,16 @@ func laneCoverageSelfConsistent(report: JsonNode; verified, failed, unknown,
     funnelHolds
 
 func rustLaneExitCode*(report: JsonNode; requirePerfectAsi: bool = false): int {.
-    raises: [], axiomDecision(id = "DECISION-0830", reason = "Rust lane exit projection consumes the lane's own summary and coverage block as its declared contract (axiom.rust-lane.exit.v1); unknown/error/blocking are unresolved and fail closed. This lane does not emit canonical runOutcome, so it must not route through projectRunOutcome", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v34").} =
+    raises: [], axiomDecision(id = "DECISION-0830", reason = "Rust lane exit projection consumes the lane's own summary and coverage block as its declared contract (axiom.rust-lane.exit.v1); unknown/error/blocking are unresolved and fail closed. The lane module does not write canonical runOutcome itself: the engine persists canonical proof state whose VDA-decided runOutcome (PASS for verified-only, FAIL for failed, INCONCLUSIVE for unknown/error) agrees with this exit code, so this projection must not route through projectRunOutcome", adr = "docs/adr/0001-fail-closed-result-type.md", introduced = "v34").} =
   ## Explicit, versioned exit contract for the rust subject lane
-  ## (`axiom.rust-lane.exit.v1`). This lane produces extraction/issuance
-  ## observations, not canonical run accounting, so it does NOT route through
-  ## projectRunOutcome — a summary inside the shared run rule would be a second
-  ## verdict authority.
+  ## (`axiom.rust-lane.exit.v1`). This lane module produces extraction/issuance
+  ## observations and no canonical run accounting of its own, so it does NOT
+  ## route through projectRunOutcome — a summary inside the shared run rule
+  ## would be a second verdict authority. The engine (`axiom_engine.nim`
+  ## `persistRustLaneCanonicalState`) projects the same lane report into the
+  ## canonical proof state read by `ax report --json`/`--ci-result`; the
+  ## VDA-decided runOutcome there agrees with this exit code (verified-only ->
+  ## PASS/0, failed -> FAIL/1, unknown/error -> INCONCLUSIVE/1).
   ##
   ## Fail-closed: success requires that every declared target either satisfied
   ## its claim or produced no unresolved claim (`unknown`/`error` are

@@ -252,7 +252,7 @@ Top-level keys (all required unless marked optional):
 ### 3.5 Proposals metadata (`axiom.proposals-meta.v1`)
 
 Persisted at the proof-state root as `proposals` for every accepted
-`--proposals`/`--spec` run (both modes):
+`--proposals`/`--spec` run (both modes, Nim lane and Rust subject lane):
 
 - `schemaVersion`: `axiom.proposals-meta.v1`
 - `documentSha256`: SHA-256 of the exact propositions document bytes (the
@@ -412,6 +412,103 @@ absolute paths). The schema is
 levels) and must not convert `code`/`severity` into a verdict or exit code. The
 adapter's escaping, deduplication and per-platform annotation cap are consumer
 concerns, not Core semantics.
+
+---
+
+### 3.9 Rust subject-lane mapping (default Charon Rust lane)
+
+`ax prove --project <cargo crate>` (single-target `--target`, a
+propositions-projected target, or batch mode without `--target`; including
+`--proposals ... --subject-binding execution-bound --fresh` external-subject
+runs) persists the same canonical proof state at
+`$AXIOM_STATE_DIR/logs/ax_proof_state.json` for every in-contract completion
+(prove exit `0` or `1`). The prove exit stays the lane's own declared contract
+`axiom.rust-lane.exit.v1` (`rustLaneExitCode`, `DECISION-0830`); the engine
+(`persistRustLaneCanonicalState` in `src/cli/axiom_engine.nim`) projects the
+lane report into canonical run accounting and lets VDA decide `runOutcome`
+(`evaluateRunOutcome`; never written by the lane module). The two agree:
+verified-only → `PASS`/exit `0`, any non-PASS → exit `1`.
+
+**State persistence boundary.**
+
+- Exit `0`/`1` (verified-only, failed, unknown, error, extraction failure with
+  declared targets) → state persisted. A persist failure is `INTERNAL_ERROR`
+  (exit `2`), never a silent success.
+- Exit `3` (`INVALID_INPUT`: missing/invalid scope lock, external-subject lock
+  commit-binding refusal, target-resolution refusal, empty declared manifest in
+  batch mode) → no state (not a verification result).
+- `--fresh` does not skip the state persist.
+
+**Unit and row mapping.** Every row of the lane report `targets[]` becomes one
+REQUIRED canonical unit (`ogrGenerated` eligibility):
+
+- `nodeId` / unit id = the row's `name` (the owner-qualified Rust symbol, e.g.
+  `subset_crate::checked_add_u8`); single-target and batch runs of the same
+  symbol map to the same unit key.
+- nodeReport row = `{nodeId, status: <lane row status>, cacheHit: false}`;
+  `dispatchedPerWave = [unit ids]`; `preRun.eligibility` maps every unit id to
+  `ogrGenerated`; `preRun.declaredRequired` lists the same ids.
+- The lane report's own fields (`reason`, `certPath`, `irHash`, `module`,
+  `disproofCertPath`, `blockStage`, `reused`) ride `display.units[]`, never the
+  canonical accounting.
+
+**Status → verdict mapping (VDA-decided; multi-target aggregation is the VDA
+precedence order).**
+
+| Lane status for REQUIRED units | Canonical outcome | Run outcome fields | Exit fields |
+|---|---|---|---|
+| all `verified` (no `failed`/`unknown`/`error`) | SATISFIED, FRESH (invocation witness) | `verdict=PASS`, `basis=PROVEN`, `gateVerdict=PASS`, completeness all `true` | `CONTINUE`, `exitCode=0` |
+| any `failed` (disproved) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
+| only `unknown`, or `verified` plus `unknown` and no `failed` | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
+| any `error` (including `blockingFailure`) | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
+| no `targets[]` rows (empty universe) | zero REQUIRED units | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
+
+`failed` outranks `unknown`/`error` (VDA rule 1) so a mixed batch containing a
+disproved target is `FAIL`. The lane's per-target status vocabulary is closed:
+`verified | failed | unknown | error`; any other string maps to PENDING
+(fail-closed, never PASS). Batch mode (no `--target`) aggregates every declared
+`rust_targets` entry the same way; an empty declared manifest is still refused
+before extraction with `INVALID_INPUT` (exit `3`) and writes no state.
+
+**Subject and execution identity.** `runSubject` is the measured checkout
+`{schemaVersion: "axiom.run-subject.v1", commit, tree}` (`captureRunSubject`);
+`executionIdentity` is `captureReuseVerificationContext(projectAbs)` measured
+against the subject root, so `ax report --ci-result --subject-root <checkout>`
+re-measures the same identity (`executionConfigDigest` includes the subject
+root). A checkout that moved after the run makes
+`subjectStatus.matchesCurrent=false` and the authority demotes a recorded PASS
+to `INCONCLUSIVE` (§3.3). For `--proposals` runs the state carries
+`subjectBinding` (`axiom.ci-subject-binding.v1`) and `proposals`
+(`axiom.proposals-meta.v1`, §3.5) from the intake record; execution-bound
+re-checks the measured run subject against `subjectBinding.measured` at persist
+time and fails closed (`SUBJECT_MISMATCH`) on drift. On the execution-bound
+external-subject path the scope-lock commit binding
+(`docs/spec/rust_certified_subset.md` §2) runs before extraction: a lock whose
+`rust_targets[].commit` is neither the measured HEAD nor an ancestor of it is
+`INVALID_INPUT` (exit `3`) and writes no state.
+
+**Display (`rust-lane-display-v1`).** The state `display` block (copied
+verbatim into the CI result) is `{schemaVersion: "rust-lane-display-v1",
+subjectLane: "rust", units: [...]}`: one unit per lane row keyed by
+`targetSymbol` (= the canonical unit id) with `status`, `reason`, and the lane
+row's `module`/`irHash`/`certPath`/`disproofCertPath`/`blockStage`/`reused`
+when present. When the run consumed a propositions document the container also
+carries `propositionRollupSchemaVersion: "proposition-rollup-v1"` and
+`propositions[]` in the Nim display rollup shape (§3.4), projected
+conservatively: intake-incapable seeds stay `INCAPABLE`/not attempted; a
+proposition whose target row is `verified` under `runOutcome.verdict=PASS` is
+`NOT_DISPROVED`; a `failed` row is `DISPROVED`; every other state is `UNKNOWN`.
+Display labels are never verdicts (§3.6(4)).
+
+**Diagnostics.** When `display.units[]` is non-empty, §3.8 emits one diagnostic
+item per Rust unit (`unit` = the Rust symbol, `code` from the run verdict,
+`location: null` — v1 resolves Nim `.nim` modules only). Diagnostics remain
+non-authority.
+
+**Log surface unchanged.** `[AXIOM][rust-lane] verified: <symbol> → <certPath>`
+and `[AXIOM][rust-lane] done: verified=N/M failed=... unknown=... error=...`
+keep their existing format; the state persist adds one
+`[AXIOM][rust-lane] canonical proof state persisted: <path>` line.
 
 ---
 

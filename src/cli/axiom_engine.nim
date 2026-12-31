@@ -112,16 +112,16 @@ type
     subjectRoot: string  ## §2.1a: subject repo root for the canonical bound seal
                          ## (empty = internal-only path, binding fails closed)
 
-func documentRefusal*(msg: string): PrepareFailure {.raises: [].} =
+func documentRefusal(msg: string): PrepareFailure {.raises: [].} =
   ## A preparable input was refused: registry/pin/document/overlay/carrier/
   ## target. Document-level rejection is INVALID_INPUT (exit 3).
   PrepareFailure(kind: CliOutcome.INVALID_INPUT, msg: msg)
 
-func internalFailure*(msg: string): PrepareFailure {.raises: [].} =
+func internalFailure(msg: string): PrepareFailure {.raises: [].} =
   ## The engine could not complete analysis, persistence, or a wave.
   PrepareFailure(kind: CliOutcome.INTERNAL_ERROR, msg: msg)
 
-func toCliError*(e: PrepareFailure): CliError {.raises: [].} =
+func toCliError(e: PrepareFailure): CliError {.raises: [].} =
   ## Boundary projection: the carried class becomes the process exit class.
   CliError(kind: e.kind, msg: e.msg)
 
@@ -5509,7 +5509,202 @@ proc ingestCliPropositions(
              intake.target & "\" — pass one or the other, not both"), intake)
   (true, CliError(), intake)
 
-proc setupAxiomEngineProjectContext(flags: AxProveFlags):
+func rustLaneCanonicalUnitId(row: JsonNode; idx: int): string {.raises: [].} =
+  ## Stable canonical unit key for one Rust lane report row: the lane's own
+  ## target name (owner-qualified Rust symbol, e.g. `subset_crate::checked_add_u8`).
+  ## Single-target and batch runs of the same symbol map to the same unit key.
+  if not row.isNil and row.kind == JObject:
+    let name = row{"name"}.getStr("")
+    if name.len > 0:
+      return name
+  "rust-target-" & $idx
+
+func buildRustLaneCanonicalRun*(laneReport: JsonNode;
+    reuseContext: ReuseVerificationContext):
+    tuple[runResult: CanonicalRunResult, preRun: JsonNode,
+          projections: JsonNode] {.raises: [].} =
+  ## Canonical proof-state inputs for a Rust subject lane report
+  ## (docs/spec/ci_result_contract.md "Rust subject-lane mapping"). Every
+  ## report `targets[]` row becomes one REQUIRED canonical unit
+  ## (`ogrGenerated` eligibility) with a fresh-invocation nodeReport row
+  ## carrying the lane's status verbatim:
+  ##   verified -> SATISFIED (FRESH) -> VDA PASS (basis PROVEN) when every
+  ##               unit is verified and none failed/pending
+  ##   failed   -> UNSATISFIED (proofFailedCount) -> VDA FAIL
+  ##   unknown  -> PENDING -> VDA INCONCLUSIVE
+  ##   error    -> PENDING -> VDA INCONCLUSIVE
+  ## An empty target list yields zero REQUIRED units: VDA never decides PASS on
+  ## an empty universe (INCONCLUSIVE). The verdict is decided by VDA only
+  ## (`evaluateRunOutcome`) — this projection never writes a verdict itself.
+  var eligibility = newJObject()
+  var rows = newJArray()
+  var dispatched: seq[string] = @[]
+  let targets = laneReport{"targets"}
+  if not targets.isNil and targets.kind == JArray:
+    for i, row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      let uid = rustLaneCanonicalUnitId(row, i)
+      if uid.len == 0:
+        continue
+      eligibility[uid] = %"ogrGenerated"
+      var nr = newJObject()
+      nr["nodeId"] = %uid
+      nr["status"] = %row{"status"}.getStr("")
+      nr["cacheHit"] = %false
+      rows.add(nr)
+      dispatched.add(uid)
+  var wave = newJObject()
+  wave["nodeReports"] = rows
+  wave["summary"] = %*{"totalNodes": rows.len}
+  var runResult = buildCanonicalRunResult(@[wave], eligibility, @[dispatched],
+    reuseContext)
+  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
+    NoObligationProvenance(), false)
+  var preRun = newJObject()
+  preRun["summary"] = %*{"totalNodes": rows.len}
+  preRun["eligibility"] = eligibility
+  preRun["declaredRequired"] = %*dispatched
+  (runResult, preRun, %*{"scopeObservability": %*{}})
+
+func rustLaneDisplayUnit(row: JsonNode; idx: int): JsonNode {.raises: [].} =
+  ## Display-only unit row for the Rust lane (never a verdict input): the
+  ## canonical unit key (`targetSymbol`, the key ci diagnostics reads) plus the
+  ## lane's own target facts (status, certificate path, IR hash, module).
+  let unitId = rustLaneCanonicalUnitId(row, idx)
+  var unit = newJObject()
+  unit["targetSymbol"] = %unitId
+  unit["status"] = %""
+  unit["reason"] = %""
+  if not row.isNil and row.kind == JObject:
+    unit["status"] = %row{"status"}.getStr("")
+    unit["reason"] = %row{"reason"}.getStr("")
+    for key in ["module", "irHash", "certPath", "disproofCertPath",
+                "blockStage", "reused"]:
+      let v = row{key}
+      if not v.isNil:
+        unit[key] = v
+  unit
+
+func buildRustLaneDisplay*(laneReport: JsonNode; intake: PropositionIntake;
+    runVerdict: string): JsonNode {.raises: [].} =
+  ## Rust-lane display block (display-only; never a verdict input). Units are
+  ## the lane's own target rows keyed by `targetSymbol`; when the run consumed
+  ## a propositions document the container also carries the proposition rollup
+  ## (the same `proposition-rollup-v1` shape the Nim display container uses,
+  ## projected conservatively from the lane row status + VDA run verdict:
+  ## verified under PASS -> NOT_DISPROVED, failed -> DISPROVED, else UNKNOWN).
+  var units = newJArray()
+  var rowStatus = initTable[string, string]()
+  let targets = laneReport{"targets"}
+  if not targets.isNil and targets.kind == JArray:
+    for i, row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      let unit = rustLaneDisplayUnit(row, i)
+      units.add(unit)
+      rowStatus[unit{"targetSymbol"}.getStr("")] = row{"status"}.getStr("")
+  var container = %*{
+    "schemaVersion": %"rust-lane-display-v1",
+    "subjectLane": %"rust",
+    "units": units
+  }
+  if intake.propositions.len > 0:
+    var rollup: seq[PropositionRollupDisplay] = @[]
+    for p in intake.propositions:
+      var seedReason = none(PropositionCapabilityReason)
+      for seed in intake.incapableSeeds:
+        if seed.id == p.id:
+          seedReason = some(seed.reason)
+          break
+      if seedReason.isSome:
+        rollup.add(PropositionRollupDisplay(
+          id: p.id,
+          capabilityStatus: propositionCapabilityIncapableSpelling,
+          capabilityReason: $seedReason.get,
+          attempted: false, verdict: ""))
+        continue
+      if p.form == pfClaim:
+        # Structured claim IR v2: the display projects the intake-evaluated
+        # claim output (fail-closed INCAPABLE when absent) — never the lane.
+        let claimRollup = claimPropositionRollup(intake, p)
+        if claimRollup.isSome:
+          rollup.add(claimRollup.get)
+        else:
+          rollup.add(PropositionRollupDisplay(
+            id: p.id,
+            capabilityStatus: propositionCapabilityIncapableSpelling,
+            capabilityReason: $pcrClaimLaneNotEquipped,
+            attempted: false, verdict: ""))
+        continue
+      let status = rowStatus.getOrDefault(p.target, "")
+      if status.len == 0:
+        rollup.add(PropositionRollupDisplay(
+          id: p.id,
+          capabilityStatus: propositionCapabilityCapableSpelling,
+          attempted: false, verdict: ""))
+        continue
+      let verdict =
+        if status == "verified" and runVerdict == "PASS":
+          propositionNotDisprovedSpelling
+        elif status == "failed":
+          propositionDisprovedSpelling
+        else:
+          propositionUnknownSpelling
+      rollup.add(PropositionRollupDisplay(
+        id: p.id,
+        capabilityStatus: propositionCapabilityCapableSpelling,
+        attempted: true, verdict: verdict))
+    container["propositionRollupSchemaVersion"] = %propositionRollupSchemaVersion
+    container["propositions"] = propositionsToJson(rollup)
+  container
+
+proc persistRustLaneCanonicalState*(stateRoot, projectAbs: string;
+    laneReport: JsonNode; intake: PropositionIntake):
+    Result[string, CliError] {.
+    raises: [Exception, IOEffect], axiomEffect: IOEffect,
+    tags: [TimeEffect, RootEffect, AxiomIOEffect, IOEffect].} =
+  ## Persist the canonical proof state for an in-contract Rust lane run
+  ## (docs/spec/ci_result_contract.md "Rust subject-lane mapping"): the state
+  ## is the same `axiom.report.v1` document read by `ax report --json` and
+  ## `ax report --ci-result` (VDA-decided runOutcome, executionIdentity
+  ## measured against the subject root, measured runSubject, and the P1/P2
+  ## subjectBinding/proposals provenance records when the run came from
+  ## --proposals). A checkout that moved since the execution-bound intake fails
+  ## closed (SUBJECT_MISMATCH); a persist failure is INTERNAL_ERROR (exit 2).
+  let runSubject = resolveRunSubject(projectAbs)
+  let provenanceRes = resolveSubjectProvenanceNodes(intake, projectAbs, runSubject)
+  if provenanceRes.isErr():
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg: provenanceRes.error))
+  var reuseContext: ReuseVerificationContext
+  try:
+    reuseContext = captureRunReuseContext(projectAbs)
+  except CatchableError as e:
+    return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
+      msg: "rust lane execution identity measurement failed: " & e.msg))
+  let canonical = buildRustLaneCanonicalRun(laneReport, reuseContext)
+  var claimOutputsNode: JsonNode = nil
+  if intake.claimOutputs.len > 0:
+    claimOutputsNode = newJArray()
+    for item in intake.claimOutputs:
+      claimOutputsNode.add(item)
+  let statePath = stateRoot / "logs" / "ax_proof_state.json"
+  let display = buildRustLaneDisplay(laneReport, intake,
+    $canonical.runResult.runOutcome.verdict)
+  let persisted = renderPersist(statePath, canonical.runResult,
+    canonical.preRun, canonical.projections,
+    display = display,
+    findingEvidence = nil, freshness = nil, unitEvidenceRefs = nil,
+    runSubject = runSubject, claimOutputs = claimOutputsNode,
+    subjectBinding = provenanceRes.get.subjectBindingNode,
+    proposalsMeta = provenanceRes.get.proposalsNode)
+  if persisted.isErr():
+    return err(CliError(kind: CliOutcome.INTERNAL_ERROR,
+      msg: "rust lane canonical state persist failed: " & persisted.error))
+  ok(statePath)
+
+proc setupAxiomEngineProjectContext(flags: AxProveFlags;
+    intake: PropositionIntake = PropositionIntake()):
     tuple[projectAbs: string, subject: VerificationSubject,
           usedFallback: bool, hasSubmodules: bool, stateRoot: string,
           done: bool, ok: bool, err: CliError, report: ProofReport]
@@ -5560,6 +5755,20 @@ proc setupAxiomEngineProjectContext(flags: AxProveFlags):
         return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
           true, false, laneRes.error, ProofReport())
       let lane = laneRes.get()
+      var laneReport: JsonNode
+      try:
+        laneReport = json.parseJson(lane.outputJson)
+      except CatchableError as e:
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, false,
+          CliError(kind: CliOutcome.INTERNAL_ERROR,
+            msg: "rust lane report unreadable for canonical state persist: " & e.msg),
+          ProofReport())
+      let persistRes = persistRustLaneCanonicalState(stateRoot, projectAbs,
+        laneReport, intake)
+      if persistRes.isErr():
+        return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
+          true, false, persistRes.error, ProofReport())
       let claimState = persistExternalReplayClaimDisplay(stateRoot, projectAbs)
       if claimState.isErr():
         return (projectAbs, subject, usedFallback, hasSubmodules, stateRoot,
@@ -5567,6 +5776,8 @@ proc setupAxiomEngineProjectContext(flags: AxProveFlags):
           CliError(kind: CliOutcome.INTERNAL_ERROR, msg: claimState.error),
           ProofReport())
       var laneLogs = lane.logLines
+      laneLogs.add("[AXIOM][rust-lane] canonical proof state persisted: " &
+        persistRes.get())
       if claimState.get():
         laneLogs.add("[AXIOM][rust-lane] external replay claim state persisted: " &
           stateRoot / "logs" / "ax_proof_state.json")
@@ -5722,7 +5933,7 @@ proc runAxiomEngineCli*(
     return err(propositionResult.err)
   var propositionIntake = propositionResult.intake
   # ── §10: --project explicit subject root (fail-closed w/o AXIOM_STATE_DIR) ──
-  let projectSetup = setupAxiomEngineProjectContext(flags)
+  let projectSetup = setupAxiomEngineProjectContext(flags, propositionIntake)
   if projectSetup.done:
     if projectSetup.ok:
       return ok(projectSetup.report)
