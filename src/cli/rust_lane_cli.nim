@@ -2736,7 +2736,7 @@ proc restoreRustVaultFiles(vaultDir: string;
       if not before.hasKey(rel):
         try:
           removeFile(vaultDir / rel)
-        except CatchableError:
+        except CatchableError: # axiom:best-effort(vault rollback cleanup; drift refusal is the authority, rollback is defense-in-depth)
           discard
     for e in snap:
       let abs = vaultDir / e.rel
@@ -2750,9 +2750,9 @@ proc restoreRustVaultFiles(vaultDir: string;
         try:
           createDir(parentDir(abs))
           writeFile(abs, e.bytes)
-        except CatchableError:
+        except CatchableError: # axiom:best-effort(vault rollback restore; drift refusal is the authority, rollback is defense-in-depth)
           discard
-  except CatchableError:
+  except CatchableError: # axiom:best-effort(vault rollback sweep; drift refusal is the authority, rollback is defense-in-depth)
     discard
 
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;

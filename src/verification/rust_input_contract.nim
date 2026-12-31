@@ -832,7 +832,8 @@ proc verifyRustCargoLockConsistent*(subjectRoot: string):
   try:
     root = absolutePath(subjectRoot)
   except CatchableError:
-    discard
+    return (false, "cannot resolve subject root for the lock consistency " &
+      "probe (fail-closed)")
   let manifest = root / "Cargo.toml"
   let lockPath = root / "Cargo.lock"
   if not fileExists(lockPath):
