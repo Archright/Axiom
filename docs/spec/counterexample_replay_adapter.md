@@ -116,8 +116,12 @@ witness.call=<canonical call sequence>
 witness.fixture=none | sha256:<digest of stamped harness text>
 ```
 
-The envelope is followed by the exact input valuation(s) (`input.<param>=<literal>`),
-`propertyViolated=<smt>`, and the adapter's replay record folds. Producer-local
+The envelope is followed by the exact input valuation(s) (`input.<param>=<literal>`;
+none for a zero-parameter target), `propertyViolated=<smt>`, and the adapter's
+replay record folds. For a zero-parameter target, `witness.call` is the
+zero-arity call `<symbol>()` (the SMT-leg `define-fun` application and the Rust
+replay harness use the bare identifier where the language requires it: SMT-LIB2
+zero-arity application and a Rust const/path expression). Producer-local
 absolute paths never enter `witness.target`; absolute inputs are reduced to a
 repo-relative path when under the subject root, otherwise to their basename.
 
@@ -130,8 +134,11 @@ It rejects a payload unless all of the following hold:
 - `witness.adapter` is a known adapter, `witness.target` has the
   `<module>::<symbol>` shape, `witness.call` is non-empty, and
   `witness.fixture` is non-empty;
-- at least one `input.<param>=<value>` line exists with unique non-empty names,
-  and `propertyViolated` is non-empty;
+- at least one `input.<param>=<value>` line exists with unique non-empty names
+  for a parameterized `witness.call`; a zero-parameter witness has no `input.`
+  lines and is accepted only when `witness.call` is exactly
+  `<target symbol>()` (the target's own `witness.target` symbol with empty
+  parentheses), and `propertyViolated` is non-empty;
 - `replay.verdict=rvAgree`, `replay.subjectGitRef` and `replay.treeMerkle` are
   40 lowercase hex, `replay.moduleSha256` equals `replay.moduleSha256AfterRun`
   (64 lowercase hex), `replay.worktreeStable=true`, and the subject-inputs and
