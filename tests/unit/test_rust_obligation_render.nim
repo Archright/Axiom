@@ -24,6 +24,7 @@ import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/trusted/assurance_profile
 import core/trusted/claim_authority
+import core/trusted/rust_canonical
 import core/trusted/semantic_profile
 import verification/cert_writer
 import verification/llbc_to_canonical
@@ -78,7 +79,7 @@ suite "rust_obligation_render — closed template family (pure)":
     let h = rustTemplateSkeletonHash(FamilySource)
     check h.len == 64
     check h in rustBoundedTemplateFamilyHashes()
-    check rustBoundedTemplateFamilyHashes().len == 6
+    check rustBoundedTemplateFamilyHashes().len == 10
     check rustTemplateInFamily(FamilySource)
 
   test "free-composed sources do NOT classify into the family":
@@ -156,6 +157,77 @@ suite "rust_obligation_render — extractor identity (measured)":
       "pinned|" & sha256Hex("forged-extractor"))
       .contains("extractor identity mismatch")
     check rustExtractorIdentityRefusal("").contains("not recorded")
+
+# ─── Suite 1b: zero-parameter const family (issue #1731) ────────────────────
+
+proc zeroParamConstCanonical(name: string; value: int64): RustCanonical =
+  RustCanonical(
+    modulePath: "rustls::x509",
+    sourceIdentity: "rustls/src/x509.rs:48:0-48:34",
+    funcName: name,
+    returnPlace: "_0",
+    failureMode: rfmNoneObserved,
+    params: @[],
+    retType: rustU8Type(),
+    body: @[
+      RustStmt(kind: rskStorageLive, place: "_0"),
+      RustStmt(kind: rskAssign, dest: "_0", rvalue: RustRvalue(
+        kind: rrvUse, operand: RustOperand(kind: ropConstant, value: value,
+                                           ty: rustU8Type()))),
+      RustStmt(kind: rskReturn)])
+
+suite "rust_obligation_render — zero-parameter const family (issue #1731)":
+
+  let digest = sha256Hex("issue-1731-zero-param-const")
+  let canonical = zeroParamConstCanonical("DER_SEQUENCE_TAG", 48)
+  let specTrue = irEq(irVar("result", irTypeBitVec64()), irLit(48))
+  let specFalse = irEq(irVar("result", irTypeBitVec64()), irLit(0))
+
+  test "zero-parameter const renders the closed zeroBody template":
+    let r = renderRustObligationLean(canonical, digest, specTrue)
+    check r.ok
+    check r.leanSource.contains("def DER_SEQUENCE_TAG : Int :=\n  48\n")
+    check r.proposition == "(DER_SEQUENCE_TAG = 48)"
+    check rustTemplateSkeleton(r.leanSource) ==
+      "def;zeroBody;thm;prop;unfold;omega"
+    check r.templateHash in rustBoundedTemplateFamilyHashes()
+    check rustTemplateInFamily(r.leanSource)
+    check rustPropositionFromSource(r.leanSource) == r.proposition
+    let claim = claimFor(r.leanSource, digest)
+    check claim.templateHash == r.templateHash
+    check rustBoundedClaimRefusal(claim, digest, r.proposition,
+                                  r.leanSource) == ""
+    check rustKernelClaim(canonical, specTrue).isSome
+
+  test "zero-parameter template without a def reference has no unfold":
+    let specClosed = irEq(irLit(48), irLit(48))
+    let r = renderRustObligationLean(canonical, digest, specClosed)
+    check r.ok
+    check not r.leanSource.contains("unfold")
+    check rustTemplateSkeleton(r.leanSource) == "def;zeroBody;thm;prop;omega"
+    check rustTemplateInFamily(r.leanSource)
+
+  test "zero-parameter extra line stays outside the template family":
+    let good = renderRustObligationLean(canonical, digest, specTrue)
+    check good.ok
+    let smuggled = good.leanSource.replace("\n  48\n", "\n  48\n  49\n")
+    check rustTemplateSkeleton(smuggled) == ""
+    check not rustTemplateInFamily(smuggled)
+
+  test "zero-parameter kernel check: true const post accepted, false declined":
+    if not lakePresent:
+      echo "  SKIP: lake not on PATH (zero-param kernel check skipped)"
+    else:
+      let okRender = renderRustObligationLean(canonical, digest, specTrue)
+      check okRender.ok
+      let okCheck = canonicalLeanKernelCheck(okRender.leanSource,
+                                             timeoutMs = 120_000)
+      check okCheck.isOk
+      let badRender = renderRustObligationLean(canonical, digest, specFalse)
+      check badRender.ok
+      let badCheck = canonicalLeanKernelCheck(badRender.leanSource,
+                                              timeoutMs = 120_000)
+      check badCheck.isErr
 
 # ─── Suite 2: renderer on the real probe canonical (probe-guarded) ──────────
 
@@ -343,11 +415,15 @@ suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
     check again.isSome
     check again.get().claimId == claim.claimId
 
-  test "nil postcondition, malformed canonical, or zero params returns none":
+  test "nil postcondition, malformed canonical, or dropped params with a " &
+      "param-dependent body returns none":
     check rustKernelClaim(offsetCanonical, nil).isNone
     var unnamed = offsetCanonical
     unnamed.funcName = ""
     check rustKernelClaim(unnamed, offsetSpec).isNone
+    # v2.13 (issue #1731): a WELL-FORMED zero-parameter canonical derives a
+    # claim (see the zero-parameter const suite); dropping the params while
+    # the body still reads them fails the derivation and stays none.
     var noParams = offsetCanonical
     noParams.params = @[]
     check rustKernelClaim(noParams, offsetSpec).isNone
@@ -380,8 +456,8 @@ suite "rust_obligation_render - kernel-accepted claim derivation (#1174)":
     check again.isSome
     check again.get().claimId == claim.claimId
 
-  test "disproof claim: nil postcondition, malformed canonical, or zero " &
-      "params returns none":
+  test "disproof claim: nil postcondition, malformed canonical, or dropped " &
+      "params with a param-dependent body returns none":
     check rustDisproofClaim(offsetCanonical, nil).isNone
     var unnamed = offsetCanonical
     unnamed.funcName = ""
