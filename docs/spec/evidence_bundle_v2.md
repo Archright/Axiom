@@ -99,11 +99,12 @@ Tier C가 아니다. 따라서 독립 바이너리 `bin/evidence-verify`로 배�
    five fields above plus `modulePath` and `functionName` is adopted. Zero or
    two or more matches fails closed. The vault is never walked directly.
 4. `unitEvidenceRefs`가 비어 있거나 선택 결과가 0개면 export는 거부된다.
-   The engine records one `unitEvidenceRefs` row per IR unit; only rows that
-   carry sealed `canonicalEvidence` are evidence claims. A row without
-   `canonicalEvidence` whose `runAccounting` outcome is not `SATISFIED` (for
-   example `PENDING`) is skipped. A `SATISFIED` row without
-   `canonicalEvidence` is a contradiction and fails closed.
+   The engine records one `unitEvidenceRefs` row per IR unit; only rows whose
+   `runAccounting` outcome is `SATISFIED` are positive evidence claims and
+   must carry the five sealed `canonicalEvidence` fields. Non-`SATISFIED`
+   rows (for example `PENDING`, or a disproof row whose `canonicalEvidence`
+   names the negative canonical body) are skipped. A `SATISFIED` row without
+   sealed `canonicalEvidence` is a contradiction and fails closed.
 
 runId는 **semantic identity에 들어가지 않는다** (§5의 D6 분리).
 

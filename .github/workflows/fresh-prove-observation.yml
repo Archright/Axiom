@@ -116,9 +116,10 @@ jobs:
         # B1 wiring: after the fresh run, the run's vault becomes a canonical
         # admission export set (`ax cert export`, vault-manifest.v3 +
         # certificateSetDigest + byte-identical certificate bodies). The
-        # declared scope is the run's verified unit set from the proof state
-        # (modulePath::functionName), so the export is a claim-scoped set, not
-        # a blind whole-vault export (contract section 2.2b). Export failure is
+        # declared scope is the run's canonical-body unit set from the proof
+        # state (modulePath::functionName: sealed positive evidence or the
+        # disproof lane whose certRed body was persisted), so the export is a
+        # claim-scoped set, not a blind whole-vault export (contract section 2.2b). Export failure is
         # recorded honestly and never alters the prove exit or the observation
         # verdict above; an absent export leaves no artifact files.
         env:

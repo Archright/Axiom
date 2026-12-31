@@ -20,8 +20,18 @@ axiomLayer "infrastructure"
 ## Lookup fact (§2.2a): the runtime manifest's `irHash` is the IR pipeline
 ## digest, while a certificate file's CAS key is the body's `irHash`
 ## (sha256 of modulePath & functionName & sourceCode) or `subjectId`. The two
-## hash spaces differ, so lookup is by exact (modulePath, functionName), and
-## an ambiguous or inconsistent binding fails closed.
+## hash spaces differ, so lookup is by identity, and an ambiguous or
+## inconsistent binding fails closed.
+##
+## Identity rule (contract §2.2a, option C): the manifest entry's
+## `functionName` is the examined/wave-facing symbol (it is the key in
+## `unitEvidenceRefs` and the declared scope target), and its optional
+## `carrierName` is the claim/carrier identity when that differs. The
+## certificate body and its `claim.functionName` name the carrier. The
+## exporter resolves `(modulePath, functionName)` first and falls back to
+## `(modulePath, carrierName)` when the direct key has no body; the mapping
+## is carried explicitly in the export projection (`carrierName`) and
+## verified back against the body's `modulePath`/`functionName`/`claim`.
 
 import std/[algorithm, json, os, strutils, tables, sets]
 
@@ -48,6 +58,7 @@ type
   ManifestEntryV3* = object
     modulePath*: string
     functionName*: string
+    carrierName*: string
     status*: string
     solverMethod*: string
     lastVerifiedAt*: string
@@ -3464,6 +3475,7 @@ proc loadRuntimeManifest(path: string; outcome: var ExportOutcome):
     result.add ManifestEntryV3(
       modulePath: safeStr(e, "modulePath"),
       functionName: safeStr(e, "functionName"),
+      carrierName: safeStr(e, "carrierName"),
       status: safeStr(e, "status"),
       solverMethod: safeStr(e, "solverMethod"),
       lastVerifiedAt: safeStr(e, "lastVerifiedAt"),
@@ -3497,6 +3509,47 @@ proc scanBodies(vaultDir: string; outcome: var ExportOutcome): seq[BodyRef] {.
 
 # ─── E1–E4 export ───────────────────────────────────────────────────────
 
+func resolveEntryBodyCandidates(e: ManifestEntryV3;
+    index: Table[string, seq[int]]): seq[int] {.raises: [], axiomDecision.} =
+  ## Option C identity resolution: direct (modulePath, functionName) first,
+  ## carrierName fallback only when the direct identity has no body.
+  let direct = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
+  if direct.len > 0:
+    return direct
+  if e.carrierName.len > 0 and e.carrierName != e.functionName:
+    let viaCarrier = index.getOrDefault(e.modulePath & "\x1f" & e.carrierName, @[])
+    if viaCarrier.len > 0:
+      return viaCarrier
+  @[]
+
+func claimIdentityProblem(body: JsonNode): string {.raises: [], axiomDecision.} =
+  ## A body carrying `claim` must not introduce a second unmapped identity:
+  ## claim.modulePath / claim.functionName must agree with the body's own
+  ## modulePath / functionName.
+  let claim = objectField(body, "claim")
+  if claim.isNil:
+    return ""
+  let bodyMp = safeStr(body, "modulePath")
+  let bodyFn = safeStr(body, "functionName")
+  let claimMp = safeStr(claim, "modulePath")
+  let claimFn = safeStr(claim, "functionName")
+  if claimMp.len > 0 and claimMp != bodyMp:
+    return "certificate claim.modulePath does not match body modulePath"
+  if claimFn.len > 0 and claimFn != bodyFn:
+    return "certificate claim.functionName does not match body functionName"
+  ""
+
+func bodyIdentityMatchesEntry(e: ManifestEntryV3; body: JsonNode): bool {.raises: [], axiomDecision.} =
+  if safeStr(body, "modulePath") != e.modulePath:
+    return false
+  let bf = safeStr(body, "functionName")
+  if bf == e.functionName:
+    return true
+  if e.carrierName.len > 0 and e.carrierName != e.functionName and
+      bf == e.carrierName:
+    return true
+  false
+
 func resolveExportScope(declaredTargets: seq[string]; entries: seq[ManifestEntryV3];
     bodies: seq[BodyRef]; index: Table[string, seq[int]]):
     tuple[ok: bool; code: string; detail: string; scopeNode: JsonNode;
@@ -3525,6 +3578,18 @@ func resolveExportScope(declaredTargets: seq[string]; entries: seq[ManifestEntry
     var found = false
     for e in entries:
       if e.modulePath == mp and e.functionName == fn:
+        let cands = resolveEntryBodyCandidates(e, index)
+        if cands.len == 0:
+          result.ok = false
+          result.code = "CERT_NO_BODY_FOR_TARGET"
+          result.detail = "declared target resolves to zero certificate bodies: " & t
+          return
+        if cands.len > 1:
+          result.ok = false
+          result.code = "CERT_INVENTORY_MISMATCH"
+          result.detail = "ambiguous certificate identity for " & t & " (" &
+            $cands.len & " bodies)"
+          return
         selectedEntries.add e
         found = true
         break
@@ -3540,8 +3605,10 @@ func resolveExportScope(declaredTargets: seq[string]; entries: seq[ManifestEntry
     var row = newJObject()
     row["modulePath"] = %e.modulePath
     row["functionName"] = %e.functionName
+    if e.carrierName.len > 0:
+      row["carrierName"] = %e.carrierName
     row["status"] = %e.status
-    let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
+    let cands = resolveEntryBodyCandidates(e, index)
     row["certificateFile"] =
       if cands.len == 1: %bodies[cands[0]].file else: newJNull()
     row["reason"] = %"not-declared"
@@ -3559,19 +3626,22 @@ func resolveExportScope(declaredTargets: seq[string]; entries: seq[ManifestEntry
   }
 
 func projectExportEntry(e: ManifestEntryV3; bodies: seq[BodyRef];
-    index: Table[string, seq[int]]; usedFiles: var HashSet[string]):
+    index: Table[string, seq[int]]; usedFiles: var HashSet[string];
+    declared: bool):
     tuple[ok: bool; code: string; detail: string; entryOut: JsonNode;
           digestNode: JsonNode; digestFile: string] {.raises: [CatchableError].} =
   result.ok = true
   result.entryOut = newJObject()
   result.entryOut["modulePath"] = %e.modulePath
   result.entryOut["functionName"] = %e.functionName
+  if e.carrierName.len > 0:
+    result.entryOut["carrierName"] = %e.carrierName
   result.entryOut["status"] = %e.status
   result.entryOut["solverMethod"] = %e.solverMethod
   result.entryOut["lastVerifiedAt"] = %e.lastVerifiedAt
   result.entryOut["irHash"] = %e.irHash
   let verified = isVerifiedCertificateStatus(e.status)
-  let cands = index.getOrDefault(e.modulePath & "\x1f" & e.functionName, @[])
+  let cands = resolveEntryBodyCandidates(e, index)
   if cands.len > 1:
     result.ok = false
     result.code = "CERT_INVENTORY_MISMATCH"
@@ -3579,6 +3649,12 @@ func projectExportEntry(e: ManifestEntryV3; bodies: seq[BodyRef];
       e.functionName & " (" & $cands.len & " bodies)"
     return
   if cands.len == 0:
+    if declared:
+      result.ok = false
+      result.code = "CERT_NO_BODY_FOR_TARGET"
+      result.detail = "declared target resolves to zero certificate bodies: " &
+        e.modulePath & "::" & e.functionName & " status=" & e.status
+      return
     if verified:
       result.ok = false
       result.code = "CERT_BODY_MISSING"
@@ -3608,11 +3684,16 @@ func projectExportEntry(e: ManifestEntryV3; bodies: seq[BodyRef];
     result.detail = "certificate file bound to more than one manifest entry: " & b.file
     return
   usedFiles.incl(b.file)
-  if safeStr(b.node, "modulePath") != e.modulePath or
-      safeStr(b.node, "functionName") != e.functionName:
+  if not bodyIdentityMatchesEntry(e, b.node):
     result.ok = false
     result.code = "CERT_INVENTORY_MISMATCH"
     result.detail = "certificate identity does not match manifest entry: " & b.file
+    return
+  let claimProblem = claimIdentityProblem(b.node)
+  if claimProblem.len > 0:
+    result.ok = false
+    result.code = "CERT_INVENTORY_MISMATCH"
+    result.detail = claimProblem & ": " & b.file
     return
   let sha = sha256Hex(b.raw)
   let recomputed = recomputedStatusOf(b.node)
@@ -3650,6 +3731,8 @@ func projectExportEntry(e: ManifestEntryV3; bodies: seq[BodyRef];
   d["sha256"] = %sha
   d["modulePath"] = %e.modulePath
   d["functionName"] = %e.functionName
+  if e.carrierName.len > 0:
+    d["carrierName"] = %e.carrierName
   d["status"] = %e.status
   d["recomputedStatus"] = %recomputed
   d["theoremIdentity"] = stringOrNull(theorem)
@@ -3705,9 +3788,9 @@ proc exportToDir*(vaultDir, outRoot: string;
 
   # ─── claim scope (contract §2.2b) ──────────────────────────────────────
   # A declared target that the vault does not contain, or that maps to more
-  # than one body, is a claim the engine cannot substantiate: fail closed
-  # before any file is written. Non-declared verified rows are disclosed,
-  # never counted.
+  # than one body, or resolves to zero bodies, is a claim the engine cannot
+  # substantiate: fail closed before any file is written. Non-declared
+  # verified rows are disclosed, never counted.
   let scope = resolveExportScope(declaredTargets, entries, bodies, index)
   if not scope.ok:
     result.codes.add(scope.code)
@@ -3723,7 +3806,8 @@ proc exportToDir*(vaultDir, outRoot: string;
   var digestNodes = initTable[string, JsonNode]()
 
   for e in selected:
-    let projected = projectExportEntry(e, bodies, index, usedFiles)
+    let projected = projectExportEntry(e, bodies, index, usedFiles,
+      declaredTargets.len > 0)
     if not projected.ok:
       result.codes.add(projected.code)
       result.detail = projected.detail
@@ -3732,6 +3816,13 @@ proc exportToDir*(vaultDir, outRoot: string;
     if projected.digestFile.len > 0:
       digestNodes[projected.digestFile] = projected.digestNode
       digestFiles.add projected.digestFile
+
+  # Fail-closed invariant: a non-empty declared scope can never produce an
+  # empty certificate set that reports PASS with certificateCount=0.
+  if declaredTargets.len > 0 and digestFiles.len == 0:
+    result.codes.add("CERT_NO_BODY_FOR_TARGET")
+    result.detail = "declared target scope resolved to zero certificate bodies"
+    return
 
   # E4 — canonical certificate-set digest, sorted by file bytes.
   digestFiles.sort(proc(a, b: string): int = cmp(a, b))
@@ -3954,11 +4045,23 @@ func verifyBundleScope(parsed: ParsedExport; declaredTargets: seq[string]):
         result.code = "CERT_SCOPE_MISMATCH"
         result.detail = "declared target is absent from the bundle: " & t
         return
-      if not isVerifiedCertificateStatus(safeStr(entry, "status")):
-        result.ok = false
-        result.code = "CERT_STATUS_MISMATCH"
-        result.detail = "declared target is not a verified claim: " & t
-        return
+      let status = safeStr(entry, "status")
+      # A scoped claim is either a verified-status entry or a claim-bound
+      # negative certificate (certRed). The negative body is validated as a
+      # real witness after body load (pass 4); candidates such as
+      # certZ3Candidate are never claims.
+      if not isVerifiedCertificateStatus(status):
+        if status != "certRed":
+          result.ok = false
+          result.code = "CERT_STATUS_MISMATCH"
+          result.detail = "declared target is not a verified claim: " & t
+          return
+        let cf = entry.getOrDefault("certificateFile")
+        if cf.isNil or cf.kind != JString or cf.getStr("").len == 0:
+          result.ok = false
+          result.code = "CERT_BODY_MISSING"
+          result.detail = "declared negative target has no certificate body: " & t
+          return
 
 proc loadBundleBodies(bundleDir: string; parsed: ParsedExport;
     bodyCache: var Table[string, tuple[raw: string; node: JsonNode]]):
@@ -4006,6 +4109,39 @@ func verifyBundleProjections(parsed: ParsedExport;
       continue
     if not bodyCache.hasKey(name): continue
     let node = bodyCache[name].node
+    let entryMp = safeStr(e, "modulePath")
+    let entryFn = safeStr(e, "functionName")
+    let carrier = safeStr(e, "carrierName")
+    let bodyMp = safeStr(node, "modulePath")
+    let bodyFn = safeStr(node, "functionName")
+    let fnMatches = bodyFn == entryFn or
+      (carrier.len > 0 and carrier != entryFn and bodyFn == carrier)
+    if bodyMp != entryMp or not fnMatches:
+      result.ok = false
+      result.code = "CERT_INVENTORY_MISMATCH"
+      result.detail = "certificate body identity does not match manifest entry: " &
+        name & " (entry=" & entryMp & "::" & entryFn &
+        (if carrier.len > 0: " carrier=" & carrier else: "") &
+        " body=" & bodyMp & "::" & bodyFn & ")"
+      return
+    let claimNode = objectField(node, "claim")
+    if not claimNode.isNil:
+      let claimMp = safeStr(claimNode, "modulePath")
+      let claimFn = safeStr(claimNode, "functionName")
+      if (claimMp.len > 0 and claimMp != safeStr(node, "modulePath")) or
+          (claimFn.len > 0 and claimFn != safeStr(node, "functionName")):
+        result.ok = false
+        result.code = "CERT_INVENTORY_MISMATCH"
+        result.detail = "certificate claim identity does not match body identity: " & name
+        return
+    if safeStr(e, "status") == "certRed":
+      let witnessProblem = negativeCertificateProblem(node)
+      if witnessProblem.len > 0:
+        result.ok = false
+        result.code = "CERT_STATUS_MISMATCH"
+        result.detail = "certRed negative certificate body is invalid: " & name &
+          ": " & witnessProblem
+        return
     let recomputed = recomputedStatusOf(node)
     let recorded = safeStr(e, "recomputedStatus")
     if recorded != recomputed:
@@ -4195,6 +4331,8 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
     d["sha256"] = fieldOrNull(e, "certificateSha256")
     d["modulePath"] = fieldOrNull(e, "modulePath")
     d["functionName"] = fieldOrNull(e, "functionName")
+    if hasString(e, "carrierName"):
+      d["carrierName"] = fieldOrNull(e, "carrierName")
     d["status"] = fieldOrNull(e, "status")
     d["recomputedStatus"] = fieldOrNull(e, "recomputedStatus")
     d["theoremIdentity"] = fieldOrNull(e, "theoremIdentity")
