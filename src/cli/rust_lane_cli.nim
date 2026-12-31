@@ -1743,6 +1743,7 @@ type RustLaneSweepConfig = object
   ledgerRepo: string
   manifestPath: string
   charonVersionLine: string
+  footprintPre: RustSubjectFootprint
 func rustLaneEntryFor(name, status, reason: string): JsonNode {.raises: [].} =
   %*{"name": %name, "status": %status, "reason": %reason}
 
@@ -2346,6 +2347,21 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
     callees: seq[RustCalleeContract] = @[]) {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  # issue #1737 zero-footprint guard: never mint a certificate after the
+  # subject tree has drifted from the pre-run snapshot. The post-extraction
+  # guard already refused any charon/cargo mutation; this pre-issuance guard
+  # covers drift during the sweep itself, and the post-sweep rollback in
+  # runRustLaneCli removes any certificate written before a drift was seen.
+  let footprintNow = captureRustSubjectFootprint(cfg.projectAbs)
+  let issuanceDrift = rustFootprintDriftReason(cfg.footprintPre, footprintNow)
+  if issuanceDrift.len > 0:
+    var entry = rustLaneDeclaredEntryFor(st, name, "error", issuanceDrift)
+    entry["blockStage"] = %"zero-footprint"
+    st.entries.add(entry)
+    inc st.errorCount
+    st.log.add("[AXIOM][rust-lane] " & name &
+      " → error (stage=zero-footprint): " & issuanceDrift)
+    return
   let rec = rustSubjectIssuance(
     cfg.llbcText, name, parsed.expr,
     certDir = cfg.vaultDir,
@@ -2675,6 +2691,70 @@ proc prepareRustLaneWorkspaceRun(projectAbs, stateRoot, repoRoot, target: string
     packageDir: wsBind.packageDir, packageName: wsBind.packageName,
     memberRel: wsBind.memberRel, isWorkspace: wsBind.isWorkspace))
 
+proc snapshotRustVaultFiles(vaultDir: string):
+    tuple[ok: bool, files: seq[tuple[rel: string, bytes: string]]] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Capture the vault's pre-sweep file bytes so a post-sweep zero-footprint
+  ## violation can roll back every certificate/manifest write made during the
+  ## sweep (issue #1737: no certificate on subject change).
+  result.ok = true
+  result.files = @[]
+  if vaultDir.len == 0 or not dirExists(vaultDir):
+    return
+  try:
+    for rel in walkDirRec(vaultDir, relative = true):
+      let abs = vaultDir / rel
+      if not fileExists(abs):
+        continue
+      try:
+        result.files.add((rel, readFile(abs)))
+      except CatchableError:
+        result.ok = false
+        return
+  except CatchableError:
+    result.ok = false
+
+proc restoreRustVaultFiles(vaultDir: string;
+    snap: seq[tuple[rel: string, bytes: string]]) {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Best-effort rollback to the captured snapshot: remove files created during
+  ## the sweep and restore overwritten bytes (including manifest.json).
+  if vaultDir.len == 0 or not dirExists(vaultDir):
+    return
+  var before = initTable[string, string]()
+  for e in snap:
+    before[e.rel] = e.bytes
+  try:
+    var current: seq[string] = @[]
+    for rel in walkDirRec(vaultDir, relative = true):
+      let abs = vaultDir / rel
+      if fileExists(abs):
+        current.add(rel)
+    for rel in current:
+      if not before.hasKey(rel):
+        try:
+          removeFile(vaultDir / rel)
+        except CatchableError:
+          discard
+    for e in snap:
+      let abs = vaultDir / e.rel
+      var same = false
+      if fileExists(abs):
+        try:
+          same = readFile(abs) == e.bytes
+        except CatchableError:
+          same = false
+      if not same:
+        try:
+          createDir(parentDir(abs))
+          writeFile(abs, e.bytes)
+        except CatchableError:
+          discard
+  except CatchableError:
+    discard
+
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     bindSubjectCommit: bool = false):
     Result[RustLaneCliReport, CliError] {.
@@ -2725,11 +2805,39 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     selection = singleSel.get()
   st.selection = selection
 
+  # issue #1737 zero-footprint guard: capture the effective subject root
+  # footprint (Cargo.lock/Cargo.toml digests + full tree status) BEFORE the
+  # preflight cargo probe / extraction / sweep. Re-measured after preflight,
+  # after extraction and after the sweep; any drift fails closed with a named
+  # reason and no report/certificate. Pre-existing tree noise sits on both
+  # sides of the relative comparison.
+  var footprintPre: RustSubjectFootprint
+  var haveFootprintPre = false
+  if dirExists(subjectRoot):
+    footprintPre = captureRustSubjectFootprint(subjectRoot)
+    if not footprintPre.ok:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane zero-footprint guard (fail-closed): subject " &
+        "footprint unmeasurable before the run: " & footprintPre.reason))
+    haveFootprintPre = true
+
   let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
   let preflight = rustLanePreflight(lockData, subjectRoot, repoRoot, charonExe,
                                     st.log, packageDir)
   if preflight.isErr:
     return err(preflight.error)
+  if not haveFootprintPre:
+    footprintPre = captureRustSubjectFootprint(subjectRoot)
+    if not footprintPre.ok:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        "[AXIOM] rust lane zero-footprint guard (fail-closed): subject " &
+        "footprint unmeasurable before the run: " & footprintPre.reason))
+  let footprintPostPreflight = captureRustSubjectFootprint(subjectRoot)
+  let preflightDrift = rustFootprintDriftReason(footprintPre,
+                                                 footprintPostPreflight)
+  if preflightDrift.len > 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & preflightDrift))
 
   var vaultDir = ""
   try:
@@ -2752,6 +2860,12 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
                                  libTarget = wsIsWorkspace)
   st.log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
+  let footprintPostExtract = captureRustSubjectFootprint(subjectRoot)
+  let extractDrift = rustFootprintDriftReason(footprintPre,
+                                               footprintPostExtract)
+  if extractDrift.len > 0:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & extractDrift))
 
   st.report = %*{
     "schemaVersion": %axiomReportSchemaVersion,
@@ -2830,8 +2944,22 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   cfg.ledgerRepo = ledgerRepo
   cfg.manifestPath = vaultDir / "manifest.json"
   cfg.charonVersionLine = run.versionLine
+  cfg.footprintPre = footprintPre
+  let vaultSnap = snapshotRustVaultFiles(vaultDir)
+  if not vaultSnap.ok:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane zero-footprint guard (fail-closed): certificate " &
+      "vault snapshot unmeasurable before the sweep"))
   runRustLaneSweep(cfg, st, resolved)
   applyRustLaneReportSummary(st, selectionLen(resolved), rawDeclCount, declCoverage)
+  let footprintPost = captureRustSubjectFootprint(subjectRoot)
+  let runDrift = rustFootprintDriftReason(footprintPre, footprintPost)
+  if runDrift.len > 0:
+    restoreRustVaultFiles(vaultDir, vaultSnap.files)
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & runDrift))
+  st.log.add("[AXIOM][rust-lane] zero-footprint: subject tree unchanged " &
+    "pre/post (Cargo.lock/Cargo.toml digests + tree status)")
   return ok(finishRustLaneRun(st, subjectRoot, stateRoot, repoRoot, workDir, run))
 
 {.pop.}
