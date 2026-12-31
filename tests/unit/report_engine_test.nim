@@ -702,6 +702,7 @@ suite "run-subject admission (VDA, §17.2 subject binding)":
     let decided = evaluateRestoredStateRunOutcome(state, reval,
       subjectBound = true)
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbDisproved
     check decided{"runOutcome"}{"gateVerdict"}.getStr() == $gvFail
 
 {.pop.}

@@ -236,7 +236,7 @@ Top-level keys (all required unless marked optional):
 | `subject.proposals` | object \| null | proof-state `proposals` metadata (`axiom.proposals-meta.v1`) | propositions intake | see §3.5 |
 | `proposals` | object (optional) | same `axiom.proposals-meta.v1` record | propositions intake | present when the state came from `--proposals`/`--spec` |
 | `runOutcome.verdict` | enum `PASS\|FAIL\|BLOCKED\|INCONCLUSIVE` | VDA (`verification_decision_authority`) | **sole verdict authority** | copied verbatim |
-| `runOutcome.basis` | enum `PROVEN\|REUSED\|NO_OBLIGATION\|NONE` | VDA | sole verdict authority | |
+| `runOutcome.basis` | enum `PROVEN\|REUSED\|NO_OBLIGATION\|DISPROVED\|NONE` | VDA | sole verdict authority | PASS → `PROVEN`/`REUSED`/`NO_OBLIGATION`; FAIL → `DISPROVED`; BLOCKED/INCONCLUSIVE → `NONE` |
 | `runOutcome.gateVerdict` | enum `PASS\|FAIL` | `gateVerdictProjection` | VDA projection | PASS iff verdict PASS |
 | `runOutcome.planComplete` / `executionComplete` / `verificationComplete` | boolean | `runAccounting` raw completeness | accounting projection | execution completion status |
 | `runOutcome.reuseConditions` | array<string> | VDA | verdict authority | |
@@ -458,7 +458,7 @@ precedence order).**
 | Lane status for REQUIRED units | Canonical outcome | Run outcome fields | Exit fields |
 |---|---|---|---|
 | all `verified` (no `failed`/`unknown`/`error`) | SATISFIED, FRESH (invocation witness) | `verdict=PASS`, `basis=PROVEN`, `gateVerdict=PASS`, completeness all `true` | `CONTINUE`, `exitCode=0` |
-| any `failed` (disproved) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`, `basis=NONE`, `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
+| any `failed` (disproved) | UNSATISFIED (`proofFailedCount`) | `verdict=FAIL`, `basis=DISPROVED`, `gateVerdict=FAIL` | `BLOCK`, `exitCode=1` |
 | only `unknown`, or `verified` plus `unknown` and no `failed` | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | any `error` (including `blockingFailure`) | PENDING (attempted) | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |
 | no `targets[]` rows (empty universe) | zero REQUIRED units | `verdict=INCONCLUSIVE`, `basis=NONE`, `gateVerdict=FAIL` | `UNRESOLVED`, `exitCode=1` |

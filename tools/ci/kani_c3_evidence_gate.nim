@@ -405,7 +405,7 @@ proc validateEvidence(evidence: JsonNode) =
 proc validateRunOutcome(doc: JsonNode; label: string) =
   let outcome = requireObject(doc, "runOutcome", label)
   eqStr(outcome, "verdict", "FAIL", label & ".runOutcome")
-  eqStr(outcome, "basis", "NONE", label & ".runOutcome")
+  eqStr(outcome, "basis", "DISPROVED", label & ".runOutcome")
   eqStr(outcome, "gateVerdict", "FAIL", label & ".runOutcome")
   eqBool(outcome, "verificationComplete", false, label & ".runOutcome")
   eqBool(outcome, "planComplete", true, label & ".runOutcome")

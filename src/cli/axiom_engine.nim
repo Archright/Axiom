@@ -1579,8 +1579,12 @@ proc synthesizeJrpcErrclassCandidates*(examinedFn, modulePath: string;
       derivationRule)
     if carrierRes.isErr:
       return err(carrierRes.error)
-    let record = classifyCandidateForCensus(carrierRes.get.entry,
+    var record = classifyCandidateForCensus(carrierRes.get.entry,
       carrierRes.get.funcDef)
+    # Instance 1 is the claim carrier; instances 2.. are CONTROL carriers
+    # (observational, never claim obligations).
+    if i > 0:
+      record.carrierRole = crControl
     census.records.add(record)
     records.add(record)
     entries.add(carrierRes.get)
@@ -1758,7 +1762,8 @@ proc synthesizeTomlD2AgentCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     # The eligible DEFECT entry is WAVE-FACING: the pipeline attributes
@@ -1948,7 +1953,8 @@ proc synthesizeNimLibp2pBytesviewSliceCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     # The eligible DEFECT entry is WAVE-FACING: the pipeline attributes
@@ -2128,7 +2134,8 @@ proc synthesizeNimLibp2pTicketWaitCandidate*(examinedFn, modulePath: string;
   let control = controlRes.get
   let defectRecord = classifyCandidateForCensus(defect.entry, defect.funcDef)
   census.records.add(defectRecord)
-  let controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  var controlRecord = classifyCandidateForCensus(control.entry, control.funcDef)
+  controlRecord.carrierRole = crControl
   census.records.add(controlRecord)
   if defectRecord.censusEligible:
     var waveEntry = defect.entry
@@ -2282,7 +2289,11 @@ proc synthesizeSidecarCarrier(fd: IRFuncDef; target: string; paramTy: IRType;
   # no-obligation scope contract treats expectedObligation=true with zero
   # derived obligations as a scope mismatch (fail), never a silent no-op.
   entry.expectedObligation = true
-  let record = classifyCandidateForCensus(entry, composite)
+  var record = classifyCandidateForCensus(entry, composite)
+  # The sidecar proposition role is the carrier role: "control" is the
+  # differential's observational injection guard, never a claim obligation.
+  if prop.kind == "control":
+    record.carrierRole = crControl
   # sec 2.1a single-origin claim-carrier measurement: ONE EA leg for the
   # overlay's original subject symbol plus the deterministic result-splice
   # derivation digest, plus the measured typedesc carrier token the S6
@@ -3069,7 +3080,11 @@ proc publishExternalCandidate*(census: var ExternalCandidateCensus;
     # no-obligation scope contract treats expectedObligation=true with zero
     # derived obligations as a scope mismatch (fail), never a silent no-op.
     entry.expectedObligation = true
-  let record = classifyCandidateForCensus(entry, composite)
+  var record = classifyCandidateForCensus(entry, composite)
+  # The CONTROL member of a differential pair (wrOwnName) is observational:
+  # it is never a claim obligation (CarrierRole.crControl).
+  if waveRename == wrOwnName:
+    record.carrierRole = crControl
   census.records.add(record)
   if record.censusEligible:
     # The eligible entry is WAVE-FACING: the pipeline attributes results to

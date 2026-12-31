@@ -7,6 +7,7 @@ import core/trusted/symbol_table_types
 import core/trusted/verification_result_types
 import core/trusted/candidate_evidence
 import core/types/solver_types
+import verification/obligation/candidate_eligibility
 import verification/counterexample_replay
 import verification/counterexample_validator
 import verification/solver_adapter
@@ -1149,6 +1150,11 @@ suite "ticket-wait lane -- constructed carriers, differential, replay":
     check c.records.len == 2
     let names = c.records.mapIt(it.functionName).sorted
     check names == @[TicketWaitControlCarrierName, TicketWaitDefectCarrierName]
+    let defectRec = c.records.filterIt(it.functionName == TicketWaitDefectCarrierName)
+    let controlRec = c.records.filterIt(it.functionName == TicketWaitControlCarrierName)
+    check defectRec.len == 1 and controlRec.len == 1
+    check defectRec[0].carrierRole == crClaim
+    check controlRec[0].carrierRole == crControl
     check c.eligible.len == 2
 
   test "the defect carrier is wave-faced under the examined symbol":
