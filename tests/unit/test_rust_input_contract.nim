@@ -27,7 +27,7 @@
 ## Environment gate (explicit skip, not failure): the real-probe suites
 ## need /tmp/axiom-rust-probe/axiom_rust_probe.llbc.
 
-import std/[unittest, os, strutils, json, algorithm]
+import std/[unittest, os, osproc, strutils, json, algorithm]
 
 import core/context/run_context
 import core/topology/node_filter
@@ -400,9 +400,16 @@ suite "rust subject input contract — file-set equivalence (fail-closed)":
 
   test "§6d propagation: contract ok carries embeddedFiles":
     # vacuous equality (both sides empty) is a documented pass — the Cargo
-    # identity pins the subject (see equivalenceProblems)
+    # identity pins the subject (see equivalenceProblems). The manifest
+    # declares a non-.rs lib target so the cargo lock consistency probe has a
+    # target to validate while the subject `.rs` set stays empty.
     let root = subjectRootWith([], withCargo = true)
     defer: removeDir(root)
+    createDir(root / "src")
+    writeFile(root / "src" / "lib.lib", "not a rust source file\n")
+    writeFile(root / "Cargo.toml",
+      "[package]\nname = \"synth\"\nversion = \"0.1.0\"\nedition = \"2021\"\n" &
+      "[lib]\npath = \"src/lib.lib\"\n")
     var doc = baseDoc()
     doc{"translated"}{"files"}[0]{"name"} = parseJson(
       """{"Local": "/abs/out/private.rs"}""")
@@ -837,7 +844,8 @@ suite "rust workspace subject resolution — issue #1731":
       createDir(ws / "m1" / "src")
       createDir(ws / "m2" / "src")
       writeFile(ws / "Cargo.toml",
-        "[workspace]\nmembers = [\"m1\", \"m2\"]\nresolver = \"2\"\n")
+        "[workspace]\nmembers = [\"m1\", \"m2\"]\n" &
+        "default-members = [\"m1\"]\nresolver = \"2\"\n")
       writeFile(ws / "m1" / "Cargo.toml",
         "[package]\nname = \"m-one\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
       writeFile(ws / "m1" / "src" / "lib.rs", "pub fn f() -> u8 { 1 }\n")
@@ -847,13 +855,415 @@ suite "rust workspace subject resolution — issue #1731":
       let info = discoverRustWorkspace(ws)
       check info.ok and info.isWorkspace
       check info.members.len == 2
+      # workspace_default_members is validated and decoded to member names for
+      # diagnostics, and is recorded without any physical path.
+      check info.defaultMembers == @["m-one"]
+      # metadata is output-neutral: no Cargo.lock was created in the workspace.
+      check not fileExists(ws / "Cargo.lock")
       let sel = selectRustWorkspacePackage(info, ws,
         @["m1/src/lib.rs"], @["m_one::f"])
       check sel.ok and sel.packageName == "m-one" and sel.memberRel == "m1"
+      # default-members never widens or narrows selection: the member-directory
+      # subject m2 still resolves to its owning package.
       let selMember = selectRustWorkspacePackage(info, ws / "m2", @[], @[])
       check selMember.ok and selMember.packageName == "m-two"
       let selMissing = selectRustWorkspacePackage(info, ws / "nope", @[], @[])
       check not selMissing.ok
+
+suite "rust cargo authority and zero-footprint guard — issue #1737":
+  proc metaFixture(): JsonNode =
+    parseJson("""{
+      "workspace_root": "/w",
+      "workspace_members": ["p1", "p2"],
+      "workspace_default_members": ["p1"],
+      "resolve": null,
+      "packages": [
+        {"id": "p1", "name": "root", "manifest_path": "/w/Cargo.toml",
+         "targets": [{"kind": ["lib"]}]},
+        {"id": "p2", "name": "m", "manifest_path": "/w/m/Cargo.toml",
+         "targets": [{"kind": ["lib"]}]}
+      ]
+    }""")
+
+  proc validMeta(): JsonNode = metaFixture()
+
+  proc makeCargoSubject(root, manifestVersion, lockVersion: string) =
+    removeDir(root)
+    createDir(root / "src")
+    writeFile(root / "Cargo.toml",
+      "[package]\nname = \"synth\"\nversion = \"" & manifestVersion &
+      "\"\nedition = \"2021\"\n[lib]\npath = \"src/lib.rs\"\n")
+    writeFile(root / "Cargo.lock",
+      "version = 4\n[[package]]\nname = \"synth\"\nversion = \"" &
+      lockVersion & "\"\n")
+    writeFile(root / "src" / "lib.rs", LibRs)
+
+  test "parseRustCargoMetadataJson accepts the last JSON object line after warnings":
+    let parsed = parseRustCargoMetadataJson(
+      "warning: something\n{\"old\": 1}\n{\"new\": 2}\n")
+    check parsed.ok
+    check parsed.meta{"new"}.getInt() == 2
+
+  test "parseRustCargoMetadataJson accepts a whole multi-line JSON object":
+    let parsed = parseRustCargoMetadataJson("{\n  \"workspace_root\": \"/w\"\n}\n")
+    check parsed.ok
+    check parsed.meta{"workspace_root"}.getStr() == "/w"
+
+  test "parseRustCargoMetadataJson rejects array-wrapped, scalar and empty output":
+    check not parseRustCargoMetadataJson("[{\"workspace_root\": \"/w\"}]").ok
+    check not parseRustCargoMetadataJson("\"just a string\"").ok
+    check not parseRustCargoMetadataJson("").ok
+    check not parseRustCargoMetadataJson("   \n  ").ok
+    check not parseRustCargoMetadataJson("noise {\"a\": 1}").ok
+
+  test "validateRustCargoMetadata positive: resolve null, members, default names":
+    let r = validateRustCargoMetadata(validMeta(), "/w")
+    check r.ok
+    check r.reason == ""
+    check r.workspaceRoot == "/w"
+    check r.members.len == 2
+    check r.members[0].name == "root"
+    check r.members[0].memberRel == ""
+    check r.members[1].name == "m"
+    check r.members[1].memberRel == "m"
+    check r.defaultMembers == @["root"]
+
+  test "validateRustCargoMetadata rejects a missing or non-null resolve key":
+    var a = validMeta()
+    a.delete("resolve")
+    let ra = validateRustCargoMetadata(a, "/w")
+    check not ra.ok
+    check ra.reason.contains("no resolve key")
+    var b = validMeta()
+    b["resolve"] = newJObject()
+    let rb = validateRustCargoMetadata(b, "/w")
+    check not rb.ok
+    check rb.reason.contains("resolve is not null")
+    var c = validMeta()
+    c["resolve"] = newJArray()
+    let rc = validateRustCargoMetadata(c, "/w")
+    check not rc.ok
+    check rc.reason.contains("resolve is not null")
+
+  test "validateRustCargoMetadata rejects structural deviations fail-closed":
+    var a = validMeta()
+    a["workspace_root"] = %""
+    check not validateRustCargoMetadata(a, "/w").ok
+    var b = validMeta()
+    let rb = validateRustCargoMetadata(b, "/other")
+    check not rb.ok
+    check rb.reason.contains("workspace_root !=")
+    var c = validMeta()
+    c.delete("workspace_members")
+    let rc = validateRustCargoMetadata(c, "/w")
+    check not rc.ok
+    check rc.reason.contains("no workspace_members array")
+    var d = validMeta()
+    d["workspace_members"] = newJArray()
+    let rd = validateRustCargoMetadata(d, "/w")
+    check not rd.ok
+    check rd.reason.contains("no workspace members")
+    var e = validMeta()
+    e["workspace_members"].elems.add(%"p1")
+    let re = validateRustCargoMetadata(e, "/w")
+    check not re.ok
+    check re.reason.contains("duplicate member id")
+    var f = validMeta()
+    f["packages"] = newJArray()
+    let rf = validateRustCargoMetadata(f, "/w")
+    check not rf.ok
+    check rf.reason.contains("no packages")
+
+  test "validateRustCargoMetadata rejects missing/malformed workspace_default_members":
+    var a = validMeta()
+    a.delete("workspace_default_members")
+    let ra = validateRustCargoMetadata(a, "/w")
+    check not ra.ok
+    check ra.reason.contains("no workspace_default_members")
+    var b = validMeta()
+    b["workspace_default_members"] = newJObject()
+    let rb = validateRustCargoMetadata(b, "/w")
+    check not rb.ok
+    check rb.reason.contains("no workspace_default_members")
+    var c = validMeta()
+    c["workspace_default_members"] = %*[1]
+    let rc = validateRustCargoMetadata(c, "/w")
+    check not rc.ok
+    check rc.reason.contains("non-string or empty member id")
+    var d = validMeta()
+    d["workspace_default_members"] = %*["p1", "p1"]
+    let rd = validateRustCargoMetadata(d, "/w")
+    check not rd.ok
+    check rd.reason.contains("workspace_default_members carries a duplicate")
+    var e = validMeta()
+    e["workspace_default_members"] = %*["ghost"]
+    let re = validateRustCargoMetadata(e, "/w")
+    check not re.ok
+    check re.reason.contains("member absent from workspace_members")
+
+  test "validateRustCargoMetadata rejects package/member inconsistencies":
+    var a = validMeta()
+    a["packages"].elems[0]["id"] = %"p3"
+    let ra = validateRustCargoMetadata(a, "/w")
+    check not ra.ok
+    check ra.reason.contains("not a workspace member")
+
+    var b = validMeta()
+    b["packages"].elems[1]["id"] = %"p1"
+    let rb = validateRustCargoMetadata(b, "/w")
+    check not rb.ok
+    check rb.reason.contains("duplicate package id")
+
+    var c = validMeta()
+    c["packages"].elems[1]["name"] = %"root"
+    let rc = validateRustCargoMetadata(c, "/w")
+    check not rc.ok
+    check rc.reason.contains("duplicate package name")
+
+    var d = validMeta()
+    d["packages"].elems[1]["manifest_path"] = %"/w/Cargo.toml"
+    let rd = validateRustCargoMetadata(d, "/w")
+    check not rd.ok
+    check rd.reason.contains("duplicate manifest_path")
+
+    var e = validMeta()
+    e["packages"].elems[0].delete("name")
+    let re = validateRustCargoMetadata(e, "/w")
+    check not re.ok
+    check re.reason.contains("no name/manifest_path")
+
+    var f = validMeta()
+    f["packages"].elems.delete(1)
+    let rf = validateRustCargoMetadata(f, "/w")
+    check not rf.ok
+    check rf.reason.contains("no package entry")
+
+    var g = validMeta()
+    g["packages"].elems[1]["manifest_path"] = %"/other/Cargo.toml"
+    let rg = validateRustCargoMetadata(g, "/w")
+    check not rg.ok
+    check rg.reason.contains("no workspace-relative directory")
+
+    var h = validMeta()
+    h["packages"].elems[0].delete("targets")
+    let rh = validateRustCargoMetadata(h, "/w")
+    check not rh.ok
+    check rh.reason.contains("no targets array")
+
+    var i = validMeta()
+    i["packages"].elems[1]["targets"] = %*[{"kind": ["bin"]}]
+    let ri = validateRustCargoMetadata(i, "/w")
+    check ri.ok
+    check ri.members[0].hasLib
+    check not ri.members[1].hasLib
+
+  test "cargo metadata and lock probe commands carry the authority flags":
+    let metaCmd = rustCargoMetadataCommand("/w/Cargo.toml")
+    check metaCmd.contains("cargo metadata")
+    check metaCmd.contains("--no-deps")
+    check metaCmd.contains("--format-version 1")
+    check metaCmd.contains("--locked")
+    check metaCmd.contains("--offline")
+    check metaCmd.contains("--manifest-path")
+    let probeCmd = rustCargoLockProbeCommand("/w/Cargo.toml")
+    check probeCmd.contains("cargo update --workspace")
+    check probeCmd.contains("--locked")
+    check probeCmd.contains("--offline")
+    check probeCmd.contains("--manifest-path")
+
+  test "classifyRustCargoLockProbe names stale, timeout, toolchain, parse and offline cases":
+    let ok = classifyRustCargoLockProbe(0, "")
+    check ok.ok and ok.reason == ""
+    let staleNightly = classifyRustCargoLockProbe(101,
+      "error: cannot update the lock file \"/w/Cargo.lock\" because --locked was passed to prevent this")
+    check not staleNightly.ok
+    check staleNightly.reason.contains("stale or out of sync")
+    let staleLegacy = classifyRustCargoLockProbe(101,
+      "error: the lock file /w/Cargo.lock needs to be updated but --locked was passed to prevent this")
+    check not staleLegacy.ok
+    check staleLegacy.reason.contains("stale or out of sync")
+    let createRefusal = classifyRustCargoLockProbe(101,
+      "error: cannot create the lock file \"/w/Cargo.lock\" because --locked was passed")
+    check not createRefusal.ok
+    check createRefusal.reason.contains("stale or out of sync")
+    let timeout = classifyRustCargoLockProbe(-1, "")
+    check not timeout.ok
+    check timeout.reason.contains("timed out or cargo is unspawnable")
+    let newer = classifyRustCargoLockProbe(101,
+      "error: lock file version 4 requires `-Znext-lockfile-bump`")
+    check not newer.ok
+    check newer.reason.contains("requires a newer cargo")
+    let badManifest = classifyRustCargoLockProbe(101,
+      "error: failed to parse manifest at `/w/Cargo.toml`")
+    check not badManifest.ok
+    check badManifest.reason.contains("Cargo.toml could not be parsed")
+    let badLock = classifyRustCargoLockProbe(101,
+      "error: failed to parse lock file at: /w/Cargo.lock")
+    check not badLock.ok
+    check badLock.reason.contains("Cargo.lock is malformed")
+    let offline = classifyRustCargoLockProbe(101,
+      "error: no matching package named `foo` found\nlocation searched: registry `crates-io`\nrequired by package `synth`")
+    check not offline.ok
+    check offline.reason.contains("local cargo registry cache unavailable")
+    let generic = classifyRustCargoLockProbe(101, "error: something else")
+    check not generic.ok
+    check generic.reason.contains("could not be verified offline")
+
+  test "rustFootprintDriftReason names each drift class and is empty when equal":
+    let base = RustSubjectFootprint(ok: true, cargoLockPresent: true,
+      cargoLockDigest: "aa", cargoManifestDigest: "bb",
+      treeStatusMode: "walk", treeStatusDigest: "cc")
+    check rustFootprintDriftReason(base, base) == ""
+    var lockCreated = base
+    lockCreated.cargoLockPresent = true
+    lockCreated.cargoLockDigest = "dd"
+    check rustFootprintDriftReason(
+      RustSubjectFootprint(ok: true, cargoLockPresent: false,
+        cargoManifestDigest: "bb", treeStatusMode: "walk",
+        treeStatusDigest: "cc"), lockCreated).contains("Cargo.lock created")
+    var lockRemoved = base
+    lockRemoved.cargoLockPresent = false
+    lockRemoved.cargoLockDigest = ""
+    check rustFootprintDriftReason(base, lockRemoved).contains(
+      "Cargo.lock removed")
+    var lockChanged = base
+    lockChanged.cargoLockDigest = "dd"
+    check rustFootprintDriftReason(base, lockChanged).contains(
+      "Cargo.lock content changed")
+    var manChanged = base
+    manChanged.cargoManifestDigest = "ee"
+    check rustFootprintDriftReason(base, manChanged).contains(
+      "Cargo.toml content changed")
+    var treeChanged = base
+    treeChanged.treeStatusDigest = "ff"
+    check rustFootprintDriftReason(base, treeChanged).contains(
+      "subject tree status changed")
+    var modeChanged = base
+    modeChanged.treeStatusMode = "git"
+    check rustFootprintDriftReason(base, modeChanged).contains(
+      "subject tree status changed")
+    var badPre = base
+    badPre.ok = false
+    badPre.reason = "cannot read Cargo.lock"
+    check rustFootprintDriftReason(badPre, base).contains(
+      "unmeasurable before the run")
+    var badPost = base
+    badPost.ok = false
+    badPost.reason = "git status failed (exit 128)"
+    check rustFootprintDriftReason(base, badPost).contains(
+      "unmeasurable after the run")
+
+  test "captureRustSubjectFootprint walk mode: unchanged passes; lock, manifest and file edits drift":
+    let root = getTempDir() / "axiom_fp_walk_" & $getCurrentProcessId()
+    makeCargoSubject(root, "0.1.0", "0.1.0")
+    defer: removeDir(root)
+    let pre = captureRustSubjectFootprint(root)
+    check pre.ok
+    check pre.cargoLockPresent
+    check pre.cargoLockDigest.len == 64
+    check pre.cargoManifestDigest.len == 64
+    check pre.treeStatusMode == "walk"
+    let post = captureRustSubjectFootprint(root)
+    check post.ok
+    check rustFootprintDriftReason(pre, post) == ""
+    writeFile(root / "Cargo.lock", readFile(root / "Cargo.lock") & "\n# edit\n")
+    let lockEdit = captureRustSubjectFootprint(root)
+    let lockDrift = rustFootprintDriftReason(pre, lockEdit)
+    check lockDrift.contains("Cargo.lock content changed")
+    check lockDrift.contains("subject tree status changed")
+    writeFile(root / "Cargo.toml", readFile(root / "Cargo.toml") & "\n# edit\n")
+    let manEdit = captureRustSubjectFootprint(root)
+    check rustFootprintDriftReason(pre, manEdit).contains(
+      "Cargo.toml content changed")
+    let beforeFile = captureRustSubjectFootprint(root)
+    writeFile(root / "src" / "extra.rs", "pub fn extra() {}\n")
+    let afterFile = captureRustSubjectFootprint(root)
+    check rustFootprintDriftReason(beforeFile, afterFile).contains(
+      "subject tree status changed")
+    removeFile(root / "Cargo.lock")
+    let removed = captureRustSubjectFootprint(root)
+    check rustFootprintDriftReason(beforeFile, removed).contains(
+      "Cargo.lock removed")
+    removeDir(root / "src")
+    check not captureRustSubjectFootprint(root / "missing").ok
+
+  test "captureRustSubjectFootprint git mode tracks status and diff separately":
+    if findExe("git").len == 0:
+      echo "  SKIP: git unavailable (live git footprint not measured)"
+    else:
+      let repo = getTempDir() / "axiom_fp_git_" & $getCurrentProcessId()
+      removeDir(repo)
+      createDir(repo / "src")
+      makeCargoSubject(repo, "0.1.0", "0.1.0")
+      defer: removeDir(repo)
+      discard execCmd("git -C " & repo & " init -q")
+      discard execCmd("git -C " & repo & " config user.email test@example.invalid")
+      discard execCmd("git -C " & repo & " config user.name test")
+      discard execCmd("git -C " & repo & " add -A")
+      discard execCmd("git -C " & repo & " commit -q -m init")
+      let clean = captureRustSubjectFootprint(repo)
+      check clean.ok
+      check clean.treeStatusMode == "git"
+      let clean2 = captureRustSubjectFootprint(repo)
+      check rustFootprintDriftReason(clean, clean2) == ""
+      # further edit to an already-dirty tracked file must still drift (status
+      # alone cannot see this; the diff half catches it).
+      writeFile(repo / "src" / "lib.rs", "pub fn f() -> u8 { 2 }\n")
+      let dirty1 = captureRustSubjectFootprint(repo)
+      check rustFootprintDriftReason(clean, dirty1).contains(
+        "subject tree status changed")
+      writeFile(repo / "src" / "lib.rs", "pub fn f() -> u8 { 3 }\n")
+      let dirty2 = captureRustSubjectFootprint(repo)
+      check rustFootprintDriftReason(dirty1, dirty2).contains(
+        "subject tree status changed")
+      writeFile(repo / "untracked.txt", "new\n")
+      let dirty3 = captureRustSubjectFootprint(repo)
+      check rustFootprintDriftReason(dirty2, dirty3).contains(
+        "subject tree status changed")
+
+  test "verifyRustCargoLockConsistent: clean vs stale vs absent lock (zero-footprint)":
+    if findExe("cargo").len == 0:
+      echo "  SKIP: cargo unavailable (live lock consistency not measured)"
+    else:
+      let root = getTempDir() / "axiom_lock_probe_" & $getCurrentProcessId()
+      makeCargoSubject(root, "0.1.0", "0.1.0")
+      defer: removeDir(root)
+      let lockBefore = sha256Hex(readFile(root / "Cargo.lock"))
+      let pre = rustSubjectCargoPreflight(root)
+      check pre.ok
+      check pre.cargo.lockfileDigest == GoldenLockDigest
+      check pre.cargo.manifestDigest.len == 64
+      check sha256Hex(readFile(root / "Cargo.lock")) == lockBefore
+      check rustSubjectInputContract(baseDoc(), root).ok
+
+      writeFile(root / "Cargo.toml",
+        "[package]\nname = \"synth\"\nversion = \"0.2.0\"\nedition = \"2021\"\n" &
+        "[lib]\npath = \"src/lib.rs\"\n")
+      let staleBefore = sha256Hex(readFile(root / "Cargo.lock"))
+      let stale = verifyRustCargoLockConsistent(root)
+      check not stale.ok
+      check stale.reason.contains("stale or out of sync")
+      check sha256Hex(readFile(root / "Cargo.lock")) == staleBefore
+      let stalePre = rustSubjectCargoPreflight(root)
+      check not stalePre.ok
+      check stalePre.reason.contains("stale or out of sync")
+      check sha256Hex(readFile(root / "Cargo.lock")) == staleBefore
+
+      removeFile(root / "Cargo.lock")
+      let absent = verifyRustCargoLockConsistent(root)
+      check not absent.ok
+      check absent.reason.contains("Cargo.lock absent")
+      check not fileExists(root / "Cargo.lock")
+      let absentPre = rustSubjectCargoPreflight(root)
+      check not absentPre.ok
+      check absentPre.reason.contains("Cargo.lock absent")
+      check not fileExists(root / "Cargo.lock")
+
+      writeFile(root / "Cargo.lock", "version = 4\n")
+      removeFile(root / "Cargo.toml")
+      let noManifest = verifyRustCargoLockConsistent(root)
+      check not noManifest.ok
+      check noManifest.reason.contains("Cargo.toml absent")
 
 if probePresent:
   suite "rust pipeline — input contract wiring (real probe)":
