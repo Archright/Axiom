@@ -2755,6 +2755,75 @@ proc restoreRustVaultFiles(vaultDir: string;
   except CatchableError: # axiom:best-effort(vault rollback sweep; drift refusal is the authority, rollback is defense-in-depth)
     discard
 
+
+proc rustLaneFootprintRefusal(reason: string): CliError {.raises: [].} =
+  ## Named fail-closed refusal for the issue #1737 zero-footprint guard.
+  CliError(kind: CliOutcome.INVALID_INPUT, msg:
+    "[AXIOM] rust lane zero-footprint guard (fail-closed): " & reason)
+
+proc captureRustLanePreFootprint(subjectRoot: string):
+    tuple[ok: bool, fp: RustSubjectFootprint, reason: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  let fp = captureRustSubjectFootprint(subjectRoot)
+  (fp.ok, fp, fp.reason)
+
+proc rustLanePostFootprintDrift(subjectRoot: string;
+    pre: RustSubjectFootprint): string {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Re-measure the subject footprint and return the named drift reason
+  ## ("" iff unchanged).
+  let post = captureRustSubjectFootprint(subjectRoot)
+  rustFootprintDriftReason(pre, post)
+
+proc resolveRustLaneSelection(request: Option[string]; batchSymbols: seq[string];
+    stateRoot: string): Result[RustLaneTargetSelection, CliError] {.raises: [].} =
+  if request.isNone:
+    let batchSel = batchTargetSelection(batchSymbols)
+    if batchSel.isNone:
+      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+        rustLaneTargetRefusalMessage(RustLaneTargetError(kind: rlteEmptyBatch),
+          stateRoot / "data" / "verification_scope.lock")))
+    return ok(batchSel.get())
+  let singleSel = singleTargetSelection(request.get())
+  if singleSel.isNone:
+    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
+      rustLaneTargetRefusalMessage(RustLaneTargetError(
+        kind: rlteEmptyTarget, target: request.get()))))
+  ok(singleSel.get())
+
+proc buildRustLaneSweepConfig(subjectRoot, packageDir, stateRoot, repoRoot,
+    vaultDir, workDir: string; features: seq[string];
+    declared: Table[string, JsonNode]; declaredModules: Table[string, string];
+    llbcText: string; llbcRoot: JsonNode; depInfoPath, llbcPath: string;
+    extractionLedger: Option[LedgerTransport]; ledgerRepo,
+    charonVersionLine: string; footprintPre: RustSubjectFootprint):
+    RustLaneSweepConfig {.raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Assemble the sweep configuration (extracted from runRustLaneCli to keep
+  ## its effective SLOC under the SOLID soc-surface-area ratchet).
+  result.projectAbs = subjectRoot
+  result.packageDir = packageDir
+  result.stateRoot = stateRoot
+  result.repoRoot = repoRoot
+  result.vaultDir = vaultDir
+  result.workDir = workDir
+  result.features = features
+  result.declared = declared
+  result.declaredModules = declaredModules
+  result.llbcText = llbcText
+  result.llbcRoot = llbcRoot
+  result.preparedDoc = prepareLlbcDocument(llbcRoot)
+  result.precomputedContract = rustSubjectInputContract(llbcRoot, subjectRoot,
+    depInfoPath)
+  result.depInfoPath = depInfoPath
+  result.llbcPath = llbcPath
+  result.extractionLedger = extractionLedger
+  result.ledgerRepo = ledgerRepo
+  result.manifestPath = vaultDir / "manifest.json"
+  result.charonVersionLine = charonVersionLine
+  result.footprintPre = footprintPre
+
 proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
     bindSubjectCommit: bool = false):
     Result[RustLaneCliReport, CliError] {.
@@ -2788,22 +2857,10 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   # is the ONLY path that may bind the declared manifest, and an empty manifest
   # is not representable as a batch selection (fail-closed before any side
   # effect — Suite 10 ordering).
-  var selection: RustLaneTargetSelection
-  if request.isNone:
-    let batchSel = batchTargetSelection(batchSymbols)
-    if batchSel.isNone:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        rustLaneTargetRefusalMessage(RustLaneTargetError(kind: rlteEmptyBatch),
-          stateRoot / "data" / "verification_scope.lock")))
-    selection = batchSel.get()
-  else:
-    let singleSel = singleTargetSelection(request.get())
-    if singleSel.isNone:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        rustLaneTargetRefusalMessage(RustLaneTargetError(
-          kind: rlteEmptyTarget, target: request.get()))))
-    selection = singleSel.get()
-  st.selection = selection
+  let selectionRes = resolveRustLaneSelection(request, batchSymbols, stateRoot)
+  if selectionRes.isErr:
+    return err(selectionRes.error)
+  st.selection = selectionRes.get()
 
   # issue #1737 zero-footprint guard: capture the effective subject root
   # footprint (Cargo.lock/Cargo.toml digests + full tree status) BEFORE the
@@ -2814,11 +2871,11 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   var footprintPre: RustSubjectFootprint
   var haveFootprintPre = false
   if dirExists(subjectRoot):
-    footprintPre = captureRustSubjectFootprint(subjectRoot)
-    if not footprintPre.ok:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        "[AXIOM] rust lane zero-footprint guard (fail-closed): subject " &
-        "footprint unmeasurable before the run: " & footprintPre.reason))
+    let preCap = captureRustLanePreFootprint(subjectRoot)
+    if not preCap.ok:
+      return err(rustLaneFootprintRefusal(
+        "subject footprint unmeasurable before the run: " & preCap.reason))
+    footprintPre = preCap.fp
     haveFootprintPre = true
 
   let charonExe = getEnv("AXIOM_CHARON_BIN", "charon")
@@ -2827,17 +2884,14 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   if preflight.isErr:
     return err(preflight.error)
   if not haveFootprintPre:
-    footprintPre = captureRustSubjectFootprint(subjectRoot)
-    if not footprintPre.ok:
-      return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-        "[AXIOM] rust lane zero-footprint guard (fail-closed): subject " &
-        "footprint unmeasurable before the run: " & footprintPre.reason))
-  let footprintPostPreflight = captureRustSubjectFootprint(subjectRoot)
-  let preflightDrift = rustFootprintDriftReason(footprintPre,
-                                                 footprintPostPreflight)
+    let preCap = captureRustLanePreFootprint(subjectRoot)
+    if not preCap.ok:
+      return err(rustLaneFootprintRefusal(
+        "subject footprint unmeasurable before the run: " & preCap.reason))
+    footprintPre = preCap.fp
+  let preflightDrift = rustLanePostFootprintDrift(subjectRoot, footprintPre)
   if preflightDrift.len > 0:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & preflightDrift))
+    return err(rustLaneFootprintRefusal(preflightDrift))
 
   var vaultDir = ""
   try:
@@ -2860,12 +2914,9 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
                                  libTarget = wsIsWorkspace)
   st.log.add("[AXIOM][rust-lane] charon pinned='" & pinnedCharonIdentity() &
           "' measured='" & run.versionLine & "' ok=" & $run.ok)
-  let footprintPostExtract = captureRustSubjectFootprint(subjectRoot)
-  let extractDrift = rustFootprintDriftReason(footprintPre,
-                                               footprintPostExtract)
+  let extractDrift = rustLanePostFootprintDrift(subjectRoot, footprintPre)
   if extractDrift.len > 0:
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & extractDrift))
+    return err(rustLaneFootprintRefusal(extractDrift))
 
   st.report = %*{
     "schemaVersion": %axiomReportSchemaVersion,
@@ -2924,27 +2975,10 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
   st.log.add("[AXIOM][rust-lane] ledger transport " & ledgerMode &
           "; repo=" & ledgerRepo)
 
-  var cfg: RustLaneSweepConfig
-  cfg.projectAbs = subjectRoot
-  cfg.packageDir = packageDir
-  cfg.stateRoot = stateRoot
-  cfg.repoRoot = repoRoot
-  cfg.vaultDir = vaultDir
-  cfg.workDir = workDir
-  cfg.features = features
-  cfg.declared = declared
-  cfg.declaredModules = declaredModules
-  cfg.llbcText = llbcText
-  cfg.llbcRoot = llbcRoot
-  cfg.preparedDoc = prepareLlbcDocument(llbcRoot)
-  cfg.precomputedContract = rustSubjectInputContract(llbcRoot, subjectRoot, depInfoPath)
-  cfg.depInfoPath = depInfoPath
-  cfg.llbcPath = llbcPath
-  cfg.extractionLedger = extractionLedger
-  cfg.ledgerRepo = ledgerRepo
-  cfg.manifestPath = vaultDir / "manifest.json"
-  cfg.charonVersionLine = run.versionLine
-  cfg.footprintPre = footprintPre
+  let cfg = buildRustLaneSweepConfig(subjectRoot, packageDir, stateRoot,
+    repoRoot, vaultDir, workDir, features, declared, declaredModules, llbcText,
+    llbcRoot, depInfoPath, llbcPath, extractionLedger, ledgerRepo,
+    run.versionLine, footprintPre)
   let vaultSnap = snapshotRustVaultFiles(vaultDir)
   if not vaultSnap.ok:
     return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
@@ -2952,12 +2986,10 @@ proc runRustLaneCli*(projectAbs: string; stateRoot: string; target: string;
       "vault snapshot unmeasurable before the sweep"))
   runRustLaneSweep(cfg, st, resolved)
   applyRustLaneReportSummary(st, selectionLen(resolved), rawDeclCount, declCoverage)
-  let footprintPost = captureRustSubjectFootprint(subjectRoot)
-  let runDrift = rustFootprintDriftReason(footprintPre, footprintPost)
+  let runDrift = rustLanePostFootprintDrift(subjectRoot, footprintPre)
   if runDrift.len > 0:
     restoreRustVaultFiles(vaultDir, vaultSnap.files)
-    return err(CliError(kind: CliOutcome.INVALID_INPUT, msg:
-      "[AXIOM] rust lane zero-footprint guard (fail-closed): " & runDrift))
+    return err(rustLaneFootprintRefusal(runDrift))
   st.log.add("[AXIOM][rust-lane] zero-footprint: subject tree unchanged " &
     "pre/post (Cargo.lock/Cargo.toml digests + tree status)")
   return ok(finishRustLaneRun(st, subjectRoot, stateRoot, repoRoot, workDir, run))

@@ -429,6 +429,84 @@ proc parseRustCargoMetadataJson*(output: string):
   result.reason = "cargo metadata produced no JSON object" &
     (if lastErr.len > 0: ": " & lastErr else: "")
 
+
+proc validateRustCargoPackage(pkg: JsonNode; memberIds: seq[string];
+    wsRoot: string; seenPkgIds, seenPkgNames, seenPkgManifests: var seq[string]):
+    tuple[ok: bool, reason: string, member: RustWorkspaceMember] {.raises: [].} =
+  ## Validate one `packages[]` entry of a `cargo metadata --no-deps` document
+  ## against the declared workspace members. PURE (no IO, no identity fields).
+  result.ok = false
+  result.member = RustWorkspaceMember()
+  if pkg.kind != JObject:
+    result.reason = "cargo metadata packages carries a non-object entry " &
+      "(fail-closed)"
+    return
+  let pkgId = pkg{"id"}.getStr("")
+  if pkgId.len == 0 or pkgId notin memberIds:
+    result.reason = "cargo metadata --no-deps reports a package that is " &
+      "not a workspace member (fail-closed)"
+    return
+  if pkgId in seenPkgIds:
+    result.reason = "cargo metadata packages carries a duplicate package " &
+      "id (fail-closed)"
+    return
+  let name = pkg{"name"}.getStr("")
+  let manifestPath = pkg{"manifest_path"}.getStr("")
+  if name.len == 0 or manifestPath.len == 0:
+    result.reason = "cargo metadata package '" & name &
+      "' carries no name/manifest_path"
+    return
+  if name in seenPkgNames:
+    result.reason = "cargo metadata packages carries a duplicate package " &
+      "name '" & name & "' (fail-closed)"
+    return
+  if manifestPath in seenPkgManifests:
+    result.reason = "cargo metadata packages carries a duplicate " &
+      "manifest_path (fail-closed)"
+    return
+  let pkgDir = normalizedWorkspacePath(parentDir(manifestPath))
+  var memberRel = ""
+  if pkgDir != wsRoot:
+    try:
+      memberRel = normalizedWorkspacePath(relativePath(pkgDir, wsRoot))
+    except CatchableError:
+      memberRel = ""
+    if memberRel.len == 0 or memberRel == "." or memberRel == ".." or
+        memberRel.startsWith("../") or memberRel[0] == '/':
+      result.reason = "cargo metadata member '" & name &
+        "' has no workspace-relative directory (manifest '" & manifestPath & "')"
+      return
+  var hasLib = false
+  let targets = pkg{"targets"}
+  if targets.isNil or targets.kind != JArray:
+    result.reason = "cargo metadata package '" & name &
+      "' carries no targets array (fail-closed)"
+    return
+  for t in targets.elems:
+    if t.kind != JObject:
+      result.reason = "cargo metadata package '" & name &
+        "' carries a non-object target (fail-closed)"
+      return
+    let kinds = t{"kind"}
+    if kinds.isNil or kinds.kind != JArray:
+      result.reason = "cargo metadata package '" & name &
+        "' carries a target without a kind array (fail-closed)"
+      return
+    for k in kinds.elems:
+      if k.kind != JString or k.getStr().len == 0:
+        result.reason = "cargo metadata package '" & name &
+          "' carries a non-string or empty target kind (fail-closed)"
+        return
+      let kindName = k.getStr()
+      if kindName == "lib" or kindName == "rlib":
+        hasLib = true
+  seenPkgIds.add(pkgId)
+  seenPkgNames.add(name)
+  seenPkgManifests.add(manifestPath)
+  result.ok = true
+  result.member = RustWorkspaceMember(name: name, packageDir: pkgDir,
+    memberRel: memberRel, hasLib: hasLib)
+
 proc validateRustCargoMetadata*(meta: JsonNode; expectedRoot: string):
     RustCargoMetadataCheck {.raises: [].} =
   ## PURE authoritative validation of one `cargo metadata --no-deps
@@ -517,75 +595,13 @@ proc validateRustCargoMetadata*(meta: JsonNode; expectedRoot: string):
   var memberNames = initTable[string, string]()
   var members: seq[RustWorkspaceMember] = @[]
   for pkg in packages.elems:
-    if pkg.kind != JObject:
-      result.reason = "cargo metadata packages carries a non-object entry " &
-        "(fail-closed)"
+    let pv = validateRustCargoPackage(pkg, memberIds, wsRoot, seenPkgIds,
+      seenPkgNames, seenPkgManifests)
+    if not pv.ok:
+      result.reason = pv.reason
       return
-    let pkgId = pkg{"id"}.getStr("")
-    if pkgId.len == 0 or pkgId notin memberIds:
-      result.reason = "cargo metadata --no-deps reports a package that is " &
-        "not a workspace member (fail-closed)"
-      return
-    if pkgId in seenPkgIds:
-      result.reason = "cargo metadata packages carries a duplicate package " &
-        "id (fail-closed)"
-      return
-    seenPkgIds.add(pkgId)
-    let name = pkg{"name"}.getStr("")
-    let manifestPath = pkg{"manifest_path"}.getStr("")
-    if name.len == 0 or manifestPath.len == 0:
-      result.reason = "cargo metadata package '" & name &
-        "' carries no name/manifest_path"
-      return
-    if name in seenPkgNames:
-      result.reason = "cargo metadata packages carries a duplicate package " &
-        "name '" & name & "' (fail-closed)"
-      return
-    if manifestPath in seenPkgManifests:
-      result.reason = "cargo metadata packages carries a duplicate " &
-        "manifest_path (fail-closed)"
-      return
-    seenPkgNames.add(name)
-    seenPkgManifests.add(manifestPath)
-    let pkgDir = normalizedWorkspacePath(parentDir(manifestPath))
-    var memberRel = ""
-    if pkgDir != wsRoot:
-      try:
-        memberRel = normalizedWorkspacePath(relativePath(pkgDir, wsRoot))
-      except CatchableError:
-        memberRel = ""
-      if memberRel.len == 0 or memberRel == "." or memberRel == ".." or
-          memberRel.startsWith("../") or memberRel[0] == '/':
-        result.reason = "cargo metadata member '" & name &
-          "' has no workspace-relative directory (manifest '" & manifestPath & "')"
-        return
-    var hasLib = false
-    let targets = pkg{"targets"}
-    if targets.isNil or targets.kind != JArray:
-      result.reason = "cargo metadata package '" & name &
-        "' carries no targets array (fail-closed)"
-      return
-    for t in targets.elems:
-      if t.kind != JObject:
-        result.reason = "cargo metadata package '" & name &
-          "' carries a non-object target (fail-closed)"
-        return
-      let kinds = t{"kind"}
-      if kinds.isNil or kinds.kind != JArray:
-        result.reason = "cargo metadata package '" & name &
-          "' carries a target without a kind array (fail-closed)"
-        return
-      for k in kinds.elems:
-        if k.kind != JString or k.getStr().len == 0:
-          result.reason = "cargo metadata package '" & name &
-            "' carries a non-string or empty target kind (fail-closed)"
-          return
-        let kindName = k.getStr()
-        if kindName == "lib" or kindName == "rlib":
-          hasLib = true
-    memberNames[pkgId] = name
-    members.add(RustWorkspaceMember(name: name, packageDir: pkgDir,
-                                    memberRel: memberRel, hasLib: hasLib))
+    memberNames[pkg{"id"}.getStr("")] = pv.member.name
+    members.add(pv.member)
   for id in memberIds:
     if id notin seenPkgIds:
       result.reason = "cargo metadata workspace_members names a member with " &
