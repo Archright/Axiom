@@ -43,6 +43,24 @@ const
   ConstHash = "de2db42fef62d5e1d83f9bac700094bb088927eeb041297b577304c6c81d5bc7"
   # sha256("pub static COUNTER: u8 = 7;")
   StaticHash = "f142a75259c3ad2dfa620da2e88c72eb9b3eb3c35a364eecf2486778ddba01d4"
+  # sha256("pub(crate) const fn flags(&self) -> u32")  (method, issue #1733)
+  MethodFlagsHash = "360db82d2b58ce58f511465b239dc05c8c961618ce16337c07c2ab8bfd54cf51"
+  # sha256("pub(crate) const fn flags(neg: bool, scale: u32) -> u32")  (free fn)
+  FreeFlagsHash = "a2d74aa0856fdae5c0fede5bff0e37c356657ae158cd432790f4898c715c9eea"
+  # sha256("pub fn speak(&self) -> u32")
+  SpeakHash = "98a3bbf4d49c8a69c151cf64e7de33a7dcbc6103bb352bf22f575e86868300b8"
+  # sha256("pub fn speak(&mut self) -> u32")
+  SpeakMutHash = "5ef064162f6b104f909073816cde374185e742e34f0ef66f3dacdef8949689a2"
+  # sha256("pub fn value(&self) -> u8")
+  FnValueHash = "288c47103b4bc375a719b14f11c5d1595f5602062c2f985253314a7f6a42965f"
+  # sha256("pub const value: u8 = 2;")
+  ConstValueHash = "b193942d600198764c19139ade6af26c05cd8031637d065bf01b0a555012b279"
+  # sha256("fn tag(&self) -> u8")  (trait impl method)
+  TraitImplTagHash = "514d6a007c16507a22ebb4bd9d07f4e084c1941be83e774a11df23c0e3ff4eb4"
+  # sha256("fn tag(&self) -> u8;")  (trait declaration method)
+  TraitDeclTagHash = "8da2a2b07fb98faef1cfd084b6982be291b4ed585a77beb0f1a7b960f4a3b900"
+  # sha256("pub fn flags(x: u8) -> u8")
+  InnerFlagsHash = "511f734980029172407b48e905411b47f6ef7229e8b3692c2a1a57c6a3623d3b"
   ModulePath = "crate/src/lib.rs"
 
 let LibRs = """pub fn add_u8(a: u8, b: u8) -> u8 {
@@ -78,16 +96,18 @@ proc main() =
   proc writeModule(root, text: string) =
     writeFile(root / ModulePath, text)
 
-  proc targetObj(hash: string; symbol = "axiom_probe::add_u8"): JsonNode =
+  proc targetObj(hash: string; symbol = "axiom_probe::add_u8";
+                 module = ModulePath): JsonNode =
     %*{"commit": "0123456789abcdef0123456789abcdef01234567",
-       "module": ModulePath, "symbol": symbol,
+       "module": module, "symbol": symbol,
        "signatureHash": hash,
        "specRef": "crate/axiom.specs.json#" & symbol,
        "conditions": ["0 <= a"]}
 
-  proc lockWith(hash: string; symbol = "axiom_probe::add_u8"): JsonNode =
+  proc lockWith(hash: string; symbol = "axiom_probe::add_u8";
+                module = ModulePath): JsonNode =
     result = %*{"schema_version": 3, "vksRust": 1}
-    result["rust_targets"] = %[targetObj(hash, symbol)]
+    result["rust_targets"] = %[targetObj(hash, symbol, module)]
 
   proc repoRoot(): string =
     ## The committed lock and the fixture crates live in the repo tree; the
@@ -243,9 +263,10 @@ proc main() =
 
   check "a const item binds through its const line":
     let root = tempRoot("const")
-    writeModule(root, "pub const DER_SEQUENCE_TAG: u8 = 0x30;\n")
+    writeFile(root / "crate" / "src" / "x509.rs",
+      "pub const DER_SEQUENCE_TAG: u8 = 0x30;\n")
     let b = verifyRustSignatureBinding([root],
-      lockWith(ConstHash, "rustls::x509::DER_SEQUENCE_TAG"))
+      lockWith(ConstHash, "rustls::x509::DER_SEQUENCE_TAG", "crate/src/x509.rs"))
     assert b.checked and b.ok, "a const declaration must bind: " & b.reason
     assert b.boundTargets == 1
 
@@ -275,6 +296,232 @@ proc main() =
     assert findRustSignatureLine("pub const FOO_BAR: u8 = 1;\n", "FOO") == ""
 
   # ── (f) the writer refuses an unbound declaration ──────────────────────
+  # ── (e3) structured full-path resolution (issue #1733) ─────────────────────
+  echo "=== (e3) structured full-path resolution ==="
+
+  let FlagsRs = """pub struct Decimal { flags: u32 }
+
+impl Decimal {
+    pub(crate) const fn flags(&self) -> u32 {
+        self.flags
+    }
+}
+
+pub(crate) const fn flags(neg: bool, scale: u32) -> u32 {
+    (scale << 2) | ((neg as u32) << 3)
+}
+"""
+
+  const DecimalModule = "crate/src/decimal.rs"
+
+  check "method and free fn with the same name bind by full structured path":
+    let root = tempRoot("flags_paths")
+    writeFile(root / "crate" / "src" / "decimal.rs", FlagsRs)
+    let freeOk = verifyRustSignatureBinding([root],
+      lockWith(FreeFlagsHash, "rust_decimal::decimal::flags", DecimalModule))
+    assert freeOk.checked and freeOk.ok,
+      "free fn path + free fn hash must bind: " & freeOk.reason
+    let methodOk = verifyRustSignatureBinding([root],
+      lockWith(MethodFlagsHash, "rust_decimal::decimal::Decimal::flags",
+               DecimalModule))
+    assert methodOk.checked and methodOk.ok,
+      "method path + method hash must bind: " & methodOk.reason
+
+  check "swapped method/free hashes are rejected for both structured paths":
+    let root = tempRoot("flags_swapped")
+    writeFile(root / "crate" / "src" / "decimal.rs", FlagsRs)
+    let freeBad = verifyRustSignatureBinding([root],
+      lockWith(MethodFlagsHash, "rust_decimal::decimal::flags", DecimalModule))
+    assert freeBad.checked and (not freeBad.ok),
+      "free fn path must not accept the method hash"
+    assert "signatureHash mismatch" in freeBad.reason, "reason: " & freeBad.reason
+    let methodBad = verifyRustSignatureBinding([root],
+      lockWith(FreeFlagsHash, "rust_decimal::decimal::Decimal::flags",
+               DecimalModule))
+    assert methodBad.checked and (not methodBad.ok),
+      "method path must not accept the free fn hash"
+    assert "signatureHash mismatch" in methodBad.reason, "reason: " & methodBad.reason
+
+  check "a bare name shared by method and free fn is ambiguous (fail-closed)":
+    let root = tempRoot("flags_bare")
+    writeFile(root / "crate" / "src" / "decimal.rs", FlagsRs)
+    let b = verifyRustSignatureBinding([root],
+      lockWith(FreeFlagsHash, "flags", DecimalModule))
+    assert b.checked and (not b.ok), "bare ambiguous name must not pass"
+    assert "signature path ambiguous" in b.reason, "reason: " & b.reason
+    assert "Decimal::flags" in b.reason, "reason must name the method candidate: " & b.reason
+    assert "2 declarations match" in b.reason, "reason: " & b.reason
+
+  check "an owner path that matches no declaration is not found (not first-match)":
+    let root = tempRoot("flags_wrong_owner")
+    writeFile(root / "crate" / "src" / "decimal.rs", FlagsRs)
+    let b = verifyRustSignatureBinding([root],
+      lockWith(FreeFlagsHash, "rust_decimal::decimal::Other::flags",
+               DecimalModule))
+    assert b.checked and (not b.ok), "wrong owner must not fall back to a name match"
+    assert "signature line not found" in b.reason, "reason: " & b.reason
+
+  let ImplBlocksRs = """pub struct Dog { age: u8 }
+pub struct Cat { age: u8 }
+
+impl Dog {
+    pub fn speak(&self) -> u32 {
+        1
+    }
+}
+impl Cat {
+    pub fn speak(&mut self) -> u32 {
+        2
+    }
+}
+"""
+
+  check "same-name methods in different impl blocks bind by their owner":
+    let root = tempRoot("impl_blocks")
+    writeModule(root, ImplBlocksRs)
+    let dogOk = verifyRustSignatureBinding([root],
+      lockWith(SpeakHash, "crate::Dog::speak"))
+    assert dogOk.checked and dogOk.ok, "Dog::speak must bind: " & dogOk.reason
+    let catOk = verifyRustSignatureBinding([root],
+      lockWith(SpeakMutHash, "crate::Cat::speak"))
+    assert catOk.checked and catOk.ok, "Cat::speak must bind: " & catOk.reason
+    let dogBad = verifyRustSignatureBinding([root],
+      lockWith(SpeakMutHash, "crate::Dog::speak"))
+    assert dogBad.checked and (not dogBad.ok),
+      "Dog::speak must not accept Cat::speak's digest"
+    assert "signatureHash mismatch" in dogBad.reason, "reason: " & dogBad.reason
+    let bare = verifyRustSignatureBinding([root], lockWith(SpeakHash, "speak"))
+    assert bare.checked and (not bare.ok), "bare speak must be ambiguous"
+    assert "signature path ambiguous" in bare.reason, "reason: " & bare.reason
+    assert "Dog::speak" in bare.reason and "Cat::speak" in bare.reason,
+      "ambiguity must name both owners: " & bare.reason
+
+  let FnConstRs = """pub struct A { v: u8 }
+pub struct B { v: u8 }
+
+impl A {
+    pub fn value(&self) -> u8 {
+        1
+    }
+}
+impl B {
+    pub const value: u8 = 2;
+}
+"""
+
+  check "same-name fn and const in different impl blocks bind by owner and kind":
+    let root = tempRoot("fn_const")
+    writeModule(root, FnConstRs)
+    let fnOk = verifyRustSignatureBinding([root],
+      lockWith(FnValueHash, "crate::A::value"))
+    assert fnOk.checked and fnOk.ok, "A::value fn must bind: " & fnOk.reason
+    let constOk = verifyRustSignatureBinding([root],
+      lockWith(ConstValueHash, "crate::B::value"))
+    assert constOk.checked and constOk.ok, "B::value const must bind: " & constOk.reason
+    let swapped = verifyRustSignatureBinding([root],
+      lockWith(ConstValueHash, "crate::A::value"))
+    assert swapped.checked and (not swapped.ok),
+      "A::value must not accept the const digest"
+    assert "signatureHash mismatch" in swapped.reason, "reason: " & swapped.reason
+    let bare = verifyRustSignatureBinding([root], lockWith(FnValueHash, "value"))
+    assert bare.checked and (not bare.ok), "bare value must be ambiguous"
+    assert "signature path ambiguous" in bare.reason, "reason: " & bare.reason
+
+  let TraitImplRs = """pub trait Marker {
+    fn tag(&self) -> u8;
+}
+
+pub struct Dog;
+
+impl Marker for Dog {
+    fn tag(&self) -> u8 {
+        1
+    }
+}
+"""
+
+  check "trait impl methods bind by owner + trait + item path":
+    let root = tempRoot("trait_impl")
+    writeModule(root, TraitImplRs)
+    let implOk = verifyRustSignatureBinding([root],
+      lockWith(TraitImplTagHash, "crate::Dog::Marker::tag"))
+    assert implOk.checked and implOk.ok, "Dog::Marker::tag must bind: " & implOk.reason
+    let declOk = verifyRustSignatureBinding([root],
+      lockWith(TraitDeclTagHash, "crate::Marker::tag"))
+    assert declOk.checked and declOk.ok, "Marker::tag trait decl must bind: " & declOk.reason
+    let swapped = verifyRustSignatureBinding([root],
+      lockWith(TraitDeclTagHash, "crate::Dog::Marker::tag"))
+    assert swapped.checked and (not swapped.ok),
+      "trait impl path must not accept the trait declaration digest"
+    assert "signatureHash mismatch" in swapped.reason, "reason: " & swapped.reason
+
+  check "nested modules participate in the structured path":
+    let root = tempRoot("nested_mod")
+    writeModule(root, """pub mod inner {
+    pub fn flags(x: u8) -> u8 {
+        x
+    }
+}
+""")
+    let innerOk = verifyRustSignatureBinding([root],
+      lockWith(InnerFlagsHash, "crate::inner::flags"))
+    assert innerOk.checked and innerOk.ok, "inner::flags must bind: " & innerOk.reason
+    let wrong = verifyRustSignatureBinding([root],
+      lockWith(InnerFlagsHash, "crate::flags"))
+    assert wrong.checked and (not wrong.ok),
+      "root path must not bind the nested-module declaration"
+    assert "signature line not found" in wrong.reason, "reason: " & wrong.reason
+
+  check "comments, strings and macro_rules bodies never contribute declarations":
+    let root = tempRoot("macro_comment")
+    writeModule(root, """macro_rules! fake {
+    () => {
+        impl Decimal {
+            pub fn ghost(&self) -> u32 { 0 }
+        }
+    };
+}
+
+pub struct Decimal;
+
+impl Decimal {
+    pub fn real(&self) -> u32 {
+        1
+    }
+}
+
+// pub fn ghost() -> u32 { 0 }
+const S: &str = "pub fn ghost() -> u32 { 0 }";
+""")
+    let realOk = verifyRustSignatureBinding([root],
+      lockWith(rustSignatureDigest("pub fn real(&self) -> u32"),
+               "crate::Decimal::real"))
+    assert realOk.checked and realOk.ok, "real method must bind: " & realOk.reason
+    let ghost = verifyRustSignatureBinding([root],
+      lockWith(ArbitraryHash, "crate::Decimal::ghost"))
+    assert ghost.checked and (not ghost.ok),
+      "ghost declarations inside macros/comments/strings must not exist"
+    assert "signature line not found" in ghost.reason, "reason: " & ghost.reason
+
+  check "the writer shares the structured resolver for method/free declarations":
+    let root = tempRoot("writer_structured")
+    writeFile(root / "crate" / "src" / "decimal.rs", FlagsRs)
+    let freeLock = lockWith(FreeFlagsHash, "rust_decimal::decimal::flags",
+                            DecimalModule)
+    let freeSources = loadRustTargetModuleSources([root], freeLock)
+    assert buildScopeLockJson(root, freeLock, freeSources.sources).len > 0,
+      "writer must accept free fn path + free fn hash"
+    let methodLock = lockWith(MethodFlagsHash,
+      "rust_decimal::decimal::Decimal::flags", DecimalModule)
+    let methodSources = loadRustTargetModuleSources([root], methodLock)
+    assert buildScopeLockJson(root, methodLock, methodSources.sources).len > 0,
+      "writer must accept method path + method hash"
+    let swappedLock = lockWith(MethodFlagsHash, "rust_decimal::decimal::flags",
+                               DecimalModule)
+    let swappedSources = loadRustTargetModuleSources([root], swappedLock)
+    assert buildScopeLockJson(root, swappedLock, swappedSources.sources).len == 0,
+      "writer must refuse a swapped structured hash"
+
   echo "=== (f) writer refuses an unbound declaration ==="
 
   check "buildScopeLockJson emits for a bound declaration and refuses a tampered one":
