@@ -1409,7 +1409,22 @@ const
     # carrier observation role. Enumeration only -- no globs (A4 rule);
     # non-member production src/ stays outside (A2 (i)).
     # Authority: ADR-0025 Amendment A51.
-    "tests/unit/differential_control_observation_test.nim"]
+    "tests/unit/differential_control_observation_test.nim",
+    # Amendment A52 (2027-01-01, #1753 reportability diagnostics): the fix
+    # adds no closure member. `src/verification/report_engine.nim` (the pure
+    # `explainDisplayReportability` / `buildNoReportableFindingError`
+    # projections), `src/cli/upstream_report_cli.nim` (`--explain`, the
+    # `reportability` JSON member) and `src/cli/action_plan_cli.nim` (help
+    # surface) are already closure members, and the A6 type registry is
+    # regenerated. The paths below are the exact remaining companions measured
+    # by this PR's ROT_ALLOWLIST delta: the two contracts whose section 11.1
+    # diagnostic prose the fix specifies, and the unit contract pinning the
+    # reportability projection. Enumeration only -- no globs (A4 rule);
+    # non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A52.
+    "docs/spec/bug_attribution_grounds_file.md",
+    "docs/spec/upstream_reporting_contract.md",
+    "tests/unit/test_upstream_report_cli.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

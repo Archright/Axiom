@@ -2254,4 +2254,25 @@ configuration; the prior text is unchanged.
 
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
+
 **Approval record (slot)**: Amendment A51 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A50 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2026-12-31. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A52 (2027-01-01)
+
+**Scope**: finite amendment of A2 (i) for the upstream-reportability diagnostic fix (issue #1753). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix adds no closure member. It edits the trusted-closure members `src/verification/report_engine.nim` (pure `explainDisplayReportability` / `buildNoReportableFindingError` projections over the persisted display), `src/cli/upstream_report_cli.nim` (`--explain` read-only mode and the deterministic `reportability` member of the `upstream-report-cli-result-v2` document) and `src/cli/action_plan_cli.nim` (help surface); it regenerates the A6 type registry and adds `tests/unit/test_upstream_report_cli.nim`. `isReportableUnit`, the section 11 `findingEvidence` gate, and the exit contract are unchanged: a replay-confirmed `DISPROVED` unit still does not reach `--upstream` without an authored `data/bug_attribution/<SPEC-ID>.json` grounds record and a valid `claimOwnership`. The paths below are the exact remaining companions measured by this PR's ROT_ALLOWLIST delta: the two contracts whose section 11.1 diagnostic prose the fix specifies, and the unit contract pinning the projection.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths, appended after the A51 entry:
+
+   - `docs/spec/bug_attribution_grounds_file.md`
+   - `docs/spec/upstream_reporting_contract.md`
+   - `tests/unit/test_upstream_report_cli.nim`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: `tests/unit/test_upstream_report_cli.nim` pins the reportability projection, the `--explain` read-only path, the negative control (an incomplete quartet must stay `reportableCount=0` / `blockedReason=counterexample-empty` with zero `gh` calls and zero ledger writes), and determinism. The three added docs/ prose lines were rewritten in English so the `nlid` landing dimension passes on its diff scope; pre-existing Korean in both files is untouched.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A52 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A51 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
