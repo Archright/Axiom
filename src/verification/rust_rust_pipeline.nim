@@ -1359,8 +1359,7 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     languageIdentity = some(identityResult.identity))
   if not wrote: blockHere("writer", lastLogLine(logLines))
   result.issued = true
-  result.certPath = joinPath(certDir,
-    certificateVaultKeyForTarget(result.irHash, modulePath, funcName) & ".json")
+  result.certPath = joinPath(certDir, certificateVaultKeyForTarget(result.irHash, modulePath, funcName) & ".json")
 
 
 # ---------------------------------------------------------------------------

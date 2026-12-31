@@ -152,7 +152,7 @@ proc journalBaseFor*(dir: string): string {.raises: [CatchableError], axiomEffec
 
 ## ─── Promote to Canonical (I/O boundary) ─────────────────────────
 
-proc upsertPromotionManifestEntry(entries: JsonNode; candidate: CandidateEvidence;
+func upsertPromotionManifestEntry(entries: JsonNode; candidate: CandidateEvidence;
     irHash, vaultKey: string) {.raises: [].} =
   ## Insert-or-replace one promotion row. The row key is the certificate vault
   ## key (#1731): the composite subject key when the body carries one, else the

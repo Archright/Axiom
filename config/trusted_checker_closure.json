@@ -3569,7 +3569,7 @@
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "aa32d45e1659d13ebf72537ba7edcb9d9ac26cad"
+      "sha": "c3de60c8b35e28f724305d08dc067ef3829c8a30"
     },
     "src/verification/cert_reconcile.nim": {
       "mode": "100644",
@@ -4174,7 +4174,7 @@
     "src/verification/rust_rust_pipeline.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "80508df28966d4672dc6f7e251ba1c74cc428b2e"
+      "sha": "e18cb4e8cc221722e5074f7e1408c51a3feca52a"
     },
     "src/verification/rust_symbolic_test_synth.nim": {
       "mode": "100644",

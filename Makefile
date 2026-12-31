@@ -1715,7 +1715,7 @@ verify-contract-release-e2e-full: verify-e2e-prereq-pair ## G7-full — CI relea
 	MODULE="src/core/orchestrator/orchestrator_api.nim"; FN="normalizeMaxWorkers"; \
 	VAULT=data/trusted/certificates; \
 	IRS="$$(jq -r --arg m "$$MODULE" --arg f "$$FN" \
-	    '[.entries[]|select(.modulePath==$$m and .functionName==$$f)|.irHash]|join(" ")' \
+	    '[.entries[]|select(.modulePath==$$m and .functionName==$$f)|(.vaultKey // .irHash)]|join(" ")' \
 	    "$$VAULT/manifest.json")"; \
 	CERT=""; for h in $$IRS; do \
 	  [[ "$$h" =~ ^[0-9a-f]{64}$$ ]] || { echo "FAIL: malformed certificate hash in vault manifest"; exit 1; }; \
