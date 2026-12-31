@@ -44,6 +44,7 @@ import core/crypto/hash_kernel
 import core/results
 import core/context/run_context
 import core/topology/node_filter
+import infrastructure/process_utils  # execCmdWithTimeout — bounded cargo metadata probe
 import verification/llbc_to_canonical
 
 axiomIoBoundary()
@@ -282,6 +283,357 @@ func subjectRelativePath(p, subjectRoot: string): string {.raises: [].} =
       p[root.len] == '/':
     return p[root.len + 1 .. ^1]
   ""
+
+# ---------------------------------------------------------------------------
+# Workspace-aware subject root / member resolution (issue #1731)
+# ---------------------------------------------------------------------------
+#
+# Zero-footprint workspace subjects: a clean workspace checkout (root
+# `Cargo.toml` with a `[workspace]` table and the only `Cargo.lock`) or one of
+# its member directories can be verified without editing the subject. The
+# resolution is measured from `cargo metadata --no-deps` (the cargo authority
+# on workspace membership, member directories and lib targets) and the lane
+# selects ONE workspace package for the extraction run (`charon cargo -p
+# <package> --lib` at the workspace root). The effective subject root is the
+# workspace root: LLBC local paths (`<member>/src/...`) and rustc dep-info
+# paths (absolute under the workspace root) both normalize against it, the
+# workspace `Cargo.lock` / `Cargo.toml` are the Cargo identity, and the
+# workspace `.rs` set is the D1 fingerprint scope. A non-workspace subject
+# keeps the legacy single-crate path byte-identically (isWorkspace = false,
+# no cargo metadata probe, no package flag).
+
+type
+  RustWorkspaceMember* = object
+    ## One cargo workspace member measured from `cargo metadata --no-deps`.
+    name*: string
+    packageDir*: string   ## absolute member directory (normalized, POSIX)
+    memberRel*: string    ## member dir relative to workspace root ("" = root)
+    hasLib*: bool         ## the package declares a library target
+
+  RustWorkspaceInfo* = object
+    ## `discoverRustWorkspace` outcome. ok=false = fail-closed resolution
+    ## failure (cargo metadata unreadable/unparseable); a subject with no
+    ## workspace ancestor is ok=true with isWorkspace=false.
+    ok*: bool
+    reason*: string
+    isWorkspace*: bool
+    workspaceRoot*: string
+    members*: seq[RustWorkspaceMember]
+
+  RustWorkspaceSelection* = object
+    ## `selectRustWorkspacePackage` outcome: the effective subject root and
+    ## the ONE package the extraction is pinned to ("" / workspaceRoot for a
+    ## legacy single-crate subject).
+    ok*: bool
+    reason*: string
+    isWorkspace*: bool
+    workspaceRoot*: string
+    packageName*: string
+    packageDir*: string
+    memberRel*: string
+
+func normalizedWorkspacePath(p: string): string {.raises: [].} =
+  ## POSIX-normalized directory spelling used for path identity comparisons:
+  ## backslashes folded, trailing separators stripped (root kept).
+  result = p.replace('\\', '/')
+  while result.len > 1 and result[^1] == '/':
+    result.setLen(result.len - 1)
+
+func isRustCargoPackageToken*(name: string): bool {.raises: [].} =
+  ## Closed cargo package-name token grammar (ASCII alphanumeric, `_`, `-`,
+  ## `.`; first character alphanumeric or `_`; bounded length). The token is
+  ## interpolated into the pinned charon command line, so quotes, whitespace
+  ## and leading dashes fail closed.
+  result = name.len > 0 and name.len <= 128 and
+    name[0] in {'A'..'Z', 'a'..'z', '0'..'9', '_'}
+  if result:
+    for c in name:
+      if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_', '-', '.'}:
+        result = false
+        break
+
+func normalizeWorkspaceLlbcPath*(relPath, memberRel: string): string {.raises: [].} =
+  ## LLBC local-path normalization for a workspace member: a member-relative
+  ## local path (`src/...`) is prefixed with the member directory
+  ## (`<member>/src/...`) so it binds against the workspace-root subject file
+  ## set. A path that already carries the member prefix (the measured
+  ## workspace-root extraction shape), an absolute/embedded path, or any
+  ## legacy single-crate path (memberRel = "") is returned unchanged.
+  if memberRel.len == 0 or relPath.len == 0:
+    result = relPath
+  else:
+    let norm = normalizedWorkspacePath(relPath)
+    if norm.len == 0 or norm[0] == '/' or norm.startsWith(memberRel & "/"):
+      result = relPath
+    else:
+      result = memberRel & "/" & norm
+
+proc discoverRustWorkspace*(projectAbs: string): RustWorkspaceInfo {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Measure the cargo workspace enclosing `projectAbs` (the subject root
+  ## itself or its nearest ancestor whose `Cargo.toml` declares a
+  ## `[workspace]` table). A subject with no workspace ancestor (or no
+  ## readable Cargo.toml) is the legacy single-crate path: ok=true,
+  ## isWorkspace=false, workspaceRoot=projectAbs — no cargo probe is run. A
+  ## workspace ancestor runs `cargo metadata --no-deps --format-version 1`;
+  ## an unavailable/unparseable probe or a non-cargo layout fails closed
+  ## (ok=false) because the extraction cannot select a package without it.
+  result.ok = false
+  result.isWorkspace = false
+  if projectAbs.len == 0:
+    result.reason = "subject root is empty"
+    return
+  var absProject = projectAbs
+  try:
+    absProject = normalizedWorkspacePath(absolutePath(projectAbs))
+  except CatchableError:
+    result.reason = "subject root path is unresolvable: '" & projectAbs & "'"
+    return
+  if not fileExists(absProject / "Cargo.toml"):
+    result.ok = true
+    result.workspaceRoot = absProject
+    return
+  var wsCandidate = ""
+  var dir = absProject
+  while dir.len > 0:
+    let man = dir / "Cargo.toml"
+    if fileExists(man):
+      var text = ""
+      try:
+        text = readFile(man)
+      except CatchableError:
+        text = ""
+      if declaresWorkspaceTable(text):
+        wsCandidate = dir
+        break
+    let parent = parentDir(dir)
+    if parent.len == 0 or parent == dir:
+      break
+    dir = parent
+  if wsCandidate.len == 0:
+    result.ok = true
+    result.workspaceRoot = absProject
+    return
+  let manifest = wsCandidate / "Cargo.toml"
+  let cmd = "cargo metadata --no-deps --format-version 1 --manifest-path \"" &
+    manifest & "\""
+  let (output, code) = execCmdWithTimeout(cmd, workingDir = wsCandidate,
+                                          timeoutMs = 60_000)
+  if code != 0:
+    var excerpt = output.strip().replace('\r', ' ').replace('\n', ' ')
+    if excerpt.len > 160:
+      excerpt = excerpt[0 ..< 160] & "..."
+    result.reason = "cargo metadata failed for workspace root '" & wsCandidate &
+      "' (exit " & $code & "; -1 = timed out or unspawnable)" &
+      (if excerpt.len > 0: ": " & excerpt else: "")
+    return
+  let firstBrace = output.find('{')
+  let lastBrace = output.rfind('}')
+  if firstBrace < 0 or lastBrace <= firstBrace:
+    result.reason = "cargo metadata produced no JSON object for workspace root '" &
+      wsCandidate & "'"
+    return
+  var meta: JsonNode
+  try:
+    meta = parseJson(output[firstBrace .. lastBrace])
+  except CatchableError as e:
+    result.reason = "cargo metadata output unparseable: " & e.msg
+    return
+  let wsRootNode = meta{"workspace_root"}
+  if wsRootNode.isNil or wsRootNode.kind != JString or
+      wsRootNode.getStr().len == 0:
+    result.reason = "cargo metadata carries no workspace_root"
+    return
+  let wsRoot = normalizedWorkspacePath(wsRootNode.getStr())
+  if wsRoot != wsCandidate:
+    result.reason = "cargo metadata workspace_root '" & wsRoot &
+      "' != discovered workspace root '" & wsCandidate & "' (fail-closed)"
+    return
+  var memberIds: seq[string] = @[]
+  let memberIdsNode = meta{"workspace_members"}
+  if memberIdsNode.isNil or memberIdsNode.kind != JArray:
+    result.reason = "cargo metadata carries no workspace_members array"
+    return
+  for m in memberIdsNode.elems:
+    if m.kind == JString:
+      memberIds.add(m.getStr())
+  let packages = meta{"packages"}
+  if packages.isNil or packages.kind != JArray:
+    result.reason = "cargo metadata carries no packages array"
+    return
+  var members: seq[RustWorkspaceMember] = @[]
+  for pkg in packages.elems:
+    if pkg.kind != JObject:
+      continue
+    let pkgId = pkg{"id"}.getStr("")
+    if memberIds.len > 0 and pkgId notin memberIds:
+      continue
+    let name = pkg{"name"}.getStr("")
+    let manifestPath = pkg{"manifest_path"}.getStr("")
+    if name.len == 0 or manifestPath.len == 0:
+      continue
+    let pkgDir = normalizedWorkspacePath(parentDir(manifestPath))
+    var memberRel = ""
+    if pkgDir != wsRoot:
+      try:
+        memberRel = normalizedWorkspacePath(relativePath(pkgDir, wsRoot))
+      except CatchableError:
+        memberRel = ""
+      if memberRel.len == 0 or memberRel == "." or memberRel == ".." or
+          memberRel.startsWith("../") or memberRel[0] == '/':
+        result.reason = "cargo metadata member '" & name &
+          "' has no workspace-relative directory (manifest '" & manifestPath & "')"
+        return
+    var hasLib = false
+    let targets = pkg{"targets"}
+    if not targets.isNil and targets.kind == JArray:
+      for t in targets.elems:
+        let kinds = t{"kind"}
+        if not kinds.isNil and kinds.kind == JArray:
+          for k in kinds.elems:
+            if k.kind == JString and (k.getStr() == "lib" or k.getStr() == "rlib"):
+              hasLib = true
+    members.add(RustWorkspaceMember(name: name, packageDir: pkgDir,
+                                    memberRel: memberRel, hasLib: hasLib))
+  members.sort(proc(a, b: RustWorkspaceMember): int = cmp(a.packageDir, b.packageDir))
+  if members.len == 0:
+    result.reason = "cargo metadata reported no workspace members for '" &
+      wsRoot & "'"
+    return
+  result.ok = true
+  result.isWorkspace = true
+  result.workspaceRoot = wsRoot
+  result.members = members
+
+func workspaceMemberForModule(members: seq[RustWorkspaceMember];
+                              modulePath: string): int {.raises: [].} =
+  ## The workspace member owning a declared module path: longest non-empty
+  ## memberRel prefix match (`rustls/src/conn/mod.rs` -> member `rustls`).
+  ## "" / unmatched module paths return -1.
+  var best = -1
+  var bestLen = -1
+  let norm = normalizedWorkspacePath(modulePath)
+  for i, m in members:
+    if m.memberRel.len == 0:
+      continue
+    if norm == m.memberRel or norm.startsWith(m.memberRel & "/"):
+      if m.memberRel.len > bestLen:
+        bestLen = m.memberRel.len
+        best = i
+  best
+
+func workspaceMemberForCratePrefix(members: seq[RustWorkspaceMember];
+                                   symbol: string): int {.raises: [].} =
+  ## The workspace member whose package name matches the target symbol's
+  ## crate prefix (`rustls::conn::IoState::...` -> package `rustls`; cargo
+  ## package names fold `-` to `_` in crate names). -1 when no member or
+  ## more than one matches (ambiguous).
+  let sep = symbol.find("::")
+  let prefix = if sep > 0: symbol[0 ..< sep] else: symbol
+  if prefix.len == 0:
+    return -1
+  var hit = -1
+  for i, m in members:
+    if m.name == prefix or m.name.replace("-", "_") == prefix:
+      if hit >= 0 and hit != i:
+        return -1
+      hit = i
+  hit
+
+func selectRustWorkspacePackage*(info: RustWorkspaceInfo; projectAbs: string;
+    declaredModules: openArray[string]; declaredSymbols: openArray[string];
+    requestedTarget: string = ""): RustWorkspaceSelection {.raises: [].} =
+  ## PURE package selection over a measured workspace: decides the effective
+  ## subject root and the ONE package the extraction is pinned to.
+  ##   - legacy (not a workspace): the subject root itself, no package flag;
+  ##   - member directory subject: that member's package;
+  ##   - workspace root subject: the package owning the declared targets
+  ##     (module-path prefix first, then the symbol crate prefix); a single
+  ##     `--target` may disambiguate a multi-package lock; a multi-package
+  ##     batch with no disambiguation fails closed (one extraction run
+  ##     carries ONE package). A single-member workspace or a single-lib
+  ##     workspace is the last fallback. A selected package without a library
+  ##     target fails closed (the extraction pins `--lib`).
+  if not info.ok:
+    return RustWorkspaceSelection(ok: false, reason: info.reason)
+  if not info.isWorkspace:
+    return RustWorkspaceSelection(ok: true, isWorkspace: false,
+      workspaceRoot: info.workspaceRoot, packageName: "",
+      packageDir: info.workspaceRoot, memberRel: "")
+  let absProject = normalizedWorkspacePath(projectAbs)
+  var chosen = -1
+  if absProject != info.workspaceRoot:
+    for i, m in info.members:
+      if m.packageDir == absProject:
+        chosen = i
+        break
+    if chosen < 0:
+      var names: seq[string] = @[]
+      for m in info.members:
+        names.add(m.name & " (" & (if m.memberRel.len > 0: m.memberRel else: ".") & ")")
+      return RustWorkspaceSelection(ok: false,
+        reason: "subject root '" & absProject & "' is not a member of the cargo " &
+          "workspace '" & info.workspaceRoot & "' (members: " & names.join(", ") & ")")
+  else:
+    var mapped: seq[int] = @[]
+    let n = min(declaredModules.len, declaredSymbols.len)
+    for i in 0 ..< n:
+      var idx = workspaceMemberForModule(info.members, declaredModules[i])
+      if idx < 0:
+        idx = workspaceMemberForCratePrefix(info.members, declaredSymbols[i])
+      if idx >= 0 and idx notin mapped:
+        mapped.add(idx)
+    if mapped.len == 1:
+      chosen = mapped[0]
+    elif mapped.len > 1:
+      if requestedTarget.len > 0:
+        var idx = workspaceMemberForCratePrefix(info.members, requestedTarget)
+        if idx < 0:
+          for i in 0 ..< n:
+            if declaredSymbols[i] == requestedTarget:
+              idx = workspaceMemberForModule(info.members, declaredModules[i])
+              if idx < 0:
+                idx = workspaceMemberForCratePrefix(info.members, declaredSymbols[i])
+              break
+        if idx >= 0 and idx in mapped:
+          chosen = idx
+      if chosen < 0:
+        var names: seq[string] = @[]
+        for idx in mapped:
+          names.add(info.members[idx].name)
+        return RustWorkspaceSelection(ok: false,
+          reason: "declared rust_targets span multiple cargo workspace packages (" &
+            names.join(", ") & "); one extraction run carries ONE package — " &
+            "split the lock per package or pass --target (fail-closed)")
+    else:
+      if requestedTarget.len > 0:
+        let idx = workspaceMemberForCratePrefix(info.members, requestedTarget)
+        if idx >= 0:
+          chosen = idx
+      if chosen < 0:
+        var libMembers: seq[int] = @[]
+        for i, m in info.members:
+          if m.hasLib:
+            libMembers.add(i)
+        if libMembers.len == 1:
+          chosen = libMembers[0]
+        else:
+          var names: seq[string] = @[]
+          for m in info.members:
+            names.add(m.name & " (" & (if m.memberRel.len > 0: m.memberRel else: ".") & ")")
+          return RustWorkspaceSelection(ok: false,
+            reason: "cannot select a cargo workspace package for the declared " &
+              "rust_targets (members: " & names.join(", ") & ") — name a module " &
+              "under the member directory or pass --target (fail-closed)")
+  let m = info.members[chosen]
+  if not m.hasLib:
+    return RustWorkspaceSelection(ok: false,
+      reason: "workspace package '" & m.name & "' has no library target " &
+        "(--lib extraction requires a lib target, fail-closed)")
+  RustWorkspaceSelection(ok: true, isWorkspace: true,
+    workspaceRoot: info.workspaceRoot, packageName: m.name,
+    packageDir: m.packageDir, memberRel: m.memberRel)
 
 proc cargoIdentity(subjectRoot: string):
     tuple[ok: bool, reason: string, cargo: RustCargoIdentity] {.
