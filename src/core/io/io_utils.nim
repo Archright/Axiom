@@ -9,6 +9,7 @@ import core/types/results
 import core/utils/io_utils_isolation
 export io_utils_isolation
 import core/trusted/stdlib_shield
+import core/crypto/hash_kernel
 import core/interfaces/logging_hub
 import core/trusted/axiom_pragmas_lite
 
@@ -150,10 +151,30 @@ proc collectJsonFiles*(dir: string): Result[seq[string], string] =
   except CatchableError as e:
     err("collectJsonFiles(" & dir & "): " & e.msg)
 
-## Returns the canonical path for a certification file given the repo root and IR hash.
+func getCanonicalCertVaultKey*(irHash, modulePath, functionName: string): string {.raises: [].} =
+  ## Composite certificate vault key, byte-identical to
+  ## `verification/certificate_identity.certificateVaultKeyForTarget` (this
+  ## low-level io module cannot import the verification layer): SHA-256 of the
+  ## raw concatenation irHash || modulePath || functionName. Empty irHash
+  ## yields "".
+  if irHash.len == 0: return ""
+  hash_kernel.sha256Hex(irHash & modulePath & functionName)
+
+## Returns the canonical path for a certification file given the repo root and
+## the certificate vault key (#1731: composite subject key H(irHash || modulePath
+## || functionName), or a legacy irHash when the target predates the composite
+## key). `certVaultKey` is the caller's already-derived key; this helper only
+## joins the path.
 # @axiom-hint: smt="vacuous_primitive"  # axiom:certified-exempt(import-heuristic; annotate-then-purge DEBT#303)
-func getCanonicalCertFilename*(repoRoot: string; irHash: string): string {.raises: [].} =
-  repoRoot / ".axiom" / "vault" / (irHash & ".json")
+func getCanonicalCertFilename*(repoRoot: string; certVaultKey: string): string {.raises: [].} =
+  repoRoot / ".axiom" / "vault" / (certVaultKey & ".json")
+
+func getCanonicalCertFilenameForTarget*(repoRoot, irHash, modulePath, functionName: string): string {.raises: [].} =
+  ## Target-side convenience: the canonical vault path for (irHash, logical
+  ## target) without a body in hand: H(irHash || modulePath || functionName).
+  ## An empty irHash yields "".
+  let composite = getCanonicalCertVaultKey(irHash, modulePath, functionName)
+  if composite.len == 0: "" else: repoRoot / ".axiom" / "vault" / (composite & ".json")
 
 {.pop.}
 

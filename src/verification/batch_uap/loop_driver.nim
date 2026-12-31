@@ -5,7 +5,7 @@ import core/trusted/[assurance_profile, claim_authority]
 from core/types/asi_types import computeRelaxedThreshold
 import core/[axiom_pragmas, contracts/universal_pipeline_contract, function_verification_summary, orchestration/pipeline_dispatch, orchestrator/orchestrator_types, orchestrator/orchestrator_vault, parsers/safe_parsers, pipeline_core_types, proof/proof_budget, proof/source_fingerprint, results, sorter/sorter_core, sync/sync_utils_resource, topology/topology_engine, trusted/stdlib_shield, trusted/verification_result_types, types/refactor_task_types, types/solver_types, utils/constants, crypto/hash_kernel]
 import std/[algorithm, json, math, monotimes, options, os, sets, strutils, tables]
-import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
+import verification/[obligation/lean_kernel_boundary, batch_uap/ir_pipeline_runner, batch_uap/private/request_builder, certificate_hydration, cert_promotion, certificate_eligibility, cert_writer, certificate_identity, pipeline_state_types, solver/z3_pool, unified_trajectory, universal_pipeline, obligation/obligation_ir, obligation/obligation_types, obligation/lean_evidence, obligation/kernel_acceptance_authority, lean_lsp_compiler]
 import infrastructure/[logging_facade, process_utils]
 import verification/batch_uap/certificate_hydration_runner
 import verification/batch_uap/instrumentation
@@ -1369,14 +1369,16 @@ proc persistProvenCertificate(
       onWritten = cfg.onWritten,
       workUnitIdentity = (if cfg.workUnitIdentities.hasKey(nodeIdStr): some(cfg.workUnitIdentities.getOrDefault(nodeIdStr)) else: none(WorkUnitIdentity))
     )
-    let writtenCertPath = certDir / (irHash & ".json")
+    # Vault path (#1731): composite vault key of (irHash, modulePath, functionName).
+    let writtenCertPath = certDir / (certificateVaultKeyForTarget(
+      irHash, proven.certInput.modulePath, proven.certInput.functionName) & ".json")
     result = summaryWithCertificateArtifact(result, writtenCertPath, wroteOk, cfg.workUnitIdentities, nodeIdStr)
     if not wroteOk:
       # R8 persist leg: the verified node produced NO durable certificate
       # artifact (journalled cert write failed). This is a persist FAIL --
       # the old best-effort `discard` is forbidden; the in-memory verdict
       # alone does not constitute persistence.
-      run.persistFailures.add(nodeIdStr & ": certificate write failed for " & certDir / (irHash & ".json"))
+      run.persistFailures.add(nodeIdStr & ": certificate write failed for " & writtenCertPath)
       logError("loop_driver", "PERSIST FAIL: " & nodeIdStr &
         " \u{2014} verified but certificate not written to " & certDir &
         (if certLogLines.len > 0: " (writer: " & certLogLines.join("; ") & ")" else: ""))

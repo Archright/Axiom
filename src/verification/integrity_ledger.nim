@@ -102,10 +102,13 @@ proc clearGlobalAuditBuffer*() {.raises: [].} =
   globalAuditBuffer.provenanceLog = initTable[string, seq[JsonNode]]()
   globalAuditBuffer.transitionLog = initTable[string, seq[JsonNode]]()
 
-proc resolveCertPath*(certDir: string; irHash: string): string {.raises: [].} =
-  ## CAS-based cert path (irHash as sole address key) within the given cert directory.
-  if irHash.len == 0: return ""
-  result = certDir / (irHash & ".json")
+proc resolveCertPath*(certDir: string; vaultKey: string): string {.raises: [].} =
+  ## Cert path within the given cert directory for the certificate vault key
+  ## (#1731): the composite subject key of the target (or a legacy irHash when
+  ## the caller only has one). The parameter is the vault key, never a
+  ## recomputed body hash.
+  if vaultKey.len == 0: return ""
+  result = certDir / (vaultKey & ".json")
 
 proc auditBufferNodeIds(): seq[string] {.raises: [].} =
   var allNodeIds = initTable[string, bool]()

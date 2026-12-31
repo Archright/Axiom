@@ -1715,11 +1715,15 @@ verify-contract-release-e2e-full: verify-e2e-prereq-pair ## G7-full — CI relea
 	MODULE="src/core/orchestrator/orchestrator_api.nim"; FN="normalizeMaxWorkers"; \
 	VAULT=data/trusted/certificates; \
 	IRS="$$(jq -r --arg m "$$MODULE" --arg f "$$FN" \
-	    '[.entries[]|select(.modulePath==$$m and .functionName==$$f)|.irHash]|join(" ")' \
+	    '.entries[]|select(.modulePath==$$m and .functionName==$$f)|(.vaultKey // empty), (.irHash // empty)' \
 	    "$$VAULT/manifest.json")"; \
 	CERT=""; for h in $$IRS; do \
 	  [[ "$$h" =~ ^[0-9a-f]{64}$$ ]] || { echo "FAIL: malformed certificate hash in vault manifest"; exit 1; }; \
-	  bin/ax cert verify "$$VAULT/$$h.json" >/dev/null 2>&1 && CERT="$$VAULT/$$h.json"; \
+	  DERIVED="$$(printf '%s' "$$h$$MODULE$$FN" | sha256sum | cut -d' ' -f1)"; \
+	  for k in "$$h" "$$DERIVED"; do \
+	    [[ "$$k" =~ ^[0-9a-f]{64}$$ ]] || { echo "FAIL: malformed certificate hash in vault manifest"; exit 1; }; \
+	    bin/ax cert verify "$$VAULT/$$k.json" >/dev/null 2>&1 && CERT="$$VAULT/$$k.json"; \
+	  done; \
 	done; \
 	[ -n "$$CERT" ] || { echo "FAIL: no current certificate for $$MODULE::$$FN"; exit 1; }; \
 	sha256sum "$$CERT" | cut -d' ' -f1 > logs/verify_contract_e2e_cert.sha256; \

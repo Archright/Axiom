@@ -122,6 +122,16 @@ exit 4로 투영하는 거부 경로. admission은 이 판정을 재구현하지
 manifest가 가리키는 인증서의 존재 + irHash 파일명 규약 일치(`cert_integrity_gate`
 강제: vault 파일명 == 인증서 content irHash)만 요구한다.
 
+(#1731) The filename convention is marker-aware: a certificate body with
+`certificateVaultContract == "certvault-v1"` lives at its composite vault key
+`sha256Hex(irHash & modulePath & functionName)` + `.json`; a pre-#1731 body
+(no marker) stays readable at `<irHash>.json` (dual-read). Pass 2.96b probes
+the composite path first, then the legacy `<irHash>.json` path, and verifies
+the body's `irHash`, `modulePath`, `functionName`, marker/declared key and
+address; any mismatch yields `irHashMatch=false` (SUBJECT_MISMATCH).
+`cert_integrity_gate` accepts the manifest row `vaultKey` (composite) and the
+legacy `<irHash>.json` name; `irHash` itself is unchanged.
+
 ### 2.4 semantic profile은 민팅에서 강제 (재검사 금지)
 
 인증서의 semantic profile(번역 버전, toolchain identity, solver 프로파일)의

@@ -33,6 +33,7 @@ import cli/shared/baseline_snapshot_core
 import core/utils/repo_root
 import verification/cert_reconcile
 import verification/vault_manifest
+import verification/certificate_identity
 import infrastructure/logging_facade
 
 const
@@ -229,9 +230,22 @@ proc loadCertIndex(vaultDir: string): Table[string, string] =
           let modulePath = e.getOrDefault("modulePath").getStr("")
           let functionName = e.getOrDefault("functionName").getStr("")
           let irHash = e.getOrDefault("irHash").getStr("")
+          # Vault key (#1731): the row's explicit vaultKey when present, else
+          # the composite subject key of the target, else the legacy irHash
+          # name for pre-#1731 vaults. The value stored here is the FILENAME
+          # STEM used by classifySymbol below (not the body hash).
+          let vaultKey =
+            if e.getOrDefault("vaultKey").getStr("").len > 0:
+              e.getOrDefault("vaultKey").getStr("")
+            elif modulePath.len > 0 and functionName.len > 0 and irHash.len > 0:
+              certificateVaultKeyForTarget(irHash, modulePath, functionName)
+            else: ""
           if modulePath.len > 0 and functionName.len > 0 and irHash.len > 0 and
-              fileExists(vaultDir / (irHash & ".json")):
-            result[modulePath & "::" & functionName] = irHash
+              vaultKey.len > 0 and
+              (fileExists(vaultDir / (vaultKey & ".json")) or
+               fileExists(vaultDir / (irHash & ".json"))):
+            result[modulePath & "::" & functionName] =
+              (if fileExists(vaultDir / (vaultKey & ".json")): vaultKey else: irHash)
     except CatchableError:
       discard  # axiom:best-effort(unreadable or malformed manifest is skipped; the actual certificate scan below supplies the visible set)
   if not dirExists(vaultDir):
@@ -248,12 +262,17 @@ proc loadCertIndex(vaultDir: string): Table[string, string] =
       let functionName = node.getOrDefault("functionName").getStr("")
       if modulePath.len == 0 or functionName.len == 0:
         continue
-      let irHash = path.extractFilename().changeFileExt("")
-      if irHash.len == 0:
+      let fileStem = path.extractFilename().changeFileExt("")
+      if fileStem.len == 0:
         continue
       let key = modulePath & "::" & functionName
-      if not actual.hasKey(key) or irHash < actual[key]:
-        actual[key] = irHash
+      let vaultKey =
+        if fileStem == node.getOrDefault("irHash").getStr(""): fileStem
+        else: certificateVaultKey(node)
+      if vaultKey.len == 0:
+        continue
+      if not actual.hasKey(key) or vaultKey < actual[key]:
+        actual[key] = vaultKey
     except CatchableError:
       discard  # axiom:best-effort(unreadable or malformed certificate file is skipped from the informational scan)
   for key, irHash in actual:

@@ -6,6 +6,7 @@ import core/trusted/trust_commit
 import core/types/certificate_types
 import core/types/verification_tier
 import verification/cert_writer
+import verification/certificate_identity
 import verification/certificate_verifier
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/lean_kernel_boundary
@@ -55,7 +56,7 @@ let wrote = writeCertificateFromUapResult(
 if not wrote:
   fail("writer failed: " & logLines.join("; "))
 
-let certPath = certDir / (irHash & ".json")
+let certPath = certDir / (certificateVaultKeyForTarget(irHash, modulePath, LeanProvenanceTheorem) & ".json")
 if not fileExists(certPath):
   fail("certificate missing at " & certPath)
 let cert = parseJson(readFile(certPath))

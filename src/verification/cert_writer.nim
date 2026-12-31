@@ -672,6 +672,18 @@ proc finalizeUapCertificateV3(
     certJson["languageVersion"] = newJString(li.version)
     certJson["languageTarget"] = newJString(li.target)
   certJson["identityDigest"] = newJString(v3IdentityFromJson(certJson))
+  # Certificate vault key contract (#1731): the address-level identity of this
+  # certificate in a vault and in the runtime manifest. Distinct from
+  # identityDigest (the semantic identity) and from irHash (the body digest,
+  # which collides across targets that share one canonical body literal).
+  # Stamped AFTER identityDigest so the 13-field identity projection is
+  # untouched; covered by the Ed25519 attestation like every other field.
+  let vaultKey = certificateVaultKey(certJson)
+  if vaultKey.len == 0:
+    raise newException(CatchableError,
+      "certificate vault key cannot be derived (missing irHash; fail-closed)")
+  certJson["certificateVaultContract"] = newJString(CertificateVaultKeyContractV1)
+  certJson["certificateVaultKey"] = newJString(vaultKey)
   claimJsonStr
 
 proc persistUapCertificate(
@@ -746,7 +758,12 @@ proc persistUapCertificate(
   # certificate projection emitted per contract (provenance_contract_v3.md
   # canonical RFC 8785 serializer (no trailing newline) so the candidate bytes
   # are byte-identical to the canonical vault write in promoteToCanonical.
-  let certFileName = if irHash.len > 0: irHash & ".json" else: functionName & ".json"
+  let certFileName = if irHash.len > 0:
+                       certificateVaultFileName(certJson)
+                     else: ""
+  if certFileName.len == 0:
+    logLines.add("  -> [Warning] Certificate vault key could not be derived (missing irHash); refusing to persist (fail-closed)")
+    return false
   let body = canonicalCertificateString(certJson)
   writeFile(joinPath(certDir, certFileName), body)
   if onWritten != nil:

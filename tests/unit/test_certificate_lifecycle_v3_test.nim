@@ -100,7 +100,8 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
       irHash = fixtureIrHash,
       leanProposition = fixtureLeanProp)
     check written
-    let certPath = tmpDir / (fixtureIrHash & ".json")
+    let certPath = tmpDir / (certificateVaultKeyForTarget(
+      fixtureIrHash, fixtureModule, fixtureFunc) & ".json")
     check fileExists(certPath)
     certPath
 
@@ -280,7 +281,9 @@ suite "START-C — v3 certificate lifecycle (generate → validate → persist �
           leanProposition = fixtureLeanProp,
           kaa = some(kaa.get()))
         check ok
-        var certJson = parseFile(tmpDir / "ir-hash-green-001.json")
+        var certJson = parseFile(tmpDir / certificateVaultFileName(%*{
+          "irHash": "ir-hash-green-001", "modulePath": modulePath,
+          "functionName": functionName}))
         check certJson["status"].getStr() == "certGreen"
         check certJson["claim"]["status"].getStr() == "certGreen"
         check certJson["verificationTier"].getStr() == "dual-verified"

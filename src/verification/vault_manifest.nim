@@ -24,6 +24,7 @@ import core/trusted/trust_commit
 import core/crypto/hash_kernel
 import core/trusted/scope_identity
 import core/json/json_utils
+import verification/certificate_identity
 
 type
   ManifestEntry* = object
@@ -37,7 +38,10 @@ type
     status*: string           ## certGreen, certRed, certYellow
     solverMethod*: string     ## smFFI, smCLI, smLean, etc.
     lastVerifiedAt*: string   ## ISO timestamp
-    irHash*: string           ## sha-256 CAS key
+    irHash*: string           ## sha-256 of the canonical body (body digest)
+    vaultKey*: string         ## certificate vault key (#1731): composite subject key
+                              ## H(irHash || modulePath || functionName) when the body
+                              ## carries one; "" on legacy rows (row key = irHash)
 
   VaultManifest* = object
     version*: int             ## = 2
@@ -63,6 +67,8 @@ func manifestEntryJson(e: ManifestEntry): JsonNode {.raises: [].} =
   result["solverMethod"] = newJString(e.solverMethod)
   result["lastVerifiedAt"] = newJString(e.lastVerifiedAt)
   result["irHash"] = newJString(e.irHash)
+  if e.vaultKey.len > 0:
+    result["vaultKey"] = newJString(e.vaultKey)
   if e.carrierName.isSome and e.carrierName.get.len > 0:
     result["carrierName"] = newJString(e.carrierName.get)
 
@@ -81,26 +87,47 @@ proc loadManifest*(path: string): VaultManifest {.axiomEffect: IOEffect, tags: [
         status: e["status"].getStr("certRed"),
         solverMethod: e["solverMethod"].getStr("smNone"),
         lastVerifiedAt: e["lastVerifiedAt"].getStr(""),
-        irHash: e["irHash"].getStr(""))
+        irHash: e["irHash"].getStr(""),
+        vaultKey: (if e.hasKey("vaultKey"): e["vaultKey"].getStr("") else: ""))
   except CatchableError as e:
     logError("vault_manifest", "loadManifest failed for " & path & ": " & e.msg)
 
 proc mergeResult*(m: var VaultManifest, functionName: string,
                   modulePath: string, irHash: string,
                   status: string, solverMethod: string,
-                  carrierName: Option[string] = none(string)) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+                  carrierName: Option[string] = none(string),
+                  vaultKey: string = "") {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Merge a verification result into the manifest.
-  ## Uses irHash as content-addressable key — same IR → same key → update in place.
-  ## `carrierName` is the claim/carrier identity when it differs from the
-  ## wave-facing `functionName`; none preserves an already-recorded binding
-  ## (a later consumer that cannot observe it never erases measured evidence).
+  ## Row key (#1731): the certificate vault key - the composite subject key
+  ## H(irHash || modulePath || functionName) supplied by the caller (or derived
+  ## from modulePath/functionName when omitted), falling back to irHash only
+  ## for a legacy-key generation where the composite equals irHash. Two targets
+  ## whose canonical body hash collides (same `irHash`, different
+  ## modulePath/functionName) therefore keep two distinct rows instead of one
+  ## overwriting the other. `carrierName` is the claim/carrier identity when it
+  ## differs from the wave-facing `functionName`; none preserves an
+  ## already-recorded binding (a later consumer that cannot observe it never
+  ## erases measured evidence).
+  let derivedKey = if vaultKey.len > 0: vaultKey
+                   else: certificateVaultKeyForTarget(irHash, modulePath, functionName)
   let ts = now().utc.format("yyyy-MM-dd'T'HH:mm:ss'Z'")
   var found = false
   for i in 0 ..< m.entries.len:
-    if m.entries[i].irHash == irHash:
+    let rowKey =
+      if m.entries[i].vaultKey.len > 0: m.entries[i].vaultKey
+      elif m.entries[i].irHash.len > 0:
+        certificateVaultKeyForTarget(m.entries[i].irHash,
+          m.entries[i].modulePath, m.entries[i].functionName)
+      else: ""
+    if rowKey == derivedKey:
       m.entries[i].status = status
       m.entries[i].solverMethod = solverMethod
       m.entries[i].lastVerifiedAt = ts
+      m.entries[i].irHash = irHash
+      m.entries[i].modulePath = modulePath
+      m.entries[i].functionName = functionName
+      if derivedKey != irHash:
+        m.entries[i].vaultKey = derivedKey
       if carrierName.isSome:
         m.entries[i].carrierName = carrierName
       found = true
@@ -110,7 +137,8 @@ proc mergeResult*(m: var VaultManifest, functionName: string,
       modulePath: modulePath, functionName: functionName,
       carrierName: carrierName,
       status: status, solverMethod: solverMethod,
-      lastVerifiedAt: ts, irHash: irHash)
+      lastVerifiedAt: ts, irHash: irHash,
+      vaultKey: derivedKey)
 
 proc atomicWriteManifest*(m: VaultManifest, path: string) {.axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Atomic write: createDir → writeFile(tmp) → safeMoveFile(rename), same

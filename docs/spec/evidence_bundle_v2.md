@@ -121,6 +121,12 @@ runId는 **semantic identity에 들어가지 않는다** (§5의 D6 분리).
 - `certs/`와 `sources/`의 파일 집합은 manifest/index가 선언한 집합과
   정확히 같아야 한다 (unlisted file, missing file 모두 FAIL).
 - 어떤 구성원도 symlink일 수 없다. 중간 경로 symlink도 거부한다.
+- (#1731) The bundle layout stays irHash-keyed: `certs/<irHash>.json`. The
+  canonical export cert that feeds a bundle must carry its own declared
+  address (`certvault-v1` marker -> composite vault key, legacy -> `irHash`)
+  as its filename; two certificates that share one `irHash` are refused
+  fail-closed ("one certificate is claimed by multiple units") instead of
+  overwriting one bundle path.
 - 경로는 상대 경로이며 `..`, 절대 경로, backslash, 제어 문자를 거부한다.
 - 상한: `MaxCerts=4096`, `MaxSourceFiles=20000`,
   `MaxCertBytes=8 MiB`, `MaxSourceFileBytes=8 MiB`,
@@ -230,6 +236,16 @@ propositionHash  = H(canonicalProposition)
   `sorry`/`trustCompiler`/`native_decide` 표기는 거부된다.
 - `sourceHash`는 `sources/`의 실제 blob에 대한
   `computeStableSourceFingerprint`와 같아야 한다 (`subjectBinding` leg).
+
+### Vault address vs bundle path (#1731)
+
+The canonical vault address of a `certvault-v1` certificate is the composite
+vault key `sha256Hex(irHash & modulePath & functionName)`; the bundle path
+`certs/<irHash>.json` is unchanged (v2 schema closed key set). The two are
+different namespaces: a bundle that would need two certificates under one
+`<irHash>.json` path fails closed at selection; the vault itself keeps both
+targets as two distinct files and can export them through the admission
+export contract (see `admission_evidence_export_contract.md` 2.2a / 2.5).
 
 ### canonicalProposition gap (정직한 한계)
 

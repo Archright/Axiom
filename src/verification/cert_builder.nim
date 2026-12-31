@@ -14,6 +14,7 @@ import core/asset_collector
 import verification/cert_fingerprinter
 import verification/cert_vault_role
 import verification/cert_writer
+import verification/certificate_identity
 # axiomIoBoundary
 
 {.push raises: [].}
@@ -49,13 +50,22 @@ proc writeCertificates*(certDir: string; functions: seq[FunctionRef]; graphFinge
   except OSError, IOError:
     return
   if destructiveClean:
-    var expectedIrHashes: seq[string]
+    var expectedVaultKeys: seq[string]
     for fn in functions:
       if fn.irHash.len > 0:
-        expectedIrHashes.add(fn.irHash)
-    cleanOrphanCertificates(certDir, expectedIrHashes)
+        expectedVaultKeys.add(certificateVaultKeyForTarget(
+          fn.irHash, fn.modulePath, fn.name))
+      else:
+        expectedVaultKeys.add(fn.name)
+    cleanOrphanCertificates(certDir, expectedVaultKeys)
   for fn in functions:
-    let certFileName = if fn.irHash.len > 0: fn.irHash & ".json" else: fn.name & ".json"
+    # Vault filename (#1731): composite key H(irHash || modulePath || functionName)
+    # of the target, never the bare irHash (two targets can share one body
+    # hash). A FunctionRef without irHash keeps the historical fn.name name.
+    let certFileName =
+      if fn.irHash.len > 0:
+        certificateVaultKeyForTarget(fn.irHash, fn.modulePath, fn.name) & ".json"
+      else: fn.name & ".json"
     let certPath = joinPath(certDir, certFileName)
     if not destructiveClean and fileExists(certPath):
       continue

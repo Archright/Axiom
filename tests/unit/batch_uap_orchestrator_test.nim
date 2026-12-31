@@ -519,22 +519,22 @@ suite "BatchUapOrchestrator — VS-1 non-blocked IR disproof terminal":
     writeFile(certPath, """{"status": "certNoObligation"}""")
     var relabeled = OrchestrationNodeReport(
       nodeId: sorterNodeId("mod::fn"), status: orchestrationVerified)
-    reclassifyCertNoObligation(relabeled, vault, irHash)
+    reclassifyCertNoObligation(relabeled, certPath)
     check relabeled.status == orchestrationNoObligation
 
     writeFile(certPath, """{"status": "certZ3Verified"}""")
     var keptVerified = OrchestrationNodeReport(
       nodeId: sorterNodeId("mod::fn"), status: orchestrationVerified)
-    reclassifyCertNoObligation(keptVerified, vault, irHash)
+    reclassifyCertNoObligation(keptVerified, certPath)
     check keptVerified.status == orchestrationVerified
 
     removeFile(certPath)
     var keptMissing = OrchestrationNodeReport(
       nodeId: sorterNodeId("mod::fn"), status: orchestrationVerified)
-    reclassifyCertNoObligation(keptMissing, vault, irHash)
+    reclassifyCertNoObligation(keptMissing, certPath)
     check keptMissing.status == orchestrationVerified
 
     var keptEmptyHash = OrchestrationNodeReport(
       nodeId: sorterNodeId("mod::fn"), status: orchestrationVerified)
-    reclassifyCertNoObligation(keptEmptyHash, vault, "")
+    reclassifyCertNoObligation(keptEmptyHash, "")
     check keptEmptyHash.status == orchestrationVerified

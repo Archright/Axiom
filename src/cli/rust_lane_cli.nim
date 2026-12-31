@@ -148,6 +148,7 @@ import verification/rust_replay_adapter
 import verification/rust_rust_pipeline
 import verification/unified_trajectory  # logStage/skReport — the trajectory SSOT the engine's report stage uses
 import verification/vault_manifest      # loadManifest / mergeResult / atomicWriteManifest (#247)
+import verification/certificate_identity  # certificateVaultKey (#1731)
 
 # ---------------------------------------------------------------------------
 # Types
@@ -170,6 +171,167 @@ type SpecParseResult* = object
   reason*: string
 
 type SpecTypeEnvEntry* = tuple[name: string, ty: RustType]
+
+func isSpecIdentStart(c: char): bool {.raises: [].} = c in {'a'..'z', '_'}
+func isSpecIdentChar(c: char): bool {.raises: [].} = c in {'a'..'z', '0'..'9', '_'}
+
+type SpecAdmittedFieldRead* = object
+  ## v2.21 (issue #1731): one body-inferred typed read-only field projection
+  ## admitted as the parse-time identity anchor for spec field selectors.
+  receiver*: string
+  identity*: RustFieldReadIdentity
+
+type SpecFieldMatch = object
+  ok, ambiguous: bool
+  identity: RustFieldReadIdentity
+  reason: string
+
+func specAdmittedFieldReads*(canonical: RustCanonical):
+    seq[SpecAdmittedFieldRead] {.raises: [].} =
+  ## v2.21 (issue #1731): collect the body-inferred typed field-read identities
+  ## of one canonical body in statement order. A spec field selector is admitted
+  ## only when it matches one of these identities exactly.
+  for s in canonical.body:
+    if s.kind == rskAssign and s.rvalue.kind == rrvFieldRead:
+      result.add(SpecAdmittedFieldRead(
+        receiver: s.rvalue.fieldReadOperand.place,
+        identity: s.rvalue.fieldReadIdentity))
+
+func specFieldIdentityExact(a, b: RustFieldReadIdentity): bool {.raises: [].} =
+  a.ownerType.kind == b.ownerType.kind and
+    a.ownerType.widthBits == b.ownerType.widthBits and
+    a.ownerType.signedness == b.ownerType.signedness and
+    a.ownerType.typeTag == b.ownerType.typeTag and
+    a.receiverType.kind == b.receiverType.kind and
+    a.receiverType.widthBits == b.receiverType.widthBits and
+    a.receiverType.signedness == b.receiverType.signedness and
+    a.receiverType.typeTag == b.receiverType.typeTag and
+    a.ownerAdtId == b.ownerAdtId and a.fieldName == b.fieldName and
+    a.fieldPath == b.fieldPath and
+    a.fieldType.kind == b.fieldType.kind and
+    a.fieldType.widthBits == b.fieldType.widthBits and
+    a.fieldType.signedness == b.fieldType.signedness and
+    a.fieldType.typeTag == b.fieldType.typeTag
+
+func specSelectAdmittedFieldRead(paramTy: RustType; receiver: string;
+    path: seq[string]; admitted: seq[SpecAdmittedFieldRead]): SpecFieldMatch {.
+    raises: [].} =
+  ## v2.21 (issue #1731): match one dotted spec field selector against the
+  ## body-inferred read identities. The receiver parameter must be a declared
+  ## shared reference `&Owner` (never `&mut` or a value), the path must be the
+  ## admitted single-step field path, and the matched identity must agree on
+  ## receiver tag, owner rtyAdt tag, field name, layout index cap, type_decls
+  ## id cap and declared scalar sort. Zero matches or conflicting matches fail
+  ## closed with named reasons.
+  if paramTy.kind != rtyRef:
+    return SpecFieldMatch(reason: "spec 'post' field selector receiver '" &
+      receiver & "' must be a shared reference &Owner parameter - outside the closed grammar")
+  let owner = rustHeapHandleReferent(paramTy.typeTag)
+  if owner.len == 0 or not rustFieldSelectorOwnerSupported(owner):
+    return SpecFieldMatch(reason: "spec 'post' field selector receiver '" &
+      receiver & "' must be a shared reference &Owner parameter (&mut, scalar " &
+      "and non-nominal owners fail closed) - outside the closed grammar")
+  if path.len != 1:
+    return SpecFieldMatch(reason: "spec 'post' field selector '" & receiver &
+      "." & path.join(".") & "' field path depth " & $path.len &
+      " exceeds the admitted single-step body-read path cap (no admitted " &
+      "body-read identity) - fail-closed")
+  let field = path[0]
+  if not rustFieldSelectorFieldSupported(field):
+    return SpecFieldMatch(reason: "spec 'post' field selector field '" & field &
+      "' is outside the closed Rust field identifier grammar - fail-closed")
+  var found = false
+  var ident: RustFieldReadIdentity
+  for a in admitted:
+    let id = a.identity
+    if a.receiver != receiver: continue
+    if id.receiverType.kind != rtyRef or
+        id.receiverType.typeTag != paramTy.typeTag: continue
+    if id.ownerType.kind != rtyAdt or id.ownerType.typeTag != owner: continue
+    if id.fieldName != field: continue
+    if id.fieldPath.len != 1: continue
+    if id.fieldPath[0] < 0 or
+        id.fieldPath[0] > rustFieldSelectorMaxFieldIndex: continue
+    if id.ownerAdtId < 0 or
+        id.ownerAdtId > rustFieldSelectorMaxOwnerDeclId: continue
+    if id.receiverType.typeTag != rustRefTypeTag(false, owner): continue
+    if not rustFieldSelectorKeySupported(
+        rustFieldSelectorKey(owner, field)): continue
+    if id.fieldType.kind notin {rtyInt, rtyBool} or
+        not isSupportedRustType(id.fieldType): continue
+    if not found:
+      found = true
+      ident = id
+    elif not specFieldIdentityExact(ident, id):
+      return SpecFieldMatch(ambiguous: true,
+        reason: "spec 'post' field selector '" & receiver & "." & field &
+          "' matches conflicting admitted body-read identities - fail-closed")
+  if not found:
+    return SpecFieldMatch(reason: "spec 'post' field selector '" & receiver &
+      "." & field & "' does not match any admitted body-read identity " &
+      "(owner tag, field name, layout path index or declared field type " &
+      "mismatch) - fail-closed")
+  SpecFieldMatch(ok: true, identity: ident, reason: "")
+
+func specFieldSelectorResult(receiver: string; path: seq[string];
+    paramTy: RustType; admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.
+    raises: [].} =
+  ## v2.21 (issue #1731): lower an admitted dotted selector to the exact typed
+  ## selector IR application the body derivation builds, with the matched
+  ## declared field sort (so bool field selectors are bool-valued terms).
+  let m = specSelectAdmittedFieldRead(paramTy, receiver, path, admitted)
+  if not m.ok:
+    return SpecParseResult(ok: false, reason: m.reason)
+  let id = m.identity
+  let key = rustFieldSelectorKey(id.ownerType.typeTag, id.fieldName)
+  SpecParseResult(ok: true,
+    expr: IRExpr(kind: irCall, callName: key,
+      callArgs: @[irVar(receiver, irTypeBitVec64())],
+      typ: irTypeBitVec64()),
+    sort: id.fieldType, isProp: false, reason: "")
+
+func specDottedSelector(s: string; pos: var int; receiver: string;
+    env: seq[SpecTypeEnvEntry];
+    admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
+  ## v2.21 (issue #1731): the closed dotted field-selector grammar
+  ## `<receiver>.<field>` / `<receiver>.<a>.<b>` (at most two field segments).
+  ## The receiver must be a declared shared-reference `&Owner` parameter and
+  ## the selector must match one admitted body-read identity exactly; a nested
+  ## two-segment selector parses as the closed two-segment grammar and is
+  ## rejected at parse time against the single-step body-read cap. The term
+  ## lowers to the same typed selector application as the body.
+  var path: seq[string] = @[]
+  while pos < s.len and s[pos] == '.':
+    inc pos
+    if pos >= s.len or not isSpecIdentStart(s[pos]):
+      return SpecParseResult(ok: false, reason:
+        "spec 'post' field selector '" & receiver &
+        "' requires a bare Rust field identifier after '.' - outside the closed grammar")
+    let st = pos
+    inc pos
+    while pos < s.len and isSpecIdentChar(s[pos]): inc pos
+    path.add(s[st ..< pos])
+  if path.len == 0:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field selector '" & receiver &
+      "' has no field identifier - outside the closed grammar")
+  if path.len > 2:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field selector '" & receiver & "." & path.join(".") &
+      "' has field path depth " & $path.len &
+      " (at most two segments admitted by the closed selector grammar) - fail-closed")
+  var found = false
+  var paramTy = rustU8Type()
+  for e in env:
+    if e.name == receiver:
+      found = true
+      paramTy = e.ty
+      break
+  if not found:
+    return SpecParseResult(ok: false, reason:
+      "spec 'post' field selector receiver '" & receiver &
+      "' is not a declared subject parameter - outside the closed grammar")
+  specFieldSelectorResult(receiver, path, paramTy, admitted)
 
 type LaneClaimIdentity = object
   ## The §6c v3 production-time claim identity of the SINGLE certified-scope
@@ -198,9 +360,6 @@ type LaneClaimIdentity = object
 # Pure helpers (the CLOSED spec grammar)
 # ---------------------------------------------------------------------------
 
-func isSpecIdentStart(c: char): bool {.raises: [].} = c in {'a'..'z', '_'}
-func isSpecIdentChar(c: char): bool {.raises: [].} = c in {'a'..'z', '0'..'9', '_'}
-
 func specBoolValueExpr(e: IRExpr; sort: RustType; isProp: bool): IRExpr =
   ## Bool PROP (comparison/combinator) → its Int 0/1 VALUE `ite(prop,1,0)`.
   ## A bool value passes through. Mirrors the derivation's embed rule so the
@@ -220,22 +379,28 @@ func specBoolPropExpr(e: IRExpr; sort: RustType; isProp: bool): IRExpr =
     e
 
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                 resultTy: RustType): SpecParseResult {.raises: [].}
+                 resultTy: RustType;
+                 admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].}
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                  resultTy: RustType): SpecParseResult {.raises: [].}
+                  resultTy: RustType;
+                  admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].}
 proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                    resultTy: RustType): SpecParseResult {.raises: [].}
+                    resultTy: RustType;
+                    admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].}
 proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-             resultTy: RustType): SpecParseResult {.raises: [].}
+             resultTy: RustType;
+             admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].}
 proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-            resultTy: RustType): SpecParseResult {.raises: [].}
+            resultTy: RustType;
+            admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].}
 proc specSub(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-             resultTy: RustType): SpecParseResult {.raises: [].} =
+             resultTy: RustType;
+             admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## v1.91 (issue #985): subtraction at the additive precedence level.
   ## Integer operands only, lowered to irBinOp(boSub, lhs, rhs) (Int `-`);
   ## the measured loop / recursion fixture specs use subtraction
   ## (`result == limit - i`, `n - 1`). Left-associative with `+`.
-  var lhs = specPrimary(s, pos, env, resultTy)
+  var lhs = specPrimary(s, pos, env, resultTy, admitted)
   if not lhs.ok:
     return lhs
   while true:
@@ -243,7 +408,7 @@ proc specSub(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     if pos < s.len and (s[pos] == '+' or s[pos] == '-'):
       let op = s[pos]
       inc pos
-      let rhs = specPrimary(s, pos, env, resultTy)
+      let rhs = specPrimary(s, pos, env, resultTy, admitted)
       if not rhs.ok:
         return rhs
       if lhs.sort.kind != rtyInt or rhs.sort.kind != rtyInt:
@@ -320,7 +485,8 @@ func specIdent(name: string; env: seq[SpecTypeEnvEntry];
     "' (neither 'result' nor a declared subject parameter) - fail-closed")
 
 proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                      resultTy: RustType; name: string): SpecParseResult {.raises: [].} =
+                      resultTy: RustType; name: string;
+                      admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## v1.31 (issue #984): the closed f64 TERM-CALL forms of the spec grammar.
   ## One-argument forms: `abs(x)`, `next_up(x)`, `next_down(x)`; two-argument
   ## forms: `copysign(x, y)`, `max(x, y)`, `min(x, y)`; three-argument form:
@@ -342,7 +508,7 @@ proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
         return SpecParseResult(ok: false, reason:
           "spec 'post' " & name & "(...) expected ',' - outside the closed grammar")
       inc pos
-    let arg = specOr(s, pos, env, resultTy)
+    let arg = specOr(s, pos, env, resultTy, admitted)
     if not arg.ok:
       return arg
     if arg.sort.kind != rtyFloat:
@@ -366,7 +532,8 @@ proc specF64TermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   reason: "")
 
 proc specBitsTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                      resultTy: RustType; name: string): SpecParseResult {.
+                      resultTy: RustType; name: string;
+                      admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.
     raises: [].} =
   ## v1.45 (issue #984): the closed BIT-PATTERN CONVERSION term calls of the
   ## spec grammar: `to_bits(<f64 term>)` (sort u64) and
@@ -379,7 +546,7 @@ proc specBitsTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   ## `isProp` false so it composes with `==`, ordering and the predicates. A
   ## wrong-sort argument (`to_bits` requires sort f64, `from_bits` requires a
   ## width-64 integer sort), a wrong arity and a missing `)` fail closed.
-  let arg = specOr(s, pos, env, resultTy)
+  let arg = specOr(s, pos, env, resultTy, admitted)
   if not arg.ok:
     return arg
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
@@ -427,17 +594,21 @@ func specHeapTermCall(name: string; arg: SpecParseResult):
     sort: rustBoolType(), isProp: true, reason: "")
 
 func specFieldTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                       resultTy: RustType): SpecParseResult {.raises: [].} =
-  ## v2.20 (issue #1731): the closed typed FIELD-SELECTOR term of the spec
+                       resultTy: RustType;
+                       admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
+  ## v2.21 (issue #1731): the closed typed FIELD-SELECTOR term of the spec
   ## grammar: `field(<param-ident>, <field-ident>)`. The first argument must
   ## be a bare parameter identifier declared in the environment whose sort is
   ## a SHARED reference `&<owner>` (an owner nominal path satisfying the closed
-  ## selector grammar); the second a bare Rust field identifier. The term
-  ## lowers through the domain SSOT (`rustFieldSelectorKey`) to the SAME
-  ## typed selector IR application the body derivation produces
-  ## (`fieldSel|<owner>|<field>(param)`), with the width-uniform integer sort.
+  ## selector grammar); the second a bare Rust field identifier. The selector
+  ## must match one admitted body-read identity exactly (receiver place, shared
+  ## reference tag, owner path, field name, single-step path and declared
+  ## scalar sort) and lowers through the domain SSOT (`rustFieldSelectorKey`)
+  ## to the SAME typed selector IR application the body derivation produces
+  ## (`fieldSel|<owner>|<field>(param)`), with the matched declared field sort.
   ## A non-parameter / non-shared-reference first argument, a `&mut` owner, a
-  ## non-identifier field and a missing `,`/`)` fail closed with named reasons.
+  ## non-identifier field, an unadmitted identity and a missing `,`/`)` fail
+  ## closed with named reasons.
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   let pStart = pos
   if pos >= s.len or not (s[pos] in {'a'..'z'} or s[pos] in {'A'..'Z'} or
@@ -461,12 +632,15 @@ func specFieldTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     return SpecParseResult(ok: false, reason:
       "spec 'post' field(" & paramName & ", ...) first argument is not a " &
       "declared subject parameter - outside the closed grammar")
-  if paramTy.kind != rtyRef or rustHeapHandleReferent(paramTy.typeTag).len == 0:
+  let owner = if paramTy.kind == rtyRef:
+                rustHeapHandleReferent(paramTy.typeTag)
+              else: ""
+  if paramTy.kind != rtyRef or owner.len == 0 or
+      not rustFieldSelectorOwnerSupported(owner):
     return SpecParseResult(ok: false, reason:
       "spec 'post' field(" & paramName & ", ...) first argument must be a " &
       "shared reference &Owner parameter (&mut and value parameters fail " &
       "closed) - outside the closed grammar")
-  let owner = rustHeapHandleReferent(paramTy.typeTag)
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos >= s.len or s[pos] != ',':
     return SpecParseResult(ok: false, reason:
@@ -489,20 +663,15 @@ func specFieldTermCall(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     return SpecParseResult(ok: false, reason:
       "spec 'post' field(...) expected ')' - outside the closed grammar")
   inc pos
-  let key = rustFieldSelectorKey(owner, fieldName)
-  if not rustFieldSelectorOwnerSupported(owner) or
-      not rustFieldSelectorFieldSupported(fieldName):
+  if not rustFieldSelectorFieldSupported(fieldName):
     return SpecParseResult(ok: false, reason:
       "spec 'post' field(" & paramName & ", " & fieldName &
       ") owner/field outside the closed typed selector grammar - fail-closed")
-  let e = IRExpr(kind: irCall, callName: key,
-                 callArgs: @[irVar(paramName, irTypeBitVec64())],
-                 typ: irTypeBitVec64())
-  SpecParseResult(ok: true, expr: e, sort: rustU64Type(), isProp: false,
-                  reason: "")
+  specFieldSelectorResult(paramName, @[fieldName], paramTy, admitted)
 
 proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                 resultTy: RustType): SpecParseResult {.raises: [].} =
+                 resultTy: RustType;
+                 admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## primary := ident | is_finite "(" specOr ")" | is_nan "(" specOr ")" |
   ##            is_infinite "(" specOr ")" | is_sign_negative "(" specOr ")" |
   ##            true | false | non-negative-integer | "(" specOr ")"
@@ -530,7 +699,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
   if c == '!':
     ## unary boolean negation (issue #977): `!` on a bool value/prop only.
     inc pos
-    let inner = specPrimary(s, pos, env, resultTy)
+    let inner = specPrimary(s, pos, env, resultTy, admitted)
     if not inner.ok:
       return inner
     if inner.sort.kind != rtyBool:
@@ -541,7 +710,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       sort: rustBoolType(), isProp: true, reason: "")
   if c == '(':
     inc pos
-    let inner = specOr(s, pos, env, resultTy)
+    let inner = specOr(s, pos, env, resultTy, admitted)
     if not inner.ok:
       return inner
     while pos < s.len and s[pos] in {' ', '\t'}: inc pos
@@ -574,6 +743,8 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     inc pos
     while pos < s.len and isSpecIdentChar(s[pos]): inc pos
     let name = s[start ..< pos]
+    if pos < s.len and s[pos] == '.':
+      return specDottedSelector(s, pos, name, env, admitted)
     if name == "is_finite" or name == "is_nan" or name == "is_infinite" or
         name == "is_sign_negative" or name == "is_sign_positive" or
         name == "is_normal" or name == "is_subnormal":
@@ -581,7 +752,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
         pos = p + 1
-        let arg = specOr(s, pos, env, resultTy)
+        let arg = specOr(s, pos, env, resultTy, admitted)
         if not arg.ok: return arg
         while pos < s.len and s[pos] in {' ', '\t'}: inc pos
         if pos >= s.len or s[pos] != ')':
@@ -611,21 +782,21 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
         pos = p + 1
-        return specF64TermCall(s, pos, env, resultTy, name)
+        return specF64TermCall(s, pos, env, resultTy, name, admitted)
     if name in ["to_bits", "from_bits"]:
       ## v1.45 (issue #984): the bit-pattern conversion term calls.
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
         pos = p + 1
-        return specBitsTermCall(s, pos, env, resultTy, name)
+        return specBitsTermCall(s, pos, env, resultTy, name, admitted)
     if name in ["len", "is_empty"]:
       ## v1.83 (issue #986): the heap-handle length / emptiness term calls.
       var p = pos
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
         pos = p + 1
-        let arg = specOr(s, pos, env, resultTy)
+        let arg = specOr(s, pos, env, resultTy, admitted)
         if not arg.ok: return arg
         while pos < s.len and s[pos] in {' ', '\t'}: inc pos
         if pos >= s.len or s[pos] != ')':
@@ -639,7 +810,7 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       while p < s.len and s[p] in {' ', '\t'}: inc p
       if p < s.len and s[p] == '(':
         pos = p + 1
-        return specFieldTermCall(s, pos, env, resultTy)
+        return specFieldTermCall(s, pos, env, resultTy, admitted)
     return specIdent(name, env, resultTy)
   SpecParseResult(ok: false, reason:
     "spec 'post' character '" & c & "' is outside the closed grammar " &
@@ -647,11 +818,12 @@ proc specPrimary(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     "'==', '!=', '<', '<=', '>', '>=', '!', '&&', '||', parentheses)")
 
 proc specAdditive(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                  resultTy: RustType): SpecParseResult {.raises: [].} =
+                  resultTy: RustType;
+                  admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## additive := primary (("+" | "-") primary)* - integer operands only.
   ## v1.91 (issue #985) extends the closed spec grammar with subtraction on
   ## integer terms; delegates to specSub.
-  specSub(s, pos, env, resultTy)
+  specSub(s, pos, env, resultTy, admitted)
 
 func specRefDiscriminantLiteral(handle, lit: SpecParseResult): bool {.
     raises: [].} =
@@ -662,13 +834,6 @@ func specRefDiscriminantLiteral(handle, lit: SpecParseResult): bool {.
   ## sort is outside this pairing.
   handle.sort.kind == rtyRef and lit.sort.kind == rtyInt and
     lit.expr.kind == irLit and handle.expr.kind == irVar
-
-func isFieldSelectorTerm(r: SpecParseResult): bool {.raises: [].} =
-  ## v2.20 (issue #1731): true iff a spec term is a typed field-selector
-  ## application `fieldSel|<owner>|<field>(param)` (one argument).
-  r.sort.kind == rtyInt and r.expr.kind == irCall and
-    r.expr.callName.startsWith(rustFieldSelectorPrefix & "|") and
-    r.expr.callArgs.len == 1
 
 func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
     raises: [].} =
@@ -687,17 +852,6 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
       lhs.sort.kind == rhs.sort.kind and
       lhs.sort.typeTag == rhs.sort.typeTag:
     expr = irEq(lhs.expr, rhs.expr)
-  elif lhs.sort.kind == rtyBool and isFieldSelectorTerm(rhs) or
-      rhs.sort.kind == rtyBool and isFieldSelectorTerm(lhs):
-    ## v2.20 (issue #1731): a bool `result` (or bool parameter) compared with a
-    ## typed field selector. The spec grammar has no field table, so a field
-    ## selector term carries the opaque integer token sort; a bool-value
-    ## operand is embedded as its 0/1 value exactly as the body derivation
-    ## embeds bools (specBoolValueExpr) and compared with the selector's token.
-    let boolSide = if lhs.sort.kind == rtyBool: lhs else: rhs
-    let selSide = if lhs.sort.kind == rtyBool: rhs else: lhs
-    expr = irEq(specBoolValueExpr(boolSide.expr, boolSide.sort,
-                                  boolSide.isProp), selSide.expr)
   elif specRefDiscriminantLiteral(lhs, rhs) or
       specRefDiscriminantLiteral(rhs, lhs):
     ## issue #977 (typed shared ref): the enum-tag read compares the typed shared
@@ -716,14 +870,15 @@ func specEquality(lhs, rhs: SpecParseResult; negated: bool): SpecParseResult {.
 
 proc specOrdering(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
                   resultTy: RustType; lhs: SpecParseResult; opText: string;
-                  op: BinOpKind): SpecParseResult {.raises: [].} =
+                  op: BinOpKind;
+                  admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## Ordering family (issue #977; f64 added by v1.15, issue #984): integer
   ## operands lower to boLt/boLe/boGt/boGe as before; two f64 operands lower
   ## to the exact IEEE-754 binary64 predicates rustF64LtPredicate /
   ## rustF64LePredicate (NaN operands make every comparison false, +0.0 and
   ## -0.0 compare equal, +-infinity order as expected). Mixed sorts, bool,
   ## and opaque handles fail closed.
-  let rhs = specAdditive(s, pos, env, resultTy)
+  let rhs = specAdditive(s, pos, env, resultTy, admitted)
   if not rhs.ok:
     return rhs
   if lhs.sort.kind == rtyInt and rhs.sort.kind == rtyInt:
@@ -746,23 +901,24 @@ proc specOrdering(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     "' requires integer or f64 operands - outside the closed grammar")
 
 proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-                    resultTy: RustType): SpecParseResult {.raises: [].} =
+                    resultTy: RustType;
+                    admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## comparison := additive (("==" | "!=" | "<" | "<=" | ">" | ">=") additive)?
   ## Equality covers int/bool/opaque/f64; ordering covers int and (v1.15,
   ## issue #984) f64.
-  let lhs = specAdditive(s, pos, env, resultTy)
+  let lhs = specAdditive(s, pos, env, resultTy, admitted)
   if not lhs.ok:
     return lhs
   while pos < s.len and s[pos] in {' ', '\t'}: inc pos
   if pos + 1 < s.len and s[pos] == '=' and s[pos + 1] == '=':
     pos += 2
-    let rhs = specAdditive(s, pos, env, resultTy)
+    let rhs = specAdditive(s, pos, env, resultTy, admitted)
     if not rhs.ok:
       return rhs
     return specEquality(lhs, rhs, false)
   if pos + 1 < s.len and s[pos] == '!' and s[pos + 1] == '=':
     pos += 2
-    let rhs = specAdditive(s, pos, env, resultTy)
+    let rhs = specAdditive(s, pos, env, resultTy, admitted)
     if not rhs.ok:
       return rhs
     return specEquality(lhs, rhs, true)
@@ -770,27 +926,28 @@ proc specComparison(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
     inc pos
     if pos < s.len and s[pos] == '=':
       inc pos
-      return specOrdering(s, pos, env, resultTy, lhs, "<=", boLe)
-    return specOrdering(s, pos, env, resultTy, lhs, "<", boLt)
+      return specOrdering(s, pos, env, resultTy, lhs, "<=", boLe, admitted)
+    return specOrdering(s, pos, env, resultTy, lhs, "<", boLt, admitted)
   if pos < s.len and s[pos] == '>':
     inc pos
     if pos < s.len and s[pos] == '=':
       inc pos
-      return specOrdering(s, pos, env, resultTy, lhs, ">=", boGe)
-    return specOrdering(s, pos, env, resultTy, lhs, ">", boGt)
+      return specOrdering(s, pos, env, resultTy, lhs, ">=", boGe, admitted)
+    return specOrdering(s, pos, env, resultTy, lhs, ">", boGt, admitted)
   lhs
 
 proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-             resultTy: RustType): SpecParseResult {.raises: [].} =
+             resultTy: RustType;
+             admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## conjunction := comparison ("&&" comparison)* — bool operands only.
-  var lhs = specComparison(s, pos, env, resultTy)
+  var lhs = specComparison(s, pos, env, resultTy, admitted)
   if not lhs.ok:
     return lhs
   while true:
     while pos < s.len and s[pos] in {' ', '\t'}: inc pos
     if pos + 1 < s.len and s[pos] == '&' and s[pos + 1] == '&':
       pos += 2
-      let rhs = specComparison(s, pos, env, resultTy)
+      let rhs = specComparison(s, pos, env, resultTy, admitted)
       if not rhs.ok:
         return rhs
       if lhs.sort.kind != rtyBool or rhs.sort.kind != rtyBool:
@@ -805,16 +962,17 @@ proc specAnd(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       return lhs
 
 proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
-            resultTy: RustType): SpecParseResult {.raises: [].} =
+            resultTy: RustType;
+            admitted: seq[SpecAdmittedFieldRead]): SpecParseResult {.raises: [].} =
   ## disjunction := conjunction ("||" conjunction)* — bool operands only.
-  var lhs = specAnd(s, pos, env, resultTy)
+  var lhs = specAnd(s, pos, env, resultTy, admitted)
   if not lhs.ok:
     return lhs
   while true:
     while pos < s.len and s[pos] in {' ', '\t'}: inc pos
     if pos + 1 < s.len and s[pos] == '|' and s[pos + 1] == '|':
       pos += 2
-      let rhs = specAnd(s, pos, env, resultTy)
+      let rhs = specAnd(s, pos, env, resultTy, admitted)
       if not rhs.ok:
         return rhs
       if lhs.sort.kind != rtyBool or rhs.sort.kind != rtyBool:
@@ -829,7 +987,9 @@ proc specOr(s: string; pos: var int; env: seq[SpecTypeEnvEntry];
       return lhs
 
 proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
-                          resultTy: RustType): SpecParseResult {.raises: [].} =
+                          resultTy: RustType;
+                          admitted: seq[SpecAdmittedFieldRead] = @[]):
+    SpecParseResult {.raises: [].} =
   ## The CLOSED spec-post parser: `disjunction`. Builds the lane's IRExpr
   ## family: "result"/params -> irVar(BV64), "+" -> irAdd, "==" -> irEq,
   ## "!=" -> irNot(irEq), "<" -> boLt, "<=" -> boLe, ">" -> boGt,
@@ -855,7 +1015,7 @@ proc parseClosedSpecPost*(text: string; env: seq[SpecTypeEnvEntry];
   ## defeats the effect inference (the parseLlbcFile purity precedent);
   ## raises: [] still holds.
   var pos = 0
-  let r = specOr(text, pos, env, resultTy)
+  let r = specOr(text, pos, env, resultTy, admitted)
   if not r.ok:
     return r
   while pos < text.len and text[pos] in {' ', '\t'}: inc pos
@@ -2150,7 +2310,9 @@ proc parseSidecarLoopContract(entry: JsonNode; canonical: RustCanonical;
   if fuelNode.isNil or fuelNode.kind != JString or fuelNode.getStr().len == 0:
     return (false, none(RustLoopContract),
             "spec sidecar 'loop.fuel' is missing or empty (fail-closed)")
-  let invParsed = parseClosedSpecPost(invNode.getStr(), env, rustBoolType())
+  let admitted = specAdmittedFieldReads(canonical)
+  let invParsed = parseClosedSpecPost(invNode.getStr(), env, rustBoolType(),
+    admitted)
   if not invParsed.ok:
     return (false, none(RustLoopContract),
             "spec sidecar 'loop.invariant' decode failed (fail-closed): " &
@@ -2160,7 +2322,7 @@ proc parseSidecarLoopContract(entry: JsonNode; canonical: RustCanonical;
             "spec sidecar 'loop.invariant' is not a boolean proposition " &
             "(fail-closed)")
   let fuelParsed = parseClosedSpecPost(fuelNode.getStr(), env,
-                                       canonical.retType)
+                                       canonical.retType, admitted)
   if not fuelParsed.ok:
     return (false, none(RustLoopContract),
             "spec sidecar 'loop.fuel' decode failed (fail-closed): " &
@@ -2216,8 +2378,9 @@ proc prepareDeclaredRustCalleeContracts(cfg: RustLaneSweepConfig;
   var calleeEnv: seq[SpecTypeEnvEntry] = @[]
   for p in calleeRes.canonical.params:
     calleeEnv.add((name: p.name, ty: p.ty))
+  let calleeAdmitted = specAdmittedFieldReads(calleeRes.canonical)
   let calleePost = parseClosedSpecPost(calleeSpec.get(){"post"}.getStr(),
-    calleeEnv, calleeRes.canonical.retType)
+    calleeEnv, calleeRes.canonical.retType, calleeAdmitted)
   if not calleePost.ok:
     return (false, @[], "callee '" & callKey &
       "' contract post decode failed (fail-closed): " & calleePost.reason)
@@ -2241,8 +2404,9 @@ proc prepareDeclaredRustCandidate(cfg: RustLaneSweepConfig;
     inc st.errorCount
     return (false, SpecParseResult(), "", "", none(RustLoopContract), @[])
   let postText = specRes.get(){"post"}.getStr()
+  let admitted = specAdmittedFieldReads(outcome.producer.canonical)
   let parsed = parseClosedSpecPost(postText, specEnv,
-                                   outcome.producer.canonical.retType)
+                                   outcome.producer.canonical.retType, admitted)
   if not parsed.ok:
     st.entries.add(rustLaneDeclaredEntryFor(st, name, "error",
       "spec 'post' decode failed (fail-closed): " & parsed.reason))
@@ -2286,7 +2450,19 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
     tuple[reuse: bool, failClosedReason: string, targetCertPath: string] {.
     raises: [CatchableError, OSError, Exception], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  result.targetCertPath = cfg.vaultDir / (targetIrHash & ".json")
+  # Vault key (#1731): the composite subject key H(irHash || modulePath ||
+  # functionName), so two targets sharing one canonical body hash never reuse
+  # or overwrite each other's file. A pre-#1731 vault (`<irHash>.json`) is
+  # still readable in the dual-read window; the identity checks below refuse a
+  # legacy file that belongs to another target.
+  let targetModule = cfg.declaredModules.getOrDefault(name, "")
+  let compositeKey = certificateVaultKeyForTarget(targetIrHash, modulePath, name)
+  let legacyPath = cfg.vaultDir / (targetIrHash & ".json")
+  let compositePath = cfg.vaultDir / (compositeKey & ".json")
+  result.targetCertPath =
+    if fileExists(compositePath): compositePath
+    elif fileExists(legacyPath): legacyPath
+    else: compositePath
   result.reuse = false
   result.failClosedReason = ""
   if fileExists(result.targetCertPath):
@@ -2296,6 +2472,12 @@ proc tryReuseBatchRustCertificate(cfg: RustLaneSweepConfig;
         result.failClosedReason = "existing certificate has an unrecognized " &
           "schemaVersion (fail-closed): '" &
           cert{"schemaVersion"}.getStr() & "'"
+      elif result.targetCertPath == legacyPath and compositeKey != targetIrHash and
+          cert.getOrDefault("certificateVaultContract").getStr("").len > 0:
+        # The legacy-named file carries a vault-key-contract marker: it is not
+        # the canonical address of this target any more (a misnamed projection).
+        # Re-prove instead of reusing a file whose address disagrees.
+        result.reuse = false
       else:
         let rendered = renderRustObligationLean(
           outcome.producer.canonical, targetIrHash, parsed.expr,
@@ -2395,7 +2577,7 @@ proc recordRustLaneIssuance(cfg: RustLaneSweepConfig;
         certNode.getOrDefault("modulePath").getStr(modulePath),
         rec.irHash,
         certNode.getOrDefault("status").getStr("certLeanVerified"),
-        "smLean")
+        "smLean", vaultKey = certificateVaultKey(certNode))
       st.vaultManifestDirty = true
     except CatchableError as e:
       manifestSynced = false

@@ -46,6 +46,7 @@ import core/utils/repo_root
 import infrastructure/process_utils
 import verification/canonical_json
 import verification/cert_export
+import verification/certificate_identity
 import verification/evidence_bundle/bundle_paths
 import verification/evidence_bundle/bundle_schema
 import verification/evidence_bundle/bundle_toolchain
@@ -272,8 +273,20 @@ proc loadCanonicalExportCerts(canonicalDir: string):
     let irHash = strOf(node, "irHash")
     if not isSha256Hex(irHash):
       return err("canonical export certificate has a malformed irHash: " & name)
-    if splitFile(name).name != irHash:
-      return err("canonical export certificate filename does not equal its irHash: " & name)
+    # Address binding (#1731): a certvault-v1 body lives at its composite
+    # vault key (H(irHash || modulePath || functionName)); a pre-#1731 body
+    # lives at its irHash. Either way the filename must be the body's own
+    # declared address, so the bundle path is a collision-free identity.
+    let expectedStem =
+      if certificateHasVaultKeyMarker(node):
+        let key = certificateVaultKey(node)
+        if key.len != 64:
+          return err("canonical export certificate vault key is unmeasurable: " & name)
+        key
+      else:
+        irHash
+    if splitFile(name).name != expectedStem:
+      return err("canonical export certificate filename does not equal its vault address: " & name)
     let modulePath = strOf(node, "modulePath")
     let functionName = strOf(node, "functionName")
     if modulePath.len == 0 or functionName.len == 0:
@@ -312,6 +325,10 @@ func certEntryFor(cert: VaultCert; subjectId, canonicalProposition: string): Jso
   result["canonicalProposition"] = %canonicalProposition
   result["evidenceId"] = %cert.evidenceId
   result["subjectId"] = %subjectId
+  # Bundle layout stays the v2 schema key: `certs/<irHash>.json`. A bundle is
+  # irHash-keyed by contract; two targets that share one canonical body hash
+  # are refused by selectRunCertificates ("one certificate is claimed by
+  # multiple units", fail-closed) rather than silently overwriting a file.
   result["path"] = %(BundleCertDir & "/" & cert.irHash & ".json")
   result["sha256"] = %sha256Hex(cert.bytes)
   result["status"] = %strOf(cert.node, "status")

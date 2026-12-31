@@ -9,6 +9,7 @@ import core/crypto/hash_kernel
 import core/trusted/trust_commit
 import core/utils/io_utils
 import verification/cert_writer
+import verification/certificate_identity
 
 proc main() =
   echo "=== Wave2 UAP loop TrustCommit cutover ==="
@@ -86,7 +87,7 @@ proc main() =
   doAssert commit.value.configDigest.len > 0
   doAssert commit.value.parentCommit == none(string)
 
-  let projectionPath = tmp / (irHash & ".json")
+  let projectionPath = tmp / (certificateVaultKeyForTarget(irHash, modulePath, functionName) & ".json")
   doAssert fileExists(projectionPath),
     "v3 canonical certificate projection must accompany the TrustCommit journal"
   let projection = parseJson(readFile(projectionPath))

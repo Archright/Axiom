@@ -16,6 +16,7 @@ import core/trusted/scope_identity
 import core/trusted/specification_artifact
 import core/trusted/trust_commit
 import verification/cert_writer
+import verification/certificate_identity
 
 ## Test suite for the Wave 4 cert_writer TrustCommit construction path.
 ## It mirrors the two durable payloads formerly written as sidecars:
@@ -163,7 +164,8 @@ proc main() =
       verifiedClaim = some(writerClaim),
       semanticProfileId = "SPV1")
     expect(ok, "writer succeeds after sidecar migration: " & logLines.join("; "))
-    expect(fileExists(tmp / "wave4ir.json"), "writer emits canonical JSON certificate payload")
+    let wave4CertKey = certificateVaultKeyForTarget("wave4ir", "src/mod.nim", "f")
+    expect(fileExists(tmp / (wave4CertKey & ".json")), "writer emits canonical JSON certificate payload")
     expect(not fileExists(tmp / "wave4ir.z3out"), "legacy .z3out sidecar removed")
     expect(not fileExists(tmp / "wave4ir.v2.json"), "legacy .v2.json sidecar removed")
 

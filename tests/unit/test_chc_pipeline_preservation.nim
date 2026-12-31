@@ -190,7 +190,8 @@ suite "CHC inductive candidate preservation (#1123)":
         obligationVerdict = proven.certInput.obligationVerdict,
         evidence = proven.certInput.evidence)
       check ok
-      let certPath = tmp / (proven.certInput.irHash & ".json")
+      let certPath = tmp / (certificateVaultKeyForTarget(
+        proven.certInput.irHash, proven.certInput.modulePath, proven.certInput.functionName) & ".json")
       check fileExists(certPath)
       let cert = parseJson(readFile(certPath))
       let certStatus = cert["status"].getStr()
@@ -411,6 +412,18 @@ suite "bytesview carrier identity (#693)":
     let savedAxiomRoot = getEnv("AXIOM_ROOT")
     putEnv("AXIOM_ROOT", "")
     defer: putEnv("AXIOM_ROOT", savedAxiomRoot)
+    # The TrustCommit journal is written under the test's hermetic root (the
+    # fixed fresh directory name used to collide with other/older runs through
+    # AXIOM_STATE_DIR left over in the environment; #1731 test hygiene).
+    let hermeticState = getTempDir() / ("ax_bv_manifest_state_" & $getCurrentProcessId())
+    removeDir(hermeticState)
+    createDir(hermeticState)
+    let savedState = getEnv("AXIOM_STATE_DIR", "")
+    putEnv("AXIOM_STATE_DIR", hermeticState)
+    defer:
+      if savedState.len > 0: putEnv("AXIOM_STATE_DIR", savedState)
+      else: delEnv("AXIOM_STATE_DIR")
+      removeDir(hermeticState)
     let base = freshCarrierIdentityDir("ax_bv_manifest_identity")
     let manifestPath = base / "manifest.json"
     var m = loadManifest(manifestPath)
@@ -640,7 +653,8 @@ suite "VS-1.3 claim-bound certificate binding":
         obligationVerdict = ci.obligationVerdict,
         evidence = ci.evidence)
       check ok
-      let certPath = tmp / (ci.irHash & ".json")
+      let certPath = tmp / (certificateVaultKeyForTarget(
+        ci.irHash, ci.modulePath, ci.functionName) & ".json")
       check fileExists(certPath)
       let cert = parseJson(readFile(certPath))
       check cert["status"].getStr == "certGreen"
@@ -741,7 +755,8 @@ suite "VS-1.3 claim-bound certificate binding":
         semanticProfileId = ci.verifiedClaim.get().semanticProfileId,
         obligationVerdict = ci.obligationVerdict)
       check ok
-      let cert = parseJson(readFile(tmp / (ci.irHash & ".json")))
+      let cert = parseJson(readFile(tmp / (certificateVaultKeyForTarget(
+        ci.irHash, ci.modulePath, ci.functionName) & ".json")))
       check cert["status"].getStr == "certZ3Candidate"
       check cert["kernel"].getBool == false
       check cert["solverMeta"]["z3Executed"].getBool == true
@@ -831,7 +846,8 @@ suite "VS-1.3 claim-bound certificate binding":
         budgeted.verifiedClaim, budgeted.counterExample,
         none(WorkUnitIdentity), nil, logLines)
       check written.wroteOk
-      let certPath = tmp / (written.irHash & ".json")
+      let certPath = tmp / (certificateVaultKeyForTarget(
+        written.irHash, written.modulePath, written.functionName) & ".json")
       check fileExists(certPath)
       let cert = parseJson(readFile(certPath))
       check cert["status"].getStr == "certRed"

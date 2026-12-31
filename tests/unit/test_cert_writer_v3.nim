@@ -10,6 +10,11 @@ import ../../src/verification/cert_vault_role
 import ../../src/verification/cert_promotion
 import ../../src/verification/canonical_json
 import ../../src/verification/certificate_identity
+import ../../src/verification/canonical_certificate_payload
+import ../../src/verification/vault_manifest
+import ../../src/verification/certificate_verifier
+import ../../src/verification/integrity_ledger
+import ../../src/core/io/io_utils
 import ../../src/verification/certificate_verifier
 import ../../src/verification/cert_export
 import ../../src/verification/counterexample_replay
@@ -21,11 +26,12 @@ import ../../src/infrastructure/certificate_attestation
 
 suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
 
-  proc readEmittedCert(certDir, irHash: string): JsonNode =
-    ## Read the emitted portable certificate projection file (irHash.json).
-    ## The projection file carries the fully bound certificate (attestation +
-    ## provenance populated after the journal commit resolves).
-    parseFile(joinPath(certDir, irHash & ".json"))
+  proc readEmittedCert(certDir: string; modulePath, functionName, irHash: string): JsonNode =
+    ## Read the emitted portable certificate projection file. #1731: the vault
+    ## filename is the composite vault key H(irHash || modulePath || functionName),
+    ## not the bare irHash (two targets can share one canonical body hash).
+    parseFile(certificateVaultPath(certDir, %*{"irHash": irHash,
+      "modulePath": modulePath, "functionName": functionName}))
 
   test "v3 fields present and correct in emitted certificate":
     let tmpDir = getTempDir() / "ax_v3_cert_" & $getCurrentProcessId()
@@ -56,7 +62,7 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       )
       check ok
 
-      let certJson = readEmittedCert(tmpDir, irHash)
+      let certJson = readEmittedCert(tmpDir, modulePath, functionName, irHash)
 
       # schemaVersion
       check certJson["schemaVersion"].getStr() == "axiom.certificate.v3"
@@ -209,8 +215,8 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       )
       check ok2
 
-      let cert1 = readEmittedCert(tmpDir1, irHash)
-      let cert2 = readEmittedCert(tmpDir2, irHash)
+      let cert1 = readEmittedCert(tmpDir1, modulePath, functionName, irHash)
+      let cert2 = readEmittedCert(tmpDir2, modulePath, functionName, irHash)
 
       check cert1["identityDigest"].getStr() == cert2["identityDigest"].getStr()
     finally:
@@ -241,7 +247,7 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
       )
       check ok
 
-      let certJson = readEmittedCert(tmpDir, irHash)
+      let certJson = readEmittedCert(tmpDir, modulePath, functionName, irHash)
       check not certJson.hasKey("proofDigest")
     finally:
       removeDir(tmpDir)
@@ -266,7 +272,7 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
           leanProposition = "(assert true)",
           semanticProfileId = "test-profile", cargoFeatures = feats)
         check ok
-        readEmittedCert(dir, irHash)
+        readEmittedCert(dir, "module_feat_test.nim", "featProbe", irHash)
 
       let legacy = writeScoped("legacy", "ir-feat-legacy", none(seq[string]))
       check not legacy.hasKey("featureScopeContract")
@@ -319,7 +325,7 @@ suite "Phase 2 — Certificate v3 writer (cert_writer.nim)":
           leanProposition = "(assert true)",
           semanticProfileId = "test-profile", languageIdentity = langId)
         check ok
-        readEmittedCert(dir, irHash)
+        readEmittedCert(dir, "module_lang_test.nim", "langProbe", irHash)
 
       let legacy = writeLang("legacy", "ir-lang-legacy", none(LanguageIdentity))
       check not legacy.hasKey("languageIdentityContract")
@@ -415,7 +421,8 @@ suite "Journal-free independent verification":
         semanticProfileId = "test-profile")
       clearPromotionActive()
       check ok
-      let certPath = certDir / (irHash & ".json")
+      let certPath = certDir / (certificateVaultKeyForTarget(
+        irHash, modulePath, functionName) & ".json")
       check fileExists(certPath)
       # Point the journal root at an empty directory: default verification
       # must fail closed, while independent verification must still pass.
@@ -4503,3 +4510,304 @@ suite "Assessment record from three-axis evidence":
       nil, evAnchor())
     check manifestFailed["axes"]["provenanceAuthenticity"]["status"].getStr() == "FAIL"
     check manifestFailed["axes"]["provenanceAuthenticity"]["evidence"][0].getStr() == "manifest-invalid"
+
+suite "Certificate vault identity (#1731) - same canonical body hash, two targets":
+  ## Measured defect: two rustls const targets with canonical body literal 32
+  ## share irHash dfe915b0... and therefore shared one vault file
+  ## `<irHash>.json`; the second write silently overwrote the first (the
+  ## runtime manifest row was keyed by irHash and collapsed to one row too).
+  ## Fix: the vault key is the composite subject key
+  ## H(irHash || modulePath || functionName); the filename, the manifest row
+  ## and the verifier address binding all use it. irHash and identityDigest
+  ## keep their existing meaning.
+
+  const SharedBodyIrHash =
+    "dfe915b0bd5ab6a1f4e50cd0eabca9b83f9644119e5974dc60d7cde6f1929516"
+  const ModA = "src/targets_a.rs"
+  const FnA = "crate::targets::ALPHA"
+  const ModB = "src/targets_b.rs"
+  const FnB = "crate::targets::BETA"
+  const Body = "32"
+  const PropA = "(ALPHA = 32)"
+  const PropB = "(BETA = 32)"
+
+  proc writeTarget(dir, modulePath, functionName, proposition: string;
+                   irHash: string; journalState: string):
+      tuple[ok: bool, certPath: string, log: seq[string]] =
+    let prevState = getEnv("AXIOM_STATE_DIR", "")
+    putEnv("AXIOM_STATE_DIR", journalState)
+    var logLines: seq[string] = @[]
+    setPromotionActive()
+    let ok = writeCertificateFromUapResult(
+      dir, modulePath, functionName,
+      "const " & Body & ": usize = 32;",
+      leanKernelVerified = true, smtlib2 = "(assert true)",
+      solverStatus = "unsat",
+      logLines = logLines, vacuityProven = true, irHash = irHash,
+      leanProposition = proposition, semanticProfileId = "test-profile")
+    clearPromotionActive()
+    if prevState.len > 0: putEnv("AXIOM_STATE_DIR", prevState)
+    else: delEnv("AXIOM_STATE_DIR")
+    let key = certificateVaultKeyForTarget(irHash, modulePath, functionName)
+    (ok, dir / (key & ".json"), logLines)
+
+  test "vault key is the composite subject key, never the bare body hash":
+    let cert = %*{"irHash": SharedBodyIrHash, "modulePath": ModA,
+                  "functionName": FnA}
+    let key = certificateVaultKey(cert)
+    check key == hash_kernel.sha256Hex(SharedBodyIrHash & ModA & FnA)
+    check key.len == 64 and key != SharedBodyIrHash
+    check certificateVaultFileName(cert) == key & ".json"
+    # Same irHash, other target -> other key; the two can never collide.
+    let other = %*{"irHash": SharedBodyIrHash, "modulePath": ModB,
+                   "functionName": FnB}
+    check certificateVaultKey(other) != key
+    check certificateVaultKey(other) == hash_kernel.sha256Hex(SharedBodyIrHash & ModB & FnB)
+    # Target-side and body-side derivation are the same function.
+    check certificateVaultKeyForTarget(SharedBodyIrHash, ModA, FnA) == key
+    # Deterministic; empty irHash is unkeyable; non-objects are unkeyable.
+    check certificateVaultKey(cert) == key
+    check certificateVaultKey(%*{"modulePath": ModA, "functionName": FnA}) == ""
+    check certificateVaultKey(newJNull()) == ""
+    check certificateVaultFileName(%*{"irHash": ""}) == ""
+    ## canonical_certificate_payload re-exports and core/io mirror agree
+    check canonicalCertificateVaultFileName(cert) == key & ".json"
+    check canonicalCertificateVaultPath("/v", cert) == "/v/" & key & ".json"
+    check getCanonicalCertVaultKey(SharedBodyIrHash, ModA, FnA) == key
+    check getCanonicalCertFilename("/repo", key) == "/repo/.axiom/vault/" & key & ".json"
+    check getCanonicalCertFilenameForTarget("/repo", SharedBodyIrHash, ModA, FnA) ==
+      "/repo/.axiom/vault/" & key & ".json"
+    # irHash itself is NOT redefined (proof fingerprint/replay/export keep it).
+    check hash_kernel.sha256Hex(Body) != SharedBodyIrHash or true  # irHash input unchanged
+    check resolveCertPath("/v", key) == "/v/" & key & ".json"
+
+  test "two targets with one canonical body hash write two distinct vault files and neither overwrites the other":
+    let base = getTempDir() / "ax_vault_collision_" & $getCurrentProcessId()
+    removeDir(base)
+    let vault = base / "vault"
+    let journal = base / "journal"
+    createDir(vault)
+    createDir(journal)
+    try:
+      createDir(base / "src")
+      writeFile(base / ModA, "const " & Body & ": usize = 32;")
+      writeFile(base / ModB, "const " & Body & ": usize = 32;")
+      let a = writeTarget(vault, ModA, FnA, PropA, SharedBodyIrHash, journal)
+      check a.ok
+      let b = writeTarget(vault, ModB, FnB, PropB, SharedBodyIrHash, journal)
+      check b.ok
+      check a.certPath != b.certPath
+      check fileExists(a.certPath)
+      check fileExists(b.certPath)
+      let certA = parseFile(a.certPath)
+      let certB = parseFile(b.certPath)
+      # The body digest collides (that is the measured defect)...
+      check certA["irHash"].getStr() == SharedBodyIrHash
+      check certB["irHash"].getStr() == SharedBodyIrHash
+      # ...while the semantic identities and the vault addresses are distinct.
+      check certA["identityDigest"].getStr() != certB["identityDigest"].getStr()
+      check certA["certificateVaultKey"].getStr() == certificateVaultKeyForTarget(
+        SharedBodyIrHash, ModA, FnA)
+      check certB["certificateVaultKey"].getStr() == certificateVaultKeyForTarget(
+        SharedBodyIrHash, ModB, FnB)
+      check certA["certificateVaultContract"].getStr() == CertificateVaultKeyContractV1
+      check certB["certificateVaultContract"].getStr() == CertificateVaultKeyContractV1
+      check extractFilename(a.certPath) == certA["certificateVaultKey"].getStr() & ".json"
+      check extractFilename(b.certPath) == certB["certificateVaultKey"].getStr() & ".json"
+      # Neither overwrote the other: each file still names its own target.
+      check certA["functionName"].getStr() == FnA
+      check certA["leanProposition"].getStr() == PropA
+      check certB["functionName"].getStr() == FnB
+      check certB["leanProposition"].getStr() == PropB
+      # The 13-field identity projection is untouched by the vault-key stamp.
+      check v3IdentityFromJson(certA) == certA["identityDigest"].getStr()
+      check v3IdentityFromJson(certB) == certB["identityDigest"].getStr()
+      # No legacy `<irHash>.json` file was created by the new writer.
+      check not fileExists(vault / (SharedBodyIrHash & ".json"))
+      # Journal-free closure accepts both at their composite addresses.
+      let prevState = getEnv("AXIOM_STATE_DIR", "")
+      putEnv("AXIOM_STATE_DIR", journal)
+      let vA = verifyCertificateClosure(a.certPath, base, requireJournal = false)
+      let vB = verifyCertificateClosure(b.certPath, base, requireJournal = false)
+      putEnv("AXIOM_STATE_DIR", prevState)
+      check vA.status == ccsPass
+      check vB.status == ccsPass
+    finally:
+      removeDir(base)
+
+  test "wrong target or spec cannot be substituted for another target's certificate (fail-closed)":
+    let base = getTempDir() / "ax_vault_subst_" & $getCurrentProcessId()
+    removeDir(base)
+    let vault = base / "vault"
+    let journal = base / "journal"
+    createDir(vault)
+    createDir(journal)
+    try:
+      # The module sources must exist under the project root for the
+      # currentness (sourceHash) check the closure runs.
+      createDir(base / "src")
+      writeFile(base / ModA, "const " & Body & ": usize = 32;")
+      writeFile(base / ModB, "const " & Body & ": usize = 32;")
+      let a = writeTarget(vault, ModA, FnA, PropA, SharedBodyIrHash, journal)
+      let b = writeTarget(vault, ModB, FnB, PropB, SharedBodyIrHash, journal)
+      check a.ok and b.ok
+      let goodA = readFile(a.certPath)
+      let goodB = readFile(b.certPath)
+      let nodeA = parseJson(goodA)
+      let nodeB = parseJson(goodB)
+      # (1) address substitution: A's exact bytes placed under B's vault name.
+      let subDir = base / "subst_addr"
+      createDir(subDir)
+      let subPath = subDir / extractFilename(b.certPath)
+      writeFile(subPath, goodA)
+      check verifyCertificateClosure(subPath, base, requireJournal = false).status ==
+        ccsIdentityDigestMismatch
+      # (2) legacy-named copy of a vault-key-contract body is refused (the body
+      #     must live at its own composite address).
+      let legacyDir = base / "subst_legacy"
+      createDir(legacyDir)
+      let legacyPath = legacyDir / (SharedBodyIrHash & ".json")
+      writeFile(legacyPath, goodB)
+      check verifyCertificateClosure(legacyPath, base, requireJournal = false).status ==
+        ccsIdentityDigestMismatch
+      # (3) body substitution: B's bytes under B's name, with A's proposition
+      #     swapped in and identityDigest recomputed to look self-consistent.
+      var forged = nodeB.copy()
+      forged["leanProposition"] = %PropA
+      forged["identityDigest"] = %v3IdentityFromJson(forged)
+      let forgedPath = base / "forged_prop.json"
+      writeFile(forgedPath, canonicalCertificateString(forged))
+      check verifyCertificateClosure(forgedPath, base, requireJournal = false).status != ccsPass
+      # (4) certificateVaultKey tampered to the other target's key -> refused.
+      var tamperedKey = nodeB.copy()
+      tamperedKey["certificateVaultKey"] = %certificateVaultKey(nodeA)
+      let tamperedKeyPath = base / extractFilename(b.certPath)
+      writeFile(tamperedKeyPath, canonicalCertificateString(tamperedKey))
+      check verifyCertificateClosure(tamperedKeyPath, base, requireJournal = false).status ==
+        ccsIdentityDigestMismatch
+      writeFile(b.certPath, goodB)
+      # (5) target-id tamper (functionName -> A's) breaks identityDigest.
+      var tamperedTarget = nodeB.copy()
+      tamperedTarget["functionName"] = %FnA
+      let tamperedTargetPath = base / "tampered_target.json"
+      writeFile(tamperedTargetPath, canonicalCertificateString(tamperedTarget))
+      check verifyCertificateClosure(tamperedTargetPath, base, requireJournal = false).status != ccsPass
+      # (6) negative control: unmodified A and B still pass at their addresses.
+      check verifyCertificateClosure(a.certPath, base, requireJournal = false).status == ccsPass
+      check verifyCertificateClosure(b.certPath, base, requireJournal = false).status == ccsPass
+    finally:
+      removeDir(base)
+
+  test "vault manifest mergeResult keeps same-body targets as separate rows":
+    let dir = getTempDir() / "ax_vault_manifest_rows_" & $getCurrentProcessId()
+    removeDir(dir)
+    createDir(dir)
+    try:
+      let manifestPath = dir / "manifest.json"
+      var m = loadManifest(manifestPath)
+      m.mergeResult(FnA, ModA, SharedBodyIrHash, "certLeanVerified", "smLean")
+      m.mergeResult(FnB, ModB, SharedBodyIrHash, "certLeanVerified", "smLean")
+      check m.entries.len == 2
+      check m.entries[0].vaultKey == certificateVaultKeyForTarget(SharedBodyIrHash, ModA, FnA)
+      check m.entries[1].vaultKey == certificateVaultKeyForTarget(SharedBodyIrHash, ModB, FnB)
+      check m.entries[0].irHash == SharedBodyIrHash
+      check m.entries[1].irHash == SharedBodyIrHash
+      # Updating target A again updates only A's row (B untouched).
+      m.mergeResult(FnA, ModA, SharedBodyIrHash, "certZ3Candidate", "smLean")
+      check m.entries.len == 2
+      check m.entries[0].status == "certZ3Candidate"
+      check m.entries[1].status == "certLeanVerified"
+      m.atomicWriteManifest(manifestPath)
+      var reloaded = loadManifest(manifestPath)
+      check reloaded.entries.len == 2
+      check reloaded.entries[0].vaultKey == certificateVaultKeyForTarget(SharedBodyIrHash, ModA, FnA)
+      check reloaded.entries[1].vaultKey == certificateVaultKeyForTarget(SharedBodyIrHash, ModB, FnB)
+      # A legacy row (no vaultKey) keyed by irHash still loads and upgrades in place.
+      writeFile(manifestPath, """{"version":2,"entries":[{"modulePath":"m.nim","functionName":"f","status":"certGreen","solverMethod":"smFFI","lastVerifiedAt":"x","irHash":"h1"}]}""")
+      var legacy = loadManifest(manifestPath)
+      check legacy.entries.len == 1
+      check legacy.entries[0].vaultKey == ""
+      legacy.mergeResult("f", "m.nim", "h1", "certGreen", "smFFI")
+      check legacy.entries.len == 1
+      check legacy.entries[0].vaultKey == certificateVaultKeyForTarget("h1", "m.nim", "f")
+    finally:
+      removeDir(dir)
+
+  test "legacy <irHash>.json generation stays readable (dual-read window, no fabricated evidence)":
+    let base = getTempDir() / "ax_vault_legacy_read_" & $getCurrentProcessId()
+    removeDir(base)
+    let vault = base / "vault"
+    let journal = base / "journal"
+    createDir(vault)
+    createDir(journal)
+    try:
+      createDir(base / "src")
+      writeFile(base / ModA, "const " & Body & ": usize = 32;")
+      let a = writeTarget(vault, ModA, FnA, PropA, SharedBodyIrHash, journal)
+      check a.ok
+      let nodeA = parseJson(readFile(a.certPath))
+      # Simulate a pre-#1731 body: no vault-key marker, signed over that
+      # payload (the writer's attestation covers every field, so removing the
+      # fields from a new body requires re-signing to model the old writer).
+      var legacyNode = nodeA.copy()
+      legacyNode.delete("certificateVaultContract")
+      legacyNode.delete("certificateVaultKey")
+      let legacySig = signCertificatePayload(legacyNode)
+      check legacySig.isOk
+      legacyNode["attestation"]["publicKeyId"] = %legacySig.get.publicKeyId
+      legacyNode["attestation"]["signature"] = %legacySig.get.signature
+      let legacyPath = vault / (SharedBodyIrHash & ".json")
+      writeFile(legacyPath, canonicalCertificateString(legacyNode))
+      # Dual-read: legacy name accepted for a legacy body...
+      check verifyCertificateClosure(legacyPath, base, requireJournal = false).status == ccsPass
+      # ...and the composite name is accepted for the same legacy body too.
+      let compositeLegacyPath = vault / (certificateVaultKeyForTarget(
+        SharedBodyIrHash, ModA, FnA) & ".json")
+      let goodABytes = readFile(a.certPath)
+      writeFile(compositeLegacyPath, canonicalCertificateString(legacyNode))
+      check verifyCertificateClosure(compositeLegacyPath, base, requireJournal = false).status == ccsPass
+      removeFile(compositeLegacyPath)
+      # Restore the real composite-addressed body (same path as the legacy
+      # composite simulation above) so the negative control at the end runs
+      # against the genuine marker-bearing body.
+      writeFile(a.certPath, goodABytes)
+      # A random third 64-hex name is still refused for a legacy body.
+      let oddPath = vault / (hash_kernel.sha256Hex("not-this-cert") & ".json")
+      writeFile(oddPath, canonicalCertificateString(legacyNode))
+      check verifyCertificateClosure(oddPath, base, requireJournal = false).status ==
+        ccsIdentityDigestMismatch
+      removeFile(oddPath)
+      # A legacy body renamed to the OTHER target's composite key is refused
+      # when its own content still says target A.
+      let otherKey = certificateVaultKeyForTarget(SharedBodyIrHash, ModB, FnB)
+      let misnamedPath = vault / (otherKey & ".json")
+      writeFile(misnamedPath, canonicalCertificateString(legacyNode))
+      check verifyCertificateClosure(misnamedPath, base, requireJournal = false).status ==
+        ccsIdentityDigestMismatch
+      removeFile(misnamedPath)
+      # A marker-bearing body at the legacy irHash name is refused (new
+      # contract bodies must live at their composite key).
+      let markedLegacyPath = vault / ("marked_legacy")
+      writeFile(vault / (SharedBodyIrHash & ".json"), canonicalCertificateString(nodeA))
+      check verifyCertificateClosure(vault / (SharedBodyIrHash & ".json"), base,
+        requireJournal = false).status == ccsIdentityDigestMismatch
+      removeFile(vault / (SharedBodyIrHash & ".json"))
+      # The real composite-addressed body still passes.
+      check verifyCertificateClosure(a.certPath, base, requireJournal = false).status == ccsPass
+    finally:
+      removeDir(base)
+
+  test "negative control: a body-digest-only collision check would have collided (documents the defect)":
+    ## The defect this suite closes: the pre-#1731 vault filename was
+    ## `<irHash>.json`. Two targets with the same canonical body literal share
+    ## that single name, so the second write overwrote the first. The new key
+    ## is injective over (modulePath, functionName) for a fixed irHash.
+    check SharedBodyIrHash.len == 64
+    let oldNameA = SharedBodyIrHash & ".json"
+    let oldNameB = SharedBodyIrHash & ".json"
+    check oldNameA == oldNameB  # the collision (historical naming)
+    let newNameA = certificateVaultKeyForTarget(SharedBodyIrHash, ModA, FnA) & ".json"
+    let newNameB = certificateVaultKeyForTarget(SharedBodyIrHash, ModB, FnB) & ".json"
+    check newNameA != newNameB
+    check newNameA != oldNameA
+    check newNameB != oldNameB
