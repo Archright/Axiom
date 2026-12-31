@@ -563,6 +563,25 @@ suite "rust subject input contract — dep-info binding (the lane's mode)":
 
 suite "rust subject input contract — Cargo identity digests (§10.2)":
 
+  test "pre-extraction Cargo preflight refuses lock-less subjects (issue #1732)":
+    let missing = subjectRootWith([("src/lib.rs", LibRs)], withCargo = false)
+    defer: removeDir(missing)
+    let pre = rustSubjectCargoPreflight(missing)
+    check not pre.ok
+    check pre.reason.contains("Cargo.lock absent")
+    writeFile(missing / "Cargo.lock", LockContent)
+    writeFile(missing / "Cargo.toml", "[package]\nname = \"synth\"\n")
+    removeFile(missing / "Cargo.toml")
+    let pre2 = rustSubjectCargoPreflight(missing)
+    check not pre2.ok
+    check pre2.reason.contains("Cargo.toml absent")
+    writeFile(missing / "Cargo.toml",
+      "[package]\nname = \"synth\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    let pre3 = rustSubjectCargoPreflight(missing)
+    check pre3.ok
+    check pre3.cargo.lockfileDigest == GoldenLockDigest
+    check pre3.cargo.manifestDigest == GoldenManifestDigest
+
   test "lockfileDigest/manifestDigest mirror the nimble.lock precedent " &
       "(golden values)":
     let root = subjectRootWith([("src/lib.rs", LibRs)])

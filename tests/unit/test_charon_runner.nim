@@ -223,6 +223,8 @@ block:
   expect(argv.contains("--features"), "CR3b cargo receives --features")
   expect(argv.contains("arbitrary_precision,std"),
     "CR3b features are ONE comma-joined argument")
+  expect(argv.contains("--locked"),
+    "CR3b cargo receives --locked (issue #1732: never writes Cargo.lock)")
 
 block:
   let base = freshDir("axiom_charon_runner_cr3f_default")
@@ -238,6 +240,8 @@ block:
   let argv = readFile(marker)
   expect(not argv.contains("--features"),
     "CR3b default invocation omits --features")
+  expect(argv.contains("--locked"),
+    "CR3b default invocation still passes --locked (issue #1732)")
 
 # ---------------------------------------------------------------------------
 # CR3c — workspace package pin reaches cargo as `-p <package> --lib`

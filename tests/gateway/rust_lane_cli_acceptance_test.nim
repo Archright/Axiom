@@ -1882,6 +1882,8 @@ suite "rust lane product-CLI — issue #1725 target resolution (fake pinned char
   let wsProject = fakeBase / "ws_subject"
   createDir(wsProject)
   writeFile(wsProject / "Cargo.toml", "[workspace]\nmembers = [\"m\"]\n")
+  writeFile(wsProject / "Cargo.lock",
+    "version = 4\n[[package]]\nname = \"ws\"\nversion = \"0.1.0\"\n")
   let workspaceHint = runLane(Repo, AxBin, extraArgs = @["--target", "nosuch"],
                               charonBin = fakeRustProbe, project = wsProject)
   test "workspace-root NotFound appends the #1292 diagnostic (reachable, not dead code)":
@@ -1952,3 +1954,47 @@ suite "rust lane product-CLI — issue #1725 target resolution (fake pinned char
     check emptyTarget.stdErr.contains("empty value: --target")
     check emptyTarget.report.isNil
     check vaultCertCount(emptyTarget.vaultDir) == 0
+
+# ── Suite 12: issue #1732 — pre-extraction subject input contract preflight ──
+#
+# Before the fix the lane ran `charon cargo` first and only checked the
+# Cargo.lock/Cargo.toml input contract afterwards; a lock-less subject checkout
+# was therefore mutated by Cargo (Cargo.lock created in the subject tree) and
+# the contract failure was laundered into a later outcome. The fake charon
+# below simulates that mutation: it writes Cargo.lock into the subject when
+# invoked. The preflight must refuse with exit 3 before any extraction side
+# effect, leaving the subject untouched and the fake charon uninvoked.
+
+suite "rust lane product-CLI — issue #1732 pre-extraction Cargo preflight":
+  let base = getTempDir() / ("axrustlane_preflight1732_" & $getCurrentProcessId())
+  removeDir(base)
+  createDir(base)
+  let subject = base / "lockless_subject"
+  createDir(subject / "src")
+  writeFile(subject / "Cargo.toml",
+    "[package]\nname = \"lockless\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+  writeFile(subject / "src" / "lib.rs", "pub fn f(x: u8) -> u8 { x }\n")
+  let marker = base / "charon_invoked"
+  let fake = base / "fake-charon-mutating"
+  let script = "#!/bin/sh\n" &
+    "if [ \"$1\" = \"version\" ]; then\n" &
+    "  echo '" & PinnedCharonIdentity & "'\n" &
+    "  exit 0\n" &
+    "fi\n" &
+    "echo invoked > \"" & marker & "\"\n" &
+    "printf 'version = 4\\n' > \"" & subject / "Cargo.lock" & "\"\n" &
+    "exit 0\n"
+  writeFile(fake, script)
+  setFilePermissions(fake, {fpUserRead, fpUserWrite, fpUserExec,
+                            fpGroupRead, fpGroupExec, fpOthersRead, fpOthersExec})
+  let r = runLane(Repo, AxBin, charonBin = fake, project = subject)
+
+  test "lock-less subject refused (exit 3) before extraction; Cargo.lock never created":
+    check r.exitCode == 3
+    check r.stdOut.len == 0
+    check r.stdErr.contains("subject input contract")
+    check r.stdErr.contains("Cargo.lock absent")
+    check not fileExists(subject / "Cargo.lock")
+    check not fileExists(marker)
+    check r.report.isNil
+    check vaultCertCount(r.vaultDir) == 0
