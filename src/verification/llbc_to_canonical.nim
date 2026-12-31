@@ -767,6 +767,31 @@ func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
                       typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string]
 
+func isErasableRegion(r: JsonNode): bool {.raises: [].} =
+  ## v2.14 (issue #1731): closed lifetime-region shapes that carry no runtime
+  ## content and are erased from the structural type tag — a bound region
+  ## variable `{"Var": {"Bound": [a, b]}}`, a body region `{"Body": n}`, and
+  ## the `"Erased"` / `"Static"` markers. Anything else fails closed.
+  if r.isNil:
+    return false
+  if r.kind == JString:
+    return r.str == "Erased" or r.str == "Static"
+  if r.kind != JObject or r.fields.len != 1:
+    return false
+  let key = soleKey(r)
+  if key == "Body":
+    return jIdx(jField(r, "Body")) >= 0
+  if key == "Var":
+    let v = jField(r, "Var")
+    if v.isNil or v.kind != JObject or v.fields.len != 1 or
+        soleKey(v) != "Bound":
+      return false
+    let b = jField(v, "Bound")
+    if b.isNil or b.kind != JArray or b.elems.len != 2:
+      return false
+    return jIdx(b.elems[0]) >= 0 and jIdx(b.elems[1]) >= 0
+  false
+
 func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
                 typeDecls: JsonNode; depth: int):
     tuple[e: Err, tag: string] =
@@ -776,7 +801,18 @@ func adtTypeTag(payload: JsonNode; interns: LlbcInternTables;
   let gen = jField(adt, "generics")
   if gen.isNil or gen.kind != JObject:
     return (malformed("Adt type without generics object"), "")
-  for k in ["regions", "const_generics"]:
+  # v2.14 (issue #1731): lifetime region arguments (bound `'a`, body regions,
+  # erased/static markers) are erased from the structural tag — the tag is
+  # the nominal name plus type arguments only. Any other region shape stays
+  # outside the closed signature type tag grammar (fail-closed).
+  let regions = jField(gen, "regions")
+  if regions.isNil or regions.kind != JArray:
+    return (malformed("Adt generics 'regions' is not an array"), "")
+  for r in regions.elems:
+    if not isErasableRegion(r):
+      return (unsupported("Adt type with non-empty 'regions' outside the " &
+        "closed signature type tag grammar"), "")
+  for k in ["const_generics"]:
     let arr = jField(gen, k)
     if arr.isNil or arr.kind != JArray:
       return (malformed("Adt generics '" & k & "' is not an array"), "")
@@ -2447,9 +2483,13 @@ func requireSignatureShape(sig: JsonNode): Err =
 func requireMonomorphic(fd: JsonNode): Err =
   ## The generics table is a fun_decl-level member in the measured charon
   ## 0.1.281 shape (a sibling of `signature`, not a member of it). The closed
-  ## subset admits ANONYMOUS lifetime regions only (the measured `&self`
-  ## shape: one region entry with name null); every other entry array stays
-  ## empty. Named lifetimes remain out-of-subset (fail-closed).
+  ## subset admits lifetime region parameters — anonymous `&self` regions
+  ## (name null) and named non-escaping lifetime parameters such as `'a` —
+  ## plus `regions_outlive` constraints; both are erased to the same opaque
+  ## reference token (no lifetime, borrow or aliasing semantics is modeled).
+  ## Every other generic entry array stays empty (monomorphic type / const /
+  ## trait generics and `types_outlive` / `trait_type_constraints` fail
+  ## closed).
   let generics = jField(fd, "generics")
   if generics.isNil:
     return okErr()  # absent = monomorphic
@@ -2460,11 +2500,17 @@ func requireMonomorphic(fd: JsonNode): Err =
       return malformed("generics entry '" & k & "' is not an array")
     if v.elems.len > 0:
       if k == "regions":
+        # v2.14 (issue #1731): named lifetime parameters are admitted and
+        # erased exactly like anonymous regions.
         for r in v.elems:
-          let name = jField(r, "name")
-          if not name.isNil and name.kind != JNull:
-            return unsupported("named lifetime parameter " & shapeName(name) &
-              " outside the closed v1 grammar (anonymous regions only)")
+          if r.kind != JObject:
+            return malformed("region generic entry is not an object")
+      elif k == "regions_outlive":
+        # v2.14 (issue #1731): region-outlives constraints carry no runtime
+        # content and are erased with the regions.
+        for r in v.elems:
+          if r.kind != JObject:
+            return malformed("regions_outlive entry is not an object")
       else:
         return unsupported("generic parameter '" & k &
           "' outside the closed v1 grammar (monomorphic only)")

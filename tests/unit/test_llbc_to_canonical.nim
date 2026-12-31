@@ -3002,18 +3002,61 @@ suite "issue #977 - signature-stage declared-spec decode attempt (v1.93)":
     check r.sigRetType.typeTag == "core::option::Option<(usize, usize)>"
     check r.reason.contains("rvalue kind 'Ref'")
 
-  test "admitted signature names its labels; signature-gate refusal leaves sigAdmitted false":
+  test "admitted signature names its labels; named lifetime is erased":
     let doc = signatureStageFixture()
     let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
     check signatureTypeLabel(r.sigParams[0].ty) == "ref &mut alloc::string::String"
     check signatureTypeLabel(r.sigRetType) == "adt core::option::Option<(usize, usize)>"
+    # v2.14 (issue #1731): a named lifetime parameter (`'a`) and its outlives
+    # constraint are erased like the anonymous `&self` region: the signature
+    # is admitted and the body still fails closed at the Ref rvalue.
     var named = signatureStageFixture()
     named["translated"]["fun_decls"][0]["generics"]["regions"][0]["name"] = %"'a"
+    named["translated"]["fun_decls"][0]["generics"]["regions_outlive"] =
+      %*[{"regions": [], "skip_binder": [{"Var": {"Bound": [0, 0]}},
+                                          {"Var": {"Bound": [0, 1]}}]}]
     let n = llbcFunctionToCanonical(named, "synth::parse_line_col")
     check not n.ok
-    check not n.sigAdmitted
-    check n.sigParams.len == 0
-    check n.reason.contains("named lifetime parameter")
+    check n.sigAdmitted
+    check n.sigParams.len == 1
+    check n.reason.contains("rvalue kind 'Ref'")
+
+  test "named lifetime admission keeps non-region generics fail-closed":
+    var typed = signatureStageFixture()
+    typed["translated"]["fun_decls"][0]["generics"]["types"] =
+      %*[{"index": 0, "name": "T", "variance": "Unknown"}]
+    let t = llbcFunctionToCanonical(typed, "synth::parse_line_col")
+    check not t.ok
+    check not t.sigAdmitted
+    check t.reason.contains("generic parameter 'types'")
+    var outl = signatureStageFixture()
+    outl["translated"]["fun_decls"][0]["generics"]["types_outlive"] =
+      %*[{"regions": [], "skip_binder": [{"Var": {"Bound": [0, 0]}}]}]
+    let o = llbcFunctionToCanonical(outl, "synth::parse_line_col")
+    check not o.ok
+    check not o.sigAdmitted
+    check o.reason.contains("generic parameter 'types_outlive'")
+
+  test "Adt type regions are erased from the tag; unknown region shapes fail closed":
+    let base = signatureStageFixture()
+    let baseR = llbcFunctionToCanonical(base, "synth::parse_line_col")
+    let baseTag = baseR.sigRetType.typeTag
+    for region in [%*{"Var": {"Bound": [0, 0]}}, %*{"Body": 2},
+                   %"Erased", %"Static"]:
+      var doc = signatureStageFixture()
+      doc["translated"]["fun_decls"][0]["signature"]["output"]["Value"][1]["Adt"]["generics"]["regions"] = %*[region]
+      let r = llbcFunctionToCanonical(doc, "synth::parse_line_col")
+      check not r.ok
+      check r.sigAdmitted
+      check r.sigRetType.typeTag == baseTag
+      check r.reason.contains("rvalue kind 'Ref'")
+    var bad = signatureStageFixture()
+    bad["translated"]["fun_decls"][0]["signature"]["output"]["Value"][1]["Adt"]["generics"]["regions"] =
+      %*[{"Var": {"Free": [0, 0]}}]
+    let b = llbcFunctionToCanonical(bad, "synth::parse_line_col")
+    check not b.ok
+    check not b.sigAdmitted
+    check b.reason.contains("Adt type with non-empty 'regions'")
 
   test "closed spec decoder refuses the prose parse_line_col post with its named reason":
     let r = llbcFunctionToCanonical(signatureStageFixture(), "synth::parse_line_col")
