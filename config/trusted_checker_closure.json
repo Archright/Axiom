@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4b5be5996476f9befa03e4c4aee8dedff27cb841"
+      "sha": "80837111e1c30351fe8e9c02548e759ef35c7fbc"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -79,7 +79,7 @@
     "src/cli/cert_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8e5b7aa0006074b3b620a885270ce8ece88904a4"
+      "sha": "650218729a41ca566d51e0830112d5bf6dc7c424"
     },
     "src/cli/check_cli.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "8a649dc72ceb40e32bf2ff484927dcf9b337aeee"
+      "sha": "ffe536c5e45f1ff52cc03a9e2c65775db4b1c582"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "3a29b93494bdbbe604b94f88014d28008595421c"
+      "sha": "02231ea3c96c45a370ae4279159b94b0ad8af29d"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
