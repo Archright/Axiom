@@ -868,9 +868,23 @@ jobs:
           # STALE certificate. The certificate that actually admits the unit is the
           # one whose sourceHash is no longer the poison value (the ledger's
           # RECOVERED classification already proves such a certificate exists).
-          mapfile -t CANDIDATES < <(jq -r --arg m "$MODULE" --arg f "$FN" \
-            '[.entries[] | select(.modulePath==$m and .functionName==$f) | (.vaultKey // .irHash)] | .[]' \
-            "$VAULT1/manifest.json")
+          # #1731 dual-read: a manifest row may name the composite vault key
+          # explicitly, or be a legacy row (no vaultKey) whose certificate was
+          # re-minted under the derived composite key H(irHash || module || fn),
+          # or still live at the legacy <irHash>.json address.
+          mapfile -t CANDIDATES < <(
+            jq -r --arg m "$MODULE" --arg f "$FN" \
+              '.entries[] | select(.modulePath==$m and .functionName==$f) |
+               [(.vaultKey // ""), (.irHash // "")] | join("|")' \
+              "$VAULT1/manifest.json" |
+            while IFS='|' read -r vkey ikey; do
+              [ -n "$vkey" ] && printf '%s\n' "$vkey"
+              if [ -n "$ikey" ]; then
+                printf '%s\n' "$ikey"
+                printf '%s\n' "$(printf '%s' "$ikey$MODULE$FN" | sha256sum | cut -d' ' -f1)"
+              fi
+            done
+          )
           [ "${#CANDIDATES[@]}" -gt 0 ] || fail "recovered vault has no manifest entry for $MODULE::$FN"
           CERT1=""
           for h in "${CANDIDATES[@]}"; do
@@ -884,7 +898,7 @@ jobs:
             fail "no re-minted certificate for $MODULE::$FN (every candidate still carries the seeded stale sourceHash)"
           CERT1_IRHASH="$(jq -r '.irHash // ""' "$VAULT1/$CERT1.json")"
           [ -n "$CERT1_IRHASH" ] || fail "recovered certificate $VAULT1/$CERT1.json has no irHash"
-          bin/ax cert verify --kernel "$VAULT1/$CERT1.json" > "$LOGS/cycle1-kernel.out" 2>&1 ||
+          AXIOM_STATE_DIR="$STATE1" bin/ax cert verify --kernel "$VAULT1/$CERT1.json" > "$LOGS/cycle1-kernel.out" 2>&1 ||
             { cat "$LOGS/cycle1-kernel.out"; fail "kernel replay rejected the recovered certificate"; }
           cat "$LOGS/cycle1-kernel.out"
           cp "$VAULT1/$CERT1.json" "$LOGS/cycle1-certificate.json"
