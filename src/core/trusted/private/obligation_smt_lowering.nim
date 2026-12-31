@@ -587,8 +587,8 @@ func selectLoweringLogic*(declared: SmtLogic; proposition: IRExpr): SmtLogic
 func smtTermFor*(e: IRExpr; logic: SmtLogic): string {.axiomDecision.} =
   ## Lower a type-complete IRExpr to an SMT-LIB2 s-expression string.
   ## Supports only the constructs needed for this slice:
-  ## irLit, irVar, irLet, boAnd, boEq, boGe, boLt, boSub, boAdd, boMul, boDiv,
-  ## uoNot, irCall "len".
+  ## irLit, irVar, irLet, boAnd, boOr, boEq, boLt, boLe, boGt, boGe, boLtU,
+  ## boSub, boAdd, boMul, boDiv, uoNot, irCall "len".
   ## All other constructs fail closed.
   if e == nil:
     return ""
@@ -624,10 +624,14 @@ func smtTermFor*(e: IRExpr; logic: SmtLogic): string {.axiomDecision.} =
       "(or " & lhsSmt & " " & rhsSmt & ")"
     of boGe:
       # Signed comparisons: Nim int64 comparisons are signed, and the IR marks
-      # boGe/boLt as signed in axiom_ir (bvsge/bvslt).
+      # boLt/boLe/boGt/boGe as signed in axiom_ir (bvslt/bvsle/bvsgt/bvsge).
       "(bvsge " & lhsSmt & " " & rhsSmt & ")"
     of boLt:
       "(bvslt " & lhsSmt & " " & rhsSmt & ")"
+    of boLe:
+      "(bvsle " & lhsSmt & " " & rhsSmt & ")"
+    of boGt:
+      "(bvsgt " & lhsSmt & " " & rhsSmt & ")"
     of boLtU:
       # Unsigned strict comparison — operator-resident semantics; the u64
       # domain premise (aoTypeDerived) makes this the exact unsigned order.

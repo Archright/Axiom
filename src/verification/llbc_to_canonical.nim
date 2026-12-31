@@ -16,11 +16,12 @@ axiomLayer "infrastructure"
 ##                             overflow check of the AddChecked collapse
 ##                             (see PendingAdd); a standalone Assert outside
 ##                             that pattern is rejected
-##   accepted rvalue kinds     Use, BinaryOp - forms AddChecked and Eq ONLY,
-##                             plus (v1.17, issue #984) the measured f64
-##                             ordering forms Lt/Le/Gt/Ge on two f64 operands,
-##                             plus (v1.32, issue #984) the measured f64
-##                             inequality form Ne on two f64 operands,
+##   accepted rvalue kinds     Use, BinaryOp - forms AddChecked and the
+##                             straight-line comparison forms (issue #1735):
+##                             Eq/Ne/Lt/Le/Gt/Ge on same-sort/width integer
+##                             operands, Eq/Ne on bool, plus (v1.17, issue
+##                             #984) the measured f64 ordering forms Lt/Le/Gt/Ge
+##                             and (v1.32) Ne on two f64 operands,
 ##                             plus (v1.26, issue #984) the measured float
 ##                             negation UnaryOp Neg(Wrap) on one f64 operand
 ##   accepted operand kinds    Copy, Move (plain Local places; Move
@@ -2534,6 +2535,63 @@ func decodeUseAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
   if oe.err != rceNone: return oe
   emitAssign(w, dest, RustRvalue(kind: rrvUse, operand: op))
 
+func rustComparisonTypeLabel(t: RustType): string {.raises: [].} =
+  case t.kind
+  of rtyInt: "u" & $t.widthBits
+  of rtyBool: "bool"
+  of rtyFloat: "f64"
+  of rtyRef: "ref " & t.typeTag
+  of rtyAdt: "adt " & t.typeTag
+
+func sameRustComparisonSort(a, b: RustType): bool {.raises: [].} =
+  if a.kind != b.kind:
+    return false
+  case a.kind
+  of rtyRef, rtyAdt: a.typeTag == b.typeTag
+  else:
+    a.widthBits == b.widthBits and a.signedness == b.signedness
+
+func comparisonSortAdmission(form: RustBinOpForm; l, r: RustType):
+    string {.raises: [].} =
+  ## "" when the operand pair is admitted for the straight-line comparison
+  ## form; otherwise the named fail-closed reason suffix. Integer comparisons
+  ## require the same sort and width; bool admits Eq/Ne only (ordering is not
+  ## defined for bool); f64 keeps the IEEE-754 predicate path; opaque handles
+  ## keep identity Eq for the same handle sort.
+  if l.kind == rtyFloat and r.kind == rtyFloat:
+    return ""
+  if l.kind == rtyInt and r.kind == rtyInt:
+    if not sameRustComparisonSort(l, r):
+      return "integer operand sorts/widths differ (" &
+        rustComparisonTypeLabel(l) & " vs " & rustComparisonTypeLabel(r) & ")"
+    return ""
+  if l.kind == rtyBool and r.kind == rtyBool:
+    if form notin {rboEq, rboNe}:
+      return "ordering is not defined for bool operands (bool admits Eq/Ne only)"
+    if not sameRustComparisonSort(l, r):
+      return "bool operand sorts/widths differ"
+    return ""
+  if form == rboEq and l.kind in {rtyRef, rtyAdt} and
+      r.kind == l.kind and l.typeTag == r.typeTag:
+    return ""
+  "mixed operand sorts " & rustComparisonTypeLabel(l) & " and " &
+    rustComparisonTypeLabel(r) & " are not admitted"
+
+func decodeComparisonOperandType(argNode: JsonNode; argKey: string;
+    argOp: RustOperand; interns: LlbcInternTables;
+    typeDecls: JsonNode): tuple[e: Err, ty: RustType] {.raises: [].} =
+  if argKey == "Copy" or argKey == "Move":
+    let argTyRef = jField(jField(argNode, argKey), "ty")
+    if argTyRef.isNil or argTyRef.kind != JObject:
+      return (malformed("BinaryOp operand without a type annotation"),
+              rustU8Type())
+    decodeTypeRef(argTyRef, interns, typeDecls)
+  elif argKey == "Const" or argKey == "Constant":
+    (okErr(), argOp.ty)
+  else:
+    (unsupported("comparison operand kind is not a typed place or constant"),
+     rustU8Type())
+
 func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
                           dest: string): Err =
   if w.pending.active:
@@ -2555,52 +2613,35 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
     w.pending = PendingAdd(active: true, assertSeen: false,
                            tupleLocal: tupleIdx, op1: op1, op2: op2)
     okErr()
-  of "Eq":
-    let (e1, op1) = decodeOperand(payload.elems[1], w.localNames, w.interns)
-    if e1.err != rceNone: return e1
-    let (e2, op2) = decodeOperand(payload.elems[2], w.localNames, w.interns)
-    if e2.err != rceNone: return e2
-    emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: rboEq,
-                                   lhs: op1, rhs: op2))
-  of "Lt", "Le", "Gt", "Ge", "Ne":
-    ## v1.17/v1.32 (issue #984): measured f64 body ordering and inequality
-    ## (charon 0.1.281). Both operands are the measured Move/Copy payloads
-    ## with a type annotation; BOTH must be typed f64 (decodeTypeIsF64) and
-    ## the destination must be bool-typed. `Ne` (v1.32) is the measured f64
-    ## body `!=` and lowers to the rboNe form (the negated IEEE-754 equality
-    ## predicate on both INV-4 legs). Anything else fails closed with the
-    ## historical BinaryOp form reason prefix.
-    let orderingForm = case form
-                       of "Lt": rboLt
-                       of "Le": rboLe
-                       of "Gt": rboGt
-                       of "Ne": rboNe
-                       else: rboGe
-    let notOrdering = "BinaryOp form '" & form &
-      "' outside the closed v1 grammar (f64 " &
-      (if form == "Ne": "inequality" else: "ordering") &
-      " admits two f64 operands and a bool destination only): "
+  of "Eq", "Lt", "Le", "Gt", "Ge", "Ne":
+    ## Straight-line comparison forms (issue #1735): integer same-sort/width
+    ## pairs admit all six comparisons, bool pairs admit Eq/Ne only, and f64
+    ## pairs keep the exact IEEE-754 predicate path (issue #984). Every
+    ## comparison result is bool-typed; mixed sorts/widths and bool ordering
+    ## fail closed with a named reason.
+    let cmpForm = case form
+                  of "Eq": rboEq
+                  of "Lt": rboLt
+                  of "Le": rboLe
+                  of "Gt": rboGt
+                  of "Ge": rboGe
+                  else: rboNe
     var ops: array[2, RustOperand]
+    var tys: array[2, RustType]
     for i in 0 .. 1:
       let argNode = payload.elems[i + 1]
       let (oe, argOp) = decodeOperand(argNode, w.localNames, w.interns)
       if oe.err != rceNone: return oe
       let argKey = soleKey(argNode)
-      if argKey == "Copy" or argKey == "Move":
-        let argTyRef = jField(jField(argNode, argKey), "ty")
-        if argTyRef.isNil or argTyRef.kind != JObject:
-          return malformed("BinaryOp operand without a type annotation")
-        let (ate, argTy) = decodeTypeRef(argTyRef, w.interns, w.typeDecls)
-        if ate.err != rceNone or argTy.kind != rtyFloat:
-          return unsupported(notOrdering & "operand type is not f64")
-      elif argKey == "Const":
-        # v1.21 (issue #984): an exact f64 literal (admitted by
-        # decodeConstOperand) is an ordering operand too.
-        if argOp.ty.kind != rtyFloat:
-          return unsupported(notOrdering & "operand type is not f64")
-      else:
-        return unsupported(notOrdering & "operand kind is not a typed place")
+      let (te, argTy) = decodeComparisonOperandType(argNode, argKey, argOp,
+        w.interns, w.typeDecls)
+      if te.err != rceNone: return te
       ops[i] = argOp
+      tys[i] = argTy
+    let sortReason = comparisonSortAdmission(cmpForm, tys[0], tys[1])
+    if sortReason.len > 0:
+      return unsupported("scalar comparison form '" & form &
+        "' is not admitted: " & sortReason)
     let destTyRef = jField(destNode, "ty")
     if destTyRef.isNil or destTyRef.kind != JObject:
       return malformed("BinaryOp destination without a type annotation")
@@ -2608,12 +2649,14 @@ func decodeBinaryOpAssign(w: var StmtWalker; destNode, rvNode: JsonNode;
     if dte.err != rceNone:
       return malformed("BinaryOp destination type: " & dte.reason)
     if destTy.kind != rtyBool:
-      return unsupported(notOrdering & "destination type is not bool")
-    emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: orderingForm,
+      return unsupported("scalar comparison form '" & form &
+        "' is not admitted: destination type is not bool")
+    emitAssign(w, dest, RustRvalue(kind: rrvBinaryOp, form: cmpForm,
                                    lhs: ops[0], rhs: ops[1]))
   else:
     unsupported("BinaryOp form '" & form &
-      "' outside the closed v1 grammar (AddChecked and Eq only)")
+      "' outside the closed v1 grammar (AddChecked and comparison forms " &
+      "Eq/Ne/Lt/Le/Gt/Ge only)")
 
 func decodeTypeIsF64(tref: JsonNode; interns: LlbcInternTables;
                      typeDecls: JsonNode): bool

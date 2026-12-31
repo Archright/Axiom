@@ -20,6 +20,7 @@ import std/[unittest, strutils, os, json, options]
 
 import cli/rust_lane_cli
 import core/results
+import core/trusted/axiom_ir
 import core/trusted/rust_canonical
 import verification/llbc_to_canonical
 import verification/extraction_agreement
@@ -878,13 +879,17 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
         check s.rvalue.rhs.ty.widthBits == 8
     check eqSeen
 
-  test "BinaryOp(Lt) form → rceUnsupportedGrammar (boLtU does NOT widen " &
-      "the Rust LLBC admission — comparison BinaryOp forms stay rejected)":
+  test "BinaryOp(Lt) form → admitted for same-width integer operands (#1735)":
     let doc = parseJson(EqFixture.replace("\"Eq\"", "\"Lt\""))
     let r = llbcFunctionToCanonical(doc, "synth_is_zero")
-    check not r.ok
-    check r.error == rceUnsupportedGrammar
-    check r.reason.contains("BinaryOp form 'Lt'")
+    check r.ok
+    check validateRustCanonical(r.canonical) == rceNone
+    var sawLt = false
+    for s in r.canonical.body:
+      if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp:
+        sawLt = true
+        check s.rvalue.form == rboLt
+    check sawLt
 
   test "BinaryOp(Sub) form → rceUnsupportedGrammar (same closed grammar)":
     let doc = parseJson(EqFixture.replace("\"Eq\"", "\"Sub\""))
@@ -1143,6 +1148,148 @@ suite "llbc_to_canonical — inline fixtures (probe-independent positives)":
     check not negR.ok
     check negR.error == rceUnsupportedGrammar
     check negR.reason.contains("negative integer pattern")
+
+# ─── issue #1735: straight-line scalar comparison BinaryOps ────────────────
+
+proc scalarComparisonDoc(typeTag, form: string): JsonNode =
+  ## EqFixture mutated to the requested integer width tag and BinaryOp form.
+  parseJson(EqFixture.replace("\"U8\"", "\"" & typeTag & "\"")
+                     .replace("\"Eq\"", "\"" & form & "\""))
+
+proc comparisonOperandNodes(doc: JsonNode): JsonNode =
+  ## The BinaryOp payload array [form, lhs, rhs] of the synthetic fixture.
+  let stmts = doc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"]
+  for i in 0 ..< stmts.len:
+    let k = stmts[i]["kind"]
+    if k.kind == JObject and k.hasKey("Assign") and
+        k["Assign"][1].hasKey("BinaryOp"):
+      return k["Assign"][1]["BinaryOp"]
+  nil
+
+proc boolComparisonDoc(form: string): JsonNode =
+  var doc = scalarComparisonDoc("U8", form)
+  let fd = doc["translated"]["fun_decls"].elems[0]
+  fd["signature"]["inputs"].elems[0]["Value"].elems[1] = %*{"Scalar": "Bool"}
+  let op = comparisonOperandNodes(doc)
+  op.elems[2]["Const"]["Value"].elems[1].elems[0] = %*{"Bool": true}
+  doc
+
+suite "issue #1735 — straight-line scalar comparison BinaryOps (<=, >, >=, !=)":
+
+  let widthCases = [("U8", 8), ("U32", 32), ("U64", 64), ("Usize", 64)]
+  let formCases = [
+    ("Eq", rboEq, boEq, false),
+    ("Ne", rboNe, boEq, true),
+    ("Lt", rboLt, boLt, false),
+    ("Le", rboLe, boLe, false),
+    ("Gt", rboGt, boGt, false),
+    ("Ge", rboGe, boGe, false)
+  ]
+
+  test "u8/u32/u64/usize six comparison forms admit, validate and lower":
+    for (tag, width) in widthCases:
+      for (form, rform, irOp, isNe) in formCases:
+        checkpoint(tag & " " & form)
+        let r = llbcFunctionToCanonical(scalarComparisonDoc(tag, form),
+                                        "synth_is_zero")
+        check r.ok
+        if r.ok:
+          check validateRustCanonical(r.canonical) == rceNone
+          check r.canonical.params[0].ty.kind == rtyInt
+          check r.canonical.params[0].ty.widthBits == width
+          check r.canonical.params[0].ty.signedness == rsgUnsigned
+          var sawCmp = false
+          for s in r.canonical.body:
+            if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp:
+              sawCmp = true
+              check s.rvalue.form == rform
+          check sawCmp
+          let der = rustCanonicalToIr(r.canonical)
+          check der.ok
+          if der.ok:
+            let body = inlineLets(der.body)
+            check body.kind == irIf
+            check body.ifCond.typ.kind == irtBool
+            if isNe:
+              check body.ifCond.kind == irUnaryOp
+              check body.ifCond.unaryOp == uoNot
+              check body.ifCond.unaryArg.kind == irBinOp
+              check body.ifCond.unaryArg.binOp == boEq
+            else:
+              check body.ifCond.kind == irBinOp
+              check body.ifCond.binOp == irOp
+
+  test "bool Eq/Ne admit; bool ordering fails closed with a named reason":
+    for (form, rform, isNe) in [("Eq", rboEq, false), ("Ne", rboNe, true)]:
+      checkpoint("bool " & form)
+      let r = llbcFunctionToCanonical(boolComparisonDoc(form), "synth_is_zero")
+      check r.ok
+      if r.ok:
+        check r.canonical.params[0].ty.kind == rtyBool
+        var saw = false
+        for s in r.canonical.body:
+          if s.kind == rskAssign and s.rvalue.kind == rrvBinaryOp:
+            saw = true
+            check s.rvalue.form == rform
+        check saw
+        let der = rustCanonicalToIr(r.canonical)
+        check der.ok
+        if der.ok:
+          let body = inlineLets(der.body)
+          check body.kind == irIf
+          if isNe:
+            check body.ifCond.kind == irUnaryOp
+            check body.ifCond.unaryOp == uoNot
+            check body.ifCond.unaryArg.kind == irBinOp
+            check body.ifCond.unaryArg.binOp == boEq
+          else:
+            check body.ifCond.kind == irBinOp
+            check body.ifCond.binOp == boEq
+    for form in ["Lt", "Le", "Gt", "Ge"]:
+      checkpoint("bool ordering " & form)
+      let r = llbcFunctionToCanonical(boolComparisonDoc(form), "synth_is_zero")
+      check not r.ok
+      check r.error == rceUnsupportedGrammar
+      check r.reason.contains("scalar comparison form '" & form & "' is not admitted")
+      check r.reason.contains("bool admits Eq/Ne only")
+
+  test "negative control: mixed widths and mixed sorts fail closed":
+    var widthDoc = scalarComparisonDoc("U8", "Ge")
+    let widthOp = comparisonOperandNodes(widthDoc)
+    widthOp.elems[1]["Move"]["ty"] = %*{"Value": [5,
+      {"Scalar": {"Integer": {"Unsigned": "U32"}}}]}
+    let rw = llbcFunctionToCanonical(widthDoc, "synth_is_zero")
+    check not rw.ok
+    check rw.error == rceUnsupportedGrammar
+    check rw.reason.contains("scalar comparison form 'Ge' is not admitted")
+    check rw.reason.contains("integer operand sorts/widths differ")
+    check rw.reason.contains("u32 vs u8")
+
+    var sortDoc = scalarComparisonDoc("U8", "Le")
+    let sortOp = comparisonOperandNodes(sortDoc)
+    sortOp.elems[1]["Move"]["ty"] = %*{"Value": [6, {"Scalar": "Bool"}]}
+    let rs = llbcFunctionToCanonical(sortDoc, "synth_is_zero")
+    check not rs.ok
+    check rs.error == rceUnsupportedGrammar
+    check rs.reason.contains("scalar comparison form 'Le' is not admitted")
+    check rs.reason.contains("mixed operand sorts")
+
+  test "negative control: non-bool destination fails closed":
+    var doc = scalarComparisonDoc("U64", "Le")
+    let stmts = doc["translated"]["fun_decls"][0]["body"]["Structured"]["body"]["statements"]
+    var mutated = false
+    for i in 0 ..< stmts.len:
+      let k = stmts[i]["kind"]
+      if k.kind == JObject and k.hasKey("Assign") and
+          k["Assign"][1].hasKey("BinaryOp"):
+        k["Assign"].elems[0]["ty"] = %*{"Deduplicated": 4}
+        mutated = true
+    check mutated
+    let r = llbcFunctionToCanonical(doc, "synth_is_zero")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("scalar comparison form 'Le' is not admitted")
+    check r.reason.contains("destination type is not bool")
 
 # ─── Suite 3: inline fixtures — the rejection matrix (fail-closed) ──────────
 
