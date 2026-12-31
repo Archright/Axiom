@@ -436,11 +436,11 @@ suite "Phase C external-subject fixture E2E":
           if readyProc.running:
             readyProc.terminate()
         except CatchableError:
-          discard
+          discard # axiom:best-effort(best-effort terminate of the bounded test child process)
         try:
           readyProc.close()
         except CatchableError:
-          discard
+          discard # axiom:best-effort(best-effort close of the bounded test child process)
       var readyOutput = ""
       for _ in 0 ..< 400:
         if "runtime preflight: READY" in readyOutput:

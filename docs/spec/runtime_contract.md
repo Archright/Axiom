@@ -315,11 +315,12 @@ intent, not from an adapter or a hardcoded lane/spec id:
 A GitHub Actions adapter that ships the official `ax` binary may call, before
 `ax prove`:
 
-1. `ax version --preflight --json [--lane <lanes used by the run>]...
-   [--proposals <proposals document>] [--project <checkout>]` and require
-   exit 0 before invoking `ax prove` (or pass the document through as a
-   precondition diagnostic; an exit 3 is an environment/lookup failure, not a
-   verification verdict and must not be reported as one). When the adapter
+1. `ax version --preflight --json` with optional repeatable `--lane`
+   flags, optional `--proposals <proposals document>`, and optional
+   `--project <checkout>`, and require exit 0 before invoking `ax prove`
+   (or pass the document through as a precondition diagnostic; an exit 3
+   is an environment/lookup failure, not a verification verdict and must
+   not be reported as one). When the adapter
    passes `--proposals`, Core derives the replay lane from the contract and
    appends it to `lanes`; an adapter that instead derives lanes itself (the
    reference adapter) passes them with `--lane` and keeps the exact-echo lane
