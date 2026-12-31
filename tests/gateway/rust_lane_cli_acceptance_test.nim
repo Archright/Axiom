@@ -1811,13 +1811,16 @@ suite "rust lane product-CLI — Rust feature scope":
 #     guardAttempted=0, zero certificates;
 #   - explicit empty --target -> INVALID_INPUT at the CLI boundary.
 
-proc fakePinnedCharonLlbc(base, name, fixtureLlbc: string): string =
+proc fakePinnedCharonLlbc(base, name, fixtureLlbc: string;
+    mutation: string = ""): string =
   let path = base / name
+  let mutationBlock = if mutation.len > 0: mutation & "\n" else: ""
   let script = "#!/bin/sh\n" &
     "if [ \"$1\" = \"version\" ]; then\n" &
     "  echo '" & PinnedCharonIdentity & "'\n" &
     "  exit 0\n" &
     "fi\n" &
+    mutationBlock &
     "prev=\"\"\n" &
     "dest=\"\"\n" &
     "for a in \"$@\"; do\n" &
@@ -1880,10 +1883,13 @@ suite "rust lane product-CLI — issue #1725 target resolution (fake pinned char
     check vaultCertCount(ambiguous.vaultDir) == 0
 
   let wsProject = fakeBase / "ws_subject"
-  createDir(wsProject)
+  createDir(wsProject / "m" / "src")
   writeFile(wsProject / "Cargo.toml", "[workspace]\nmembers = [\"m\"]\n")
+  writeFile(wsProject / "m" / "Cargo.toml",
+    "[package]\nname = \"ws-m\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+  writeFile(wsProject / "m" / "src" / "lib.rs", "pub fn ws_f() {}\n")
   writeFile(wsProject / "Cargo.lock",
-    "version = 4\n[[package]]\nname = \"ws\"\nversion = \"0.1.0\"\n")
+    "version = 4\n[[package]]\nname = \"ws-m\"\nversion = \"0.1.0\"\n")
   let workspaceHint = runLane(Repo, AxBin, extraArgs = @["--target", "nosuch"],
                               charonBin = fakeRustProbe, project = wsProject)
   test "workspace-root NotFound appends the #1292 diagnostic (reachable, not dead code)":
@@ -1998,3 +2004,103 @@ suite "rust lane product-CLI — issue #1732 pre-extraction Cargo preflight":
     check not fileExists(marker)
     check r.report.isNil
     check vaultCertCount(r.vaultDir) == 0
+
+# ── Suite 13: issue #1737 — cargo authority + zero-footprint subject guard ──
+#
+# The lane's preflight authorizes Cargo.lock consistency via the cargo
+# authority (`cargo update --workspace --locked --offline`) instead of
+# hand-parsing the lock, and the lane snapshots the subject footprint
+# (Cargo.lock/Cargo.toml digests + full tree status) before preflight,
+# after extraction and after the sweep. A stale lock is refused before any
+# extraction side effect; a clean locked subject reaches extraction; a fake
+# charon that mutates the subject during extraction is refused with exit 3
+# (zero-footprint), no report and zero certificates.
+
+suite "rust lane product-CLI — issue #1737 cargo authority and zero-footprint guard":
+  let base = getTempDir() / ("axrustlane_hardening1737_" & $getCurrentProcessId())
+  removeDir(base)
+  createDir(base)
+  let fixtureDir = Repo / "tests" / "fixtures" / "rust" / "axiom_rust_probe"
+  let fixtureLlbc = fixtureDir / "axiom_rust_probe.llbc"
+  let fixtureLockSha = sha256Hex(readFile(fixtureDir / "Cargo.lock"))
+  let fixtureTomlSha = sha256Hex(readFile(fixtureDir / "Cargo.toml"))
+
+  proc copyProbe(name: string): string =
+    let dst = base / name
+    removeDir(dst)
+    copyDir(fixtureDir, dst)
+    dst
+
+  let cleanSubject = copyProbe("clean_locked_subject")
+  let cleanMarker = base / "clean_charon_invoked"
+  let cleanFake = fakePinnedCharonLlbc(base, "fake-charon-clean1737",
+    fixtureLlbc, "echo invoked > \"" & cleanMarker & "\"")
+  let cleanRun = runLane(Repo, AxBin, charonBin = cleanFake,
+    project = cleanSubject, extraArgs = @["--target", "is_zero"])
+
+  test "clean locked subject passes the lock preflight and reaches extraction":
+    check fileExists(cleanMarker)
+    check cleanRun.exitCode != 3
+    check not cleanRun.stdErr.contains("Cargo.lock is stale")
+    check not cleanRun.stdErr.contains("subject input contract")
+    check sha256Hex(readFile(cleanSubject / "Cargo.lock")) == fixtureLockSha
+    check sha256Hex(readFile(cleanSubject / "Cargo.toml")) == fixtureTomlSha
+    check not cleanRun.report.isNil
+    check vaultCertCount(cleanRun.vaultDir) == 0
+
+  let staleSubject = copyProbe("stale_lock_subject")
+  writeFile(staleSubject / "Cargo.toml",
+    readFile(staleSubject / "Cargo.toml").replace(
+      "version = \"0.1.0\"", "version = \"0.1.1\""))
+  let staleMarker = base / "stale_charon_invoked"
+  let staleFake = fakePinnedCharonLlbc(base, "fake-charon-stale1737",
+    fixtureLlbc, "echo invoked > \"" & staleMarker & "\"")
+  let staleRun = runLane(Repo, AxBin, charonBin = staleFake,
+    project = staleSubject, extraArgs = @["--target", "is_zero"])
+
+  test "stale lock is refused before extraction (exit 3), lock bytes unchanged, no charon side effect":
+    check staleRun.exitCode == 3
+    check staleRun.stdOut.len == 0
+    check staleRun.stdErr.contains("subject input contract")
+    check staleRun.stdErr.contains("stale or out of sync")
+    check not fileExists(staleMarker)
+    check sha256Hex(readFile(staleSubject / "Cargo.lock")) == fixtureLockSha
+    check staleRun.report.isNil
+    check vaultCertCount(staleRun.vaultDir) == 0
+
+  let mutatedSubject = copyProbe("mutated_lock_subject")
+  let mutatedMarker = base / "mutated_charon_invoked"
+  let mutatedFake = fakePinnedCharonLlbc(base, "fake-charon-mutated1737",
+    fixtureLlbc, "echo invoked > \"" & mutatedMarker & "\"\n" &
+    "echo '# drift during extraction' >> \"" & mutatedSubject / "Cargo.lock" & "\"")
+  let mutatedRun = runLane(Repo, AxBin, charonBin = mutatedFake,
+    project = mutatedSubject, extraArgs = @["--target", "is_zero"])
+
+  test "charon mutating Cargo.lock after preflight -> exit 3 zero-footprint, no report, zero certs":
+    check mutatedRun.exitCode == 3
+    check mutatedRun.stdOut.len == 0
+    check mutatedRun.stdErr.contains("zero-footprint guard")
+    check mutatedRun.stdErr.contains("subject tree changed during verification")
+    check mutatedRun.stdErr.contains("Cargo.lock content changed")
+    check fileExists(mutatedMarker)
+    check mutatedRun.report.isNil
+    check vaultCertCount(mutatedRun.vaultDir) == 0
+
+  let untrackedSubject = copyProbe("untracked_file_subject")
+  let untrackedMarker = base / "untracked_charon_invoked"
+  let untrackedFake = fakePinnedCharonLlbc(base, "fake-charon-untracked1737",
+    fixtureLlbc, "echo invoked > \"" & untrackedMarker & "\"\n" &
+    "touch \"" & untrackedSubject / "charon_side_effect.txt" & "\"")
+  let untrackedRun = runLane(Repo, AxBin, charonBin = untrackedFake,
+    project = untrackedSubject, extraArgs = @["--target", "is_zero"])
+
+  test "charon creating an untracked subject file after preflight -> exit 3 zero-footprint":
+    check untrackedRun.exitCode == 3
+    check untrackedRun.stdOut.len == 0
+    check untrackedRun.stdErr.contains("zero-footprint guard")
+    check untrackedRun.stdErr.contains("subject tree status changed")
+    check not untrackedRun.stdErr.contains("Cargo.lock content changed")
+    check fileExists(untrackedMarker)
+    check fileExists(untrackedSubject / "charon_side_effect.txt")
+    check untrackedRun.report.isNil
+    check vaultCertCount(untrackedRun.vaultDir) == 0

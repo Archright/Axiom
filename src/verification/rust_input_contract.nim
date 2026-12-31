@@ -319,6 +319,21 @@ type
     isWorkspace*: bool
     workspaceRoot*: string
     members*: seq[RustWorkspaceMember]
+    defaultMembers*: seq[string]
+      ## `workspace_default_members` (cargo package ids) measured from the
+      ## authoritative metadata and decoded to member package NAMES (no
+      ## physical path; issue #1737 hardening). Validated as a duplicate-free
+      ## subset of `workspace_members`; recorded for diagnostics only —
+      ## package selection stays driven by the declared rust_targets, so a
+      ## default-members list can never widen acceptance.
+
+  RustCargoMetadataCheck* = object
+    ## Pure validation result of one `cargo metadata --no-deps` document.
+    ok*: bool
+    reason*: string
+    workspaceRoot*: string
+    members*: seq[RustWorkspaceMember]
+    defaultMembers*: seq[string]
 
   RustWorkspaceSelection* = object
     ## `selectRustWorkspacePackage` outcome: the effective subject root and
@@ -368,17 +383,530 @@ func normalizeWorkspaceLlbcPath*(relPath, memberRel: string): string {.raises: [
     else:
       result = memberRel & "/" & norm
 
+proc parseRustCargoMetadataJson*(output: string):
+    tuple[ok: bool, reason: string, meta: JsonNode] {.raises: [].} =
+  ## Extract the `cargo metadata --format-version 1` JSON object from the
+  ## captured command output. The capture merges stderr into stdout (bounded
+  ## temp-file capture), and cargo may print warnings before the single-line
+  ## JSON document; the JSON authority is the LAST line that parses as a JSON
+  ## object. A multi-line object fallback is kept only when the whole trimmed
+  ## capture starts with `{` and ends with `}`. Pure; never accepts a
+  ## non-object and never slices an inner object out of an array/scalar.
+  result.ok = false
+  result.meta = nil
+  if output.strip().len == 0:
+    result.reason = "cargo metadata produced no output"
+    return
+  var lastErr = ""
+  let lines = output.splitLines()
+  var idx = lines.high
+  while idx >= 0:
+    let t = lines[idx].strip()
+    if t.len > 0 and t[0] == '{':
+      try:
+        let node = parseJson(t)
+        if node.kind == JObject:
+          result.ok = true
+          result.meta = node
+          return
+      except CatchableError as e:
+        lastErr = e.msg
+    dec idx
+  # Multi-line object fallback ONLY when the whole trimmed capture is the
+  # object itself (no leading warning text): a top-level array or scalar can
+  # never be laundered into an object by slicing an inner `{...}` span.
+  let whole = output.strip()
+  if whole.len > 0 and whole[0] == '{' and whole[^1] == '}':
+    try:
+      let node = parseJson(whole)
+      if node.kind == JObject:
+        result.ok = true
+        result.meta = node
+        return
+      lastErr = "top-level JSON is not an object"
+    except CatchableError as e:
+      lastErr = e.msg
+  result.reason = "cargo metadata produced no JSON object" &
+    (if lastErr.len > 0: ": " & lastErr else: "")
+
+
+proc validateRustCargoPackage(pkg: JsonNode; memberIds: seq[string];
+    wsRoot: string; seenPkgIds, seenPkgNames, seenPkgManifests: var seq[string]):
+    tuple[ok: bool, reason: string, member: RustWorkspaceMember] {.raises: [].} =
+  ## Validate one `packages[]` entry of a `cargo metadata --no-deps` document
+  ## against the declared workspace members. PURE (no IO, no identity fields).
+  result.ok = false
+  result.member = RustWorkspaceMember()
+  if pkg.kind != JObject:
+    result.reason = "cargo metadata packages carries a non-object entry " &
+      "(fail-closed)"
+    return
+  let pkgId = pkg{"id"}.getStr("")
+  if pkgId.len == 0 or pkgId notin memberIds:
+    result.reason = "cargo metadata --no-deps reports a package that is " &
+      "not a workspace member (fail-closed)"
+    return
+  if pkgId in seenPkgIds:
+    result.reason = "cargo metadata packages carries a duplicate package " &
+      "id (fail-closed)"
+    return
+  let name = pkg{"name"}.getStr("")
+  let manifestPath = pkg{"manifest_path"}.getStr("")
+  if name.len == 0 or manifestPath.len == 0:
+    result.reason = "cargo metadata package '" & name &
+      "' carries no name/manifest_path"
+    return
+  if name in seenPkgNames:
+    result.reason = "cargo metadata packages carries a duplicate package " &
+      "name '" & name & "' (fail-closed)"
+    return
+  if manifestPath in seenPkgManifests:
+    result.reason = "cargo metadata packages carries a duplicate " &
+      "manifest_path (fail-closed)"
+    return
+  let pkgDir = normalizedWorkspacePath(parentDir(manifestPath))
+  var memberRel = ""
+  if pkgDir != wsRoot:
+    try:
+      memberRel = normalizedWorkspacePath(relativePath(pkgDir, wsRoot))
+    except CatchableError:
+      memberRel = ""
+    if memberRel.len == 0 or memberRel == "." or memberRel == ".." or
+        memberRel.startsWith("../") or memberRel[0] == '/':
+      result.reason = "cargo metadata member '" & name &
+        "' has no workspace-relative directory (manifest '" & manifestPath & "')"
+      return
+  var hasLib = false
+  let targets = pkg{"targets"}
+  if targets.isNil or targets.kind != JArray:
+    result.reason = "cargo metadata package '" & name &
+      "' carries no targets array (fail-closed)"
+    return
+  for t in targets.elems:
+    if t.kind != JObject:
+      result.reason = "cargo metadata package '" & name &
+        "' carries a non-object target (fail-closed)"
+      return
+    let kinds = t{"kind"}
+    if kinds.isNil or kinds.kind != JArray:
+      result.reason = "cargo metadata package '" & name &
+        "' carries a target without a kind array (fail-closed)"
+      return
+    for k in kinds.elems:
+      if k.kind != JString or k.getStr().len == 0:
+        result.reason = "cargo metadata package '" & name &
+          "' carries a non-string or empty target kind (fail-closed)"
+        return
+      let kindName = k.getStr()
+      if kindName == "lib" or kindName == "rlib":
+        hasLib = true
+  seenPkgIds.add(pkgId)
+  seenPkgNames.add(name)
+  seenPkgManifests.add(manifestPath)
+  result.ok = true
+  result.member = RustWorkspaceMember(name: name, packageDir: pkgDir,
+    memberRel: memberRel, hasLib: hasLib)
+
+proc validateRustCargoMetadata*(meta: JsonNode; expectedRoot: string):
+    RustCargoMetadataCheck {.raises: [].} =
+  ## PURE authoritative validation of one `cargo metadata --no-deps
+  ## --format-version 1 --locked --offline` document (issue #1737 hardening;
+  ## cargo docs: with `--no-deps` the `resolve` key is present and null,
+  ## `packages` lists the workspace members only, and
+  ## `workspace_default_members` (Cargo >= 1.71) is a subset of
+  ## `workspace_members`). Every deviation fails closed with a NAMED reason;
+  ## no partial membership is ever accepted. Physical paths (`workspace_root`,
+  ## `manifest_path`, `target_directory`) are runtime-only coordinates — this
+  ## validator never hashes them and callers must never place them in an
+  ## identity projection (D3).
+  result.ok = false
+  if meta.isNil or meta.kind != JObject:
+    result.reason = "cargo metadata document is not a JSON object"
+    return
+  if not meta.hasKey("resolve"):
+    result.reason = "cargo metadata carries no resolve key (--no-deps must " &
+      "report \"resolve\": null; fail-closed)"
+    return
+  let resolveNode = meta{"resolve"}
+  if resolveNode.isNil or resolveNode.kind != JNull:
+    result.reason = "cargo metadata resolve is not null with --no-deps " &
+      "(got " & (if resolveNode.isNil: "absent" else: $resolveNode.kind) &
+      "; fail-closed)"
+    return
+  let wsRootNode = meta{"workspace_root"}
+  if wsRootNode.isNil or wsRootNode.kind != JString or
+      wsRootNode.getStr().len == 0:
+    result.reason = "cargo metadata carries no workspace_root"
+    return
+  let wsRoot = normalizedWorkspacePath(wsRootNode.getStr())
+  let expectedNorm = normalizedWorkspacePath(expectedRoot)
+  if expectedNorm.len > 0 and wsRoot != expectedNorm:
+    result.reason = "cargo metadata workspace_root != discovered workspace " &
+      "root '" & expectedNorm & "' (fail-closed)"
+    return
+  let memberIdsNode = meta{"workspace_members"}
+  if memberIdsNode.isNil or memberIdsNode.kind != JArray:
+    result.reason = "cargo metadata carries no workspace_members array"
+    return
+  var memberIds: seq[string] = @[]
+  for m in memberIdsNode.elems:
+    if m.kind != JString or m.getStr().len == 0:
+      result.reason = "cargo metadata workspace_members carries a non-string " &
+        "or empty member id (fail-closed)"
+      return
+    let id = m.getStr()
+    if id in memberIds:
+      result.reason = "cargo metadata workspace_members carries a duplicate " &
+        "member id (fail-closed)"
+      return
+    memberIds.add(id)
+  if memberIds.len == 0:
+    result.reason = "cargo metadata reported no workspace members"
+    return
+  let defaultNode = meta{"workspace_default_members"}
+  if defaultNode.isNil or defaultNode.kind != JArray:
+    result.reason = "cargo metadata carries no workspace_default_members " &
+      "array (Cargo >= 1.71 is required; fail-closed)"
+    return
+  var defaultMemberIds: seq[string] = @[]
+  for m in defaultNode.elems:
+    if m.kind != JString or m.getStr().len == 0:
+      result.reason = "cargo metadata workspace_default_members carries a " &
+        "non-string or empty member id (fail-closed)"
+      return
+    let id = m.getStr()
+    if id notin memberIds:
+      result.reason = "cargo metadata workspace_default_members names a " &
+        "member absent from workspace_members (fail-closed)"
+      return
+    if id in defaultMemberIds:
+      result.reason = "cargo metadata workspace_default_members carries a " &
+        "duplicate member id (fail-closed)"
+      return
+    defaultMemberIds.add(id)
+  let packages = meta{"packages"}
+  if packages.isNil or packages.kind != JArray:
+    result.reason = "cargo metadata carries no packages array"
+    return
+  if packages.len == 0:
+    result.reason = "cargo metadata reported no packages for the workspace"
+    return
+  var seenPkgIds, seenPkgNames, seenPkgManifests: seq[string] = @[]
+  var memberNames = initTable[string, string]()
+  var members: seq[RustWorkspaceMember] = @[]
+  for pkg in packages.elems:
+    let pv = validateRustCargoPackage(pkg, memberIds, wsRoot, seenPkgIds,
+      seenPkgNames, seenPkgManifests)
+    if not pv.ok:
+      result.reason = pv.reason
+      return
+    memberNames[pkg{"id"}.getStr("")] = pv.member.name
+    members.add(pv.member)
+  for id in memberIds:
+    if id notin seenPkgIds:
+      result.reason = "cargo metadata workspace_members names a member with " &
+        "no package entry (fail-closed)"
+      return
+  if members.len != memberIds.len:
+    result.reason = "cargo metadata package/member count mismatch (fail-closed)"
+    return
+  var defaultMemberNames: seq[string] = @[]
+  for id in defaultMemberIds:
+    let nm = memberNames.getOrDefault(id, "")
+    if nm.len == 0:
+      result.reason = "cargo metadata default member has no package name " &
+        "(fail-closed)"
+      return
+    defaultMemberNames.add(nm)
+  members.sort(proc(a, b: RustWorkspaceMember): int = cmp(a.packageDir, b.packageDir))
+  result.ok = true
+  result.workspaceRoot = wsRoot
+  result.members = members
+  result.defaultMembers = defaultMemberNames
+
+type
+  RustSubjectFootprint* = object
+    ## Before/after subject-tree footprint (issue #1737 zero-footprint guard).
+    ## `cargoLockDigest`/`cargoManifestDigest` are raw file content sha256 (hex)
+    ## with explicit presence flags; `treeStatusDigest` is the full tree status
+    ## digest: for a git worktree `git status --porcelain --untracked-files=all
+    ## --ignored -- .` PLUS `git diff HEAD --no-color --no-renames
+    ## --no-ext-diff -- .` (the status fold alone cannot see further edits to an
+    ## already-dirty tracked file), or a deterministic content walk over every
+    ## file under the subject root (excluding `.git`/`target`/`.axiom`) for a
+    ## non-git subject. Never enters an identity sidecar — this is a relative
+    ## pre/post guard.
+    ok*: bool
+    reason*: string
+    cargoLockPresent*: bool
+    cargoLockDigest*: string
+    cargoManifestDigest*: string
+    treeStatusMode*: string   ## "git" | "walk"
+    treeStatusDigest*: string
+
+func rustFootprintDriftReason*(pre, post: RustSubjectFootprint): string {.raises: [].} =
+  ## PURE before/after comparison: "" iff the footprint is unchanged. A named
+  ## fail-closed reason otherwise (never includes physical paths).
+  if not pre.ok:
+    result = "subject footprint unmeasurable before the run (fail-closed): " &
+      pre.reason
+  elif not post.ok:
+    result = "subject footprint unmeasurable after the run (fail-closed): " &
+      post.reason
+  else:
+    var parts: seq[string] = @[]
+    if pre.cargoLockPresent != post.cargoLockPresent:
+      parts.add("Cargo.lock " &
+        (if post.cargoLockPresent: "created" else: "removed"))
+    elif pre.cargoLockDigest != post.cargoLockDigest:
+      parts.add("Cargo.lock content changed")
+    if pre.cargoManifestDigest != post.cargoManifestDigest:
+      parts.add("Cargo.toml content changed")
+    if pre.treeStatusMode != post.treeStatusMode or
+        pre.treeStatusDigest != post.treeStatusDigest:
+      parts.add("subject tree status changed")
+    if parts.len == 0:
+      result = ""
+    else:
+      result = "subject tree changed during verification (zero-footprint " &
+        "violation, fail-closed): " & parts.join("; ")
+
+proc captureRustSubjectFootprint*(subjectRoot: string): RustSubjectFootprint {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Capture the subject footprint (Cargo.lock/Cargo.toml content digests +
+  ## full tree status). Fail-closed capture result (`ok=false` + reason) when
+  ## any required file/dir cannot be read; callers refuse the run.
+  result.ok = false
+  result.treeStatusMode = ""
+  if subjectRoot.len == 0 or not dirExists(subjectRoot):
+    result.reason = "subject root is not a directory"
+    return
+  let lockPath = subjectRoot / "Cargo.lock"
+  if fileExists(lockPath):
+    try:
+      result.cargoLockPresent = true
+      result.cargoLockDigest = sha256Hex(readFile(lockPath))
+    except CatchableError:
+      result.reason = "cannot read Cargo.lock"
+      return
+  let manPath = subjectRoot / "Cargo.toml"
+  if fileExists(manPath):
+    try:
+      result.cargoManifestDigest = sha256Hex(readFile(manPath))
+    except CatchableError:
+      result.reason = "cannot read Cargo.toml"
+      return
+  let (gitOut, gitCode) = execCmdWithTimeout(
+    "git rev-parse --show-toplevel", workingDir = subjectRoot, timeoutMs = 15_000)
+  if gitCode == 0 and gitOut.strip().len > 0 and dirExists(gitOut.strip()):
+    let (statusOut, statusCode) = execCmdWithTimeout(
+      "git status --porcelain --untracked-files=all --ignored -- .",
+      workingDir = subjectRoot, timeoutMs = 30_000)
+    if statusCode != 0:
+      result.reason = "git status failed (exit " & $statusCode & ")"
+      return
+    let (diffOut, diffCode) = execCmdWithTimeout(
+      "git diff HEAD --no-color --no-renames --no-ext-diff -- .",
+      workingDir = subjectRoot, timeoutMs = 30_000)
+    if diffCode != 0:
+      result.reason = "git diff failed (exit " & $diffCode & ")"
+      return
+    result.treeStatusMode = "git"
+    result.treeStatusDigest = sha256Hex("git\0status\0" & statusOut &
+      "\0diff\0" & diffOut)
+    result.ok = true
+    return
+  var entries: seq[string] = @[]
+  var walkError = ""
+  try:
+    for rel in walkDirRec(subjectRoot, relative = true):
+      let norm = rel.replace('\\', '/')
+      let first = if '/' in norm: norm[0 ..< norm.find('/')] else: norm
+      if first == ".git" or first == "target" or first == ".axiom":
+        continue
+      let abs = subjectRoot / rel
+      if not fileExists(abs):
+        continue
+      var content = ""
+      try:
+        content = readFile(abs)
+      except CatchableError:
+        walkError = "cannot read subject file '" & norm & "'"
+        break
+      entries.add(norm & "\0" & $content.len & "\0" & sha256Hex(content))
+  except CatchableError as e:
+    walkError = "cannot walk subject tree: " & e.msg
+  if walkError.len > 0:
+    result.reason = walkError
+    return
+  entries.sort()
+  result.treeStatusMode = "walk"
+  result.treeStatusDigest = sha256Hex("walk\0" & entries.join("\n"))
+  result.ok = true
+
+func rustCargoMetadataCommand*(manifestPath: string): string {.raises: [].} =
+  ## THE single authoritative `cargo metadata` query (issue #1737 hardening).
+  ## `--no-deps` keeps the probe output-neutral (cargo docs: the `resolve` key
+  ## is still present and null; dependency resolution/ordering is never
+  ## performed and Cargo.lock is never created or rewritten — measured on
+  ## cargo 1.75 / nightly: a lock-less, stale-lock or corrupt-lock manifest
+  ## still exits 0 with `"resolve": null` and no lock file appears);
+  ## `--locked --offline` forbid lock writes and network access. Physical
+  ## paths never enter an identity projection; the command is runtime-only.
+  "cargo metadata --no-deps --format-version 1 --locked --offline " &
+    "--manifest-path " & quoteShell(manifestPath)
+
+func rustCargoLockProbeCommand*(manifestPath: string): string {.raises: [].} =
+  ## THE zero-footprint Cargo.lock consistency query (issue #1737 hardening):
+  ## `cargo update --workspace --locked --offline` validates the lock against
+  ## the manifests using only the local registry cache. Exit 0 means the lock
+  ## is consistent. A stale/missing lock exits 101 with the lock bytes
+  ## untouched (no lock file is created under --locked). It never downloads
+  ## crates (offline) and never writes the lock (--locked). Honest limits:
+  ## an external dependency whose index/crate is absent from the local cargo
+  ## cache fails offline with a named unverifiable refusal (never a silent
+  ## pass), and a lock file newer than the cargo in use fails the same way.
+  "cargo update --workspace --locked --offline --manifest-path " &
+    quoteShell(manifestPath)
+
+func rustCargoProbeExcerpt(output: string; limit: int = 200): string {.raises: [].} =
+  var excerpt = output.strip().replace('\r', ' ').replace('\n', ' ')
+  while "  " in excerpt:
+    excerpt = excerpt.replace("  ", " ")
+  if excerpt.len > limit:
+    excerpt = excerpt[0 ..< limit] & "..."
+  excerpt
+
+func classifyRustCargoLockProbe*(code: int; output: string):
+    tuple[ok: bool, reason: string] {.raises: [].} =
+  ## PURE failure classifier for `rustCargoLockProbeCommand` (cargo update
+  ## --workspace --locked --offline). Exit 0 -> consistent. The lock-write
+  ## refusal markers are the stable cargo diagnostics across toolchains:
+  ##   - "cannot update the lock file <p> because --locked was passed ..."
+  ##   - "the lock file <p> needs to be updated but --locked was passed ..."
+  ##   - "cannot create the lock file <p> because --locked was passed ..."
+  ## Every other nonzero exit (offline registry/index unavailable, lock format
+  ## newer than the cargo in use, timeout) is a NAMED fail-closed
+  ## "unverifiable" refusal, never a silent pass: an unverifiable lock is not
+  ## a verified lock.
+  if code == 0:
+    return (true, "")
+  let excerpt = rustCargoProbeExcerpt(output)
+  let lockRefusal = output.contains("needs to be updated but --locked was passed") or
+    output.contains("cannot update the lock file") or
+    output.contains("cannot create the lock file") or
+    (output.contains("--locked was passed to prevent this") and
+      output.contains("lock file"))
+  if lockRefusal:
+    return (false, "Cargo.lock is stale or out of sync with Cargo.toml — " &
+      "cargo --locked refused to update/create it (fail-closed): " & excerpt)
+  if code == -1:
+    return (false, "Cargo.lock consistency probe timed out or cargo is " &
+      "unspawnable (fail-closed)" &
+      (if excerpt.len > 0: ": " & excerpt else: ""))
+  if output.contains("-Znext-lockfile-bump") or
+      (output.contains("lock file version") and output.contains("requires")):
+    return (false, "Cargo.lock format requires a newer cargo than the one " &
+      "in use — consistency could not be verified offline (fail-closed): " &
+      excerpt)
+  if output.contains("failed to parse manifest") or
+      output.contains("failed to load manifest") or
+      output.contains("failed to parse Cargo.toml") or
+      output.contains("could not find Cargo.toml"):
+    return (false, "Cargo.toml could not be parsed/loaded by cargo — " &
+      "consistency could not be verified offline (fail-closed): " & excerpt)
+  if output.contains("failed to parse lock file") or
+      output.contains("could not parse lock file") or
+      output.contains("failed to load lock file"):
+    return (false, "Cargo.lock is malformed or unreadable — consistency " &
+      "could not be verified offline (fail-closed): " & excerpt)
+  if output.contains("no matching package named") or
+      output.contains("registry index was not found") or
+      output.contains("attempting to make an HTTP request") or
+      output.contains("failed to download") or
+      output.contains("offline"):
+    return (false, "Cargo.lock consistency could not be verified offline " &
+      "(local cargo registry cache unavailable; fail-closed): " & excerpt)
+  (false, "Cargo.lock consistency could not be verified offline " &
+    "(cargo update --workspace --locked --offline exit " & $code &
+    "; fail-closed): " & excerpt)
+
+proc verifyRustCargoLockConsistent*(subjectRoot: string):
+    tuple[ok: bool, reason: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Authoritative zero-footprint Cargo.lock consistency check at the
+  ## effective subject root (issue #1737 hardening). Delegates to cargo
+  ## (`rustCargoLockProbeCommand`) instead of hand-parsing Cargo.lock or
+  ## Cargo.toml: a stale lock, a missing lock or an offline-unverifiable lock
+  ## is a NAMED fail-closed refusal. The lock file bytes are never rewritten
+  ## and a missing lock is never created (--locked, verified by probe).
+  if subjectRoot.len == 0 or not dirExists(subjectRoot):
+    return (false, "subject root is not a directory (fail-closed)")
+  var root = subjectRoot
+  try:
+    root = absolutePath(subjectRoot)
+  except CatchableError:
+    return (false, "cannot resolve subject root for the lock consistency " &
+      "probe (fail-closed)")
+  let manifest = root / "Cargo.toml"
+  let lockPath = root / "Cargo.lock"
+  if not fileExists(lockPath):
+    return (false, "Cargo.lock absent — v1 requires a Cargo crate (fail-closed)")
+  if not fileExists(manifest):
+    return (false, "Cargo.toml absent — v1 requires a Cargo crate (fail-closed)")
+  var lockBefore, manBefore = ""
+  try:
+    lockBefore = sha256Hex(readFile(lockPath))
+    manBefore = sha256Hex(readFile(manifest))
+  except CatchableError:
+    return (false, "cannot read Cargo.lock/Cargo.toml for the lock consistency " &
+      "probe (fail-closed)")
+  let cmd = rustCargoLockProbeCommand(manifest)
+  let (output, code) = execCmdWithTimeout(cmd, workingDir = root,
+                                          timeoutMs = 60_000)
+  let classified = classifyRustCargoLockProbe(code, output)
+  # Zero-footprint self-check: --locked/--offline must leave the lock and
+  # manifest byte-identical (and must not create/remove either file). A tool
+  # that mutates the subject while "checking" it fails closed regardless of
+  # its exit code.
+  if not fileExists(lockPath):
+    return (false, "Cargo.lock removed during the lock consistency probe " &
+      "(zero-footprint violation, fail-closed)")
+  if not fileExists(manifest):
+    return (false, "Cargo.toml removed during the lock consistency probe " &
+      "(zero-footprint violation, fail-closed)")
+  try:
+    if sha256Hex(readFile(lockPath)) != lockBefore:
+      return (false, "Cargo.lock changed during the lock consistency probe " &
+        "(zero-footprint violation, fail-closed)")
+    if sha256Hex(readFile(manifest)) != manBefore:
+      return (false, "Cargo.toml changed during the lock consistency probe " &
+        "(zero-footprint violation, fail-closed)")
+  except CatchableError:
+    return (false, "cannot re-read Cargo.lock/Cargo.toml after the lock " &
+      "consistency probe (fail-closed)")
+  classified
+
 proc discoverRustWorkspace*(projectAbs: string): RustWorkspaceInfo {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Measure the cargo workspace enclosing `projectAbs` (the subject root
   ## itself or its nearest ancestor whose `Cargo.toml` declares a
-  ## `[workspace]` table). A subject with no workspace ancestor (or no
-  ## readable Cargo.toml) is the legacy single-crate path: ok=true,
-  ## isWorkspace=false, workspaceRoot=projectAbs — no cargo probe is run. A
-  ## workspace ancestor runs `cargo metadata --no-deps --format-version 1`;
-  ## an unavailable/unparseable probe or a non-cargo layout fails closed
-  ## (ok=false) because the extraction cannot select a package without it.
+  ## `[workspace]` table). That upward scan is a MINIMAL candidate pre-step
+  ## only (it locates which manifest to hand to cargo); the cargo metadata
+  ## probe below is the sole membership/root/target authority. A subject with
+  ## no workspace ancestor (or no readable Cargo.toml) is the legacy
+  ## single-crate path: ok=true, isWorkspace=false, workspaceRoot=projectAbs —
+  ## no cargo probe is run. A workspace ancestor runs the authoritative
+  ## `cargo metadata --no-deps --format-version 1 --locked --offline` probe
+  ## (output-neutral: --no-deps never resolves dependencies or rewrites
+  ## Cargo.lock, --locked/--offline forbid lock writes and network access);
+  ## an unavailable/unparseable probe, an explicit non-null/missing `resolve`
+  ## key, a missing/inconsistent `workspace_default_members`, or any
+  ## member/package inconsistency fails closed (ok=false) because the
+  ## extraction cannot select a package without the authority.
   result.ok = false
   result.isWorkspace = false
   if projectAbs.len == 0:
@@ -416,8 +944,7 @@ proc discoverRustWorkspace*(projectAbs: string): RustWorkspaceInfo {.
     result.workspaceRoot = absProject
     return
   let manifest = wsCandidate / "Cargo.toml"
-  let cmd = "cargo metadata --no-deps --format-version 1 --manifest-path \"" &
-    manifest & "\""
+  let cmd = rustCargoMetadataCommand(manifest)
   let (output, code) = execCmdWithTimeout(cmd, workingDir = wsCandidate,
                                           timeoutMs = 60_000)
   if code != 0:
@@ -428,83 +955,19 @@ proc discoverRustWorkspace*(projectAbs: string): RustWorkspaceInfo {.
       "' (exit " & $code & "; -1 = timed out or unspawnable)" &
       (if excerpt.len > 0: ": " & excerpt else: "")
     return
-  let firstBrace = output.find('{')
-  let lastBrace = output.rfind('}')
-  if firstBrace < 0 or lastBrace <= firstBrace:
-    result.reason = "cargo metadata produced no JSON object for workspace root '" &
-      wsCandidate & "'"
+  let parsed = parseRustCargoMetadataJson(output)
+  if not parsed.ok:
+    result.reason = parsed.reason & " for workspace root '" & wsCandidate & "'"
     return
-  var meta: JsonNode
-  try:
-    meta = parseJson(output[firstBrace .. lastBrace])
-  except CatchableError as e:
-    result.reason = "cargo metadata output unparseable: " & e.msg
-    return
-  let wsRootNode = meta{"workspace_root"}
-  if wsRootNode.isNil or wsRootNode.kind != JString or
-      wsRootNode.getStr().len == 0:
-    result.reason = "cargo metadata carries no workspace_root"
-    return
-  let wsRoot = normalizedWorkspacePath(wsRootNode.getStr())
-  if wsRoot != wsCandidate:
-    result.reason = "cargo metadata workspace_root '" & wsRoot &
-      "' != discovered workspace root '" & wsCandidate & "' (fail-closed)"
-    return
-  var memberIds: seq[string] = @[]
-  let memberIdsNode = meta{"workspace_members"}
-  if memberIdsNode.isNil or memberIdsNode.kind != JArray:
-    result.reason = "cargo metadata carries no workspace_members array"
-    return
-  for m in memberIdsNode.elems:
-    if m.kind == JString:
-      memberIds.add(m.getStr())
-  let packages = meta{"packages"}
-  if packages.isNil or packages.kind != JArray:
-    result.reason = "cargo metadata carries no packages array"
-    return
-  var members: seq[RustWorkspaceMember] = @[]
-  for pkg in packages.elems:
-    if pkg.kind != JObject:
-      continue
-    let pkgId = pkg{"id"}.getStr("")
-    if memberIds.len > 0 and pkgId notin memberIds:
-      continue
-    let name = pkg{"name"}.getStr("")
-    let manifestPath = pkg{"manifest_path"}.getStr("")
-    if name.len == 0 or manifestPath.len == 0:
-      continue
-    let pkgDir = normalizedWorkspacePath(parentDir(manifestPath))
-    var memberRel = ""
-    if pkgDir != wsRoot:
-      try:
-        memberRel = normalizedWorkspacePath(relativePath(pkgDir, wsRoot))
-      except CatchableError:
-        memberRel = ""
-      if memberRel.len == 0 or memberRel == "." or memberRel == ".." or
-          memberRel.startsWith("../") or memberRel[0] == '/':
-        result.reason = "cargo metadata member '" & name &
-          "' has no workspace-relative directory (manifest '" & manifestPath & "')"
-        return
-    var hasLib = false
-    let targets = pkg{"targets"}
-    if not targets.isNil and targets.kind == JArray:
-      for t in targets.elems:
-        let kinds = t{"kind"}
-        if not kinds.isNil and kinds.kind == JArray:
-          for k in kinds.elems:
-            if k.kind == JString and (k.getStr() == "lib" or k.getStr() == "rlib"):
-              hasLib = true
-    members.add(RustWorkspaceMember(name: name, packageDir: pkgDir,
-                                    memberRel: memberRel, hasLib: hasLib))
-  members.sort(proc(a, b: RustWorkspaceMember): int = cmp(a.packageDir, b.packageDir))
-  if members.len == 0:
-    result.reason = "cargo metadata reported no workspace members for '" &
-      wsRoot & "'"
+  let check = validateRustCargoMetadata(parsed.meta, wsCandidate)
+  if not check.ok:
+    result.reason = check.reason
     return
   result.ok = true
   result.isWorkspace = true
-  result.workspaceRoot = wsRoot
-  result.members = members
+  result.workspaceRoot = check.workspaceRoot
+  result.members = check.members
+  result.defaultMembers = check.defaultMembers
 
 func workspaceMemberForModule(members: seq[RustWorkspaceMember];
                               modulePath: string): int {.raises: [].} =
@@ -676,6 +1139,26 @@ proc rustSubjectCargoPreflight*(subjectRoot: string):
   var manStr = newString(32)
   for i in 0 .. 31:
     manStr[i] = char(manRaw.value[i])
+  # (b2) Cargo.lock consistency (issue #1737 hardening). cargo is the
+  # authority on whether the lock is in sync with the manifests: a stale or
+  # missing lock is a NAMED fail-closed refusal before extraction, and the
+  # zero-footprint probe (`cargo update --workspace --locked --offline`)
+  # never rewrites or creates the lock. Runs only after the raw digests are
+  # measured so the existing golden digests and lock-absent / manifest-absent
+  # reasons are unchanged. Environment-provided cargo absence stays ADVISORY
+  # (productization_contract.md Rust lane preflight): when no cargo executable
+  # is available the consistency probe is skipped and the lane's own
+  # extraction gate owns the fail-closed unknown-only exit 1 (no certificate
+  # can be issued without cargo).
+  var cargoAvailable = false
+  try:
+    cargoAvailable = findExe("cargo").len > 0
+  except CatchableError:
+    cargoAvailable = false
+  if cargoAvailable:
+    let lockConsistent = verifyRustCargoLockConsistent(subjectRoot)
+    if not lockConsistent.ok:
+      return (false, lockConsistent.reason, RustCargoIdentity())
   (true, "", RustCargoIdentity(
     lockfileDigest: sha256Hex(lockStr),
     manifestDigest: sha256Hex(manStr)))

@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "80837111e1c30351fe8e9c02548e759ef35c7fbc"
+      "sha": "051a635aa40538eb9261c291eee5210a7422a6ad"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "622378a49d7b224ece155d4aabaa644b07687599"
+      "sha": "f805375a260498f8d3cee1ad4ee4ba6c979e6327"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -339,7 +339,7 @@
     "src/cli/version_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "565d913e90a4d5cb21dc7dbc6ccf73dfad0f5abd"
+      "sha": "2d729557b74fcc09b2173f3229ab056a5492455c"
     },
     "src/cli/vkd_sync_cli.nim": {
       "mode": "100644",
@@ -4159,7 +4159,7 @@
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "46fb582d685be79f7cea0a293c551a6101a77082"
+      "sha": "a26d57f2bf2d5fe0827f1524ed09b0d01bf07e4e"
     },
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
