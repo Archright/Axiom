@@ -403,9 +403,13 @@ proc validateEvidence(evidence: JsonNode) =
   rejectPositiveClaimKeys(evidence, "evidence")
 
 proc validateRunOutcome(doc: JsonNode; label: string) =
+  ## The Kani C3 refutation is a validated expected-assertion failure WITHOUT
+  ## a replay-confirmed §2.2 quartet (`findingEvidence` absent): the canonical
+  ## basis stays NONE (FAIL is proof-level; DISPROVED requires the
+  ## replay-confirmed evidence conjunction). FAIL/NONE is the honest record.
   let outcome = requireObject(doc, "runOutcome", label)
   eqStr(outcome, "verdict", "FAIL", label & ".runOutcome")
-  eqStr(outcome, "basis", "DISPROVED", label & ".runOutcome")
+  eqStr(outcome, "basis", "NONE", label & ".runOutcome")
   eqStr(outcome, "gateVerdict", "FAIL", label & ".runOutcome")
   eqBool(outcome, "verificationComplete", false, label & ".runOutcome")
   eqBool(outcome, "planComplete", true, label & ".runOutcome")

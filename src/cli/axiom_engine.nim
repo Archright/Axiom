@@ -4224,10 +4224,35 @@ func adoptedSpecRefFor*(prepared: PreparedRun; unitKey: string):
         specId: adopted.specId))
   none(tuple[specRelPath, specId: string])
 
+func evidenceEstablishedFor(runResult: CanonicalRunResult;
+    unitEvidence: JsonNode; governedKeys: seq[string]): bool {.
+    raises: [CatchableError], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Replay-confirmed disproof evidence (§17 rule 1 basis gate): the governed
+  ## evidence carrier (`governedKeys` — the exact set `appendDisplayAndPersist`
+  ## projects into `findingEvidence`: unitEvidence keys resolving to an adopted
+  ## spec entry) must be non-empty and EVERY unit's §2.4d conjunction must hold
+  ## (`machineEstablishedOf(collectUnitQuartet(...))` — the SAME producer the
+  ## display + findingEvidence persistence consume). A cvUnresolved/cvSpurious
+  ## demotion leaves counterExample empty → the quartet never completes →
+  ## false → VDA emits FAIL/NONE, never a claimed DISPROVED. All-carrier (not
+  ## any) so a state with any `machineEstablished=false` unit never coexists
+  ## with DISPROVED and the CI diagnostic pairing (unit.unresolved,
+  ## basis=DISPROVED) is impossible; the read path applies the identical
+  ## all-entry check over `findingEvidence`.
+  if governedKeys.len == 0:
+    return false
+  for key in governedKeys:
+    let leg = collectUnitQuartet(runResult, unitEvidence, key)
+    if not machineEstablishedOf(leg):
+      return false
+  true
+
 proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOutcome;
                               universeDigestStart: string;
                               reuseContext: ReuseVerificationContext;
-                              subjectBound: bool = true): CanonicalRunResult {.
+                              subjectBound: bool = true;
+                              governedEvidenceKeys: seq[string] = @[]): CanonicalRunResult {.
   raises: [Exception], axiomEffect: IOEffect,
   tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## ── X1 canonical boundary: CanonicalRunResult ──
@@ -4254,8 +4279,10 @@ proc buildCanonicalRunOutcome(eligibilityObj, censusObj: JsonNode; waves: WaveOu
                         eligibilityObj.kind == JObject and eligibilityObj.len > 0,
     source: "canonical_ogr_eligibility")
   let factGateActive = result.executionEvidence.blockedNodes.len > 0
+  let evidenceEstablished = evidenceEstablishedFor(result, waves.unitEvidence,
+    governedEvidenceKeys)
   let runOutcome = evaluateRunOutcome(result.runAccounting, noObligationProvenance,
-    factGateActive, subjectBound)
+    factGateActive, subjectBound, evidenceEstablished)
   result.runOutcome = runOutcome  ## single verdict assignment — VDA only (INV-X1)
   let canonicalDigest = canonicalRunDigest(result)
 
@@ -5129,9 +5156,23 @@ proc runProofPipeline*(
     return err(internalFailure(leanVerifyRes.error))
   let leanVerifyJson = leanVerifyRes.get()
 
+  # The governed evidence carrier keys — the exact set appendDisplayAndPersist
+  # projects into findingEvidence (adopted spec entry + resolvable registry
+  # raw). Passed to VDA's evidence-established gate so the execution decision
+  # and the restored-state read decision evaluate the same carrier.
+  var governedEvidenceKeys: seq[string] = @[]
+  for unitKey in keys(waves.unitEvidence):
+    let adopted = adoptedSpecRefFor(prepared, unitKey)
+    if adopted.isNone:
+      continue
+    if registryEntryRawFor(prepared, adopted.get.specRelPath).isNone:
+      continue
+    governedEvidenceKeys.add(unitKey)
+  governedEvidenceKeys.sort()
   let runResult = buildCanonicalRunOutcome(prepared.reportJson{"eligibility"},
     prepared.reportJson{"census"}, waves, prepared.universeDigestStart,
-    reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil)
+    reuseContext = prepared.reuseContext, subjectBound = not runSubject.isNil,
+    governedEvidenceKeys = governedEvidenceKeys)
 
   let projections = buildPostLoopProjections(closureJson, crossValidationJson, leanVerifyJson,
     %*{"irPipelineFailures": waves.irPipelineFailures,
@@ -5244,14 +5285,15 @@ proc buildExternalReplayClaimCarrier*(projection, grounds, overlay: JsonNode;
     "cacheHit": false, "dependencyDepth": 0}]}
   let eligibility = %*{unitKey: "elProofCandidate"}
   var runResult = buildCanonicalRunResult(@[wave], eligibility, @[@[unitKey]])
-  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
-    NoObligationProvenance(universeEnumerated: true,
-      source: "canonical_ogr_eligibility"), false)
-  if runResult.runOutcome.verdict != vrFail:
-    return err("external replay claim machine row did not project to FAIL (fail-closed)")
   let unitLeg = collectUnitQuartet(runResult, unitEvidence, unitKey)
   if not unitLeg.quartetComplete:
     return err("external replay claim counterexample quartet is incomplete (fail-closed)")
+  runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
+    NoObligationProvenance(universeEnumerated: true,
+      source: "canonical_ogr_eligibility"), false,
+    evidenceEstablished = machineEstablishedOf(unitLeg))
+  if runResult.runOutcome.verdict != vrFail:
+    return err("external replay claim machine row did not project to FAIL (fail-closed)")
   let unitBlock = buildBugVerdictDisplayJson(runResult, unitEvidence, probe,
     overlay, specRelPath, specId, unitKey)
   if unitBlock.isNil:
@@ -5574,8 +5616,27 @@ func buildRustLaneCanonicalRun*(laneReport: JsonNode;
   wave["summary"] = %*{"totalNodes": rows.len}
   var runResult = buildCanonicalRunResult(@[wave], eligibility, @[dispatched],
     reuseContext)
+  # A lane `failed` row exists ONLY for a replay-confirmed disproof
+  # (classifyIssuanceBlock: `counterexampleConfirmed` — the counterexample was
+  # replayed against the real subject and agreed). The unconfirmed kernel
+  # decline (cvUnresolved precedent) classifies `unknown` (PENDING), never
+  # `failed`. The canonical evidence-established signal for the Rust lane is
+  # the all-carrier conjunction: every declared target row is a confirmed
+  # disproof (`failed`) and there is at least one. A mixed batch with an
+  # unknown/error/verified row stays FAIL/NONE (a state with any
+  # non-established row never claims DISPROVED; persisted below as
+  # findingEvidence machineEstablished=status=="failed").
+  var rustEvidenceEstablished = dispatched.len > 0
+  if not targets.isNil and targets.kind == JArray:
+    for row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      if row{"status"}.getStr("") != "failed":
+        rustEvidenceEstablished = false
+        break
   runResult.runOutcome = evaluateRunOutcome(runResult.runAccounting,
-    NoObligationProvenance(), false)
+    NoObligationProvenance(), false,
+    evidenceEstablished = rustEvidenceEstablished)
   var preRun = newJObject()
   preRun["summary"] = %*{"totalNodes": rows.len}
   preRun["eligibility"] = eligibility
@@ -5706,10 +5767,38 @@ proc persistRustLaneCanonicalState*(stateRoot, projectAbs: string;
   let statePath = stateRoot / "logs" / "ax_proof_state.json"
   let display = buildRustLaneDisplay(laneReport, intake,
     $canonical.runResult.runOutcome.verdict)
+  var rustFindingEvidence: JsonNode = nil
+  let targets = laneReport{"targets"}
+  if not targets.isNil and targets.kind == JArray:
+    rustFindingEvidence = newJObject()
+    for i, row in targets.elems:
+      if row.isNil or row.kind != JObject:
+        continue
+      let uid = rustLaneCanonicalUnitId(row, i)
+      if uid.len == 0:
+        continue
+      let status = row{"status"}.getStr("")
+      # A lane `failed` row is replay-confirmed by construction (only
+      # `counterexampleConfirmed` classifies `failed`); the lane report carries
+      # no §2.2 quartet payload, so counterExample stays empty (never
+      # fabricated) and the persisted conjunction fact is machineEstablished.
+      let established = status == "failed"
+      rustFindingEvidence[uid] = %*{
+        "claimOutcome": (if status == "verified": "clProved"
+                         elif status == "failed": "clDisproved" else: ""),
+        "rowStatus": status,
+        "machineVerdict": $canonical.runResult.runOutcome.verdict,
+        "machineEstablished": established,
+        "counterExample": @[],
+        "quartetPayloadDigest": "",
+        "subjectCommit": (if runSubject.isNil: ""
+                          else: runSubject{"commit"}.getStr("")),
+        "subjectBlob": ""}
   let persisted = renderPersist(statePath, canonical.runResult,
     canonical.preRun, canonical.projections,
     display = display,
-    findingEvidence = nil, freshness = nil, unitEvidenceRefs = nil,
+    findingEvidence = rustFindingEvidence, freshness = nil,
+    unitEvidenceRefs = nil,
     runSubject = runSubject, claimOutputs = claimOutputsNode,
     subjectBinding = provenanceRes.get.subjectBindingNode,
     proposalsMeta = provenanceRes.get.proposalsNode)
