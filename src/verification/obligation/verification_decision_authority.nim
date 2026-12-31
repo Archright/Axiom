@@ -19,8 +19,9 @@ axiomLayer "infrastructure"
 ## Run-level (Plan 1 — Authority Unification, INV-X1 inversion):
 ## `evaluateRunOutcome(raw accounting, universe provenance, fact-gate)` is
 ## the run-level decision boundary; only it may produce `vrPass` (with its
-## verbal basis PROVEN / NO_OBLIGATION / REUSED). No other code path may
-## set a run-level PASS without passing through this authority.
+## verbal basis PROVEN / NO_OBLIGATION / REUSED) and it assigns the negative
+## basis DISPROVED to a proof-level FAIL. No other code path may set a
+## run-level verdict/basis without passing through this authority.
 
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/identity
@@ -184,13 +185,15 @@ func decisionIdentity*(kaaIdentity: string; policyRevision: string): string {.ra
 ##                       5-condition re-verification (the reducer performs the
 ##                       per-row verification on the execution path; VDA decides
 ##                       the final PASS and records the condition set)
-##   FAIL              — proof-level failure only (proofFailedCount ≥ 1:
+##   FAIL(DISPROVED)   — proof-level failure only (proofFailedCount ≥ 1:
 ##                       counterexample/UNSATISFIED after a genuine attempt)
-##   BLOCKED           — pending ∧ attempted==0 ∧ fact-gate
-##   INCONCLUSIVE      — timeout (raw) · infra/evidence failure · vacuous ·
+##   BLOCKED(NONE)     — pending ∧ attempted==0 ∧ fact-gate
+##   INCONCLUSIVE(NONE) — timeout (raw) · infra/evidence failure · vacuous ·
 ##                       skipped · contested · unresolved enumeration — never
 ##                       mixed into FAIL (the accounting's timeout→UNSATISFIED
 ##                       aggregation is preserved as the raw fact)
+## Basis vocabulary: PASS → {PROVEN, REUSED, NO_OBLIGATION}; FAIL → DISPROVED;
+## BLOCKED / INCONCLUSIVE → NONE.
 ## Only this module may reference `vrPass` in a value-producing position
 ## (evidence_truth_boundary_gate, table entry).
 
@@ -259,6 +262,7 @@ func makeRunOutcomeVerdict(
   # exclusively proof-level; everything else classifies down/inconclusive).
   if accounting.proofFailedCount >= 1:
     result.verdict = vrFail
+    result.basis = rbDisproved
   elif accounting.timeoutUnsatCount >= 1:
     # timeout rows are a raw fact — VDA interprets them as INCONCLUSIVE,
     # never as FAIL (the accounting aggregation is left untouched).

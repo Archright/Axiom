@@ -51,6 +51,7 @@ import ../../src/core/trusted/specification_artifact
 import ../../src/infrastructure/external_ir_materializer
 import ../../src/cli/axiom_engine
 import ../../src/cli/external_subject_registry
+import ../../src/verification/obligation/candidate_eligibility
 import ../../src/verification/obligation/canonical_verification
 import ../../src/verification/counterexample_replay
 import ../../src/verification/extraction_agreement
@@ -674,6 +675,16 @@ suite "synthesize → census through publishExternalCandidate (P0-1 core entry)"
     check census.records[1].functionName == "fixtureControlReject"
     check census.records[0].modulePath == fixtureModuleRel
     check census.records[1].modulePath == fixtureModuleRel
+    # carrier role: defect is the claim, control is observational
+    check census.records[0].carrierRole == crClaim
+    check census.records[1].carrierRole == crControl
+    let eligMap = censusEligibilityMap(census.records, @[CarrierBinding(
+      carrier: fixtureModuleRel & "::fixtureGateReject",
+      examined: fixtureModuleRel & "::" & fixtureExaminedFn)])
+    check eligMap[fixtureModuleRel & "::" & fixtureExaminedFn].getStr ==
+      "elProofCandidate"
+    check eligMap[fixtureModuleRel & "::fixtureControlReject"].getStr ==
+      "elNoObligation"
     # both eligible ⇒ ok(true) tri-state (asserted via the returned value
     # above) and the parse bound rides the wave-facing eligible entries
     check census.eligible.len == 2

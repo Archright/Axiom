@@ -481,9 +481,10 @@ suite "censusEligibilityMap — wave-facing unit identity (#P0-A)":
   # verified run. This locks the projection.
 
   func recOf(modulePath, fnName: string; eligible: bool;
-             cls: EligibilityClass = elProofCandidate): CandidateCensusRecord =
+             cls: EligibilityClass = elProofCandidate;
+             role: CarrierRole = crClaim): CandidateCensusRecord =
     CandidateCensusRecord(modulePath: modulePath, functionName: fnName,
-      eligibility: cls, censusEligible: eligible)
+      carrierRole: role, eligibility: cls, censusEligible: eligible)
 
   test "carrier record is dropped and its examined unit is registered":
     let records = @[recOf("stew/base36.nim", "roundtrip_dec_enc", true)]
@@ -510,6 +511,41 @@ suite "censusEligibilityMap — wave-facing unit identity (#P0-A)":
     let records = @[recOf("mod.nim", "nl", true, elNoObligation)]
     let m = censusEligibilityMap(records, @[])
     check m["mod.nim::nl"].getStr() == "elNoObligation"
+
+  test "control-role record alone is not an enumerated obligation universe":
+    # An all-observational map must never project PASS(NO_OBLIGATION): the
+    # control is not a claim obligation, so alone it leaves the map empty.
+    let records = @[recOf("mod.nim", "ctl", true, role = crControl)]
+    let m = censusEligibilityMap(records, @[])
+    check m.len == 0
+    check not m.hasKey("mod.nim::ctl")
+
+  test "control-role record is observational (NOT_REQUIRED) beside the claim unit":
+    let records = @[recOf("mod.nim", "claim", true),
+                    recOf("mod.nim", "ctl", true, role = crControl)]
+    let m = censusEligibilityMap(records, @[])
+    check m["mod.nim::claim"].getStr() == "elProofCandidate"
+    check m["mod.nim::ctl"].getStr() == "elNoObligation"
+
+  test "control-role record stays NOT_REQUIRED beside a renamed carrier binding":
+    let records = @[recOf("mod.nim", "defect_carrier", true),
+                    recOf("mod.nim", "ctl", true, role = crControl)]
+    let bindings = @[CarrierBinding(carrier: "mod.nim::defect_carrier",
+      examined: "mod.nim::examined")]
+    let m = censusEligibilityMap(records, bindings)
+    check not m.hasKey("mod.nim::defect_carrier")
+    check m["mod.nim::examined"].getStr() == "elProofCandidate"
+    check m["mod.nim::ctl"].getStr() == "elNoObligation"
+
+  test "targeted control: binding examined key wins over the control record key":
+    # --target module::ctl renames the claim carrier to the control name; the
+    # examined key must stay REQUIRED (elProofCandidate), never downgraded.
+    let records = @[recOf("mod.nim", "defect_carrier", true),
+                    recOf("mod.nim", "ctl", true, role = crControl)]
+    let bindings = @[CarrierBinding(carrier: "mod.nim::defect_carrier",
+      examined: "mod.nim::ctl")]
+    let m = censusEligibilityMap(records, bindings)
+    check m["mod.nim::ctl"].getStr() == "elProofCandidate"
 
   test "deterministic: same records+bindings → same JSON bytes":
     let records = @[recOf("stew/base36.nim", "roundtrip_dec_enc", true),

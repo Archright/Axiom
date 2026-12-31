@@ -296,9 +296,17 @@ func divisorTautologyOf(obl: VerificationObligation): DivisorTautology {.raises:
 # ---------------------------------------------------------------------------
 
 type
+  CarrierRole* = enum
+    crClaim    ## the candidate carries the claim obligation (default)
+    crControl  ## a differential CONTROL carrier — observational, never a claim
+
   CandidateCensusRecord* = object
     modulePath*: string
     functionName*: string
+    carrierRole*: CarrierRole
+      ## Role of the synthesized carrier in its differential lane. A control
+      ## carrier is observational: it is not a claim obligation and never
+      ## becomes a REQUIRED run-accounting unit unless explicitly targeted.
     eligibility*: EligibilityClass
       ## The base 4-way class, verbatim from `classifyAndGenerate`. It is NOT
       ## rewritten by rule F — a rule F exclusion stays visible in `rejection`,
@@ -605,14 +613,29 @@ func censusEligibilityMap*(records: seq[CandidateCensusRecord];
   ## carrier → examined; the carrier key is dropped and the examined key is
   ## registered as elProofCandidate. A proof candidate rejected by rule S has no
   ## run-accounting obligation: it is only REQUIRED when actually selected.
+  ##
+  ## Carrier role (generalized rule, no lane/spec id): a record synthesized as a
+  ## differential CONTROL carrier (carrierRole == crControl) is observational,
+  ## not a claim obligation — it is recorded as elNoObligation (NOT_REQUIRED) so
+  ## an unattempted control can never mask the claim unit's verdict with a
+  ## PENDING REQUIRED row. Explicitly targeting the control still makes it
+  ## REQUIRED: buildPreLoopReport overrides every selected frontier node to
+  ## elProofCandidate. Controls are recorded only alongside a non-control unit:
+  ## an all-observational map is not an enumerated obligation universe and must
+  ## never project PASS(NO_OBLIGATION), so a control alone leaves the map empty
+  ## (fail-closed INCONCLUSIVE).
   result = newJObject()
   var carrierKeys = initHashSet[string]()
   for b in bindings:
     if b.carrier.len > 0 and b.examined.len > 0 and b.carrier != b.examined:
       carrierKeys.incl b.carrier
+  var controlKeys: seq[string] = @[]
   for rec in records:
     let recKey = rec.modulePath & "::" & rec.functionName
     if recKey in carrierKeys:
+      continue
+    if rec.carrierRole == crControl:
+      controlKeys.add(recKey)
       continue
     if rec.eligibility == elProofCandidate and not rec.censusEligible:
       continue
@@ -620,6 +643,10 @@ func censusEligibilityMap*(records: seq[CandidateCensusRecord];
   for b in bindings:
     if b.carrier.len > 0 and b.examined.len > 0 and b.carrier != b.examined:
       result[b.examined] = %("elProofCandidate")
+  if result.len > 0:
+    for recKey in controlKeys:
+      if not result.hasKey(recKey):
+        result[recKey] = %($elNoObligation)
 
 func censusToJson*(c: CandidacyCensus): JsonNode {.raises: [].} =
   result = newJObject()
