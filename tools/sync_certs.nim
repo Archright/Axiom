@@ -15,6 +15,7 @@ type
     status*: string
     backend*: string
     lifecycleStage*: string
+    vaultKey*: string
 
 proc findProjectRoot(): string =
   var dir = getCurrentDir()
@@ -86,6 +87,12 @@ proc loadCertEntry(certPath: string): CertEntry =
   result.contentHash = "sha256:" & $secureHash(Sha_256, content)
   let isTracked = execCmdEx("git ls-files --error-unmatch " & certPath).exitCode == 0
   result.lifecycleStage = if isTracked: "canonical" else: "generated"
+  ## #1731: a composite-keyed file (name != `<irHash>.json`) records its vault
+  ## key so the manifest row binds the exact vault address. Legacy-named
+  ## files keep vaultKey empty (manifest bytes unchanged, no drift).
+  let stem = certPath.splitFile().name
+  if stem.len == 64 and stem != result.irHash and stem != "manifest":
+    result.vaultKey = stem
 
 proc entryToJson(entry: CertEntry): JsonNode =
   result = newJObject()
@@ -97,6 +104,8 @@ proc entryToJson(entry: CertEntry): JsonNode =
   result["status"] = %entry.status
   result["backend"] = %entry.backend
   result["lifecycleStage"] = %entry.lifecycleStage
+  if entry.vaultKey.len > 0:
+    result["vaultKey"] = %entry.vaultKey
 
 proc computeFingerprint(entries: openArray[CertEntry]): string =
   var buf = ""

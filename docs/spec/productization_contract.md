@@ -791,6 +791,12 @@ not this contract.
 locations are pointers, never identity (paths are volatile, §6). `identityDigest` is
 per-issuance (it includes the engine build) and is not a batch key.
 
+(#1731) The certificate vault filename and the runtime manifest row key are
+the composite vault key `sha256Hex(irHash & modulePath & functionName)`
+(`certvault-v1` marker) rather than the bare `irHash`, so two targets with the
+same canonical body literal occupy two files and two manifest rows. Legacy
+`<irHash>.json` bodies stay readable (dual-read); `irHash` is not redefined.
+
 **3. Execution isolation.** Per-target artifacts (execution workspace, §6c identity sidecar,
 per-target logs) live under a state root that is a deterministic function of
 `(projectAbs, module, symbol)`:

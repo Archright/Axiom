@@ -55,6 +55,7 @@ import core/policy/rotation_closure_facts
 import core/results
 import infrastructure/certificate_attestation
 import verification/ledger_side_ref
+import verification/certificate_identity
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -2661,8 +2662,10 @@ suite "collectVaultCertFactsCore — target set + identity + epoch (fixture tran
   let manifestH = %*{"entries": [
     {"modulePath": KernelApi, "functionName": "normalizeMaxWorkers", "irHash": VaultIrA},
     {"modulePath": KernelTopo, "functionName": "calcDynamicTimeoutCore", "irHash": VaultIrB}]}
-  let goodCertA = %*{"irHash": VaultIrA, "modulePath": KernelApi}
-  let goodCertB = %*{"irHash": VaultIrB, "modulePath": KernelTopo}
+  let goodCertA = %*{"irHash": VaultIrA, "modulePath": KernelApi,
+    "functionName": "normalizeMaxWorkers"}
+  let goodCertB = %*{"irHash": VaultIrB, "modulePath": KernelTopo,
+    "functionName": "calcDynamicTimeoutCore"}
   let activeScope = scopeLockNode(
     @[KernelApi & "::normalizeMaxWorkers", KernelTopo & "::calcDynamicTimeoutCore",
       KernelExempt & "::hasVaultEntry"],
@@ -2731,6 +2734,113 @@ suite "collectVaultCertFactsCore — target set + identity + epoch (fixture tran
     check fact.targets.len == 2
     check fact.targets[0].modulePath == KernelApi
     check fact.targets[1].modulePath == KernelTopo
+
+  test "certvault-v1 composite-keyed cert matches the manifest target (#1731)":
+    let composite = certificateVaultKeyForTarget(VaultIrA, KernelApi, "normalizeMaxWorkers")
+    let manifestKeyed = %*{"entries": [
+      {"modulePath": KernelApi, "functionName": "normalizeMaxWorkers",
+       "irHash": VaultIrA, "vaultKey": composite}]}
+    let certMarked = %*{"irHash": VaultIrA, "modulePath": KernelApi,
+      "functionName": "normalizeMaxWorkers",
+      "certificateVaultContract": CertificateVaultKeyContractV1,
+      "certificateVaultKey": composite}
+    var certs = initTable[string, JsonNode]()
+    certs[composite] = certMarked
+    let res = collectVaultCertFactsCore(BaseShaFix, HeadShaFix, @[KernelApi],
+      vaultFixture(activeScope, manifestKeyed, certs))
+    check res.isOk
+    let fact = res.get.get
+    check fact.targets.len == 1
+    check fact.targets[0].certPresent == true
+    check fact.targets[0].irHashMatch == true
+
+  test "two same-irHash targets resolve to their own composite files (#1731)":
+    const SharedIr = "dfe915b0bd5ab6a1f4e50cd0eabca9b83f9644119e5974dc60d7cde6f1929516"
+    let modA = "src/targets_a.rs"
+    let fnA = "crate::targets::ALPHA"
+    let modB = "src/targets_b.rs"
+    let fnB = "crate::targets::BETA"
+    let keyA = certificateVaultKeyForTarget(SharedIr, modA, fnA)
+    let keyB = certificateVaultKeyForTarget(SharedIr, modB, fnB)
+    let manifestShared = %*{"entries": [
+      {"modulePath": modA, "functionName": fnA, "irHash": SharedIr, "vaultKey": keyA},
+      {"modulePath": modB, "functionName": fnB, "irHash": SharedIr, "vaultKey": keyB}]}
+    let certA = %*{"irHash": SharedIr, "modulePath": modA, "functionName": fnA,
+      "certificateVaultContract": CertificateVaultKeyContractV1,
+      "certificateVaultKey": keyA}
+    let certB = %*{"irHash": SharedIr, "modulePath": modB, "functionName": fnB,
+      "certificateVaultContract": CertificateVaultKeyContractV1,
+      "certificateVaultKey": keyB}
+    let scopeShared = scopeLockNode(@[modA & "::" & fnA, modB & "::" & fnB], @[])
+    var certs = initTable[string, JsonNode]()
+    certs[keyA] = certA
+    certs[keyB] = certB
+    # Both modules changed: two targets, each bound to its own cert body.
+    let res = collectVaultCertFactsCore(BaseShaFix, HeadShaFix, @[modA, modB],
+      vaultFixture(scopeShared, manifestShared, certs))
+    check res.isOk
+    let fact = res.get.get
+    check fact.targets.len == 2
+    check fact.targets[0].modulePath == modA
+    check fact.targets[0].certPresent == true
+    check fact.targets[0].irHashMatch == true
+    check fact.targets[1].modulePath == modB
+    check fact.targets[1].certPresent == true
+    check fact.targets[1].irHashMatch == true
+
+  test "cross-target substitution at a composite address fails closed (SUBJECT_MISMATCH) (#1731)":
+    const SharedIr = "dfe915b0bd5ab6a1f4e50cd0eabca9b83f9644119e5974dc60d7cde6f1929516"
+    let modA = "src/targets_a.rs"
+    let fnA = "crate::targets::ALPHA"
+    let modB = "src/targets_b.rs"
+    let fnB = "crate::targets::BETA"
+    let keyA = certificateVaultKeyForTarget(SharedIr, modA, fnA)
+    let keyB = certificateVaultKeyForTarget(SharedIr, modB, fnB)
+    let manifestShared = %*{"entries": [
+      {"modulePath": modA, "functionName": fnA, "irHash": SharedIr, "vaultKey": keyA},
+      {"modulePath": modB, "functionName": fnB, "irHash": SharedIr, "vaultKey": keyB}]}
+    # Target A's body sits at target B's composite address (same irHash, wrong
+    # target): must not bind to target B.
+    let certA = %*{"irHash": SharedIr, "modulePath": modA, "functionName": fnA,
+      "certificateVaultContract": CertificateVaultKeyContractV1,
+      "certificateVaultKey": keyA}
+    let scopeShared = scopeLockNode(@[modA & "::" & fnA, modB & "::" & fnB], @[])
+    var certs = initTable[string, JsonNode]()
+    certs[keyB] = certA
+    let res = collectVaultCertFactsCore(BaseShaFix, HeadShaFix, @[modB],
+      vaultFixture(scopeShared, manifestShared, certs))
+    check res.isOk
+    let fact = res.get.get
+    check fact.targets.len == 1
+    check fact.targets[0].certPresent == true
+    check fact.targets[0].irHashMatch == false
+
+  test "marker body under the legacy irHash name fails closed (#1731)":
+    let compositeB = certificateVaultKeyForTarget(VaultIrB, KernelTopo,
+      "calcDynamicTimeoutCore")
+    var certs2 = initTable[string, JsonNode]()
+    certs2[VaultIrB] = %*{"irHash": VaultIrB, "modulePath": KernelTopo,
+      "functionName": "calcDynamicTimeoutCore",
+      "certificateVaultContract": CertificateVaultKeyContractV1,
+      "certificateVaultKey": compositeB}
+    let res2 = collectVaultCertFactsCore(BaseShaFix, HeadShaFix, @[KernelTopo],
+      vaultFixture(activeScope, %*{"entries": [
+        {"modulePath": KernelTopo, "functionName": "calcDynamicTimeoutCore",
+         "irHash": VaultIrB}]}, certs2))
+    check res2.isOk
+    let fact2 = res2.get.get
+    check fact2.targets[0].certPresent == true
+    check fact2.targets[0].irHashMatch == false
+
+  test "legacy body (no marker) under legacy irHash name stays readable (dual-read, #1731)":
+    var certs = initTable[string, JsonNode]()
+    certs[VaultIrA] = goodCertA
+    let res = collectVaultCertFactsCore(BaseShaFix, HeadShaFix, @[KernelApi],
+      vaultFixture(activeScope, manifestH, certs))
+    check res.isOk
+    let fact = res.get.get
+    check fact.targets[0].certPresent == true
+    check fact.targets[0].irHashMatch == true
 
   test "policy@B drift → epoch inequality (predicate: POLICY_MISMATCH)":
     var certs = initTable[string, JsonNode]()

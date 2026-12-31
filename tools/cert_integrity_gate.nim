@@ -15,6 +15,7 @@ type
     status*: string
     backend*: string
     lifecycleStage*: string
+    vaultKey*: string
 
   Violation = object
     kind*: string
@@ -36,6 +37,28 @@ proc findProjectRoot(): string =
     if parent == dir:
       quit("ERROR: " & ProjectRootAnchor & " not found. Run from Axiom project directory.", 1)
     dir = parent
+
+func derivedVaultKey(irHash, modulePath, functionName: string): string =
+  ## #1731 composite vault key H(irHash || modulePath || functionName), the same
+  ## derivation the certificate writer/verifier use (certificate_identity.nim).
+  ## Duplicated here because this tool is intentionally std-only (Makefile: its
+  ## single source is the full dependency set).
+  if irHash.len == 0:
+    return ""
+  $secureHash(Sha_256, irHash & modulePath & functionName)
+
+func expectedFileNames(entry: CertEntry): seq[string] =
+  ## Basenames a manifest row may legitimately point at. A #1731 row carries
+  ## its composite vault key; a pre-#1731 row (no vaultKey) stays readable as
+  ## `<irHash>.json` (legacy dual-read) and at its derived composite name.
+  if entry.vaultKey.len > 0:
+    return @[entry.vaultKey & ".json"]
+  result = @[]
+  if entry.irHash.len > 0:
+    result.add(entry.irHash & ".json")
+    let derived = derivedVaultKey(entry.irHash, entry.modulePath, entry.functionName)
+    if derived.len > 0 and derived != entry.irHash:
+      result.add(derived & ".json")
 
 func isCertFilename(fname: string): bool =
   if fname == "manifest.json":
@@ -96,13 +119,20 @@ proc loadManifest(manifestPath: string): (seq[CertEntry], bool) =
     entry.status = e["status"].getStr()
     entry.backend = e["backend"].getStr()
     entry.lifecycleStage = e["lifecycleStage"].getStr()
+    entry.vaultKey = (if e.hasKey("vaultKey"): e["vaultKey"].getStr() else: "")
     entries.add(entry)
   (entries, true)
 
-proc buildEntryByIrHash(entries: seq[CertEntry]): Table[string, CertEntry] =
+proc buildEntryByFileName(entries: seq[CertEntry]): Table[string, CertEntry] =
+  ## Map every accepted cert basename of every manifest row to its entry.
+  ## #1731: rows are keyed by the composite vault key (`<vaultKey>.json`), so
+  ## two targets sharing one irHash map to two distinct files; legacy rows
+  ## (no vaultKey) still map their `<irHash>.json` name and the derived
+  ## composite name (dual-read).
   var t: Table[string, CertEntry]
   for e in entries:
-    t[e.irHash] = e
+    for name in expectedFileNames(e):
+      t[name] = e
   t
 
 proc checkFullMode(certDir, manifestPath: string): GateResult =
@@ -138,27 +168,32 @@ proc checkFullMode(certDir, manifestPath: string): GateResult =
       certFiles.add(file)
   certFiles.sort()
 
-  let entryByIrHash = buildEntryByIrHash(entries)
+  let entryByFileName = buildEntryByFileName(entries)
 
   for entry in entries:
     checked.inc
-    let expectedFile = fullCertDir / (entry.irHash & ".json")
-    if not fileExists(expectedFile):
-      errors.add(Violation(kind: "missing-file", message: "manifest entry irHash=" & entry.irHash & " has no file at " & expectedFile))
+    let candidates = expectedFileNames(entry)
+    var found = false
+    for name in candidates:
+      if fileExists(fullCertDir / name):
+        found = true
+        break
+    if not found:
+      let wanted = if candidates.len > 0: fullCertDir / candidates[0] else: fullCertDir / "?"
+      errors.add(Violation(kind: "missing-file", message: "manifest entry irHash=" & entry.irHash & " has no file at " & wanted))
       violations.inc
 
   for cf in certFiles:
-    let fname = cf.splitFile().name
-    let irHash = fname.split('.')[0]
+    let fname = cf.splitFile().name & ".json"
     checked.inc
     let relPath = relativePath(cf, fullCertDir)
 
-    if not entryByIrHash.hasKey(irHash):
+    if not entryByFileName.hasKey(fname):
       errors.add(Violation(kind: "manifest-membership", message: "cert file has no manifest entry: " & relPath))
       violations.inc
       continue
 
-    let entry = entryByIrHash[irHash]
+    let entry = entryByFileName[fname]
     let actualHash = computeContentHash(cf)
     if actualHash != entry.contentHash:
       errors.add(Violation(kind: "contentHash-mismatch", message: "contentHash mismatch for " & relPath & ": expected " & entry.contentHash & " got " & actualHash))
@@ -190,7 +225,7 @@ proc checkFastMode(certDir, manifestPath: string): GateResult =
     result.violations = violations
     return result
 
-  let entryByIrHash = buildEntryByIrHash(entries)
+  let entryByFileName = buildEntryByFileName(entries)
 
   var changedFiles = getChangedFiles(certDir)
   let untrackedFiles = getUntrackedFiles(certDir)
@@ -221,16 +256,15 @@ proc checkFastMode(certDir, manifestPath: string): GateResult =
     let fullPath = projectRoot / f
     if not fileExists(fullPath):
       continue
-    let fname = fullPath.splitFile().name
-    let irHash = fname.split('.')[0]
+    let fname = fullPath.splitFile().name & ".json"
     checked.inc
 
-    if not entryByIrHash.hasKey(irHash):
+    if not entryByFileName.hasKey(fname):
       errors.add(Violation(kind: "manifest-membership", message: "changed cert file has no manifest entry: " & f))
       violations.inc
       continue
 
-    let entry = entryByIrHash[irHash]
+    let entry = entryByFileName[fname]
     let actualHash = computeContentHash(fullPath)
     if actualHash != entry.contentHash:
       errors.add(Violation(kind: "contentHash-mismatch", message: "contentHash mismatch for " & f & ": expected " & entry.contentHash & " got " & actualHash))
@@ -240,16 +274,15 @@ proc checkFastMode(certDir, manifestPath: string): GateResult =
     let fullPath = projectRoot / f
     if not fileExists(fullPath):
       continue
-    let fname = fullPath.splitFile().name
-    let irHash = fname.split('.')[0]
+    let fname = fullPath.splitFile().name & ".json"
     checked.inc
 
-    if not entryByIrHash.hasKey(irHash):
+    if not entryByFileName.hasKey(fname):
       errors.add(Violation(kind: "canonical-path-invariant", message: "untracked new cert file in canonical dir not in manifest (promotion required): " & f))
       violations.inc
       continue
 
-    let entry = entryByIrHash[irHash]
+    let entry = entryByFileName[fname]
     let actualHash = computeContentHash(fullPath)
     if actualHash != entry.contentHash:
       errors.add(Violation(kind: "contentHash-mismatch", message: "contentHash mismatch for " & f & ": expected " & entry.contentHash & " got " & actualHash))

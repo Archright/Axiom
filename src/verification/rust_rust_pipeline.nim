@@ -1145,7 +1145,9 @@ proc recordConfirmedRustDisproof(rec: var RustIssuanceRecord;
     logLines = disproofLog,
     languageIdentity = languageIdentity)
   if wrote.wroteOk:
-    rec.disproofCertPath = joinPath(certDir, wrote.irHash & ".json")
+    # Vault path (#1731): the composite vault key of the certificate target.
+    rec.disproofCertPath = joinPath(certDir,
+      certificateVaultKeyForTarget(wrote.irHash, wrote.modulePath, wrote.functionName) & ".json")
     return
   var detail = ""
   for line in disproofLog:
@@ -1357,7 +1359,8 @@ proc rustSubjectIssuance*(llbcText: string; funcName: string; specPost: IRExpr;
     languageIdentity = some(identityResult.identity))
   if not wrote: blockHere("writer", lastLogLine(logLines))
   result.issued = true
-  result.certPath = joinPath(certDir, result.irHash & ".json")
+  result.certPath = joinPath(certDir,
+    certificateVaultKeyForTarget(result.irHash, modulePath, funcName) & ".json")
 
 
 # ---------------------------------------------------------------------------

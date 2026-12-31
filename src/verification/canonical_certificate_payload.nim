@@ -69,6 +69,17 @@ func canonicalCertificateIdentity*(
     solverResultDigest: solverResultDigest
   ))
 
+func canonicalCertificateVaultFileName*(payload: JsonNode): string {.raises: [].} =
+  ## The single canonical vault filename of a certificate payload: the
+  ## certificate's composite vault key (#1731) plus `.json`. Empty when the
+  ## payload carries no keyable irHash.
+  certificateVaultFileName(payload)
+
+func canonicalCertificateVaultPath*(certDir: string; payload: JsonNode): string {.raises: [].} =
+  ## `certDir / canonicalCertificateVaultFileName(payload)`, or "" when the
+  ## payload cannot be keyed (fail-closed).
+  certificateVaultPath(certDir, payload)
+
 func sameCanonicalIdentity*(a, b: JsonNode): bool {.raises: [].} =
   ## C4 idempotency predicate: two certificate JSON documents are the SAME
   ## canonical certificate iff their canonical identities are equal. Used by

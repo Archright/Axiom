@@ -105,6 +105,7 @@ export rotation_closure_facts
 import infrastructure/certificate_attestation
 import infrastructure/logging_facade
 import core/interfaces/git_operations
+import verification/certificate_identity
 import verification/certificate_verifier
 import verification/kernel_reexecution
 import verification/ledger_side_ref
@@ -3940,20 +3941,57 @@ proc collectVaultCertFactsCore*(baseSha, headSha: string; changedFiles: seq[stri
   if scopeB.isErr:
     return err("vault collector: " & scopeB.error)
   # Per-target vault cert (admitted tree H): existence + content identity.
+  # Certificate address (#1731): the vault key is the composite subject key
+  # H(manifest irHash || modulePath || functionName) for a certvault-v1 body;
+  # pre-#1731 vaults keep `<manifest irHash>.json` (dual-read). Both names are
+  # probed for the manifest target; a body found under either name still has
+  # to carry the manifest irHash and the exact target, otherwise the fact
+  # fails closed as SUBJECT_MISMATCH (no fabricated evidence).
   for i in 0 ..< targets.len:
-    let certPath = "src/verification/certificates/" & targets[i].irHash & ".json"
-    let certRes = fetch(headSha, certPath)
-    if certRes.isErr:
-      return err("vault collector: vault cert read failed (fail-closed): " & certRes.error)
-    if certRes.get.isNone:
+    let compositeKey = certificateVaultKeyForTarget(targets[i].irHash,
+      targets[i].modulePath, targets[i].functionName)
+    let candidates = @[
+      ("src/verification/certificates/" & compositeKey & ".json", compositeKey),
+      ("src/verification/certificates/" & targets[i].irHash & ".json", targets[i].irHash)
+    ]
+    var foundPath = ""
+    var foundKey = ""
+    var certJson: JsonNode = nil
+    for (certPath, key) in candidates:
+      let certRes = fetch(headSha, certPath)
+      if certRes.isErr:
+        return err("vault collector: vault cert read failed (fail-closed): " & certRes.error)
+      if certRes.get.isNone:
+        continue
+      let parsed = vaultFileJson(certRes.get.get)
+      if parsed.isErr:
+        return err("vault collector: " & parsed.error)
+      foundPath = certPath
+      foundKey = key
+      certJson = parsed.get
+      break
+    if foundPath.len == 0:
       continue
-    let certJson = vaultFileJson(certRes.get.get)
-    if certJson.isErr:
-      return err("vault collector: " & certJson.error)
     targets[i].certPresent = true
-    let ir = certJson.get.getOrDefault("irHash")
-    targets[i].irHashMatch = (not ir.isNil) and ir.kind == JString and
+    let ir = certJson.getOrDefault("irHash")
+    let mp = certJson.getOrDefault("modulePath")
+    let fn = certJson.getOrDefault("functionName")
+    let irOk = (not ir.isNil) and ir.kind == JString and
       ir.getStr == targets[i].irHash
+    let targetOk = (not mp.isNil) and mp.kind == JString and
+      mp.getStr == targets[i].modulePath and
+      (not fn.isNil) and fn.kind == JString and
+      fn.getStr == targets[i].functionName
+    # Address binding: a certvault-v1 body must be found under its own
+    # composite key; a legacy body under its own irHash or the composite key.
+    let hasMarker = certificateHasVaultKeyMarker(certJson)
+    let declaredKey = certJson.getOrDefault("certificateVaultKey").getStr("")
+    let addressOk =
+      if hasMarker:
+        declaredKey == foundKey and foundKey == compositeKey
+      else:
+        foundKey == targets[i].irHash or foundKey == compositeKey
+    targets[i].irHashMatch = irOk and targetOk and addressOk
   # Current-side epoch digests — the duplicated projection (primitive ②).
   let currentRes = vaultPolicyEpochCurrentDigests()
   if currentRes.isErr:

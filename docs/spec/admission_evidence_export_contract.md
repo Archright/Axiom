@@ -74,6 +74,7 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
 
 1. `vault-manifest.json` — export의 유일한 정본 manifest(schema v3, §2.4). `certificateSetDigest`도 이 파일에 기록된다(§2.5).
 2. 64자 소문자 hex + `.json` — vault certificate 본문. basename의 CAS key는 **본문 자신의 신원 필드**다: UAP certificate는 `irHash`(= `sha256(modulePath & functionName & sourceCode)`), subject-continuity certificate는 `subjectId`(`src/verification/subject_continuity_writer.nim:82-121,271`). lookup은 §2.2a를 따른다.
+   - Issue #1731: a UAP/IR certificate body produced under the vault-key contract (`certificateVaultContract == "certvault-v1"`) uses the composite vault key `sha256Hex(irHash & modulePath & functionName)` as its CAS key (`.json` basename stem); a pre-#1731 body (no marker) keeps `irHash` as its CAS key. The two targets that share one `irHash` therefore export as two distinct files instead of overwriting one.
 3. `vault-certificates.txt` — §2.3의 파생 inventory.
 
 `vault/`에 위 3종 외 파일이 존재하거나, 위 3종이 아닌 파일이 export set으로 주장되면 `CERT_INVENTORY_MISMATCH`다. release bundle manifest `manifest.json`, `verify-record.json`, `admission-verdict.json`, trajectory/log 등은 `vault/` **밖**(artifact root)에 두며 vault export set이 **아니다**(§2.1a).
@@ -103,6 +104,7 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
   3. 후보가 0개면 `certificateFile: null` — verified entry면 `CERT_BODY_MISSING`.
   4. 후보가 2개 이상이면 `CERT_INVENTORY_MISMATCH`(모호한 신원 — 추측 금지).
 - **CAS self-consistency**: export되는 본문의 CAS key(`irHash` 또는 subject-continuity의 `subjectId`)는 basename에서 `.json`을 뗀 값과 일치해야 한다. 불일치 → `CERT_INVENTORY_MISMATCH`.
+  - Marker-aware key (#1731): if the body carries `certificateVaultContract == "certvault-v1"`, its CAS key is the composite vault key `sha256Hex(irHash & modulePath & functionName)` (never the bare `irHash`); otherwise (legacy body) it is `irHash`; subject-continuity bodies keep `subjectId`. A marker body under `<irHash>.json` or under any other 64-hex stem fails closed (`CERT_INVENTORY_MISMATCH`).
 - **identity binding**: export된 본문의 `(modulePath, functionName)`은 entry와 일치해야 한다. 불일치 → `CERT_INVENTORY_MISMATCH`.
 - `certificateFile`은 export projection의 명시적 필드다 — verifier는 파일명에서 신원을 역추론하지 않고 이 필드로 본문을 찾는다.
 - runtime manifest의 `irHash` 필드 자체를 고치는 것은 이 계약의 범위가 아니다(§5.2 open decision). exporter는 위 lookup으로 결속하고, `certificateFile`에 실제 basename을 기록한다.
@@ -178,6 +180,7 @@ Export producer는 다음 canonical JSON의 SHA-256을 `certificateSetDigest`로
 2. **canonicalization**: digest 입력은 위 객체를 `canonicalJsonString`(`src/verification/canonical_json.nim`)으로 직렬화한 bytes다. 키는 canonical 정렬(RFC 8785), 추가 공백·trailing newline 없음.
 3. **정렬**: `certificates`는 `file` basename의 byte 순서 오름차순으로 정렬한다. 정렬은 실행 순서·locale·파일시스템 순회 순서와 무관해야 한다. `scope.targets`도 byte 순서로 정렬한다.
 4. **파일명**: `file`은 64자 소문자 hex + `.json`이며, **본문 자신의 CAS key**(UAP: body `irHash`, subject-continuity: body `subjectId`)와 일치해야 한다. manifest entry의 `irHash`와의 일치는 요구하지 않는다 — 두 값은 서로 다른 해시 공간이다(§2.2a). 중복 `file` 또는 규약 위반 basename은 `CERT_INVENTORY_MISMATCH`다.
+   - Issue #1731: for a UAP/IR body WITH the `certvault-v1` marker the CAS key is the composite vault key `sha256Hex(irHash & modulePath & functionName)`; for a pre-#1731 body (no marker) it remains the body `irHash`. Two targets sharing one canonical body hash thus export as two `file` entries. The lookup index is `modulePath::functionName`, not `irHash`.
 5. **digest 입력 제외**: `certificateSetDigest` 자기 자신(자기 참조 금지), `vault-manifest.json`, `vault-certificates.txt`, `verify-record.json`, `admission-verdict.json`, `outOfScope`, GitHub artifact digest/attestation, 생성 시각·실행 ID 등 비결정 메타데이터. 이 필드들은 digest 대상이 아니다.
 6. **포함**: `sha256`, `recomputedStatus`, `theoremIdentity`, `axiomObservation`은 포함한다 — status/관측이 바뀌면 digest가 바뀐다. **`scope`(§2.2b)도 포함한다** — claim 집합이 바뀌면 digest가 바뀐다. scope가 없는 legacy bundle은 `scope` 키 없이 기존 shape로 계산한다(기존 digest 보존).
 7. **추가·누락**: manifest가 참조하는 본문이 없거나(`CERT_BODY_MISSING`), 참조되지 않는 본문이 `vault/`에 있거나(`CERT_INVENTORY_MISMATCH`), symlink·비정규 파일이면 digest 검증 이전에 fail-closed다.

@@ -61,19 +61,23 @@ proc teardownSandbox(sandbox: string) =
   delEnv("AXIOM_STATE_DIR")
   removeDir(sandbox)
 
-proc makeCandidateCert(irHash, evidenceId, sourceHash: string): JsonNode =
+proc makeCandidateCert(irHash, evidenceId, sourceHash: string;
+                       modulePath = SubjectModule; functionName = SubjectFn;
+                       leanProp = LeanProp): JsonNode =
   ## A full v3 certificate over `promoFn` that passes the promotion aggregate
   ## gate (verifySemanticEvidence + verifyIdentityBinding +
   ## verifyCertificateCompleteness for certLeanVerified). `evidenceId` plays
   ## the subject-ref role: it is part of the v3 identity but NOT of
-  ## journalEvidenceKey.
+  ## journalEvidenceKey. #1731: modulePath/functionName/leanProp are
+  ## parameterized so two targets sharing one canonical body hash (irHash)
+  ## can be promoted side by side.
   let identityDigest = compV3Identity(V3IdentityState(
     schemaVersion: CanonicalCertificateSchemaVersion,
-    modulePath: SubjectModule,
-    functionName: SubjectFn,
+    modulePath: modulePath,
+    functionName: functionName,
     sourceHash: sourceHash,
     irHash: irHash,
-    leanProposition: LeanProp,
+    leanProposition: leanProp,
     solverStatus: SolverStatus,
     status: Status,
     winningStrategy: WinningStrategy,
@@ -83,11 +87,11 @@ proc makeCandidateCert(irHash, evidenceId, sourceHash: string): JsonNode =
     evidenceId: evidenceId))
   %*{
     "schemaVersion": CanonicalCertificateSchemaVersion,
-    "modulePath": SubjectModule,
-    "functionName": SubjectFn,
+    "modulePath": modulePath,
+    "functionName": functionName,
     "sourceHash": sourceHash,
     "irHash": irHash,
-    "leanProposition": LeanProp,
+    "leanProposition": leanProp,
     "solverStatus": SolverStatus,
     "status": Status,
     "winningStrategy": WinningStrategy,
@@ -96,13 +100,13 @@ proc makeCandidateCert(irHash, evidenceId, sourceHash: string): JsonNode =
     "solverResultDigest": SolverOutDigest,
     "evidenceId": evidenceId,
     "identityDigest": identityDigest,
-    "fingerprint": computeVerificationFingerprint(irHash, LeanProp),
+    "fingerprint": computeVerificationFingerprint(irHash, leanProp),
     "kernel": true,
     "solverMeta": %*{"leanCompilerVerified": true, "leanKernelVerified": true},
     "solverInvocation": %*{"engine": "lean", "mode": "replay", "strategy": "none", "version": "4.29.0"},
     "claim": %*{
-      "modulePath": SubjectModule,
-      "functionName": SubjectFn,
+      "modulePath": modulePath,
+      "functionName": functionName,
       "status": Status,
       "type": "verification"
     },
@@ -158,7 +162,7 @@ suite "promoteToCanonical — same-evidence new-subject-ref cache refresh (e144c
       let candOld = stageCandidate(vault, irHash, certOld)
       let resOld = promoteToCanonical(candOld, candidateRoot = vault)
       check resOld.isOk()
-      let canonicalPath = sandbox / "data" / "trusted" / "certificates" / (irHash & ".json")
+      let canonicalPath = sandbox / "data" / "trusted" / "certificates" / (certificateVaultKey(certOld) & ".json")
       check fileExists(canonicalPath)
       check parseJson(readFile(canonicalPath)){"evidenceId"}.getStr("") == "evid-ref-old"
 
@@ -226,7 +230,7 @@ suite "promoteToCanonical — same-evidence new-subject-ref cache refresh (e144c
 
       let candOld = stageCandidate(vault, irHash, certOld)
       check promoteToCanonical(candOld, candidateRoot = vault).isOk()
-      let canonicalPath = sandbox / "data" / "trusted" / "certificates" / (irHash & ".json")
+      let canonicalPath = sandbox / "data" / "trusted" / "certificates" / (certificateVaultKey(certOld) & ".json")
       let bytesBefore = readFile(canonicalPath)
 
       let candMutated = stageCandidate(vault, irHash, certMutated)
@@ -238,5 +242,76 @@ suite "promoteToCanonical — same-evidence new-subject-ref cache refresh (e144c
 
       # Fail-closed: the canonical projection is untouched.
       check readFile(canonicalPath) == bytesBefore
+    finally:
+      teardownSandbox(sandbox)
+
+suite "promoteToCanonical - certificate vault identity (#1731)":
+
+  test "two targets sharing one canonical body hash promote to two canonical files and two manifest rows":
+    ## Two targets with identical canonical body bytes share irHash (body
+    ## digest) and identityDigest differs only by target (and evidenceId).
+    ## Pre-#1731 promotion keyed the canonical cache file by irHash, so the
+    ## second promotion overwrote the first. The vault key is the composite
+    ## subject key H(irHash || modulePath || functionName): both files and
+    ## both manifest rows must survive.
+    let sandbox = makeSandbox()
+    setCurrentDir(sandbox)
+    try:
+      let vault = sandbox / "build" / "certificates"
+      createDir(vault)
+      let irHash = "irhash-promo-collision-0004"
+      let sourceHash = computeStableSourceFingerprint("const X: usize = 32")
+      let modA = "src/targets_a.rs"
+      let fnA = "crate::targets::ALPHA"
+      let modB = "src/targets_b.rs"
+      let fnB = "crate::targets::BETA"
+      let certA = makeCandidateCert(irHash, "evid-collide-a", sourceHash,
+        modulePath = modA, functionName = fnA, leanProp = "(ALPHA = 32)")
+      let certB = makeCandidateCert(irHash, "evid-collide-b", sourceHash,
+        modulePath = modB, functionName = fnB, leanProp = "(BETA = 32)")
+      let keyA = certificateVaultKeyForTarget(irHash, modA, fnA)
+      let keyB = certificateVaultKeyForTarget(irHash, modB, fnB)
+      check keyA != keyB
+      check certA{"irHash"}.getStr() == certB{"irHash"}.getStr()
+      check certA{"identityDigest"}.getStr() != certB{"identityDigest"}.getStr()
+
+      let candA = vault / (keyA & ".json")
+      let candB = vault / (keyB & ".json")
+      writeFile(candA, canonicalCertificateString(certA))
+      writeFile(candB, canonicalCertificateString(certB))
+      let resA = promoteToCanonical(candA, candidateRoot = vault)
+      check resA.isOk()
+      if resA.isErr: echo "resA: ", resA.error
+      let resB = promoteToCanonical(candB, candidateRoot = vault)
+      check resB.isOk()
+      if resB.isErr: echo "resB: ", resB.error
+
+      let canonicalDir = sandbox / "data" / "trusted" / "certificates"
+      check fileExists(canonicalDir / (keyA & ".json"))
+      check fileExists(canonicalDir / (keyB & ".json"))
+      check not fileExists(canonicalDir / (irHash & ".json"))
+      let storedA = parseJson(readFile(canonicalDir / (keyA & ".json")))
+      let storedB = parseJson(readFile(canonicalDir / (keyB & ".json")))
+      check storedA{"functionName"}.getStr() == fnA
+      check storedA{"leanProposition"}.getStr() == "(ALPHA = 32)"
+      check storedB{"functionName"}.getStr() == fnB
+      check storedB{"leanProposition"}.getStr() == "(BETA = 32)"
+      check storedA{"irHash"}.getStr() == irHash
+      check storedB{"irHash"}.getStr() == irHash
+
+      let manifest = parseJson(readFile(canonicalDir / "manifest.json"))
+      var rowsForIr = 0
+      var seenKeys: seq[string] = @[]
+      var seenTargets: seq[string] = @[]
+      for e in manifest{"entries"}.items():
+        if e{"irHash"}.getStr("") == irHash:
+          inc rowsForIr
+          seenKeys.add e{"vaultKey"}.getStr("")
+          seenTargets.add(e{"modulePath"}.getStr("") & "::" & e{"functionName"}.getStr(""))
+      check rowsForIr == 2
+      check keyA in seenKeys
+      check keyB in seenKeys
+      check (modA & "::" & fnA) in seenTargets
+      check (modB & "::" & fnB) in seenTargets
     finally:
       teardownSandbox(sandbox)

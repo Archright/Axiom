@@ -37,6 +37,7 @@ import std/tables
 import verification/accounting/run_accounting
 import verification/certificate_hydration
 import verification/cert_writer
+import verification/certificate_identity
 import verification/obligation/identity
 import verification/obligation/obligation_ir
 import verification/obligation/lean_evidence
@@ -224,8 +225,7 @@ proc applyWorkUnitIdentity(
 
 proc reclassifyCertNoObligation*(
     nodeReport: var OrchestrationNodeReport;
-    vaultDir: string;
-    irHash: string
+    certPath: string
 ) {.raises: [CatchableError].}
 
 proc writeParallelCertificate(
@@ -254,7 +254,8 @@ proc writeParallelCertificate(
       wi, onWritten, certLogLines)
     if written.wroteOk:
       result.wroteOk = true
-      result.path = vaultDir / (written.irHash & ".json")
+      result.path = vaultDir / (certificateVaultKeyForTarget(
+        written.irHash, written.modulePath, written.functionName) & ".json")
     else:
       logError("loop_depth_scheduler", "PERSIST FAIL: negative certificate for " &
         nodeIdStr & " was not written" &
@@ -279,8 +280,9 @@ proc writeParallelCertificate(
     workUnitIdentity = wi)
   if wroteOk:
     result.wroteOk = true
-    result.path = vaultDir / (ci.irHash & ".json")
-    reclassifyCertNoObligation(res.nodeReport, vaultDir, ci.irHash)
+    result.path = vaultDir / (certificateVaultKeyForTarget(
+      ci.irHash, ci.modulePath, ci.functionName) & ".json")
+    reclassifyCertNoObligation(res.nodeReport, result.path)
 
 func hasParallelDisproofBinding(binding: ParallelClaimBinding): bool {.raises: [].} =
   binding.claim.isSome and binding.counterExample.len > 0 and
@@ -673,14 +675,15 @@ proc depthWorker(arg: DepthWorkerArg) {.thread.} =
 ## an OBSERVED certNoObligation reclassifies, never a missing file.
 proc reclassifyCertNoObligation*(
     nodeReport: var OrchestrationNodeReport;
-    vaultDir: string;
-    irHash: string
+    certPath: string
 ) {.raises: [CatchableError].} =
-  if irHash.len == 0:
+  ## Reclassify from the certificate at its vault path (#1731: the writer's
+  ## composite-key path, never a recomputed `<irHash>.json`).
+  if certPath.len == 0:
     return
   var certNode: JsonNode = nil
   try:
-    certNode = parseJson(readFile(vaultDir / (irHash & ".json")))
+    certNode = parseJson(readFile(certPath))
   except CatchableError:
     certNode = nil
   if certNode.isNil or certNode.kind != JObject:

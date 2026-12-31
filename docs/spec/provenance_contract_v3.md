@@ -50,6 +50,16 @@
 
 **필수 필드는 null/빈 값이 될 수 없다.** `provenance`의 소스(`journalCommitId`)가 누락되면 해당 certificate는 정식(canonical)으로 승격되지 않으며, 아카이브된다.
 
+**Vault-key contract fields (issue #1731)**: a certificate written under the
+vault-key contract carries two additional top-level fields,
+`certificateVaultContract` (fixed string `"certvault-v1"`) and
+`certificateVaultKey` (the 64-hex composite vault key, derivation in section 3(e)).
+Both are optional on read (a pre-#1731 body has neither: legacy dual-read),
+stamped by the writer, and covered by the Ed25519 attestation (which signs
+the whole certificate minus the `attestation` block). They are NOT members of
+the 13-field `identityDigest` projection and do NOT change `identityDigest`;
+`irHash` keeps its meaning (canonical body hash).
+
 ---
 
 ## §3. Derivation Rules
@@ -102,6 +112,47 @@ identityDigest = identityFields.join("\n") → computeCertificateIdentity
 - **소스 of truth = 실제 런타임 실측값**.
 - `axiomVersion`은 반드시 `ax --version` 출력과 일치해야 한다 (현재 v0.6.0; 정본 상수: `src/core/release/version_derive.nim`의 `axiomVersion` — `axiom.nimble`의 `version`에서 compile-time 파생. `src/cli/version.nim`은 이 상수를 재노출만 한다).
 - `nim`, `z3`, `lean` 버전도 실측값으로 기록한다.
+
+### (e) `certificateVaultKey` derivation (vault namespace key, issue #1731)
+
+The certificate's semantic identity is `identityDigest` (c). Its *address*
+inside a certificate vault and inside the runtime manifest is the composite
+vault key binding the body hash to the logical target:
+
+```
+certificateVaultKey := sha256Hex(irHash & modulePath & functionName)
+certificateVaultContract := "certvault-v1"
+```
+
+- Raw concatenation (no separator), the same convention `inputHash` (a) uses
+  for its tuple; `irHash` is the body digest, `modulePath`/`functionName` are
+  the certificate's own target fields (verbatim, including empty).
+- 64 lowercase hex characters. Empty `irHash` yields `""` (unkeyable; the
+  writer/verifier fail closed).
+- Vault filename: `<certificateVaultKey>.json`. The historical filename
+  `<irHash>.json` collided whenever two targets had the same canonical body
+  literal (rustls `ALLOWED_CONSECUTIVE_EMPTY_FRAGMENTS_MAX` and
+  `TrafficTemperCounters::MAX_CONSECUTIVE_HANDSHAKE_MESSAGES`, both literal
+  32, share `irHash dfe915b0...9516`); with the composite key they occupy two
+  distinct files and two distinct manifest rows (`vaultKey`).
+- `irHash` itself is NOT redefined: proof fingerprint, replay inputs, and the
+  admission export CAS self-consistency keep it byte-for-byte.
+- Dual-read window (verifier, `verifyCertificateClosure`): a body WITH the
+  `certvault-v1` marker must declare `certificateVaultKey == canonical key`
+  and, when the origin is a 64-hex `.json` vault address, its basename must
+  equal the canonical key (a marker body under `<irHash>.json` fails closed).
+  A body WITHOUT the marker (legacy) is accepted at `<irHash>.json` or at the
+  composite `<certificateVaultKey>.json`; any other 64-hex vault address
+  fails closed. Subject-continuity certificates (no `irHash`, no marker) are
+  unaffected.
+- The runtime manifest row records `vaultKey` (omitted on legacy rows, which
+  are keyed by `irHash` and upgrade in place on the next write). Manifest
+  merge is keyed by the composite vault key, so same-irHash targets do not
+  collapse into one row.
+- Canonical promotion writes `data/trusted/certificates/<vaultKey>.json` and
+  keys the manifest by `vaultKey`. Admission export (see
+  `admission_evidence_export_contract.md` 2.2a / 2.5) uses the marker-aware
+  CAS key: marker -> composite vault key, legacy -> `irHash`.
 
 ---
 

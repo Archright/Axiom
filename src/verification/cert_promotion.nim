@@ -18,6 +18,7 @@ import verification/certificate_manager
 import verification/cert_writer
 import verification/certificate_eligibility
 import verification/canonical_certificate_payload
+import verification/certificate_identity
 import verification/cert_reconcile
 
 ## ─── Promotion Gate ───────────────────────────────────────
@@ -151,7 +152,50 @@ proc journalBaseFor*(dir: string): string {.raises: [CatchableError], axiomEffec
 
 ## ─── Promote to Canonical (I/O boundary) ─────────────────────────
 
-proc updateManifestForPromotion*(canonicalDir, candidatePath, irHash: string; candidate: CandidateEvidence): bool {.axiomDecision(id = "DECISION-0634", reason = "Updates manifest.json after a successful promotion to include the new canonical entry with lifecycleStage=canonical", adr = "docs/spec/hermetic_gate_framework.md", introduced = "v32"), axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+proc upsertPromotionManifestEntry(entries: JsonNode; candidate: CandidateEvidence;
+    irHash, vaultKey: string) {.raises: [].} =
+  ## Insert-or-replace one promotion row. The row key is the certificate vault
+  ## key (#1731): the composite subject key when the body carries one, else the
+  ## legacy irHash. A legacy row (no vaultKey) is matched by irHash only when
+  ## the incoming key is that same irHash (legacy-key generation), so two
+  ## targets with one canonical body hash never overwrite each other's row.
+  let keyIrHash = if vaultKey.len > 0: vaultKey else: irHash
+  for i in 0 ..< entries.len:
+    let e = entries[i]
+    if e.kind != JObject: continue
+    let eKey = e{"vaultKey"}.getStr("")
+    let eIr = e{"irHash"}.getStr("")
+    let matches =
+      if eKey.len > 0: eKey == keyIrHash
+      else: eIr == keyIrHash and vaultKey.len == 0
+    if matches:
+      # Mutate the existing JObject in place through the caller's array node
+      # (Nim `entries[i] = ...` is rejected; the node is shared by reference).
+      var row = newJObject()
+      row["modulePath"] = %candidate.modulePath
+      row["functionName"] = %candidate.functionName
+      row["irHash"] = %irHash
+      row["fingerprint"] = %candidate.fingerprint
+      row["contentHash"] = %candidate.contentHash
+      row["status"] = %candidate.status
+      row["backend"] = %candidate.backend
+      row["lifecycleStage"] = %"canonical"
+      row["vaultKey"] = %keyIrHash
+      entries.elems[i] = row
+      return
+  entries.elems.add %*{
+    "modulePath": %candidate.modulePath,
+    "functionName": %candidate.functionName,
+    "irHash": %irHash,
+    "fingerprint": %candidate.fingerprint,
+    "contentHash": %candidate.contentHash,
+    "status": %candidate.status,
+    "backend": %candidate.backend,
+    "lifecycleStage": %"canonical",
+    "vaultKey": %keyIrHash
+  }
+
+proc updateManifestForPromotion*(canonicalDir, candidatePath, irHash: string; candidate: CandidateEvidence; vaultKey: string = ""): bool {.axiomDecision(id = "DECISION-0634", reason = "Updates manifest.json after a successful promotion to include the new canonical entry with lifecycleStage=canonical", adr = "docs/spec/hermetic_gate_framework.md", introduced = "v32"), axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let manifestPath = joinPath(canonicalDir, "manifest.json")
   var manifest: JsonNode
   if fileExists(manifestPath):
@@ -170,37 +214,7 @@ proc updateManifestForPromotion*(canonicalDir, candidatePath, irHash: string; ca
     manifest["version"] = newJInt(2)
   if not manifest.hasKey("fingerprint"):
     manifest["fingerprint"] = newJString("")
-  var newEntries = newJArray()
-  var found = false
-  let entries = manifest["entries"]
-  for i in 0 ..< entries.len:
-    let e = entries[i]
-    if e.kind == JObject and e{"irHash"}.getStr("") == irHash:
-      newEntries.add %*{
-        "modulePath": candidate.modulePath,
-        "functionName": candidate.functionName,
-        "irHash": irHash,
-        "fingerprint": candidate.fingerprint,
-        "contentHash": candidate.contentHash,
-        "status": candidate.status,
-        "backend": candidate.backend,
-        "lifecycleStage": "canonical"
-      }
-      found = true
-    else:
-      newEntries.add e
-  if not found:
-    newEntries.add %*{
-      "modulePath": candidate.modulePath,
-      "functionName": candidate.functionName,
-      "irHash": irHash,
-      "fingerprint": candidate.fingerprint,
-      "contentHash": candidate.contentHash,
-      "status": candidate.status,
-      "backend": candidate.backend,
-      "lifecycleStage": "canonical"
-    }
-  manifest["entries"] = newEntries
+  upsertPromotionManifestEntry(manifest["entries"], candidate, irHash, vaultKey)
   try:
     let tmpPath = manifestPath & ".tmp"
     writeFile(tmpPath, pretty(manifest) & "\n")
@@ -284,7 +298,10 @@ proc promoteToCanonical*(candidatePath: string; allowNegativeFixture: bool = fal
   # NOT a v3 requirement. Instead we DERIVE a contentHash from the candidate file
   # bytes and carry it into the canonical manifest as an honest catalog hash.
   let derivedContentHash = "sha256:" & $secureHash(Sha_256, content)
-  let destPath = joinPath(canonicalDir, candidate.irHash & ".json")
+  let vaultKey = certificateVaultKey(node)
+  if vaultKey.len == 0:
+    return err("candidate certificate vault key is unmeasurable (fail-closed)")
+  let destPath = joinPath(canonicalDir, vaultKey & ".json")
   var manifestCandidate = candidate
   manifestCandidate.contentHash = derivedContentHash
   var existingBytes = ""
@@ -390,7 +407,7 @@ proc promoteToCanonical*(candidatePath: string; allowNegativeFixture: bool = fal
     if replacingSameEvidence and existingBytes.len > 0:
       discard writeFileOpt(destPath, existingBytes)  # axiom:best-effort(restore old projection after a raised write; the error is already returned)
     return err("promotion write failed: " & e.msg)
-  let manifestOk = updateManifestForPromotion(canonicalDir, candidatePath, candidate.irHash, manifestCandidate)
+  let manifestOk = updateManifestForPromotion(canonicalDir, candidatePath, candidate.irHash, manifestCandidate, vaultKey)
   if not manifestOk:
     ## Roll back the cert file just written: canon state must be fully old or
     ## fully new — never cert-only. Idempotent (destPath is content-addressed).
@@ -426,13 +443,22 @@ type
 func upsertReclassificationManifestEntry(
     entries: JsonNode;
     node: JsonNode;
-    irHash, newContentHash, derivedStatus: string
+    vaultKey, newContentHash, derivedStatus: string
 ) {.raises: [].} =
+  let irHash = node.getOrDefault("irHash").getStr("")
+  let targetKey = if vaultKey.len > 0: vaultKey else: irHash
   for i in 0 ..< entries.len:
     let e = entries[i]
-    if e.kind == JObject and e{"irHash"}.getStr("") == irHash:
+    if e.kind != JObject: continue
+    let eKey = e{"vaultKey"}.getStr("")
+    let eIr = e{"irHash"}.getStr("")
+    let matches =
+      if eKey.len > 0: eKey == targetKey
+      else: eIr == targetKey and vaultKey.len == 0
+    if matches:
       entries[i]["contentHash"] = newJString(newContentHash)
       entries[i]["status"] = newJString(derivedStatus)
+      entries[i]["vaultKey"] = newJString(targetKey)
       return
   entries.add %*{
     "modulePath": node.getOrDefault("modulePath").getStr(""),
@@ -442,7 +468,8 @@ func upsertReclassificationManifestEntry(
     "contentHash": newContentHash,
     "status": derivedStatus,
     "backend": node.getOrDefault("backend").getStr(""),
-    "lifecycleStage": "canonical"
+    "lifecycleStage": "canonical",
+    "vaultKey": targetKey
   }
 
 ## ─── Reclassify Canonical Certificates (P0.3) ────────
@@ -482,6 +509,7 @@ proc reclassifyCertificates*(): ReclassificationResult {.axiomDecision(id = "DEC
     if node.kind != JObject:
       inc result.failed
       continue
+    let reclassVaultKey = certificateVaultKey(node)
     let currentStatus = node.getOrDefault("status").getStr("")
     if currentStatus == "certVerifiedAxiom":
       inc result.skipped
@@ -559,7 +587,7 @@ proc reclassifyCertificates*(): ReclassificationResult {.axiomDecision(id = "DEC
       continue
     let entries = manifest["entries"]
     upsertReclassificationManifestEntry(
-      entries, node, irHash, newContentHash, derivedStatus)
+      entries, node, reclassVaultKey, newContentHash, derivedStatus)
     let manifestTmpPath = manifestPath & ".tmp"
     ## Derived/cache artifact: manifest.json is a convenience catalog over the
     ## canonical certs. Its authoritative state is the TrustCommit journal

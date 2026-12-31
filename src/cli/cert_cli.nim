@@ -1709,18 +1709,19 @@ proc reconcileSelected(args: seq[string]): int {.
 proc applyProjectionToVault(proj: ReferenceCertProjection; vaultAbsDir: string): int
     {.raises: [CatchableError], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   let oldTargetPath = vaultAbsDir / (proj.trackedCertName & ".json")
-  # Derive the NEW irHash from the canonical projected bytes so the
-  # materialized filename matches the new cert content/manifest irHash.
-  var newIrHash = ""
+  # Materialized filename (#1731): the canonical vault key of the projected
+  # body (H(irHash || modulePath || functionName)); falls back to the body's
+  # irHash only when the body predates the composite contract (no marker).
+  var newKey = ""
   try:
-    newIrHash = parseJson(bytesToString(proj.bytes)).getOrDefault("irHash").getStr("")
+    newKey = certificateVaultKey(parseJson(bytesToString(proj.bytes)))
   except CatchableError:
-    newIrHash = ""
-  if newIrHash.len == 0:
-    echo "  --apply: REFUSED (projected cert has no irHash): " & oldTargetPath
+    newKey = ""
+  if newKey.len == 0 or proj.vaultKey.len == 0 or newKey != proj.vaultKey:
+    echo "  --apply: REFUSED (projected cert has no measurable vault key): " & oldTargetPath
     return 2
-  let newTargetPath = vaultAbsDir / (newIrHash & ".json")
-  let needsRename = newIrHash != proj.trackedCertName
+  let newTargetPath = vaultAbsDir / (newKey & ".json")
+  let needsRename = newKey != proj.trackedCertName
   if needsRename and fileExists(newTargetPath):
     echo "  --apply: REFUSED (target filename already exists): " & newTargetPath
     return 2
@@ -1730,7 +1731,12 @@ proc applyProjectionToVault(proj: ReferenceCertProjection; vaultAbsDir: string):
   var onDiskNode = try: parseJson(onDiskData) except CatchableError: nil
   if onDiskNode != nil and onDiskNode.kind == JObject:
     let onDiskIrHash = onDiskNode.getOrDefault("irHash").getStr("")
-    if onDiskIrHash != proj.trackedCertId:
+    let onDiskVaultKey = onDiskNode.getOrDefault("certificateVaultKey").getStr("")
+    let onDiskKey = onDiskNode.getOrDefault("certificateVaultContract").getStr("")
+    let vaultKeyOk =
+      if onDiskKey.len > 0: onDiskVaultKey == proj.trackedCertName
+      else: onDiskIrHash == proj.trackedCertId or certificateVaultKey(onDiskNode) == proj.trackedCertName
+    if onDiskIrHash != proj.trackedCertId or not vaultKeyOk:
       echo "  --apply: REFUSED (recollection precondition failed): " & oldTargetPath
       return 2
   let targetPath = if needsRename: newTargetPath else: oldTargetPath
