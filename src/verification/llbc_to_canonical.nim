@@ -1737,32 +1737,460 @@ func resolveNamedF64GlobalConst(opPayload: JsonNode; interns: LlbcInternTables):
       "zero-argument " & wherePath & constName & " function"), 0'u64)
   (okErr(), bits)
 
+const ScalarConstNotAdmitted =
+  "integer/bool constant operand outside the closed scalar-const grammar: "
+
+func sameConstScalarType(a, b: RustType): bool {.raises: [].} =
+  ## Exact closed scalar sort/width identity for const operand resolution.
+  if a.kind != b.kind: return false
+  case a.kind
+  of rtyInt: a.widthBits == b.widthBits and a.signedness == b.signedness
+  of rtyBool: true
+  else: false
+
+func scalarConstNamePathOk(name: JsonNode): tuple[ok: bool, reason: string] =
+  ## Structured module const path [Ident..., Ident] or inherent-associated
+  ## const path [Ident..., Impl{Ty InherentImplBlock}, Ident].
+  if name.isNil or name.kind != JArray or name.elems.len < 2:
+    return (false, "global name path is not a length>=2 array")
+  let n = name.elems.len
+  var implSeen = false
+  for i in 0 ..< n:
+    let elem = name.elems[i]
+    if i == n - 1:
+      if calleeNameIdent(elem).len == 0:
+        return (false, "final global name-path element is not an Ident const name")
+      continue
+    if calleeNameIdent(elem).len > 0:
+      continue
+    if soleKey(elem) == "Impl" and not implSeen and i == n - 2:
+      let implObj = jField(elem, "Impl")
+      if soleKey(implObj) != "Ty":
+        return (false, "associated const Impl element is not an inherent Ty block")
+      let ty = jField(implObj, "Ty")
+      if ty.isNil or ty.kind != JObject or
+          jStr(jField(ty, "kind"), "") != "InherentImplBlock":
+        return (false, "associated const Impl block kind is not InherentImplBlock")
+      implSeen = true
+      continue
+    return (false, "global name path element is not an Ident or the " &
+      "penultimate inherent Impl element")
+  (true, "")
+
+func isClosedEmptyGlobalGenerics(gen: JsonNode): bool =
+  ## The measured empty-generics object of a global/initializer decl
+  ## (regions/types/const_generics/trait_clauses/regions_outlive/
+  ## types_outlive/trait_type_constraints, all empty).
+  if gen.isNil or gen.kind != JObject: return false
+  for k in ["regions", "types", "const_generics", "trait_clauses",
+            "regions_outlive", "types_outlive", "trait_type_constraints"]:
+    let arr = jField(gen, k)
+    if arr.isNil or arr.kind != JArray or arr.elems.len != 0: return false
+  true
+
+func scalarConstGlobalHeader(gid: int; interns: LlbcInternTables):
+    tuple[e: Err, gd: JsonNode, gty: RustType] =
+  let badTy = rustU8Type()
+  let gd = interns.globals.getOrDefault(gid)
+  if gd.isNil:
+    return (unsupported(ScalarConstNotAdmitted & "Global id " & $gid &
+      " is not a translated.global_decls entry"), nil, badTy)
+  if jStr(jField(gd, "global_kind"), "") != "NamedConst":
+    return (unsupported(ScalarConstNotAdmitted & "global_kind " &
+      shapeName(jField(gd, "global_kind")) &
+      " (measured NamedConst only; static is not a const)"), nil, badTy)
+  let srcNode = jField(gd, "src")
+  if srcNode.isNil or srcNode.kind != JString or srcNode.str != "Normal":
+    return (unsupported(ScalarConstNotAdmitted & "global src " &
+      shapeName(srcNode) & " (measured Normal only)"), nil, badTy)
+  if not isClosedEmptyGlobalGenerics(jField(gd, "generics")):
+    return (unsupported(ScalarConstNotAdmitted & "global generics outside " &
+      "the measured empty shape"), nil, badTy)
+  let name = jField(jField(gd, "item_meta"), "name")
+  let (npOk, npReason) = scalarConstNamePathOk(name)
+  if not npOk:
+    return (unsupported(ScalarConstNotAdmitted & npReason), nil, badTy)
+  let (gtyE, gty) = decodeTypeRef(jField(gd, "ty"), interns, interns.typeDecls)
+  if gtyE.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "global type: " &
+      gtyE.reason), nil, badTy)
+  if gty.kind notin {rtyInt, rtyBool}:
+    return (unsupported(ScalarConstNotAdmitted & "global type is not a " &
+      "scalar integer/bool"), nil, badTy)
+  (okErr(), gd, gty)
+
+func scalarConstInitFun(gd: JsonNode; gid: int; gty: RustType;
+                        interns: LlbcInternTables):
+    tuple[e: Err, fd: JsonNode] =
+  let valNode = jField(gd, "value")
+  let v = jField(valNode, "Value")
+  if valNode.isNil or valNode.kind != JObject or valNode.fields.len != 1 or
+      v.isNil or v.kind != JArray or v.elems.len != 2 or
+      v.elems[1].kind != JArray or v.elems[1].elems.len != 2:
+    return (unsupported(ScalarConstNotAdmitted & "global value is not a " &
+      "measured Value[id, [init, ty]] pair"), nil)
+  let initNode = v.elems[1].elems[0]
+  if soleKey(initNode) != "Call":
+    return (unsupported(ScalarConstNotAdmitted & "global initializer " &
+      shapeName(initNode) & " (measured Call only)"), nil)
+  let callNode = jField(initNode, "Call")
+  if callNode.isNil or callNode.kind != JArray or callNode.elems.len != 2:
+    return (unsupported(ScalarConstNotAdmitted & "global initializer Call " &
+      "payload outside the measured [func, args] pair"), nil)
+  let args = callNode.elems[1]
+  if args.isNil or args.kind != JArray or args.elems.len != 0:
+    return (unsupported(ScalarConstNotAdmitted & "global initializer Call " &
+      "with arguments (measured zero-argument constants only)"), nil)
+  let funcNode = callNode.elems[0]
+  if funcNode.isNil or funcNode.kind != JObject:
+    return (unsupported(ScalarConstNotAdmitted & "global initializer callee " &
+      shapeName(funcNode) & " is not an object"), nil)
+  if not isClosedEmptyGenerics(jField(funcNode, "generics")):
+    return (unsupported(ScalarConstNotAdmitted & "global initializer callee " &
+      "generics outside the measured empty shape"), nil)
+  let calleeKind = jField(funcNode, "kind")
+  if soleKey(calleeKind) != "Fun":
+    return (unsupported(ScalarConstNotAdmitted & "global initializer callee " &
+      "kind " & shapeName(calleeKind) & " is not Fun"), nil)
+  let fidx = jIdx(jField(calleeKind, "Fun"))
+  if fidx < 0 or interns.funDecls.isNil or
+      interns.funDecls.kind != JArray or fidx >= interns.funDecls.elems.len:
+    return (malformed("malformed global initializer Fun index " & $fidx), nil)
+  let fd = interns.funDecls.elems[fidx]
+  let src = jField(fd, "src")
+  if src.isNil or src.kind != JObject or soleKey(src) != "GlobalInitializer":
+    return (unsupported(ScalarConstNotAdmitted & "initializer function src " &
+      shapeName(src) & " is not GlobalInitializer"), nil)
+  let gi = jField(src, "GlobalInitializer")
+  if gi.isNil or gi.kind != JObject or jIdx(jField(gi, "id")) != gid:
+    return (malformed("initializer GlobalInitializer id does not match " &
+      "Global id " & $gid), nil)
+  if not isClosedEmptyGenerics(jField(gi, "generics")):
+    return (unsupported(ScalarConstNotAdmitted & "initializer " &
+      "GlobalInitializer generics outside the measured empty shape"), nil)
+  let sig = jField(fd, "signature")
+  if sig.isNil or sig.kind != JObject:
+    return (malformed("initializer function without a signature object"), nil)
+  if isBool(jField(sig, "is_unsafe"), true) or
+      jStr(jField(sig, "abi"), "") != "Rust" or
+      isBool(jField(sig, "is_variadic"), true):
+    return (unsupported(ScalarConstNotAdmitted & "initializer signature is " &
+      "not safe non-variadic Rust ABI"), nil)
+  let inputs = jField(sig, "inputs")
+  if inputs.isNil or inputs.kind != JArray or inputs.elems.len != 0:
+    return (unsupported(ScalarConstNotAdmitted & "initializer signature has " &
+      "inputs (zero-argument constants only)"), nil)
+  let (oe, outTy) = decodeTypeRef(jField(sig, "output"), interns,
+                                  interns.typeDecls)
+  if oe.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "initializer output type: " &
+      oe.reason), nil)
+  if not sameConstScalarType(outTy, gty):
+    return (unsupported(ScalarConstNotAdmitted & "initializer output type " &
+      "does not match the global type"), nil)
+  (okErr(), fd)
+
+func decodeConstAssignRvalue(stmt: JsonNode; localIdx: int;
+    expected: RustType; interns: LlbcInternTables):
+    tuple[e: Err, rv: JsonNode] =
+  let kind = jField(stmt, "kind")
+  if soleKey(kind) != "Assign":
+    return (unsupported(ScalarConstNotAdmitted & "const initializer " &
+      "statement is not Assign"), nil)
+  let a = jField(kind, "Assign")
+  if a.isNil or a.kind != JArray or a.elems.len != 2:
+    return (malformed("malformed const initializer Assign payload"), nil)
+  let destKind = jField(a.elems[0], "kind")
+  if soleKey(destKind) != "Local" or
+      jIdx(jField(destKind, "Local")) != localIdx:
+    return (unsupported(ScalarConstNotAdmitted & "const initializer Assign " &
+      "destination is not Local " & $localIdx), nil)
+  let (te, dty) = decodeTypeRef(jField(a.elems[0], "ty"), interns,
+                                interns.typeDecls)
+  if te.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "const initializer Assign " &
+      "type: " & te.reason), nil)
+  if not sameConstScalarType(dty, expected):
+    return (unsupported(ScalarConstNotAdmitted & "const initializer Assign " &
+      "destination type does not match the global type"), nil)
+  (okErr(), a.elems[1])
+
+func decodeConstUseYes(rv: JsonNode): tuple[e: Err, operand: JsonNode] =
+  if soleKey(rv) != "Use":
+    return (unsupported(ScalarConstNotAdmitted & "const initializer rvalue " &
+      shapeName(rv) & " is not Use"), nil)
+  let p = jField(rv, "Use")
+  if p.isNil or p.kind != JArray or p.elems.len != 2 or
+      p.elems[1].kind != JString or p.elems[1].str != "Yes":
+    return (malformed("malformed const initializer Use payload (expected " &
+      "[operand, Yes])"), nil)
+  (okErr(), p.elems[0])
+
+func decodeConstAliasOperand(opNode: JsonNode; interns: LlbcInternTables):
+    tuple[e: Err, gid: int, ty: RustType] =
+  let badTy = rustU8Type()
+  if soleKey(opNode) != "Copy":
+    return (unsupported(ScalarConstNotAdmitted & "const initializer operand " &
+      shapeName(opNode) & " is not Copy"), -1, badTy)
+  let payload = jField(opNode, "Copy")
+  let kindNode = jField(payload, "kind")
+  let g = jField(kindNode, "Global")
+  if g.isNil or g.kind != JObject:
+    return (unsupported(ScalarConstNotAdmitted & "const alias operand kind " &
+      shapeName(kindNode) & " is not Global"), -1, badTy)
+  if not isClosedEmptyGenerics(jField(g, "generics")):
+    return (unsupported(ScalarConstNotAdmitted & "const alias Global generics " &
+      "outside the measured empty shape"), -1, badTy)
+  let gid = jIdx(jField(g, "id"))
+  if gid < 0:
+    return (malformed("malformed const alias Global id " &
+      shapeName(jField(g, "id"))), -1, badTy)
+  let (te, ty) = decodeTypeRef(jField(payload, "ty"), interns,
+                               interns.typeDecls)
+  if te.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "const alias operand type: " &
+      te.reason), -1, badTy)
+  (okErr(), gid, ty)
+
+func isConstStorageStmt(stmt: JsonNode; key: string; idx: int): bool =
+  let kind = jField(stmt, "kind")
+  soleKey(kind) == key and jIdx(jField(kind, key)) == idx
+
+func isConstReturnStmt(stmt: JsonNode): bool =
+  let kind = jField(stmt, "kind")
+  kind != nil and kind.kind == JString and kind.str == "Return"
+
+func resolveScalarGlobalConst(gid: int; interns: LlbcInternTables;
+                              depth: int): tuple[e: Err, op: RustOperand]
+
+func evalScalarConstCastInit(stmts: JsonNode; gid: int; gty: RustType;
+                             interns: LlbcInternTables; depth: int):
+    tuple[e: Err, op: RustOperand] =
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: gty)
+  if not isConstStorageStmt(stmts.elems[0], "StorageLive", 0) or
+      not isConstStorageStmt(stmts.elems[1], "StorageLive", 1) or
+      not isConstStorageStmt(stmts.elems[5], "StorageDead", 1) or
+      not isConstReturnStmt(stmts.elems[6]):
+    return (unsupported(ScalarConstNotAdmitted & "const initializer outside " &
+      "the closed grammar (literal, const alias, or widening integer cast " &
+      "only)"), bad)
+  let rv2 = jField(stmts.elems[2], "kind")
+  if soleKey(rv2) != "Assign":
+    return (unsupported(ScalarConstNotAdmitted & "const cast initializer " &
+      "statement is not Assign"), bad)
+  let a2 = jField(rv2, "Assign")
+  if a2.isNil or a2.kind != JArray or a2.elems.len != 2:
+    return (malformed("malformed const cast initializer Assign payload"), bad)
+  let uop = a2.elems[1]
+  if soleKey(uop) != "UnaryOp":
+    return (unsupported(ScalarConstNotAdmitted & "const cast initializer " &
+      "rvalue is not UnaryOp"), bad)
+  let up = jField(uop, "UnaryOp")
+  if up.isNil or up.kind != JArray or up.elems.len != 2:
+    return (malformed("malformed const cast UnaryOp payload"), bad)
+  if soleKey(up.elems[0]) != "Cast":
+    return (unsupported(ScalarConstNotAdmitted & "const cast initializer " &
+      "UnaryOp is not Cast"), bad)
+  let castPayload = jField(up.elems[0], "Cast")
+  let scalars = jField(castPayload, "Scalar")
+  if scalars.isNil or scalars.kind != JArray or scalars.elems.len != 2:
+    return (malformed("malformed const cast Scalar pair"), bad)
+  let (fe, fromTag) = decodeScalarTypeTag(scalars.elems[0])
+  if fe.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "const cast source: " &
+      fe.reason), bad)
+  let (te, toTag) = decodeScalarTypeTag(scalars.elems[1])
+  if te.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "const cast target: " &
+      te.reason), bad)
+  let fromTy = scalarTypeFromTag(fromTag)
+  let toTy = scalarTypeFromTag(toTag)
+  if fromTy.kind != rtyInt or toTy.kind != rtyInt or
+      toTy.widthBits < fromTy.widthBits:
+    return (unsupported(ScalarConstNotAdmitted & "const initializer cast " &
+      "outside the closed grammar (unsigned widening only)"), bad)
+  if not sameConstScalarType(toTy, gty):
+    return (unsupported(ScalarConstNotAdmitted & "const initializer cast " &
+      "target type does not match the global type"), bad)
+  let (ae, rv2Checked) = decodeConstAssignRvalue(stmts.elems[2], 1, toTy,
+                                                 interns)
+  if ae.err != rceNone: return (ae, bad)
+  discard rv2Checked
+  let (g2e, gid2, opTy) = decodeConstAliasOperand(up.elems[1], interns)
+  if g2e.err != rceNone: return (g2e, bad)
+  if not sameConstScalarType(opTy, fromTy):
+    return (unsupported(ScalarConstNotAdmitted & "const cast source operand " &
+      "type does not match the cast source type"), bad)
+  let (re, srcOp) = resolveScalarGlobalConst(gid2, interns, depth + 1)
+  if re.err != rceNone: return (re, bad)
+  if not sameConstScalarType(srcOp.ty, fromTy):
+    return (unsupported(ScalarConstNotAdmitted & "const cast source value " &
+      "type does not match the cast source type"), bad)
+  let b3 = jField(stmts.elems[3], "kind")
+  if soleKey(b3) != "Borrowck":
+    return (unsupported(ScalarConstNotAdmitted & "const cast initializer " &
+      "statement is not Borrowck SetType"), bad)
+  let setTy = jField(jField(b3, "Borrowck"), "SetType")
+  let place = jField(setTy, "place")
+  let placeKind = jField(place, "kind")
+  if soleKey(placeKind) != "Local" or
+      jIdx(jField(placeKind, "Local")) != 1:
+    return (unsupported(ScalarConstNotAdmitted & "const cast Borrowck place " &
+      "is not Local 1"), bad)
+  let (bte, bty) = decodeTypeRef(jField(setTy, "ty"), interns,
+                                 interns.typeDecls)
+  if bte.err != rceNone or not sameConstScalarType(bty, toTy):
+    return (unsupported(ScalarConstNotAdmitted & "const cast Borrowck type " &
+      "does not match the cast target type"), bad)
+  let (a4e, rv4) = decodeConstAssignRvalue(stmts.elems[4], 0, gty, interns)
+  if a4e.err != rceNone: return (a4e, bad)
+  let (u4e, op4) = decodeConstUseYes(rv4)
+  if u4e.err != rceNone: return (u4e, bad)
+  if soleKey(op4) != "Copy":
+    return (unsupported(ScalarConstNotAdmitted & "const cast result operand " &
+      "is not Copy"), bad)
+  let cp = jField(op4, "Copy")
+  let cpk = jField(cp, "kind")
+  if soleKey(cpk) != "Local" or jIdx(jField(cpk, "Local")) != 1:
+    return (unsupported(ScalarConstNotAdmitted & "const cast result operand " &
+      "is not Local 1"), bad)
+  let (cte, cty) = decodeTypeRef(jField(cp, "ty"), interns, interns.typeDecls)
+  if cte.err != rceNone or not sameConstScalarType(cty, toTy):
+    return (unsupported(ScalarConstNotAdmitted & "const cast result operand " &
+      "type does not match the cast target type"), bad)
+  (okErr(), RustOperand(kind: ropConstant, value: srcOp.value,
+                        valueU64: srcOp.valueU64, ty: toTy))
+
+func evalScalarConstInit(fd: JsonNode; gid: int; gty: RustType;
+                         interns: LlbcInternTables; depth: int):
+    tuple[e: Err, op: RustOperand] =
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: gty)
+  let bodyNode = jField(fd, "body")
+  if soleKey(bodyNode) != "Structured":
+    return (unsupported(ScalarConstNotAdmitted & "initializer body " &
+      shapeName(bodyNode) & " is not Structured"), bad)
+  let structured = jField(bodyNode, "Structured")
+  let locals = jField(structured, "locals")
+  if jIdx(jField(locals, "arg_count")) != 0:
+    return (unsupported(ScalarConstNotAdmitted & "initializer has arguments"), bad)
+  let stmts = jField(jField(structured, "body"), "statements")
+  if stmts.isNil or stmts.kind != JArray:
+    return (malformed("initializer body without a statements array"), bad)
+  if stmts.elems.len == 7:
+    return evalScalarConstCastInit(stmts, gid, gty, interns, depth)
+  if stmts.elems.len != 3 or
+      not isConstStorageStmt(stmts.elems[0], "StorageLive", 0) or
+      not isConstReturnStmt(stmts.elems[2]):
+    return (unsupported(ScalarConstNotAdmitted & "const initializer outside " &
+      "the closed grammar (literal, const alias, or widening integer cast " &
+      "only)"), bad)
+  let (ae, rv) = decodeConstAssignRvalue(stmts.elems[1], 0, gty, interns)
+  if ae.err != rceNone: return (ae, bad)
+  let (ue, operand) = decodeConstUseYes(rv)
+  if ue.err != rceNone: return (ue, bad)
+  let key = soleKey(operand)
+  if key == "Const":
+    let (ce, op) = decodeConstOperand(jField(operand, "Const"), interns)
+    if ce.err != rceNone: return (ce, bad)
+    if not sameConstScalarType(op.ty, gty):
+      return (unsupported(ScalarConstNotAdmitted & "const initializer " &
+        "literal type does not match the global type"), bad)
+    return (okErr(), op)
+  if key == "Copy":
+    let (ge, gid2, ty2) = decodeConstAliasOperand(operand, interns)
+    if ge.err != rceNone: return (ge, bad)
+    if not sameConstScalarType(ty2, gty):
+      return (unsupported(ScalarConstNotAdmitted & "const alias operand type " &
+        "does not match the global type"), bad)
+    let (re, op) = resolveScalarGlobalConst(gid2, interns, depth + 1)
+    if re.err != rceNone: return (re, bad)
+    if not sameConstScalarType(op.ty, gty):
+      return (unsupported(ScalarConstNotAdmitted & "const alias target type " &
+        "does not match the global type"), bad)
+    return (okErr(), op)
+  (unsupported(ScalarConstNotAdmitted & "const initializer outside the " &
+    "closed grammar (literal, const alias, or widening integer cast only)"), bad)
+
+func resolveScalarGlobalConst(gid: int; interns: LlbcInternTables;
+                              depth: int): tuple[e: Err, op: RustOperand] =
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU8Type())
+  if depth > 8:
+    return (unsupported(ScalarConstNotAdmitted & "const initializer alias " &
+      "chain exceeds the closed depth bound (8)"), bad)
+  let (he, gd, gty) = scalarConstGlobalHeader(gid, interns)
+  if he.err != rceNone: return (he, bad)
+  let (fe, fd) = scalarConstInitFun(gd, gid, gty, interns)
+  if fe.err != rceNone: return (fe, bad)
+  evalScalarConstInit(fd, gid, gty, interns, depth)
+
 func decodeGlobalFnOperand(key: string; opPayload: JsonNode;
                            interns: LlbcInternTables):
     tuple[e: Err, o: RustOperand] =
-  ## v1.24 (issue #984): the measured `Copy{kind: {Global: {id, generics}}, ty: f64}`
-  ## operand of a named f64 associated constant lowers to the same
-  ## ropConstant f64 bit pattern a v1.21 decimal float literal lowers to
-  ## (the one two-part value/valueU64 form). Only Copy is admitted (the
-  ## measured spelling); Move of a Global stays fail-closed.
+  ## Global constant operand decoding. The existing v1.24/v1.29 named f64
+  ## associated/module constants keep their exact path and diagnostics; a
+  ## declared closed scalar integer/bool NamedConst (issue #1736) resolves
+  ## through the closed scalar-const grammar instead of being reported as an
+  ## f64 constant. Only Copy is admitted (the measured spelling); Move of a
+  ## Global stays fail-closed.
   let bad = RustOperand(kind: ropCopy, place: "")
   if key != "Copy":
-    return (unsupported("named f64 constant operand via '" & key &
-      "' outside the closed v1.24 grammar (measured Copy only)"), bad)
-  let (ge, bits) = resolveNamedF64GlobalConst(opPayload, interns)
-  if ge.err != rceNone: return (ge, bad)
+    return (unsupported("global constant operand via '" & key &
+      "' outside the closed grammar (measured Copy only)"), bad)
+  let kindNode = jField(opPayload, "kind")
+  let g = jField(kindNode, "Global")
+  if g.isNil or g.kind != JObject:
+    return (unsupported("global constant operand place kind " &
+      shapeName(kindNode) & " (measured Global only)"), bad)
+  if not isClosedEmptyGenerics(jField(g, "generics")):
+    return (unsupported("global constant operand Global generics outside " &
+      "the measured empty shape"), bad)
+  let gid = jIdx(jField(g, "id"))
+  if gid < 0:
+    return (malformed("malformed Global id " & shapeName(jField(g, "id"))),
+            bad)
+  let gd = interns.globals.getOrDefault(gid)
+  if gd.isNil:
+    return (unsupported("global constant operand: Global id " & $gid &
+      " is not a translated.global_decls entry"), bad)
+  let (gtyE, gty) = decodeTypeRef(jField(gd, "ty"), interns, interns.typeDecls)
+  if gtyE.err == rceNone and gty.kind == rtyFloat:
+    let (ge, bits) = resolveNamedF64GlobalConst(opPayload, interns)
+    if ge.err != rceNone: return (ge, bad)
+    let tyRef = jField(opPayload, "ty")
+    if tyRef.isNil or tyRef.kind != JObject:
+      return (malformed("named f64 constant operand without a type annotation"),
+              bad)
+    let (te, ty) = decodeTypeRef(tyRef, interns, interns.typeDecls)
+    if te.err != rceNone: return (malformed("named f64 constant operand type: " &
+      te.reason), bad)
+    if ty.kind != rtyFloat:
+      return (unsupported("named f64 constant operand type is not f64"), bad)
+    if bits >= u64DomainLow:
+      return (okErr(), RustOperand(kind: ropConstant, valueU64: bits, ty: ty))
+    return (okErr(), RustOperand(kind: ropConstant, value: cast[int64](bits),
+                                 ty: ty))
+  if gtyE.err != rceNone:
+    return (unsupported(ScalarConstNotAdmitted & "declared global type: " &
+      gtyE.reason), bad)
+  if gty.kind notin {rtyInt, rtyBool}:
+    return (unsupported(ScalarConstNotAdmitted & "global type is not a " &
+      "scalar integer/bool"), bad)
   let tyRef = jField(opPayload, "ty")
   if tyRef.isNil or tyRef.kind != JObject:
-    return (malformed("named f64 constant operand without a type annotation"),
-            bad)
-  let (te, ty) = decodeTypeRef(tyRef, interns, interns.typeDecls)
-  if te.err != rceNone: return (malformed("named f64 constant operand type: " &
-    te.reason), bad)
-  if ty.kind != rtyFloat:
-    return (unsupported("named f64 constant operand type is not f64"), bad)
-  if bits >= u64DomainLow:
-    return (okErr(), RustOperand(kind: ropConstant, valueU64: bits, ty: ty))
-  (okErr(), RustOperand(kind: ropConstant, value: cast[int64](bits), ty: ty))
+    return (malformed("integer/bool constant operand without a type " &
+      "annotation"), bad)
+  let (te, oty) = decodeTypeRef(tyRef, interns, interns.typeDecls)
+  if te.err != rceNone:
+    return (malformed("integer/bool constant operand type: " & te.reason), bad)
+  if not sameConstScalarType(oty, gty):
+    return (unsupported(ScalarConstNotAdmitted & "operand type does not " &
+      "match the declared global type"), bad)
+  let (re, op) = resolveScalarGlobalConst(gid, interns, 0)
+  if re.err != rceNone: return (re, bad)
+  if not sameConstScalarType(op.ty, gty):
+    return (unsupported(ScalarConstNotAdmitted & "resolved type does not " &
+      "match the declared global type"), bad)
+  (okErr(), op)
 
 func decodeOperand(op: JsonNode; localNames: Table[int, string];
                    interns: LlbcInternTables): tuple[e: Err, o: RustOperand] =

@@ -1362,7 +1362,23 @@ const
     "tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe.llbc",
     "tests/fixtures/rust/axiom_generic_probe/axiom_generic_probe_mono.llbc",
     "tests/fixtures/rust/axiom_generic_probe/src/lib.rs",
-    "tests/unit/test_rust_generics_calls.nim"]
+    "tests/unit/test_rust_generics_calls.nim",
+    # Amendment A49 (2026-12-31, #1732-#1737 rust-decimal generalization slices):
+    # the rotation subject edits trusted-closure members llbc_to_canonical.nim,
+    # rust_extraction_agreement.nim, obligation_smt_lowering.nim,
+    # axiom_pragmas_procs.nim, rust_input_contract.nim, charon_runner.nim,
+    # rust_lane_cli.nim, proofs/IR/RustReferenceExtractor.lean and this
+    # registration, re-anchors the closure pin, regenerates the A6 type
+    # registry, and updates docs/spec/rust_certified_subset.md. The paths below
+    # are the exact remaining companions: the measured axiom_const_probe
+    # fixture (five files). Enumeration only -- no globs
+    # (A4 rule); non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A49.
+    "tests/fixtures/rust/axiom_const_probe/Cargo.lock",
+    "tests/fixtures/rust/axiom_const_probe/Cargo.toml",
+    "tests/fixtures/rust/axiom_const_probe/README.md",
+    "tests/fixtures/rust/axiom_const_probe/axiom_const_probe.llbc",
+    "tests/fixtures/rust/axiom_const_probe/src/lib.rs"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을
