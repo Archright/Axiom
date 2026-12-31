@@ -51,6 +51,7 @@ import core/metrics
 import core/types/asi_types
 import core/utils/constants
 import verification/obligation/identity
+from core/pure/json_parse import pureParseJson
 
 # ---------------------------------------------------------------------------
 # Canonical 3-axis model (docs/spec/execution_accounting_contract.md)
@@ -269,8 +270,7 @@ func rowObligationsPassedUnsealed(row: JsonNode): bool {.raises: [].} =
     return false
   var parsed: JsonNode = nil
   try:
-    {.cast(noSideEffect).}:
-      parsed = parseJson(logText)
+    parsed = pureParseJson(logText)
   except CatchableError:
     return false
   if parsed.isNil or parsed.kind != JObject:
@@ -1216,8 +1216,7 @@ func rowHasSolverUnsat(row: JsonNode): bool {.raises: [].} =
   if logText.len == 0 or logText[0] != '{': return false
   var parsed: JsonNode = nil
   try:
-    {.cast(noSideEffect).}:
-      parsed = parseJson(logText)
+    parsed = pureParseJson(logText)
   except CatchableError:
     return false
   if parsed.isNil or parsed.kind != JObject: return false
@@ -1320,7 +1319,7 @@ func unitAxesJson(unitId, execution, canonicalization, replay, proposition,
     "reporting": reporting
   }
 
-proc projectEvidenceAxes*(stateJson: JsonNode): JsonNode {.raises: [].} =
+func projectEvidenceAxes*(stateJson: JsonNode): JsonNode {.raises: [].} =
   ## Project the six-axis evidence view for every unit in the persisted state.
   ## Deterministic: units sorted by unitId. Never fabricates a verdict or a
   ## seal; a missing fact reads as its bottom axis value.
