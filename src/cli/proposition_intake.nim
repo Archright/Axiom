@@ -1547,16 +1547,28 @@ type ClaimV2ReplayAttempt = object
   ## clDisproved claim. `agreed` is true only when the pinned source replay
   ## ran, agreed with the obligation, and the grounding classification
   ## derived gvDisproved; every other outcome carries a closed
-  ## replay-unsupported token and never fabricates an observation.
+  ## replay-unsupported token and never fabricates an observation. The
+  ## sensitivity fields record the automatic in-run source-sensitivity check
+  ## (pinned agrees, fixed disagrees, mutated agrees) deterministically.
   agreed: bool
   unsupportedReason: string
   witnessDigest: string
   witnessPayload: seq[string]
+  sensitivityChecked: bool
+  sensitivitySensitive: bool
+  sensitivityPinned: string
+  sensitivityFixed: string
+  sensitivityMutated: string
 
-func claimV2ReplayRefusal(reason, diagnostics: string):
+func claimV2ReplayRefusal(reason, diagnostics: string;
+    attempt = ClaimV2ReplayAttempt()):
     tuple[attempt: ClaimV2ReplayAttempt; diagnostics: string] {.raises: [].} =
-  (ClaimV2ReplayAttempt(agreed: false, unsupportedReason: reason,
-    witnessDigest: "", witnessPayload: @[]), diagnostics)
+  var a = attempt
+  a.agreed = false
+  a.unsupportedReason = reason
+  a.witnessDigest = ""
+  a.witnessPayload = @[]
+  (a, diagnostics)
 
 func claimV2AnalysisUnsupportedToken(analysisErr: string): string {.raises: [].} =
   ## Deterministic closed token for a source-grounded obligation analysis
@@ -1566,37 +1578,6 @@ func claimV2AnalysisUnsupportedToken(analysisErr: string): string {.raises: [].}
     "unsupported-call-shape"
   else:
     "unsupported-type"
-
-func claimV2ReplayUnsupportedToken(diagnostics: string): string {.raises: [].} =
-  ## Deterministic classification of a source-grounded replay diagnostic into
-  ## the closed replay-unsupported taxonomy (observation envelope contract
-  ## section 7.3); the same table as the lane observation producer.
-  if diagnostics.len == 0:
-    return "unsupported-call-shape"
-  if "subject module not found" in diagnostics or
-      "subject module unreadable" in diagnostics or
-      "subject repo root not discoverable" in diagnostics or
-      "subject git identity unavailable" in diagnostics or
-      "subject tree drifted during replay" in diagnostics or
-      "replay build invocation mismatch" in diagnostics or
-      "property holds on observed result" in diagnostics:
-    return "subject-unavailable"
-  if "not found on PATH" in diagnostics:
-    return "unsupported-toolchain"
-  if "subject dep resolution failed" in diagnostics or
-      "entry is not a directory" in diagnostics or
-      "harness output missing" in diagnostics:
-    return "fixture-missing"
-  if "input literal unparsable" in diagnostics or
-      "observed result unparsable" in diagnostics or
-      "property not concretely evaluable" in diagnostics:
-    return "unsupported-type"
-  if "harness compile failed" in diagnostics or
-      "harness nonzero exit" in diagnostics or
-      "cannot render harness" in diagnostics or
-      "harness:" in diagnostics:
-    return "unsupported-call-shape"
-  "unsupported-call-shape"
 
 proc claimV2GroundedReplay(projectRoot: string;
     binding: ClaimV2ReplayBinding): tuple[attempt: ClaimV2ReplayAttempt;
@@ -1638,31 +1619,51 @@ proc claimV2GroundedReplay(projectRoot: string;
     adoptedOverlayProvenance: binding.grounding.adoptedOverlayProvenance))
   if not groundingRes.ok:
     return claimV2ReplayRefusal("unsupported-type", groundingRes.err)
-  let replay = runGroundedWidthLawReplay(root, binding.file, analysis.value,
-    groundingRes.value)
-  if replay.record.verdict == rvAgree and replay.report.verdict == gvDisproved:
-    let harnessFixture = if replay.record.harnessSource.len > 0:
-        "sha256:" & sha256Hex(replay.record.harnessSource) else: "none"
-    let payload = witnessEnvelopePayload(WitnessAdapterNim, root, binding.file,
-      analysis.value.subjectFunction, @[], @[], harnessFixture) &
-      @["propertyViolated=" & irExprToSmt(groundedWidthPostcondition(analysis.value))] &
-      replayRecordPayload(replay.record)
-    let payloadProblem = propositionDisprovedPayloadProblem(payload)
-    if payloadProblem.len > 0:
-      return claimV2ReplayRefusal("unsupported-call-shape",
-        "replay witness payload invalid: " & payloadProblem)
-    return (ClaimV2ReplayAttempt(agreed: true, unsupportedReason: "",
-      witnessDigest: "sha256:" & sha256Hex(payload.join("\n")),
-      witnessPayload: payload), "")
-  if replay.record.verdict == rvAgree:
+  let sensitivity = runGroundedWidthLawAutoSensitivity(root, binding.file,
+    source, analysis.value, groundingRes.value)
+  var attempt = ClaimV2ReplayAttempt(
+    sensitivityChecked: true,
+    sensitivitySensitive: sensitivity.sensitive,
+    sensitivityPinned: $sensitivity.pinned.record.verdict,
+    sensitivityFixed: $sensitivity.fixed.record.verdict,
+    sensitivityMutated: $sensitivity.mutated.record.verdict)
+  if not sensitivity.completed:
     return claimV2ReplayRefusal("unsupported-type",
-      "grounding did not assert the law")
-  if replay.record.verdict == rvDisagree:
-    return claimV2ReplayRefusal("subject-unavailable",
-      "property holds on observed result (replay disagrees with the solver model)")
-  let diag = if replay.diagnostics.len > 0: replay.diagnostics
-             else: replay.record.diagnostics
-  claimV2ReplayRefusal(claimV2ReplayUnsupportedToken(diag), diag)
+      "sensitivity controls unavailable: " & sensitivity.detail, attempt)
+  if not sensitivity.sensitive:
+    if sensitivity.pinned.record.verdict != rvAgree:
+      return claimV2ReplayRefusal("subject-unavailable",
+        "pinned sensitivity replay did not agree: " & sensitivity.detail,
+        attempt)
+    if sensitivity.fixed.record.verdict != rvDisagree or
+        sensitivity.fixed.report.verdict == gvDisproved:
+      return claimV2ReplayRefusal("unsupported-type",
+        "fixed control still agrees: witness is not source-sensitive", attempt)
+    if sensitivity.mutated.record.verdict != rvAgree:
+      return claimV2ReplayRefusal("subject-unavailable",
+        "mutated control replay did not agree: " & sensitivity.detail, attempt)
+    return claimV2ReplayRefusal("unsupported-type",
+      "sensitivity check failed: " & sensitivity.detail, attempt)
+  if sensitivity.pinned.record.verdict != rvAgree or
+      sensitivity.pinned.report.verdict != gvDisproved:
+    return claimV2ReplayRefusal("unsupported-type",
+      "grounding did not assert the law", attempt)
+  let replay = sensitivity.pinned
+  let harnessFixture = if replay.record.harnessSource.len > 0:
+      "sha256:" & sha256Hex(replay.record.harnessSource) else: "none"
+  let payload = witnessEnvelopePayload(WitnessAdapterNim, root, binding.file,
+    analysis.value.subjectFunction, @[], @[], harnessFixture) &
+    @["propertyViolated=" & irExprToSmt(groundedWidthPostcondition(analysis.value))] &
+    replayRecordPayload(replay.record)
+  let payloadProblem = propositionDisprovedPayloadProblem(payload)
+  if payloadProblem.len > 0:
+    return claimV2ReplayRefusal("unsupported-call-shape",
+      "replay witness payload invalid: " & payloadProblem, attempt)
+  attempt.agreed = true
+  attempt.unsupportedReason = ""
+  attempt.witnessDigest = "sha256:" & sha256Hex(payload.join("\n"))
+  attempt.witnessPayload = payload
+  (attempt, "")
 
 func claimV2ReplayWitness(claim: VerifiedClaim;
     spec: SpecificationArtifact; doc: PropositionsDocument;
@@ -1716,6 +1717,14 @@ func claimV2ReplayWitness(claim: VerifiedClaim;
     "witnessDigest": witnessDigest,
     "witnessPayload": payloadJson
   }
+  if attempt.sensitivityChecked:
+    result["sensitivity"] = %*{
+      "checked": true,
+      "sensitive": attempt.sensitivitySensitive,
+      "pinned": attempt.sensitivityPinned,
+      "fixed": attempt.sensitivityFixed,
+      "mutated": attempt.sensitivityMutated
+    }
 
 proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
     doc: PropositionsDocument; projectRoot: string): JsonNode {.

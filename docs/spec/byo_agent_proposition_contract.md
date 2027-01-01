@@ -441,16 +441,28 @@ runs the source-grounded width-law adapter against the `--project` checkout:
 it derives the width-law obligation from the pinned source AST, classifies
 the declared grounding provenance, renders and runs the witness replay
 harness, and binds the shared `axiom.proposition-disproved.v1` payload only
-when the replay agrees and the grounding derives a model-level disproof. That
-path records `observed = true`, `replayResult = "agreed"`,
-`unsupportedReason = ""`, the payload lines in `witnessPayload`, and
+when the replay agrees and the grounding derives a model-level disproof. The
+adapter also runs the automatic source-sensitivity check inside the same run:
+it derives a width-preserving fixed control (the narrowing conversion widened
+to the next wider integer type) and a semantically neutral mutated control (a
+deterministic trailing comment) from the pinned source itself, materializes
+both as temporary git-backed symlink mirrors (the subject tree is never
+written), and requires pinned `rvAgree`, fixed `rvDisagree` (no DISPROVED), and
+mutated `rvAgree`. A fixed control that still agrees means the witness is not
+source-sensitive and the claim fails closed; a control that cannot be derived
+or replayed also fails closed. The replay witness record carries a
+deterministic additive `sensitivity` object (`checked`, `sensitive`, `pinned`,
+`fixed`, `mutated`) when the sensitivity stage ran. That path records
+`observed = true`, `replayResult = "agreed"`, `unsupportedReason = ""`, the
+payload lines in `witnessPayload`, and
 `witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`. A replay-bound
-claim whose replay disagrees, is unavailable, or whose source analysis fails
-records `observed = false`, `replayResult = "unavailable"`, and a closed
-non-`no-adapter` replay-unsupported token (`fixture-missing`,
-`subject-unavailable`, `unsupported-call-shape`, `unsupported-type`,
-`unsupported-toolchain`); it never records `no-adapter`, never fabricates a
-payload, and never turns a failed observation into `DISPROVED` or `PROVED`.
+claim whose replay disagrees, is unavailable, whose source analysis fails, or
+whose sensitivity check fails records `observed = false`,
+`replayResult = "unavailable"`, and a closed non-`no-adapter`
+replay-unsupported token (`fixture-missing`, `subject-unavailable`,
+`unsupported-call-shape`, `unsupported-type`, `unsupported-toolchain`); it never
+records `no-adapter`, never fabricates a payload, and never turns a failed
+observation into `DISPROVED` or `PROVED`.
 Non-disproved claim outputs omit `replayWitness`.
 
 Display projection: a schema-valid v2 claim is `CAPABLE` with

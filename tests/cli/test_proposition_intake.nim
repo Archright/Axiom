@@ -1418,6 +1418,19 @@ const replayPortTruncatingSource =
   "\n" &
   "proc encodePort*(peer: Peer): seq[byte] =\n" &
   "  let p16 = peer.port.uint16\n" &
+  "  result = @[byte(p16), byte(p16 shr 8), byte(p16 shr 16), byte(p16 shr 24),\n" &
+  "             byte(p16 shr 32), byte(p16 shr 40), byte(p16 shr 48), byte(p16 shr 56)]\n"
+
+# A lossy two-byte encoding: widening the narrowing cast alone still collides
+# for the boundary witness (the function has no byte lane for the high word).
+# Used as the fail-closed negative control for automatic sensitivity.
+const replayPortLossySource =
+  "type Peer* = object\n" &
+  "  id*: int64\n" &
+  "  port*: int64\n" &
+  "\n" &
+  "proc encodePort*(peer: Peer): seq[byte] =\n" &
+  "  let p16 = peer.port.uint16\n" &
   "  result = @[]\n" &
   "  result.add(byte(p16 and 0xff'u16))\n" &
   "  result.add(byte((p16 shr 8) and 0xff'u16))\n"
@@ -1532,6 +1545,11 @@ suite "claim-v2 source-grounded replay binding (#1783)":
       check lines.anyIt(it == "witness.target=port_mod.nim::encodePort")
       check lines.anyIt(it == "witness.call=encodePort()")
       check lines.anyIt(it == "replay.verdict=rvAgree")
+      check rw{"sensitivity"}{"checked"}.getBool(false) == true
+      check rw{"sensitivity"}{"sensitive"}.getBool(false) == true
+      check rw{"sensitivity"}{"pinned"}.getStr("") == "rvAgree"
+      check rw{"sensitivity"}{"fixed"}.getStr("") == "rvDisagree"
+      check rw{"sensitivity"}{"mutated"}.getStr("") == "rvAgree"
       check claimDisproofEstablished(outNode)
       check claimRollupVerdictOf(outNode) == "DISPROVED"
       # Solver-only (no replay binding) keeps the existing no-adapter shape.
@@ -1568,6 +1586,34 @@ suite "claim-v2 source-grounded replay binding (#1783)":
       observedTamper["replayWitness"]["observed"] = %true
       check claimRollupVerdictOf(observedTamper) == "UNKNOWN"
       check not claimDisproofEstablished(observedTamper)
+
+  test "negative control: fixed control still agrees fails closed UNKNOWN":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeReplaySubjectRepo("ax_tpi_replay_lossy",
+        replayPortLossySource)
+      let intake = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode(width = 16))), "lossy", root)
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"modelComplete"}.getBool(false) == true
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "unsupported-type"
+      check rw{"unsupportedReason"}.getStr("") != "no-adapter"
+      check rw{"sensitivity"}{"checked"}.getBool(false) == true
+      check rw{"sensitivity"}{"sensitive"}.getBool(true) == false
+      check rw{"sensitivity"}{"pinned"}.getStr("") == "rvAgree"
+      check rw{"sensitivity"}{"fixed"}.getStr("") == "rvAgree"
+      check rw{"sensitivity"}{"mutated"}.getStr("") == "rvAgree"
+      check rw{"witnessDigest"}.getStr("") == ""
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
+      check not claimDisproofEstablished(outNode)
 
   test "missing project, module, function, or grounding fails closed with tokens":
     if findExe("z3").len == 0:

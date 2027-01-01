@@ -1704,6 +1704,20 @@ suite "source-grounded width-law synthesis":
     let hb = renderGroundedReplayHarness(bad, "protobuf")
     check not hb.ok
 
+  test "sensitivity controls derive from the narrowing token position":
+    let ob = analyzeSourceWidthLaw(RealTicketSource, "toBytes", "tWaitFor").value
+    let controls = deriveWidthLawControlSources(RealTicketSource, ob)
+    check controls.ok
+    check controls.value.fixed.contains(".uint64")
+    check not controls.value.fixed.contains(".uint32")
+    check controls.value.mutated.endsWith(
+      "# axiom-width-law-sensitivity-mutation\n")
+    var bad = ob
+    bad.narrowingCol += 1
+    let badControls = deriveWidthLawControlSources(RealTicketSource, bad)
+    check not badControls.ok
+    check badControls.err.startsWith("CONTROL_UNSUPPORTED:")
+
   test "spec grounding: adopted overlay mismatch vs normative contradiction":
     let ticket = adoptedOverlayGrounding()
     check ticket.classification == sgcAdoptedOverlayMismatch
