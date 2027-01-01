@@ -3751,7 +3751,9 @@ proc exportToDir*(vaultDir, outRoot: string;
   ## certificate set; every other verified row is disclosed under
   ## `outOfScope` but is NOT a claim of this bundle (it is engine-internal
   ## model evidence without a canonical certificate body). Without targets
-  ## the whole manifest is exported (legacy unscoped behaviour).
+  ## the whole manifest is exported (legacy unscoped behaviour). In both
+  ## modes an export that resolves zero certificate bodies fails closed with
+  ## `CERT_NO_BODY_FOR_TARGET` (a PASS with certificateCount=0 is unreachable).
   result = ExportOutcome(ok: false, codes: @[], detail: "", digest: "",
     certCount: 0, bodyCount: 0)
   let vaultOut = outRoot / "vault"
@@ -3817,11 +3819,17 @@ proc exportToDir*(vaultDir, outRoot: string;
       digestNodes[projected.digestFile] = projected.digestNode
       digestFiles.add projected.digestFile
 
-  # Fail-closed invariant: a non-empty declared scope can never produce an
-  # empty certificate set that reports PASS with certificateCount=0.
-  if declaredTargets.len > 0 and digestFiles.len == 0:
+  # Fail-closed invariant (unconditional): an export that resolves zero
+  # certificate bodies can never report PASS with certificateCount=0. The
+  # invariant holds for a declared scope (a target whose identity lookup ends
+  # with zero bodies) AND for an unscoped export of a vault whose entries
+  # resolve to no body (for example a verified/carrier row whose identity
+  # mapping is absent): restating the scope is not a precondition of
+  # fail-closed behaviour.
+  if digestFiles.len == 0:
     result.codes.add("CERT_NO_BODY_FOR_TARGET")
-    result.detail = "declared target scope resolved to zero certificate bodies"
+    result.detail = "export resolved to zero certificate bodies (declared targets=" &
+      $declaredTargets.len & ")"
     return
 
   # E4 — canonical certificate-set digest, sorted by file bytes.
@@ -4268,6 +4276,20 @@ proc verifyBundle*(bundleDir: string; closureMode: bool = false;
         result.detail = "verified entry without certificate body: " &
           safeStr(e, "modulePath") & "::" & safeStr(e, "functionName")
         return
+
+  # Pass 2b - a bundle whose entries carry zero certificate bodies is never a
+  # claim. The producer invariant forbids emitting one (CERT_NO_BODY_FOR_TARGET
+  # on export); the consumer rejects the same shape with the same code.
+  var bodyBackedEntries = 0
+  for e in parsed.entries:
+    let f = e.getOrDefault("certificateFile")
+    if not f.isNil and f.kind == JString and f.getStr("").len > 0:
+      inc bodyBackedEntries
+  if bodyBackedEntries == 0:
+    result.codes.add("CERT_NO_BODY_FOR_TARGET")
+    result.reasonCode = "CERT_NO_BODY_FOR_TARGET"
+    result.detail = "export bundle carries zero certificate bodies"
+    return
   result.bodiesPresent = true
 
   # Pass 3 - raw body bytes hash.

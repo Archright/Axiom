@@ -589,6 +589,59 @@ suite "admission evidence export — ax cert export / verify-export":
     check not exp2.ok
     check "CERT_NO_BODY_FOR_TARGET" in exp2.codes
 
+  test "unscoped export: zero certificate bodies -> CERT_NO_BODY_FOR_TARGET (fail-closed)":
+    # The measured #1761 residual: a vault whose manifest entry names the
+    # examined symbol while the body names the carrier; with the carrierName
+    # mapping cleared the identity lookup ends with zero bodies. Without a
+    # restated scope this used to return PASS / certificateCount=0.
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    discard writeBody(src, disproofCert(KeyA, "src/x.nim", "carrier_fn"))
+    writeRuntimeManifest(src, @[
+      manifestEntry("src/x.nim", "examined_fn", "certRed", KeyB)
+    ])
+    let exp = exportToDir(src, tmpRoot / "out")
+    check not exp.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp.codes
+    check not dirExists(tmpRoot / "out" / "vault")
+    # Same input with the target restated is also fail-closed (unchanged).
+    let expScoped = exportToDir(src, tmpRoot / "out2", @["src/x.nim::examined_fn"])
+    check not expScoped.ok
+    check "CERT_NO_BODY_FOR_TARGET" in expScoped.codes
+
+  test "unscoped export: empty manifest -> CERT_NO_BODY_FOR_TARGET (fail-closed)":
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    writeRuntimeManifest(src, @[])
+    let exp = exportToDir(src, tmpRoot / "out")
+    check not exp.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp.codes
+    check not dirExists(tmpRoot / "out" / "vault")
+
+  test "verify-export: a bundle carrying zero certificate bodies fails closed":
+    # A structurally consistent bundle whose manifest has zero entries
+    # (certificateSetDigest over the empty certificate array) is not a claim.
+    let bundle = tmpRoot / "empty-bundle"
+    createDir(bundle)
+    var digestInput = newJObject()
+    digestInput["schema"] = %ExportSetSchema
+    digestInput["certificates"] = newJArray()
+    let emptyDigest = sha256Hex(canonicalJsonString(digestInput))
+    let man = %*{
+      "schema": ExportSchema,
+      "version": 3,
+      "certificateSetDigest": emptyDigest,
+      "entries": []
+    }
+    writeFile(bundle / ExportManifestName, canonicalJsonString(man) & "\n")
+    var names = @[ExportManifestName, ExportInventoryName]
+    names.sort(proc(a, b: string): int = cmp(a, b))
+    writeFile(bundle / ExportInventoryName, names.join("\n") & "\n")
+    let ver = verifyBundle(bundle)
+    check not ver.ok
+    check ver.reasonCode == "CERT_NO_BODY_FOR_TARGET"
+    check not ver.bodiesPresent
+
   test "carrier identity (examined target + carrierName) resolves body and verifies PASS":
     let src = tmpRoot / "vault-src"
     createDir(src)
