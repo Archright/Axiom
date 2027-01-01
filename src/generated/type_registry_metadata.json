@@ -61697,6 +61697,34 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "tuple[",
+      "module": "src/core/trusted/ast_to_ir.nim",
+      "name": "canonCallShape",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "tuple[",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/ast_to_ir.nim",
+      "name": "canonCallTypeName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "Bool",
       "module": "src/core/trusted/ast_to_ir.nim",
       "name": "canonOperandIsUnsigned",
@@ -61708,6 +61736,20 @@
       "returnType": "bool",
       "smtSort": "Bool",
       "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/core/trusted/ast_to_ir.nim",
+      "name": "canonSimpleName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,
@@ -61985,6 +62027,20 @@
       "ignorable": false,
       "leanType": "IRExpr",
       "module": "src/core/trusted/ast_to_ir.nim",
+      "name": "convertBracketCanon",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ast_to_ir.nim",
       "name": "convertBracketExprCanon",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
@@ -62093,6 +62149,20 @@
       "returnType": "void",
       "smtSort": "Unit",
       "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "IRExpr",
+      "module": "src/core/trusted/ast_to_ir.nim",
+      "name": "convertConversionCanon",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "IRExpr",
+      "smtSort": "Int",
+      "typeCategory": "object"
     },
     {
       "hasAxiomHint": false,
@@ -120254,6 +120324,21 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
+      "leanType": "Bool",
+      "module": "src/verification/ast_wire.nim",
+      "name": "isWireStatementPositionKind",
+      "negativeConstraints": [
+        "result >= 0 is invalid — Bool is not numeric",
+        "Use '(= result true) or (= result false)' instead"
+      ],
+      "resultConstraintTemplate": "(or (= result true) (= result false))",
+      "returnType": "bool",
+      "smtSort": "Bool",
+      "typeCategory": "bool"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
       "leanType": "SerializeOutcome",
       "module": "src/verification/ast_wire.nim",
       "name": "okOutcome",
@@ -120312,7 +120397,49 @@
       "ignorable": false,
       "leanType": "SerializeOutcome",
       "module": "src/verification/ast_wire.nim",
+      "name": "serializeBracketListWire",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SerializeOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SerializeOutcome",
+      "module": "src/verification/ast_wire.nim",
       "name": "serializeCallWire",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SerializeOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SerializeOutcome",
+      "module": "src/verification/ast_wire.nim",
+      "name": "serializeConversionWire",
+      "negativeConstraints": [
+        "result >= 0 is invalid — object types are not numeric"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "SerializeOutcome",
+      "smtSort": "Int",
+      "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "SerializeOutcome",
+      "module": "src/verification/ast_wire.nim",
+      "name": "serializeDotExprWire",
       "negativeConstraints": [
         "result >= 0 is invalid — object types are not numeric"
       ],
@@ -120489,6 +120616,20 @@
       "returnType": "tuple[names, types: seq[string]; oc: SerializeOutcome]",
       "smtSort": "Int",
       "typeCategory": "object"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": false,
+      "leanType": "String",
+      "module": "src/verification/ast_wire.nim",
+      "name": "wireSimpleName",
+      "negativeConstraints": [
+        "result >= 0 directly is invalid — use (>= (str.len result) 0)"
+      ],
+      "resultConstraintTemplate": "(>= (str.len result) 0)",
+      "returnType": "string",
+      "smtSort": "String",
+      "typeCategory": "string"
     },
     {
       "hasAxiomHint": false,

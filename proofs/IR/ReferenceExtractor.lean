@@ -28,13 +28,15 @@
   SUPPORTED SUBSET (matches ast_wire.nim's wire kinds — anything else is a
   hard decode/extraction failure, exit 1):
     int literals (all widths, one unified Int), char literals, nil (→ lit 0),
-    identifiers (vars), infix operators + - * / div % mod < <= > >= == and or
-    (Nim spellings), prefix operators - (bvNeg) and not (not_), calls
-    (irCall; self-name → irRecCall), let/var/const single-name bindings,
-    assignment-to-identifier (name "result" → body expression), return
-    statements, single-branch early-return if statements, tail-position
-    value-form if statements (required else, single-expression branch bodies),
-    function defs with formal params (int-family/bool/string type names only).
+    identifiers (vars), infix operators + - * / div mod < <= > >= == and or
+    (Nim spellings), prefix operators - (bvNeg), not (not_), and @ (named
+    sequence constructor), calls (irCall; self-name -> irRecCall), dot access
+    and dot-call receivers, bracket/index nodes, bounded conversions as named
+    calls, let/var/const single-name bindings, assignment-to-identifier (name
+    "result" -> body expression), return statements, single-branch early-return
+    if statements, tail-position value-form if statements (required else,
+    single-expression branch bodies), function defs with formal params
+    (int-family/bool/string type names only).
 
   EXIT CODES (worker contract, shared with ircheck --check-file):
     0 = AST decoded + extraction succeeded + IR encoded, output written
@@ -66,6 +68,9 @@ inductive WAst where
   | infix (op : String) (lhs : WAst) (rhs : WAst)
   | prefix (op : String) (arg : WAst)
   | call (name : String) (args : List WAst)
+  | dot (field : String) (receiver : WAst)
+  | bracket (items : List WAst)
+  | conversion (typeName : String) (value : WAst)
   | nilLit
   deriving BEq, Repr, Inhabited
 
@@ -210,6 +215,46 @@ mutual
                 match readNodeList data countU64.toNat off2 with
                 | none => none
                 | some (args, off3) => some (WAst.call name args, off3)
+        -- 0x23 dot: String field, node receiver
+        | 0x23 =>
+            match readString data off0 with
+            | none => none
+            | some (field, off1) =>
+              match readWAst data off1 with
+              | none => none
+              | some (receiver, off2) => some (WAst.dot field receiver, off2)
+        -- 0x24/0x25 bracket/index and bracket constructor: UInt64 count, node*
+        | 0x24 =>
+            match readU64 data off0 with
+            | none => none
+            | some (countU64, off1) =>
+              match readNodeList data countU64.toNat off1 with
+              | none => none
+              | some (items, off2) =>
+                if items.length < 2 then none
+                else some (WAst.bracket items, off2)
+        | 0x25 =>
+            match readU64 data off0 with
+            | none => none
+            | some (countU64, off1) =>
+              match readNodeList data countU64.toNat off1 with
+              | none => none
+              | some (items, off2) => some (WAst.bracket items, off2)
+        -- 0x26/0x27 conversion/cast: String target type, node value
+        | 0x26 =>
+            match readString data off0 with
+            | none => none
+            | some (typeName, off1) =>
+              match readWAst data off1 with
+              | none => none
+              | some (value, off2) => some (WAst.conversion typeName value, off2)
+        | 0x27 =>
+            match readString data off0 with
+            | none => none
+            | some (typeName, off1) =>
+              match readWAst data off1 with
+              | none => none
+              | some (value, off2) => some (WAst.conversion typeName value, off2)
         -- 0x21 charLit: Int64
         | 0x21 =>
             match readI64 data off0 with
@@ -383,6 +428,20 @@ private partial def extractExpr (env : List (String × IRType)) (fnName : String
       | some argEs =>
         if name == fnName then some (IRExpr.recCall argEs)
         else some (IRExpr.call name argEs)
+  | .dot field receiver =>
+      if field == "" then none else
+        match extractExpr env fnName receiver with
+        | none => none
+        | some receiverE => some (IRExpr.call field [receiverE])
+  | .bracket items =>
+      match items.mapM (extractExpr env fnName) with
+      | none => none
+      | some itemEs => some (IRExpr.call "[]" itemEs)
+  | .conversion typeName value =>
+      if typeName == "" then none else
+        match extractExpr env fnName value with
+        | none => none
+        | some valueE => some (IRExpr.call typeName [valueE])
   | .ifStmt cond thenN elseN =>
       -- Tail-position value form: the wire codec only emits this shape when
       -- the if is the final statement of a statement list and has an else

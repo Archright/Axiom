@@ -138,6 +138,57 @@ func csef(x: int): int =
   else: 3
 """
 
+const BracketExprFx = """
+func bracketExpr(x: int): int =
+  let a = @[x, x]
+  let b = @(toBytesBE(x))
+  a[0] + b[0]
+"""
+
+const DotCallFx = """
+func dotCall(x: int): int =
+  let a = x.get(0)
+  let b = sha256.digest(a).data
+  let c = b.add(x)
+  c
+"""
+
+const CastFx = """
+func castFx(x: int): int =
+  let a = x.uint32
+  let b = cast[uint64](a)
+  let c = uint32(b)
+  c
+"""
+
+const GenericCallFx = """
+func genericCall(x: int): int =
+  let a = newSeqOfCap[byte](x)
+  a[0]
+"""
+
+const EffectfulStmtFx = """
+func effectfulStmt(x: int): int =
+  let a = @[x]
+  a.add(x)
+  a
+"""
+
+const LayoutFx = """
+func layoutFx(x: int): int =
+  sizeof(x)
+"""
+
+const TicketChainFx = """
+func ticketChain(ticket: Ticket): seq[byte] =
+  let ad = ticket.advertisement.get(@[])
+  var buf = newSeqOfCap[byte](ticketDomain.len + 32 + 20)
+  buf.add(ticketDomain.toBytes())
+  buf.add(sha256.digest(ad).data)
+  buf.add(@(toBytesBE(ticket.tWaitFor.get(ZeroDuration).seconds.uint32)))
+  buf
+"""
+
 proc canonOf(src: string; name: string): CanonNode =
   let ast = parseStringAST(src)
   let defNode = findFuncDefP(ast, name, "")
@@ -215,6 +266,60 @@ checkVerdict("wire: single-child ckPar unwraps to content (nnkPar → convertExp
 let wireCase = serializeAstWire(canonOf(CaseFx, "csef"))
 checkVerdict("wire: ckCaseStmt unsupported", (if wireCase.error == aweUnsupportedKind: eaUnsupported else: eaAgree), eaUnsupported)
 
+# Ordinary expression shapes are part of the same general wire, not a ticket
+# lane. These fixtures deliberately keep calls in expression positions so the
+# statement-effect boundary is tested independently below.
+let wireBracketExpr = serializeAstWire(canonOf(BracketExprFx, "bracketExpr"))
+checkTrue("wire: bracket/index/sequence constructors serialize", wireBracketExpr.ok)
+let wireDotCall = serializeAstWire(canonOf(DotCallFx, "dotCall"))
+checkTrue("wire: dot/get/digest/add expressions serialize", wireDotCall.ok)
+let wireCast = serializeAstWire(canonOf(CastFx, "castFx"))
+checkTrue("wire: dot/cast/direct conversions serialize", wireCast.ok)
+let wireGenericCall = serializeAstWire(canonOf(GenericCallFx, "genericCall"))
+checkTrue("wire: generic callee type arguments serialize", wireGenericCall.ok)
+let dotIr = serializeIRFuncDef(axiomBodyCanon(canonOf(DotCallFx, "dotCall")))
+checkTrue("IR: dot calls retain receiver and operation names",
+  dotIr.contains("CALL(get") and dotIr.contains("CALL(digest") and
+  dotIr.contains("CALL(data") and dotIr.contains("CALL(add"))
+let bracketIr = serializeIRFuncDef(axiomBodyCanon(canonOf(BracketExprFx, "bracketExpr")))
+checkTrue("IR: bracket and endian operations retain source shape",
+  bracketIr.contains("CALL(@") and bracketIr.contains("CALL(toBytesBE") and
+  bracketIr.contains("CALL([]"))
+let castIr = serializeIRFuncDef(axiomBodyCanon(canonOf(CastFx, "castFx")))
+checkTrue("IR: conversions retain target type names",
+  castIr.contains("CALL(uint32") and castIr.contains("CALL(uint64"))
+let genericIr = serializeIRFuncDef(axiomBodyCanon(canonOf(GenericCallFx, "genericCall")))
+checkTrue("IR: generic call retains bounded type spelling",
+  genericIr.contains("CALL(newSeqOfCap[byte]"))
+checkTrue("IR: all positive ordinary fixtures are loss-free",
+  axiomBodyCanon(canonOf(BracketExprFx, "bracketExpr")).translationLossFree and
+  axiomBodyCanon(canonOf(DotCallFx, "dotCall")).translationLossFree and
+  axiomBodyCanon(canonOf(CastFx, "castFx")).translationLossFree and
+  axiomBodyCanon(canonOf(GenericCallFx, "genericCall")).translationLossFree)
+
+let wireEffectful = serializeAstWire(canonOf(EffectfulStmtFx, "effectfulStmt"))
+checkTrue("wire: effectful intermediate expression statement is rejected",
+  not wireEffectful.ok and wireEffectful.kindName == "ckCall(statement)")
+let rEffectful = runExtractionAgreement(EffectfulStmtFx, "effectfulStmt",
+  "/nonexistent/ircheck", repoRoot, 10_000)
+checkVerdict("effectful statement -> eaUnsupported", rEffectful.verdict, eaUnsupported)
+checkTrue("effectful statement has a named reason",
+  rEffectful.reason.contains("UNSUPPORTED_AST:ckCall(statement)"))
+let wireLayout = serializeAstWire(canonOf(LayoutFx, "layoutFx"))
+checkTrue("wire: layout intrinsic is rejected with its name",
+  not wireLayout.ok and wireLayout.kindName == "ckCall(sizeof)")
+let rLayout = runExtractionAgreement(LayoutFx, "layoutFx",
+  "/nonexistent/ircheck", repoRoot, 10_000)
+checkVerdict("layout intrinsic -> eaUnsupported", rLayout.verdict, eaUnsupported)
+checkTrue("layout intrinsic has a named reason",
+  rLayout.reason.contains("UNSUPPORTED_AST:ckCall(sizeof)"))
+let rTicketChain = runExtractionAgreement(TicketChainFx, "ticketChain",
+  "/nonexistent/ircheck", repoRoot, 10_000)
+checkVerdict("ticket chain stops at effectful statement -> eaUnsupported",
+  rTicketChain.verdict, eaUnsupported)
+checkTrue("ticket chain keeps the precise statement boundary",
+  rTicketChain.reason.contains("UNSUPPORTED_AST:ckCall(statement)"))
+
 # input validation (no Lean needed)
 let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
 checkVerdict("empty source → eaInternalError", rEmpty.verdict, eaInternalError)
@@ -247,6 +352,14 @@ if workerAvailable:
   checkVerdict("matching extraction (tail-position value if) → eaAgree", rTailIf.verdict, eaAgree)
   let rPar = runExtractionAgreement(ParFx, "parf", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (single-child paren unwrap) → eaAgree", rPar.verdict, eaAgree)
+  let rBracket = runExtractionAgreement(BracketExprFx, "bracketExpr", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (bracket/index/sequence) -> eaAgree", rBracket.verdict, eaAgree)
+  let rDot = runExtractionAgreement(DotCallFx, "dotCall", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (dot/get/digest/add) -> eaAgree", rDot.verdict, eaAgree)
+  let rCast = runExtractionAgreement(CastFx, "castFx", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (dot/cast/direct conversions) -> eaAgree", rCast.verdict, eaAgree)
+  let rGeneric = runExtractionAgreement(GenericCallFx, "genericCall", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (generic call) -> eaAgree", rGeneric.verdict, eaAgree)
 
   # (2) unsupported node through the full checker → EA_UNSUPPORTED (fail-closed)
   let rFloat = runExtractionAgreement(FloatFx, "flt", ircheckBin, repoRoot, 60_000)

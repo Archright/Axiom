@@ -19,7 +19,11 @@ axiomLayer "infrastructure"
 ##   literals   ckIntLit/ckInt8/16/32/64Lit, ckUInt*Lit (unified 0x1C, int64),
 ##              ckCharLit (0x21), ckNilLit (0x22 → lit 0)
 ##   variables  ckIdent (0x1D, gensym-stripped)
-##   structure  ckInfix (0x1E), ckPrefix (0x1F), ckCall (0x20)
+##   structure  ckInfix (0x1E), ckPrefix (0x1F), ckCall (0x20),
+##              ckDotExpr (0x23), ckBracketExpr (0x24), ckBracket (0x25),
+##              ckConv (0x26), ckCast (0x27); hidden std/sub conversions unwrap
+##              like ckPar. Dot calls retain receivers; generic callees retain
+##              bounded type spelling. The @ prefix is an awCall named "@".
 ##   control    ckReturnStmt (0x17); ckIfStmt (0x18) in exactly two shapes the
 ##              canonical extractor handles loss-free:
 ##              (a) early-return (single ckElifBranch whose then-body is
@@ -63,22 +67,22 @@ axiomLayer "infrastructure"
 ##              unwrap rule (convertExprCanon: nnkPar → convertExpr(n[0]));
 ##              multi-child ckPar stays fail-closed.
 ##
-## UNSUPPORTED (fail-closed — serializeAstWire returns aweUnsupported):
+## UNSUPPORTED (fail-closed; serializeAstWire returns aweUnsupported):
 ##   floats (ckFloat*Lit), strings (ckStrLit family), ckSym, ckCaseStmt,
-##   ckForStmt/ckWhileStmt, ckIfExpr in ANY shape (the canonical extractor
-##   silently degrades stmtList-wrapped branch bodies to irLit(0) — lossy —
-##   so expression-form if is outside the agreement subset), ckIfStmt outside
-##   the two shapes above (side-effect if without else, a value if that is not
-##   the tail statement, multi-statement branch bodies), ckStmtListExpr/
-##   ckBlockExpr, multi-name identdefs (len > 3), and every remaining
-##   CanonKind. The Nim extractor's lossy paths must NEVER be silently wired:
-##   an unsupported node aborts the differential with EA_UNSUPPORTED.
+##   ckForStmt/ckWhileStmt, ckIfExpr in ANY shape, ckIfStmt outside the two
+##   shapes above, ckStmtListExpr/ckBlockExpr, multi-name identdefs (len > 3),
+##   and every remaining CanonKind. Intermediate expression statements are
+##   rejected with a `(statement)` kind suffix because their effects would be
+##   overwritten; layout intrinsics are rejected by name. The Nim extractor's
+##   lossy paths must NEVER be silently wired: an unsupported node aborts the
+##   differential with EA_UNSUPPORTED.
 ##
 ## WIRE LAYOUT (8-byte aligned, ir_binary_codec tag style):
 ##   magic 0xA0 (8-byte slot) · uint64 version (=1) · root node
 ##   node := tag(8) fields…; strings := uint64 len + bytes + zero-pad to 8;
 ##   counts := uint64.
 
+import core/trusted/ast_to_ir
 import shared/canonical_ast
 import std/strutils  # `find` for stripGensymWire
 
@@ -120,6 +124,11 @@ const
   awCall* = 0x20'u8
   awCharLit* = 0x21'u8
   awNilLit* = 0x22'u8
+  awDotExpr* = 0x23'u8
+  awBracketExpr* = 0x24'u8
+  awBracket* = 0x25'u8
+  awConv* = 0x26'u8
+  awCast* = 0x27'u8
 
 func okOutcome(): SerializeOutcome {.inline.} =
   SerializeOutcome(ok: true, error: aweNone, kind: "")
@@ -173,6 +182,15 @@ func stripGensymWire*(s: string): string {.inline.} =
   if idx >= 0: s[0 ..< idx]
   else: s
 
+func wireSimpleName(n: CanonNode): string {.inline.} =
+  case n.kind
+  of ckIdent, ckSym:
+    stripGensymWire(n.name)
+  of ckOpenSymChoice, ckClosedSymChoice:
+    if n.children.len > 0: wireSimpleName(n.children[0]) else: ""
+  else:
+    ""
+
 # ---------------------------------------------------------------------------
 # Certified-subset shape checks
 # ---------------------------------------------------------------------------
@@ -204,6 +222,13 @@ func isElidedWireStmt(n: CanonNode): bool {.inline.} =
   ## Statements the wire codec (and convertBodyFromCanon) treat as no-ops.
   n.kind == ckDiscardStmt or
     (n.kind == ckCommentStmt and n.children.len == 0)
+
+func isWireStatementPositionKind(k: CanonKind): bool {.inline.} =
+  ## Statement forms understood by convertBodyFromCanon. Any other node in a
+  ## non-final statement position is an expression whose effect would be
+  ## overwritten by the next statement; reject it rather than certify a drop.
+  k in {ckLetSection, ckVarSection, ckConstSection, ckAsgn, ckReturnStmt,
+        ckDiscardStmt, ckCommentStmt, ckIfStmt, ckForStmt, ckWhileStmt}
 
 func singleExprValue(body: CanonNode; value: var CanonNode): bool =
   ## A branch body that is exactly one expression (optionally surrounded by
@@ -276,6 +301,9 @@ func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): Ser
   ## The count covers every non-discard statement (the early-return if
   ## counts as ONE), so the decoder walks exactly the emitted nodes.
   writeTagAligned(buf, awStmtList)
+  # Use the raw final index: an expression before a trailing discard/comment is
+  # conservatively rejected instead of being certified after an elision.
+  var lastStatement = stmts.len - 1
   ## Outer membership rule: an early-return if is always the LAST outer
   ## statement (convertBodyFromCanon returns at the FIRST early-if and folds
   ## the remainder into the if's else) — so the count covers the prefix
@@ -294,6 +322,8 @@ func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): Ser
     if isElidedWireStmt(child):
       inc i
       continue
+    if i != lastStatement and not isWireStatementPositionKind(child.kind):
+      return failOutcome(aweUnsupportedKind, $child.kind & "(statement)")
     if child.kind == ckIfStmt and isTailValueIfWire(child):
       for j in i + 1 ..< stmts.len:
         if not isElidedWireStmt(stmts[j]):
@@ -326,31 +356,95 @@ func serializeInfixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   ## ckInfix: op-name + two operands (child count must be exactly 3).
   if n.children.len != 3:
     return failOutcome(aweMalformed, $n.kind)
+  let op = wireSimpleName(n.children[0])
+  # Keep the wire subset equal to the independent Lean operator table. In
+  # particular, %% and shifts are not silently assigned a different meaning.
+  if op notin ["+", "-", "*", "/", "div", "mod", "<", "<=", ">", ">=",
+               "==", "and", "or"]:
+    return failOutcome(aweUnsupportedKind, "ckInfix(" & op & ")")
   writeTagAligned(buf, awInfix)
-  writeStrAligned(buf, stripGensymWire(n.children[0].name))
+  writeStrAligned(buf, op)
   let l = serializeNodeWire(buf, n.children[1])
   if not l.ok: return l
   serializeNodeWire(buf, n.children[2])
 
 func serializePrefixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
-  ## ckPrefix: op-name + one operand.
+  ## ckPrefix: op-name + one operand. `@` is a sequence constructor call;
+  ## the other supported prefix operators retain their dedicated IR tags.
   if n.children.len != 2:
     return failOutcome(aweMalformed, $n.kind)
+  let op = wireSimpleName(n.children[0])
+  if op == "@":
+    writeTagAligned(buf, awCall)
+    writeStrAligned(buf, op)
+    writeU64Aligned(buf, 1'u64)
+    return serializeNodeWire(buf, n.children[1])
+  if op notin ["-", "not"]:
+    return failOutcome(aweUnsupportedKind, "ckPrefix(" & op & ")")
   writeTagAligned(buf, awPrefix)
-  writeStrAligned(buf, stripGensymWire(n.children[0].name))
+  writeStrAligned(buf, op)
   serializeNodeWire(buf, n.children[1])
 
 func serializeCallWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
-  ## ckCall: callee-name + count + args.
+  ## ckCall: callee-name + count + args. The shared canonical shape adds a
+  ## dot-call receiver as the first argument and retains generic type spelling.
   if n.children.len < 1:
     return failOutcome(aweMalformed, $n.kind)
-  writeTagAligned(buf, awCall)
-  writeStrAligned(buf, stripGensymWire(n.children[0].name))
-  writeU64Aligned(buf, uint64(n.children.len - 1))
+  let shape = canonCallShape(n)
+  if not shape.ok:
+    return failOutcome(aweUnsupportedKind, $n.children[0].kind)
+  if isLayoutIntrinsic(shape.name):
+    return failOutcome(aweUnsupportedKind, "ckCall(" & shape.name & ")")
+  var nodes: seq[CanonNode] = @[]
+  if shape.hasReceiver:
+    nodes.add(shape.receiver)
   for i in 1 ..< n.children.len:
-    let r = serializeNodeWire(buf, n.children[i])
+    nodes.add(n.children[i])
+  writeTagAligned(buf, awCall)
+  writeStrAligned(buf, shape.name)
+  writeU64Aligned(buf, uint64(nodes.len))
+  for node in nodes:
+    let r = serializeNodeWire(buf, node)
     if not r.ok: return r
   okOutcome()
+
+func serializeDotExprWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
+  ## ckDotExpr: field-name + receiver. The receiver is always serialized;
+  ## malformed field shapes fail closed instead of becoming an empty call.
+  if n.children.len != 2:
+    return failOutcome(aweMalformed, $n.kind)
+  let fieldName = wireSimpleName(n.children[1])
+  if fieldName.len == 0:
+    return failOutcome(aweUnsupportedKind, $n.children[1].kind)
+  writeTagAligned(buf, awDotExpr)
+  writeStrAligned(buf, fieldName)
+  serializeNodeWire(buf, n.children[0])
+
+func serializeBracketListWire(buf: var seq[byte]; n: CanonNode;
+    isIndex: bool): SerializeOutcome =
+  ## ckBracketExpr/index and ckBracket/constructor share a node-list layout.
+  ## Index form requires at least a receiver and one index; constructors may
+  ## be empty. Every child is retained in source order.
+  if isIndex and n.children.len < 2:
+    return failOutcome(aweUnsupportedKind, $n.kind)
+  writeTagAligned(buf, if isIndex: awBracketExpr else: awBracket)
+  writeU64Aligned(buf, uint64(n.children.len))
+  for child in n.children:
+    let r = serializeNodeWire(buf, child)
+    if not r.ok: return r
+  okOutcome()
+
+func serializeConversionWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
+  ## ckConv/ckCast: bounded target-type spelling + value. The IR lowering uses
+  ## a named call because IRType cannot carry the source integer width.
+  if n.children.len != 2:
+    return failOutcome(aweMalformed, $n.kind)
+  let typeName = canonCallTypeName(n.children[0])
+  if typeName.len == 0:
+    return failOutcome(aweUnsupportedKind, $n.children[0].kind)
+  writeTagAligned(buf, if n.kind == ckConv: awConv else: awCast)
+  writeStrAligned(buf, typeName)
+  serializeNodeWire(buf, n.children[1])
 
 func serializeAsgnWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   ## ckAsgn with a plain ckIdent target ("result" → body expr on the Lean side).
@@ -433,6 +527,20 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     writeTagAligned(buf, awIdent)
     writeStrAligned(buf, stripGensymWire(n.name))
     okOutcome()
+  of ckDotExpr:
+    serializeDotExprWire(buf, n)
+  of ckBracketExpr:
+    serializeBracketListWire(buf, n, true)
+  of ckBracket:
+    serializeBracketListWire(buf, n, false)
+  of ckConv, ckCast:
+    serializeConversionWire(buf, n)
+  of ckHiddenStdConv, ckHiddenSubConv:
+    # Compiler-inserted conversions are transparent in both extractors.
+    if n.children.len != 2:
+      failOutcome(aweMalformed, $n.kind)
+    else:
+      serializeNodeWire(buf, n.children[1])
   of ckInfix:
     serializeInfixWire(buf, n)
   of ckPrefix:

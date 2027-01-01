@@ -622,3 +622,30 @@ nested `awIfStmt(cond, then, next/else)`, and `proofs/IR/ReferenceExtractor.lean
 mirrors the rule. The real extraction differential is now 41 checks / 0 skipped
 and agrees byte-for-byte on `orchestrator_vault.nim::safeSpeedupRatioCore`.
 This note is the authoritative correction for the row above.
+
+## Wire-set note (2027-01-01, #1783)
+
+The canonical expression surface now also includes `ckDotExpr`,
+`ckBracketExpr`, `ckBracket`, `ckConv`, and `ckCast`, together with transparent
+`ckHiddenStdConv`/`ckHiddenSubConv` nodes. Dot calls retain their receiver as
+the first IR argument. Generic callees retain a bounded type spelling such as
+`newSeqOfCap[byte]` in the IR call name. The `@` prefix and bracket constructors
+are retained as named source operations; they are not given invented builtin
+denotations. Source conversions use named calls rather than `irCast`, because
+the current `IRType` representation collapses integer widths.
+
+This supported surface is for the external pnode/CanonNode extraction path.
+The compile-time NimNode macro lowering remains on its previous fail-closed
+subset, preserving the measured kernel registry and scope.
+
+The independent Lean reference extractor decodes the same additive wire tags
+and derives the same IR without sharing the Nim lowering implementation.
+Intermediate expression statements are rejected with a `(statement)` kind
+suffix instead of being dropped. Layout intrinsics are rejected by name.
+
+Remaining boundaries are deliberate: list/openArray/array formal parameter
+types are still outside `wireParamNames`, effectful intermediate statement
+lowering is not yet a certified statement IR, and the external IR materializer
+pre-scan retains its existing cast/prefix policy. These are integration deltas,
+not permission to substitute a constructed body or to claim a Lean-kernel
+proof. Model-level results retain `proofValidity=UNKNOWN [not-lean-kernel]`.
