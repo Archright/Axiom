@@ -166,7 +166,7 @@ freshExecutionCount (= |FreshExecutionObservedSet|), executedCount
 | Component | Join | Notes |
 |---|---|---|
 | RequirementDecision | assert-equal; conflict → UNRESOLVED + anomaly | run-wide decision |
-| VerificationOutcome | worse-wins semilattice PENDING < PASSED_UNSEALED < SATISFIED < UNSATISFIED | precedent request_result.nim:19-36 (rvPass<rvFail<rvTimeout<rvError, sup=worse wins) |
+| VerificationOutcome | worse-wins semilattice: PENDING < PASSED_UNSEALED < SATISFIED < UNSATISFIED | the worse outcome wins, following request_result.nim lines 19 to 36 (rvPass, rvFail, rvTimeout, rvError order; the supremum is worse wins) |
 | Consistency | OR (CONTESTED absorbing) | |
 | ExecutionEvidence | OR (ATTEMPTED absorbing) | |
 | SatisfactionSource | precedence-absorb FRESH > REUSED > PRE_SIEVED_NON_ROUTINE > PRE_SIEVED | |

@@ -17,7 +17,7 @@ The two historical bytesview digests both carry the date 2026-11-13 but are
 different runs with different subjects, overlay generations and venues. They
 are not two observations of one run, and neither is current-pin acceptance.
 
-(A) Campaign run 43363278211 - prove_exit 1, FAIL/DISPROVED:
+(A) Campaign run 43363278211: prove_exit 1, FAIL with basis DISPROVED.
 
 - Venue: Archright/nim-libp2p GitHub Actions workflow_dispatch campaign run
   43363278211 (2026-11-13T04:06:08Z dispatch, 04:09:41Z completion), v0.6.3
