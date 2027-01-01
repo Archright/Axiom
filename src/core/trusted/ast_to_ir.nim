@@ -160,18 +160,21 @@ func traversesSubtreeAsExpression(k: CanonKind): bool {.raises: [].} =
         ckUIntLit, ckUInt64Lit, ckUInt32Lit, ckUInt16Lit, ckUInt8Lit,
         ckFloatLit, ckFloat64Lit, ckFloat32Lit, ckFloat128Lit,
         ckStrLit, ckRStrLit, ckTripleStrLit, ckCharLit, ckNilLit,
-        ckIdent, ckSym, ckDotExpr, ckBracketExpr, ckInfix, ckPrefix,
-        ckCall, ckIfExpr, ckElifExpr, ckElseExpr, ckCaseStmt,
-        ckStmtList, ckStmtListExpr, ckReturnStmt, ckEmpty}
+        ckIdent, ckSym, ckDotExpr, ckBracket, ckBracketExpr, ckConv, ckCast,
+        ckHiddenStdConv, ckHiddenSubConv, ckInfix, ckPrefix, ckCall,
+        ckOpenSymChoice, ckClosedSymChoice, ckIfExpr, ckElifExpr, ckElseExpr,
+        ckCaseStmt, ckStmtList, ckStmtListExpr, ckReturnStmt, ckEmpty}
 
 func traversesSubtreeAsExpression(k: NimNodeKind): bool {.raises: [].} =
   ## NimNode mirror of the predicate above.
   k in {nnkCharLit, nnkIntLit..nnkInt64Lit,
         nnkUIntLit..nnkUInt64Lit,
         nnkFloatLit..nnkFloat128Lit, nnkStrLit, nnkRStrLit, nnkTripleStrLit,
-        nnkNilLit, nnkIdent, nnkSym, nnkDotExpr, nnkBracketExpr, nnkInfix,
-        nnkPrefix, nnkCall, nnkPar, nnkIfExpr, nnkElifExpr, nnkElseExpr,
-        nnkCaseStmt, nnkStmtListExpr, nnkReturnStmt, nnkEmpty}
+        nnkNilLit, nnkIdent, nnkSym, nnkDotExpr, nnkBracket, nnkBracketExpr,
+        nnkConv, nnkCast, nnkHiddenStdConv, nnkHiddenSubConv, nnkInfix,
+        nnkPrefix, nnkCall, nnkOpenSymChoice, nnkClosedSymChoice, nnkPar,
+        nnkIfExpr, nnkElifExpr, nnkElseExpr, nnkCaseStmt, nnkStmtListExpr,
+        nnkReturnStmt, nnkEmpty}
 
 # ---------------------------------------------------------------------------
 # Type mapping — CanonNode core + NimNode wrapper (M3)
@@ -331,6 +334,112 @@ func identName(n: NimNode): string {.inline.} =
   else: ""
 
 # ---------------------------------------------------------------------------
+# General call shapes and bounded type/callee names
+# ---------------------------------------------------------------------------
+## A dot-call keeps its receiver as the first IR argument. A generic callee
+## keeps its complete bounded type spelling in the call name. These are source
+## shapes, not builtin denotations: unknown operations remain ordinary IR calls.
+
+func nimCallTypeName(n: NimNode): string {.raises: [].} =
+  if n.kind == nnkBracketExpr and n.len == 2:
+    let head = nimCallTypeName(n[0])
+    let arg = nimCallTypeName(n[1])
+    if head.len > 0 and arg.len > 0:
+      head & "[" & arg & "]"
+    else:
+      ""
+  else:
+    case n.kind
+    of nnkIdent, nnkSym:
+      stripGensym(n.strVal)
+    of nnkIntLit, nnkInt8Lit, nnkInt16Lit, nnkInt32Lit, nnkInt64Lit,
+       nnkUIntLit, nnkUInt8Lit, nnkUInt16Lit, nnkUInt32Lit, nnkUInt64Lit:
+      $n.intVal
+    else:
+      ""
+
+func nimCallShape(n: NimNode): tuple[
+    name: string; receiver: NimNode; hasReceiver: bool; ok: bool] {.raises: [].} =
+  result = (name: "", receiver: nil, hasReceiver: false, ok: false)
+  if n.kind != nnkCall or n.len < 1:
+    return
+  let callee = n[0]
+  case callee.kind
+  of nnkDotExpr:
+    if callee.len == 2:
+      let fieldName = identName(callee[1])
+      if fieldName.len > 0:
+        result.name = fieldName
+        result.receiver = callee[0]
+        result.hasReceiver = true
+        result.ok = true
+  of nnkBracketExpr:
+    let typeName = nimCallTypeName(callee)
+    if typeName.len > 0:
+      result.name = typeName
+      result.ok = true
+  of nnkIdent, nnkSym, nnkOpenSymChoice, nnkClosedSymChoice:
+    let calleeName = identName(callee)
+    if calleeName.len > 0:
+      result.name = calleeName
+      result.ok = true
+  else:
+    discard
+
+func canonSimpleName(n: CanonNode): string {.raises: [].} =
+  ## Canonical identifier/symbol name, including overloaded symbol choices.
+  case n.kind
+  of ckIdent, ckSym:
+    stripGensym(n.name)
+  of ckOpenSymChoice, ckClosedSymChoice:
+    if n.children.len > 0: canonSimpleName(n.children[0]) else: ""
+  else:
+    ""
+
+func canonCallTypeName*(n: CanonNode): string {.raises: [].} =
+  ## Bounded source type spelling used by conversion and generic-call IR.
+  if n.kind == ckBracketExpr and n.children.len == 2:
+    let head = canonCallTypeName(n.children[0])
+    let arg = canonCallTypeName(n.children[1])
+    if head.len > 0 and arg.len > 0:
+      head & "[" & arg & "]"
+    else:
+      ""
+  else:
+    stripGensym(getRepr(n))
+
+func canonCallShape*(n: CanonNode): tuple[
+    name: string; receiver: CanonNode; hasReceiver: bool; ok: bool] {.raises: [].} =
+  ## Shared by the Nim lowering and the AST wire: preserve dot receivers and
+  ## generic type arguments instead of silently dropping either one.
+  result = (name: "", receiver: CanonNode(kind: ckUnknown),
+            hasReceiver: false, ok: false)
+  if n.kind != ckCall or n.children.len < 1:
+    return
+  let callee = n.children[0]
+  case callee.kind
+  of ckDotExpr:
+    if callee.children.len == 2:
+      let fieldName = canonSimpleName(callee.children[1])
+      if fieldName.len > 0:
+        result.name = fieldName
+        result.receiver = callee.children[0]
+        result.hasReceiver = true
+        result.ok = true
+  of ckBracketExpr:
+    let typeName = canonCallTypeName(callee)
+    if typeName.len > 0:
+      result.name = typeName
+      result.ok = true
+  of ckIdent, ckSym, ckOpenSymChoice, ckClosedSymChoice:
+    let calleeName = canonSimpleName(callee)
+    if calleeName.len > 0:
+      result.name = calleeName
+      result.ok = true
+  else:
+    discard
+
+# ---------------------------------------------------------------------------
 # Binary operator mapping
 # ---------------------------------------------------------------------------
 func convertBinOp(op: string): BinOpKind {.inline.} =
@@ -378,7 +487,7 @@ func convertBinOpCanonUnsigned(op: string; lhsN, rhsN: CanonNode;
   else:
     convertBinOp(op)
 
-func isLayoutIntrinsic(name: string): bool {.inline.} =
+func isLayoutIntrinsic*(name: string): bool {.inline.} =
   ## True for Nim compile-time layout intrinsics (compiler magics
   ## mSizeOf / mAlignOf / mOffsetOf, lib/system.nim `sizeof`, `alignof`,
   ## `offsetOf`, `offsetOfDotExpr`).
@@ -476,9 +585,13 @@ func inferFieldAccessType(obj: IRExpr; fieldName: string): IRType =
 func convertDotExpr(n: NimNode, ctx: var IrContext): IRExpr =
   ## Field access: obj.field → irCall("field", @[obj]). A nil object means the
   ## receiver did not translate, so the field name stands alone as a variable.
-  if n.len < 2:
+  if n.len != 2:
+    markLoss(ctx)
     return nil
-  let fieldName = n[1].strVal
+  let fieldName = identName(n[1])
+  if fieldName.len == 0:
+    markLoss(ctx)
+    return nil
   let obj = convertExpr(n[0], ctx)
   if obj == nil:
     return irVar(fieldName, irTypeBitVec64())
@@ -488,34 +601,80 @@ func convertDotExpr(n: NimNode, ctx: var IrContext): IRExpr =
   else:
     irCall(fieldName, @[obj])
 
+func convertBracketExpr(n: NimNode, ctx: var IrContext): IRExpr =
+  ## Index access `a[i]` (and bounded multi-index forms) retains every source
+  ## operand as an ordinary `[]` call. No bounds or element semantics are
+  ## invented at this extraction boundary.
+  if n.len < 2:
+    markLoss(ctx)
+    return irLit(0)
+  var args: seq[IRExpr]
+  for child in n:
+    args.add(convertExpr(child, ctx))
+  irCall("[]", args)
+
+func convertBracket(n: NimNode, ctx: var IrContext): IRExpr =
+  ## Bracket constructor `@[...]`: preserve all elements, including the empty
+  ## constructor, as the source-shaped `[]` call. The surrounding `@` prefix is
+  ## retained separately by convertPrefix.
+  var args: seq[IRExpr]
+  for child in n:
+    args.add(convertExpr(child, ctx))
+  irCall("[]", args)
+
+func convertConversion(n: NimNode, ctx: var IrContext): IRExpr =
+  ## Source conversion/cast: retain the bounded target type and value as a
+  ## named call. This is not an irCast: the IR's collapsed integer types cannot
+  ## represent the source width, so no identity/bitwidth semantics are claimed.
+  if n.len != 2:
+    markLoss(ctx)
+    return irLit(0)
+  let typeName = nimCallTypeName(n[0])
+  if typeName.len == 0:
+    markLoss(ctx)
+    return irLit(0)
+  irCall(typeName, @[convertExpr(n[1], ctx)])
+
 func convertPrefix(n: NimNode, ctx: var IrContext): IRExpr =
-  ## Prefix application: only the two operators with a distinct IR spelling are
-  ## named. Any other unary operator is one this IR cannot express, so the loss
-  ## is counted and the operator's own meaning is withheld rather than restated
-  ## as a negation it is not.
+  ## Prefix application. `-` and `not` retain their dedicated IR operators;
+  ## `@` is retained as a named sequence-constructor call. Any other unary
+  ## operator is a loss and is not restated as a different operation.
+  if n.len != 2:
+    markLoss(ctx)
+    return irLit(0)
   let op = opStrVal(n[0])
   let arg = convertExpr(n[1], ctx)
   case op
   of "-": irBvNeg(arg)
   of "not": irNot(arg)
+  of "@": irCall("@", @[arg])
   else:
     markLoss(ctx)
     irLit(0)
 
 func convertCall(n: NimNode, ctx: var IrContext): IRExpr =
-  ## Call application, including the two special readings.
-  let calleeName = identName(n[0])
+  ## Call application with lossless dot-receiver and generic-callee shapes.
+  if n.len < 1:
+    markLoss(ctx)
+    return irLit(0)
+  let shape = nimCallShape(n)
+  if not shape.ok:
+    markLoss(ctx)
+    return irLit(0)
+  let calleeName = shape.name
   # Layout intrinsics are handled below but never evaluated: `sizeof(x)` parses
   # as nnkCall in Nim 2.2 (there is no nnkSizeOfExpr in this version's
-  # NimNodeKind) and reaches this converter still unfolded.  Preserving the op
-  # keeps the shape; marking the loss is what keeps it sound — an unevaluated
-  # size must not reach the solver as a value it can assume nonzero.
+  # NimNodeKind) and reaches this converter still unfolded. Preserving the op
+  # keeps the shape; marking the loss keeps an unevaluated size from becoming a
+  # solver assumption.
   if isLayoutIntrinsic(calleeName):
     markLoss(ctx)
   # nnkSizeOfExpr equivalent: sizeof preserves as irCall("sizeof", @[operand])
   if calleeName == "sizeof" and n.len >= 2:
     return irCall("sizeof", @[convertExpr(n[1], ctx)])
   var args: seq[IRExpr]
+  if shape.hasReceiver:
+    args.add(convertExpr(shape.receiver, ctx))
   for i in 1..<n.len:
     args.add(convertExpr(n[i], ctx))
   if calleeName == ctx.funcName:
@@ -540,7 +699,16 @@ func convertExpr*(n: NimNode, ctx: var IrContext): IRExpr =
     convertIdent(n, ctx)
   of nnkDotExpr:
     convertDotExpr(n, ctx)
+  of nnkBracket:
+    convertBracket(n, ctx)
+  of nnkBracketExpr:
+    convertBracketExpr(n, ctx)
+  of nnkConv, nnkCast:
+    convertConversion(n, ctx)
   of nnkInfix:
+    if n.len != 3:
+      markLoss(ctx)
+      return irLit(0)
     let op = opStrVal(n[0])
     let lhs = convertExpr(n[1], ctx)
     let rhs = convertExpr(n[2], ctx)
@@ -559,8 +727,14 @@ func convertExpr*(n: NimNode, ctx: var IrContext): IRExpr =
   of nnkStmtList:
     convertBody(n, ctx)
   of nnkAsgn, nnkHiddenStdConv, nnkHiddenSubConv:
+    if n.len != 2:
+      markLoss(ctx)
+      return irLit(0)
     convertExpr(n[1], ctx)
   of nnkPar:
+    if n.len != 1:
+      markLoss(ctx)
+      return irLit(0)
     convertExpr(n[0], ctx)
   of nnkReturnStmt:
     if n.len > 0 and n[0].kind != nnkEmpty:
@@ -1061,12 +1235,14 @@ func convertBodyFrom(stmts: NimNode, idx: int, ctx: var IrContext): IRExpr =
       let whileExpr = convertWhileStmt(child, ctx)
       letBindings.add(("_loop_result", whileExpr.expr, false))
     else:
-      # WP4-j.2: unhandled statement kind - record the drop instead of silently
-      # discarding the statement. A drop is not an expression-level loss when the
-      # statement hides no declaration: converting it as the trailing expression
-      # still reaches every sub-expression.
-      if traversesSubtreeAsExpression(child.kind): markLoss(ctx)
-      else: markRegionDrop(ctx)
+      # WP4-j.2: an intermediate expression is overwritten by the next
+      # statement and is therefore lossy. A supported final expression becomes
+      # the function result and must not be marked lossy merely for being bare.
+      let isFinalStatement = i == stmts.len - 1
+      if not isFinalStatement and traversesSubtreeAsExpression(child.kind):
+        markLoss(ctx)
+      elif not traversesSubtreeAsExpression(child.kind):
+        markRegionDrop(ctx)
       bodyExpr = child
     inc i
   var body = if bodyExpr != nil: convertExpr(bodyExpr, ctx)
@@ -1094,9 +1270,13 @@ func convertBody(stmts: NimNode, ctx: var IrContext): IRExpr =
 func convertDotExprCanon(n: CanonNode, ctx: var IrContext): IRExpr =
   ## Field access: obj.field → irCall("field", @[obj]) — the CanonNode mirror
   ## of convertDotExpr, including its bottom-up field typing.
-  if n.children.len < 2:
+  if n.children.len != 2:
+    markLoss(ctx)
     return nil
-  let fieldName = n.children[1].name
+  let fieldName = canonSimpleName(n.children[1])
+  if fieldName.len == 0:
+    markLoss(ctx)
+    return nil
   let obj = convertExprCanon(n.children[0], ctx)
   if obj == nil:
     return irVar(fieldName, irTypeBitVec64())
@@ -1112,31 +1292,65 @@ func convertBracketExprCanon(n: CanonNode, ctx: var IrContext): IRExpr =
   ## args[0], index at args[^1]). Both operands are the source's own
   ## expressions: the length the guard compares against stays the `len` call
   ## indexGuard itself emits, so no length and no bound is invented here.
+  ## Bounded multi-index forms retain every operand in source order.
   if n.children.len < 2:
     markLoss(ctx)
     return irLit(0)
-  let seqExpr = convertExprCanon(n.children[0], ctx)
-  let idxExpr = convertExprCanon(n.children[n.children.len - 1], ctx)
-  irCall("[]", @[seqExpr, idxExpr])
+  var args: seq[IRExpr]
+  for child in n.children:
+    args.add(convertExprCanon(child, ctx))
+  irCall("[]", args)
+
+func convertBracketCanon(n: CanonNode, ctx: var IrContext): IRExpr =
+  ## Bracket constructor, including `@[]`: retain every element as `[]` call
+  ## arguments. The surrounding `@` prefix remains a separate named call.
+  var args: seq[IRExpr]
+  for child in n.children:
+    args.add(convertExprCanon(child, ctx))
+  irCall("[]", args)
+
+func convertConversionCanon(n: CanonNode, ctx: var IrContext): IRExpr =
+  ## Preserve a source conversion as a named call with its bounded target type.
+  ## Do not lower it to irCast: IRType collapses integer widths, so that node
+  ## would claim semantics this extraction does not have.
+  if n.children.len != 2:
+    markLoss(ctx)
+    return irLit(0)
+  let typeName = canonCallTypeName(n.children[0])
+  if typeName.len == 0:
+    markLoss(ctx)
+    return irLit(0)
+  irCall(typeName, @[convertExprCanon(n.children[1], ctx)])
 
 func convertPrefixCanon(n: CanonNode, ctx: var IrContext): IRExpr =
-  ## Prefix application: only the two operators with a distinct IR spelling are
-  ## named. As in convertPrefix, an operator this IR cannot express counts a
-  ## loss instead of borrowing the negation reading.
-  let op = n.children[0].name
+  ## Prefix application with the same operator contract as the NimNode path.
+  if n.children.len != 2:
+    markLoss(ctx)
+    return irLit(0)
+  let op = canonSimpleName(n.children[0])
   let arg = convertExprCanon(n.children[1], ctx)
   case op
   of "-": irBvNeg(arg)
   of "not": irNot(arg)
+  of "@": irCall("@", @[arg])
   else:
     markLoss(ctx)
     irLit(0)
 
 func convertCallCanon(n: CanonNode, ctx: var IrContext): IRExpr =
-  ## Call application. A callee naming the enclosing function is the IR's
-  ## recursive-call node; every other callee stays an ordinary call.
-  let calleeName = n.children[0].name
+  ## Call application with the shared canonical call shape. Dot receivers are
+  ## first-class arguments and generic type arguments remain in the call name.
+  if n.children.len < 1:
+    markLoss(ctx)
+    return irLit(0)
+  let shape = canonCallShape(n)
+  if not shape.ok:
+    markLoss(ctx)
+    return irLit(0)
+  let calleeName = shape.name
   var args: seq[IRExpr]
+  if shape.hasReceiver:
+    args.add(convertExprCanon(shape.receiver, ctx))
   for i in 1..<n.children.len:
     args.add(convertExprCanon(n.children[i], ctx))
   # Same fail-closed rule as the NimNode path: layout intrinsics are
@@ -1162,10 +1376,17 @@ func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
     irVar(name, ctx.typeEnv.getOrDefault(name, irTypeBitVec64()))
   of ckDotExpr:
     convertDotExprCanon(n, ctx)
+  of ckBracket:
+    convertBracketCanon(n, ctx)
   of ckBracketExpr:
     convertBracketExprCanon(n, ctx)
+  of ckConv, ckCast:
+    convertConversionCanon(n, ctx)
   of ckInfix:
-    let op = n.children[0].name
+    if n.children.len != 3:
+      markLoss(ctx)
+      return irLit(0)
+    let op = canonSimpleName(n.children[0])
     let lhs = convertExprCanon(n.children[1], ctx)
     let rhs = convertExprCanon(n.children[2], ctx)
     irBinOp(checkedBinOp(ctx,
@@ -1195,6 +1416,13 @@ func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
     irLit(int64(n.intVal))
   of ckNilLit:
     irLit(0)
+  of ckHiddenStdConv, ckHiddenSubConv:
+    # These compiler-inserted conversions carry no source-level operation of
+    # their own; unwrap exactly like the NimNode path, with a shape check.
+    if n.children.len != 2:
+      markLoss(ctx)
+      return irLit(0)
+    convertExprCanon(n.children[1], ctx)
   of ckPar:
     # Mirror the NimNode path (nnkPar → convertExpr(n[0])): a parenthesized
     # expression denotes the same value as its content. A multi-child ckPar
@@ -1384,10 +1612,15 @@ func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExp
       # — a deref, a dot-call — and `ckCommentStmt` is a documentation comment.
       # Neither holds a declaration, so neither can hide one; requiring the node
       # to be childless keeps that reading from extending to a kind this table
-      # has never seen and which does carry statements.
-      if child.kind in {ckUnknown, ckCommentStmt} and child.children.len == 0: markLoss(ctx)
-      elif traversesSubtreeAsExpression(child.kind): markLoss(ctx)
-      else: markRegionDrop(ctx)
+      # has never seen and which does carry statements. A supported final
+      # expression is the result, not an overwritten intermediate statement.
+      let isFinalStatement = i == getChildCount(stmts) - 1
+      if child.kind in {ckUnknown, ckCommentStmt} and child.children.len == 0:
+        markLoss(ctx)
+      elif not isFinalStatement and traversesSubtreeAsExpression(child.kind):
+        markLoss(ctx)
+      elif not traversesSubtreeAsExpression(child.kind):
+        markRegionDrop(ctx)
       bodyExpr = child
     inc i
   var body = if bodyExpr.kind != ckUnknown: convertExprCanon(bodyExpr, ctx)
