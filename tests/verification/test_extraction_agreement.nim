@@ -174,6 +174,68 @@ func effectfulStmt(x: int): int =
   a
 """
 
+## Nested unsupported node inside an effect statement: the refusal must name
+## the nested node precisely instead of the statement.
+const EffectNestedUnsupportedFx = """
+func effectNestedUnsupported(x: int): int =
+  let a = @[x]
+  a.add(1.5)
+  a
+"""
+
+## An infix operator outside the wire/Lean operator table in statement position.
+const EffectBadOpFx = """
+func effectBadOp(x: int): int =
+  let a = @[x]
+  x %% 2
+  a
+"""
+
+## An expression before only trailing elided statements keeps the previous
+## conservative refusal (no effect statement is certified there).
+const EffectTrailingElidedFx = """
+func effectTrailingElided(x: int): int =
+  x
+  discard
+"""
+
+## Same conservative refusal for a later expression before trailing elided
+## statements (the earlier expression is certified as an effect statement).
+const EffectAfterElidedFx = """
+func effectAfterElided(x: int): int =
+  x
+  x + 1
+  discard
+"""
+
+## Layout intrinsics stay refused even in statement position.
+const LayoutStmtFx = """
+func layoutStmt(x: int): int =
+  let a = @[x]
+  sizeof(x)
+  a
+"""
+
+## Early-return if followed by an effect statement: the rest recursion must
+## derive the same temp name on both sides (absolute list index).
+const EarlyReturnEffectFx = """
+func earlyReturnEffect(x: int): int =
+  if x < 0:
+    return 0
+  let a = @[x]
+  a.add(x)
+  a.len
+"""
+
+## Two effect statements derive two distinct temp names.
+const MultiEffectFx = """
+func multiEffect(x: int): int =
+  let a = @[x]
+  a.add(x)
+  a.add(x + 1)
+  a.len
+"""
+
 const LayoutFx = """
 func layoutFx(x: int): int =
   sizeof(x)
@@ -297,14 +359,37 @@ checkTrue("IR: all positive ordinary fixtures are loss-free",
   axiomBodyCanon(canonOf(CastFx, "castFx")).translationLossFree and
   axiomBodyCanon(canonOf(GenericCallFx, "genericCall")).translationLossFree)
 
+# Certified effect lowering (#1783): intermediate effectful statements are
+# preserved as fresh-temp bindings instead of being refused.
 let wireEffectful = serializeAstWire(canonOf(EffectfulStmtFx, "effectfulStmt"))
-checkTrue("wire: effectful intermediate expression statement is rejected",
-  not wireEffectful.ok and wireEffectful.kindName == "ckCall(statement)")
+checkTrue("wire: certified effect statement serializes", wireEffectful.ok)
+let effIr = serializeIRFuncDef(axiomBodyCanon(canonOf(EffectfulStmtFx, "effectfulStmt")))
+checkTrue("IR: effect statement keeps the call under a fresh-temp binding",
+  effIr.contains("__ax_effect@1") and effIr.contains("CALL(add"))
 let rEffectful = runExtractionAgreement(EffectfulStmtFx, "effectfulStmt",
   "/nonexistent/ircheck", repoRoot, 10_000)
-checkVerdict("effectful statement -> eaUnsupported", rEffectful.verdict, eaUnsupported)
-checkTrue("effectful statement has a named reason",
-  rEffectful.reason.contains("UNSUPPORTED_AST:ckCall(statement)"))
+checkVerdict("effectful statement without worker -> eaReferenceError",
+  rEffectful.verdict, eaReferenceError)
+
+# Nested unsupported node inside an effect statement: precise nested reason.
+let wireNested = serializeAstWire(canonOf(EffectNestedUnsupportedFx, "effectNestedUnsupported"))
+checkTrue("wire: nested unsupported node named precisely",
+  not wireNested.ok and wireNested.kindName == "ckFloatLit")
+# Operator outside the wire/Lean operator table as a statement.
+let wireBadOp = serializeAstWire(canonOf(EffectBadOpFx, "effectBadOp"))
+checkTrue("wire: unsupported infix operator statement refused by name",
+  not wireBadOp.ok and wireBadOp.kindName == "ckInfix(%%)")
+# Conservative refusals preserved before trailing elided statements.
+let wireTrail = serializeAstWire(canonOf(EffectTrailingElidedFx, "effectTrailingElided"))
+checkTrue("wire: expression before trailing discard stays refused",
+  not wireTrail.ok and wireTrail.kindName == "ckIdent(statement)")
+let wireAfterElided = serializeAstWire(canonOf(EffectAfterElidedFx, "effectAfterElided"))
+checkTrue("wire: later expression before trailing discard stays refused",
+  not wireAfterElided.ok and wireAfterElided.kindName == "ckInfix(statement)")
+# Layout intrinsics stay refused in statement position.
+let wireLayoutStmt = serializeAstWire(canonOf(LayoutStmtFx, "layoutStmt"))
+checkTrue("wire: layout intrinsic statement refused with its name",
+  not wireLayoutStmt.ok and wireLayoutStmt.kindName == "ckCall(sizeof)")
 let wireLayout = serializeAstWire(canonOf(LayoutFx, "layoutFx"))
 checkTrue("wire: layout intrinsic is rejected with its name",
   not wireLayout.ok and wireLayout.kindName == "ckCall(sizeof)")
@@ -313,12 +398,17 @@ let rLayout = runExtractionAgreement(LayoutFx, "layoutFx",
 checkVerdict("layout intrinsic -> eaUnsupported", rLayout.verdict, eaUnsupported)
 checkTrue("layout intrinsic has a named reason",
   rLayout.reason.contains("UNSUPPORTED_AST:ckCall(sizeof)"))
+# The ticket chain now extracts through every buf.add(...) statement.
+let wireTicket = serializeAstWire(canonOf(TicketChainFx, "ticketChain"))
+checkTrue("wire: full ticket chain (effect statements) serializes", wireTicket.ok)
+let ticketIr = serializeIRFuncDef(axiomBodyCanon(canonOf(TicketChainFx, "ticketChain")))
+checkTrue("IR: ticket chain keeps every add call and temp binding",
+  ticketIr.contains("CALL(add") and ticketIr.contains("__ax_effect@2") and
+  ticketIr.contains("__ax_effect@4"))
 let rTicketChain = runExtractionAgreement(TicketChainFx, "ticketChain",
   "/nonexistent/ircheck", repoRoot, 10_000)
-checkVerdict("ticket chain stops at effectful statement -> eaUnsupported",
-  rTicketChain.verdict, eaUnsupported)
-checkTrue("ticket chain keeps the precise statement boundary",
-  rTicketChain.reason.contains("UNSUPPORTED_AST:ckCall(statement)"))
+checkVerdict("ticket chain without worker -> eaReferenceError",
+  rTicketChain.verdict, eaReferenceError)
 
 # input validation (no Lean needed)
 let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
@@ -360,6 +450,16 @@ if workerAvailable:
   checkVerdict("matching extraction (dot/cast/direct conversions) -> eaAgree", rCast.verdict, eaAgree)
   let rGeneric = runExtractionAgreement(GenericCallFx, "genericCall", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (generic call) -> eaAgree", rGeneric.verdict, eaAgree)
+  # Certified effect lowering: intermediate effectful statements extract
+  # byte-equal on both sides, including the early-return rest recursion.
+  let rEffectful2 = runExtractionAgreement(EffectfulStmtFx, "effectfulStmt", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (certified effect statement) -> eaAgree", rEffectful2.verdict, eaAgree)
+  let rMulti2 = runExtractionAgreement(MultiEffectFx, "multiEffect", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (two effect statements) -> eaAgree", rMulti2.verdict, eaAgree)
+  let rEarly2 = runExtractionAgreement(EarlyReturnEffectFx, "earlyReturnEffect", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (early-return rest effect statement) -> eaAgree", rEarly2.verdict, eaAgree)
+  let rTicket2 = runExtractionAgreement(TicketChainFx, "ticketChain", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (full ticket chain with effect statements) -> eaAgree", rTicket2.verdict, eaAgree)
 
   # (2) unsupported node through the full checker → EA_UNSUPPORTED (fail-closed)
   let rFloat = runExtractionAgreement(FloatFx, "flt", ircheckBin, repoRoot, 60_000)

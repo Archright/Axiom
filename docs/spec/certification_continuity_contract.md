@@ -640,12 +640,19 @@ subset, preserving the measured kernel registry and scope.
 
 The independent Lean reference extractor decodes the same additive wire tags
 and derives the same IR without sharing the Nim lowering implementation.
-Intermediate expression statements are rejected with a `(statement)` kind
-suffix instead of being dropped. Layout intrinsics are rejected by name.
+Intermediate expression statements whose whole expression subtree is inside
+the certified surface are certified through the `awEffectStmt` effect
+lowering: the call and all of its arguments are preserved as a fresh-temp
+`irLet` binding (the temp name derives from the absolute statement-list index
+on both sides), instead of being overwritten by the next statement. An
+intermediate statement outside that surface is still rejected with a
+`(statement)` kind suffix (a nested failing node is named precisely), and an
+expression before only trailing elided statements keeps the previous
+conservative refusal. Layout intrinsics are rejected by name.
 
 Remaining boundaries are deliberate: list/openArray/array formal parameter
-types are still outside `wireParamNames`, effectful intermediate statement
-lowering is not yet a certified statement IR, and the external IR materializer
-pre-scan retains its existing cast/prefix policy. These are integration deltas,
-not permission to substitute a constructed body or to claim a Lean-kernel
-proof. Model-level results retain `proofValidity=UNKNOWN [not-lean-kernel]`.
+types are still outside `wireParamNames`, and the external IR materializer
+pre-scan retains its existing cast/prefix policy. These are integration
+deltas, not permission to substitute a constructed body or to claim a
+Lean-kernel proof. Model-level results retain `proofValidity=UNKNOWN
+[not-lean-kernel]`.

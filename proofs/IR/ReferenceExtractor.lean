@@ -35,8 +35,10 @@
     calls, let/var/const single-name bindings, assignment-to-identifier (name
     "result" -> body expression), return statements, single-branch early-return
     if statements, tail-position value-form if statements (required else,
-    single-expression branch bodies), function defs with formal params
-    (int-family/bool/string type names only).
+    single-expression branch bodies), certified intermediate effect statements
+    (awEffectStmt: the expression is preserved as a fresh-temp binding, so an
+    intermediate `buf.add(x)` keeps its call and arguments in the IR), function
+    defs with formal params (int-family/bool/string type names only).
 
   EXIT CODES (worker contract, shared with ircheck --check-file):
     0 = AST decoded + extraction succeeded + IR encoded, output written
@@ -71,6 +73,7 @@ inductive WAst where
   | dot (field : String) (receiver : WAst)
   | bracket (items : List WAst)
   | conversion (typeName : String) (value : WAst)
+  | effectStmt (name : String) (value : WAst)
   | nilLit
   deriving BEq, Repr, Inhabited
 
@@ -255,6 +258,14 @@ mutual
               match readWAst data off1 with
               | none => none
               | some (value, off2) => some (WAst.conversion typeName value, off2)
+        -- 0x28 effectStmt: String temp binding name, node value
+        | 0x28 =>
+            match readString data off0 with
+            | none => none
+            | some (name, off1) =>
+              match readWAst data off1 with
+              | none => none
+              | some (value, off2) => some (WAst.effectStmt name value, off2)
         -- 0x21 charLit: Int64
         | 0x21 =>
             match readI64 data off0 with
@@ -496,6 +507,14 @@ private partial def convertStmtsCore (env : List (String × IRType)) (fnName : S
           match extractExpr env fnName value with
           | none => none
           | some ve => convertStmtsCore env fnName rest acc (some ve)
+      | .effectStmt name value =>
+          -- Certified intermediate effect statement: preserve the effect as a
+          -- fresh-temp binding (the wire carries the same name the Nim
+          -- extractor derives from the absolute list index).
+          match extractExpr env fnName value with
+          | none => none
+          | some ve =>
+              convertStmtsCore env fnName rest (acc ++ [(name, ve, false)]) bodyO
       | .ifStmt cond retVal restNode =>
           match extractExpr env fnName cond with
           | none => none
