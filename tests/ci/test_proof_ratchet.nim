@@ -268,11 +268,33 @@ proc main(): int =
           "fixture-9 unknown baseline contract is UNKNOWN (exit 3)",
           $verdict["reasons"])
 
+  # 10 - the PASSED_UNSEALED carrier-pass count and the terminal non-attempt
+  # count are part of the exact inventory: changing them MISMATCHes.
+  block:
+    let verdictPath = workdir / "v10.json"
+    let changedPath = workdir / "passed_unsealed.json"
+    var changed = parseFile(fullState)
+    changed["runAccounting"]["passedUnsealedCount"] = %1
+    changed["runAccounting"]["preSievedNonRoutineCount"] = %1
+    writeJson(changedPath, changed)
+    let res = runRatchet([
+      "--compare", "--baseline", baselinePath, "--state", changedPath,
+      "--scope-lock", scopePath, "--subject-sha", "ccc", "--out", verdictPath,
+    ])
+    let verdict = parseFile(verdictPath)
+    check(res.code == 1 and verdict["reasons"].contains(%"counts-changed"),
+          "fixture-10 passedUnsealedCount/preSievedNonRoutineCount MISMATCHes",
+          $verdict["reasons"])
+    let counts = verdict["diff"]["counts"]
+    check(counts["passedUnsealedCount"]["current"].getInt() == 1 and
+          counts["preSievedNonRoutineCount"]["current"].getInt() == 1,
+          "fixture-10 diff names both new counts", $counts)
+
   removeDir(workdir)
   if failures > 0:
     echo "proof_ratchet tests FAILED (", failures, ")"
     return 1
-  echo "proof_ratchet tests passed (9 fixtures)"
+  echo "proof_ratchet tests passed (10 fixtures)"
   0
 
 when isMainModule:

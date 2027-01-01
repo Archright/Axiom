@@ -153,6 +153,27 @@ suite "fresh verdict — four-state mapping":
     check vDeclared{"counts"}{"outOfScope"}.getInt() == 1
     check vDeclared{"verdict"}.getStr() == "UNKNOWN"
 
+  test "PASSED_UNSEALED carrier pass without seal is UNKNOWN, never PROVED":
+    var state = makeState(@[unit(outcome = "PASSED_UNSEALED", source = "NONE")],
+      freshMarker(), runVerdict = "INCONCLUSIVE", verificationComplete = false)
+    state["runAccounting"]["passedUnsealedCount"] = %1
+    let v = verdictOf(state, scopeLock(@[UnitId]))
+    check v{"verdict"}.getStr() == "UNKNOWN"
+    check v{"exitCode"}.getInt() == 3
+    check v{"checkConclusion"}.getStr() == "neutral"
+    check "passed-unsealed" in reasonsOf(v)
+    check "unclassified-unit" notin reasonsOf(v)
+    check v{"counts"}{"proved"}.getInt() == 0
+    check v{"counts"}{"unknown"}.getInt() == 1
+
+  test "a non-zero passedUnsealedCount blocks PROVED even with satisfied rows":
+    var state = makeState(@[unit()], freshMarker())
+    state["runAccounting"]["passedUnsealedCount"] = %1
+    let v = verdictOf(state, scopeLock(@[UnitId]))
+    check v{"verdict"}.getStr() == "UNKNOWN"
+    check v{"exitCode"}.getInt() == 3
+    check "passed-unsealed" in reasonsOf(v)
+
   test "absent freshness marker cannot prove":
     let state = makeState(@[unit()], newJObject())
     let v = verdictOf(state, scopeLock(@[UnitId]))

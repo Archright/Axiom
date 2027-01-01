@@ -95,6 +95,9 @@ exclusion it is `UNKNOWN` (`not-required-without-scope-contract`). In particular
   `ckIfStmt` unsupported, timeout, solver failure, bare `failed`) → `UNKNOWN`, never
   REFUTED. **A failed execution is not a refutation.**
 - `PENDING`, `CONTESTED`, `UNRESOLVED` → `UNKNOWN`.
+- `PASSED_UNSEALED` (carrier obligations ran and the solver reported unsat while the
+  canonical kernel seal is absent) -> `UNKNOWN` (`passed-unsealed`), never `PROVED` and
+  never a silent unclassified fallthrough.
 
 The four states are not interchangeable and are never collapsed into an exit-code pair.
 
@@ -107,8 +110,8 @@ The judge emits `PROVED` only when **all** of the following hold
 2. every required unit is `PROVED` (`provedCount == requiredCount`) and no unit is
    `REFUTED`, `UNKNOWN`, or `OUT_OF_SCOPE`;
 3. accounting is clean: `satisfiedCount == requiredCount` and
-   `unsatisfiedCount == pendingCount == contestedCount == notAttemptedCount ==
-   proofFailedCount == unresolvedDecisionCount == 0`;
+   `passedUnsealedCount == unsatisfiedCount == pendingCount == contestedCount ==
+   notAttemptedCount == proofFailedCount == unresolvedDecisionCount == 0`;
 4. no accounting anomalies;
 5. the freshness contract holds: marker present, `fresh == true`, and
    `satisfiedByReused == 0`;
@@ -129,7 +132,8 @@ The output separates two payloads:
 
 - **Canonical evidence payload** (deterministic; the digest subject): subject SHA/tree,
   scope-lock digest, verifier identity (binary/source/engine build), freshness binding,
-  run accounting, closure, sorted unit rows, `canonicalRunDigest`.
+  run accounting (including `passedUnsealedCount` and `preSievedNonRoutineCount`),
+  closure, sorted unit rows, `canonicalRunDigest`.
 - **Provenance** (not in the digest): `runId`, `attempt`, `runUrl`, `runner`,
   `generatedAt`.
 
@@ -178,10 +182,14 @@ REFUTED or an observation-pipeline failure; the artifact distinguishes them.
 - **Update condition (`#696` / DEBT#547).** The required `axiom-operational-slice` check
   now executes the fresh full-scope prove and pins its exact measured outcome:
   `proof_ratchet --compare` must be `MATCH` against `data/proof_ratchet_baseline.json`
-  (exact inventory lock), and `fresh_prove_verdict` must project `UNKNOWN` / exit 3 /
-  `neutral` with coverage 17/40 and closure 4/23 while the raw prove and report exits
-  remain 1. When `#696` closes or this contract changes, re-emit
-  `data/proof_ratchet_baseline.json` from the measured state
+  (exact inventory lock, including the `passedUnsealedCount` and
+  `preSievedNonRoutineCount` counts), and `fresh_prove_verdict` must project `UNKNOWN` /
+  exit 3 / `neutral` with coverage 14/30 and closure 4/18 while the raw prove and report
+  exits remain 1. The 2027-01-01 measured inventory (subject `16b9399c`, PR #1781) has
+  one `PASSED_UNSEALED` unit (`calcDynamicTimeoutCore`), so the pinned projector reasons
+  are `closure-incomplete`, `not-required-without-scope-contract`, `passed-unsealed`,
+  `scope-coverage-incomplete` and `vda-not-pass`. When `#696` closes or this contract
+  changes, re-emit `data/proof_ratchet_baseline.json` from the measured state
   (`proof_ratchet --emit-baseline`) and update the pinned projector fields in
   `.github/workflows/axiom-operational-slice.yml` in the same pull request; never
   hand-edit the baseline.
