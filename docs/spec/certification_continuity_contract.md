@@ -634,6 +634,10 @@ are retained as named source operations; they are not given invented builtin
 denotations. Source conversions use named calls rather than `irCast`, because
 the current `IRType` representation collapses integer widths.
 
+This supported surface is for the external pnode/CanonNode extraction path.
+The compile-time NimNode macro lowering remains on its previous fail-closed
+subset, preserving the measured kernel registry and scope.
+
 The independent Lean reference extractor decodes the same additive wire tags
 and derives the same IR without sharing the Nim lowering implementation.
 Intermediate expression statements are rejected with a `(statement)` kind
