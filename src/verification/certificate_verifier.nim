@@ -4,6 +4,7 @@ axiomLayer "infrastructure"
 
 import std/json
 import std/os
+import std/osproc
 import std/strutils
 import std/algorithm
 import core/crypto/hash_kernel
@@ -670,6 +671,7 @@ type
     fixed*: GroundedWidthReplay
     mutated*: GroundedWidthReplay
     sensitive*: bool
+    completed*: bool    ## the sensitivity run reached its replay stage
     detail*: string
 
 proc runGroundedWidthLawReplay*(subjectRepoRoot, sourcePath: string;
@@ -733,6 +735,11 @@ proc runGroundedWidthLawSensitivity*(pinnedRoot, pinnedSourcePath: string;
   if not pinnedOb.ok:
     result.detail = "pinned analysis failed: " & pinnedOb.err
     return
+  # The agreement postcondition must be the concrete law on the observed value:
+  # a collision echoes the residue witness (0) and violates the law
+  # `observed == witnessHigh`; a fixed encoding echoes the boundary witness and
+  # satisfies it. A boolean echo has no bv64 denotation and fails closed.
+  result.completed = true
   # Nim resolves the LAST matching --path root, so each replay carries its own
   # subject root last (the caller's depSearchPaths never carry sibling roots).
   result.pinned = runGroundedWidthLawReplay(pinnedRoot, pinnedSourcePath,
@@ -767,5 +774,160 @@ proc runGroundedWidthLawSensitivity*(pinnedRoot, pinnedSourcePath: string;
   if not result.sensitive and result.detail == "ok":
     result.detail = "pinned=" & $result.pinned.record.verdict &
       " fixed=" & $result.fixed.record.verdict
+
+# ---------------------------------------------------------------------------
+# Automatic sensitivity controls (issue #1783)
+# ---------------------------------------------------------------------------
+# The claim-v2 replay adapter derives the fixed and mutated sensitivity
+# controls from the pinned source itself (see
+# symbolic_test_synth.deriveWidthLawControlSources). Each control is materialized
+# as a temporary git-backed mirror of the subject tree: every entry is a
+# symlink except the path components leading to the replayed module and the
+# module file itself, which carries the control source. The pinned subject
+# tree is never written and `.git` / dot entries are never mirrored. The
+# controls are removed after the sensitivity run.
+
+proc removeMirrorTree(dir: string) {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Removes a temporary mirror tree WITHOUT following directory symlinks:
+  ## symlinked children are unlinked, real directories are recursed. The
+  ## pinned subject tree is therefore never deleted through a mirror link.
+  try:
+    if symlinkExists(dir):
+      removeFile(dir)
+      return
+    if not dirExists(dir): return
+    for kind, path in walkDir(dir):
+      if kind == pcDir:
+        removeMirrorTree(path)
+      else:
+        removeFile(path)
+    removeDir(dir)
+  except CatchableError:
+    discard  # axiom:best-effort(mirror cleanup; a leftover temp mirror is inert)
+
+func validMirrorRelPath(rel: string): bool {.raises: [].} =
+  ## Closed repo-relative path check for the mirrored module path: no empty,
+  ## "." or ".." segments (the claim-v2 binding validator already rejects
+  ## absolute paths, drive prefixes and ".."; this is the mirror's own guard).
+  if rel.len == 0: return false
+  for seg in rel.replace('\\', '/').split('/'):
+    if seg.len == 0 or seg == "." or seg == "..": return false
+  true
+
+proc mirrorSubjectRoot(srcRoot, relPath, content, dstRoot: string): bool {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Materializes a symlink mirror of the subject tree with ONE replaced module
+  ## file. Every sibling entry at every path component is a symlink; dot entries
+  ## (including `.git`) are skipped; the path components leading to the module
+  ## and the module file itself are real. The mirror is git-initialized by the
+  ## caller so the replay adapter's subject-integrity binding can measure it.
+  if not validMirrorRelPath(relPath): return false
+  let parts = relPath.replace('\\', '/').split('/')
+  removeMirrorTree(dstRoot)
+  try:
+    createDir(dstRoot)
+  except CatchableError:
+    return false
+  var src = srcRoot
+  var dst = dstRoot
+  for i in 0 ..< parts.len:
+    let name = parts[i]
+    let leaf = i == parts.len - 1
+    try:
+      for kind, path in walkDir(src):
+        let entryName = extractFilename(path)
+        if entryName == name or entryName.startsWith("."):
+          continue
+        let target = dst / entryName
+        if symlinkExists(target) or fileExists(target) or dirExists(target):
+          continue
+        createSymlink(path, target)
+    except CatchableError:
+      return false
+    if leaf:
+      try:
+        writeFile(dst / name, content)
+      except CatchableError:
+        return false
+    else:
+      let nextSrc = src / name
+      let nextDst = dst / name
+      if not dirExists(nextSrc): return false
+      try:
+        createDir(nextDst)
+      except CatchableError:
+        return false
+      src = nextSrc
+      dst = nextDst
+  true
+
+proc initMirrorGit(root: string): bool {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Initializes the temporary mirror as a git repository so the replay
+  ## adapter can bind subject git identity and worktree stability. Only the
+  ## generated mirror path is passed to the shell (quoteShell); the pinned
+  ## subject is read-only.
+  let commands = [
+    "git -C " & quoteShell(root) & " init -q",
+    "git -C " & quoteShell(root) & " add -A",
+    "git -C " & quoteShell(root) &
+      " -c user.name=ax -c user.email=ax@test commit -q -m init"]
+  for cmd in commands:
+    try:
+      let (outp, code) = execCmdEx(cmd,
+        options = {poStdErrToStdOut, poUsePath})
+      if code != 0: return false
+    except CatchableError:
+      return false
+  true
+
+proc runGroundedWidthLawAutoSensitivity*(subjectRoot, sourcePath, source: string;
+    obligation: WidthLawObligation; grounding: SpecGrounding;
+    depSearchPaths: seq[string] = @[]): GroundedSensitivityReport {.raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect,
+    TimeEffect].} =
+  ## Runs the source-grounded sensitivity check with controls derived from the
+  ## pinned source itself: a width-preserving fixed control and a semantically
+  ## neutral mutated control. Used by the claim-v2 replay adapter so every
+  ## replay-bound DISPROVED is sensitivity-checked inside the real `ax prove`
+  ## run. Any control derivation or mirror failure is fail-closed (the report
+  ## is not sensitive and carries the diagnostic).
+  result.detail = "ok"
+  let controls = deriveWidthLawControlSources(source, obligation)
+  if controls.isErr:
+    result.detail = "control derivation failed: " & controls.error
+    return
+  if not validMirrorRelPath(sourcePath):
+    result.detail = "control mirror path is not a safe repo-relative path"
+    return
+  let nimExe = try: findExe("nim") except CatchableError: ""
+  if nimExe.len == 0:
+    result.detail = "nim not found on PATH (sensitivity controls require the replay toolchain)"
+    return
+  let id = sha256Hex(subjectRoot & "|" & sourcePath & "|" &
+    obligation.subjectFunction & "|" & obligation.fieldName & "|" &
+    $obligation.narrowingWidthBits)[0 ..< 16]
+  let base = getTempDir() / "axiom-grounded-sensitivity" / id
+  let fixedRoot = base / "fixed"
+  let mutatedRoot = base / "mutated"
+  removeMirrorTree(base)
+  if not mirrorSubjectRoot(subjectRoot, sourcePath, controls.value.fixed,
+      fixedRoot) or not initMirrorGit(fixedRoot):
+    result.detail = "fixed control mirror could not be created"
+    removeMirrorTree(base)
+    return
+  if not mirrorSubjectRoot(subjectRoot, sourcePath, controls.value.mutated,
+      mutatedRoot) or not initMirrorGit(mutatedRoot):
+    result.detail = "mutated control mirror could not be created"
+    removeMirrorTree(base)
+    return
+  let deps = if depSearchPaths.len > 0: depSearchPaths
+             else: subjectRepoDepSearchPaths(subjectRoot, nimExe)
+  result = runGroundedWidthLawSensitivity(subjectRoot, sourcePath, fixedRoot,
+    sourcePath, obligation.subjectFunction, obligation.fieldName, grounding,
+    grounding, deps, mutatedRoot, sourcePath)
+  removeMirrorTree(base)
 
 {.pop.}

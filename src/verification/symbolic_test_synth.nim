@@ -336,6 +336,19 @@ type
     adoptedLawMismatch*: bool
     provenance*: string
 
+  WidthFieldKind* = enum
+    wfkDirectScalar   ## the field narrows directly: `p.field.uint16`
+    wfkOptionGet      ## the field is Opt[T]: `p.field.get(fallback)...uint16`
+    wfkOptionDefault  ## the field is Opt[T] with a default(...) accessor
+
+  WidthFieldAccess* = object
+    ## How a witness value must enter the semantic field, derived from the
+    ## pinned field declaration and accessor chain: direct scalar fields take
+    ## the value as-is; Opt[T] fields take the wrapper (`Opt.some(...)`) and
+    ## the chain between the accessor and the narrowing is recorded so the
+    ## harness inverts the observation accessor (`get`/`seconds`).
+    kind*: WidthFieldKind
+
   WidthLawObligation* = object
     ## A value-preservation obligation derived from source: the function's
     ## encoding of `fieldName` narrows the semantic value through a conversion
@@ -350,6 +363,10 @@ type
     narrowingWidthBits*: int
     witnessHigh*: int64           ## 2^narrowingWidthBits (boundary witness)
     witnessZero*: int64           ## colliding residue witness (0)
+    fieldAccess*: WidthFieldAccess ## how the witness enters the field
+    narrowingOp*: string          ## source token of the narrowing conversion
+    narrowingLine*: int           ## 1-based line of the narrowing token
+    narrowingCol*: int            ## 0-based column of the narrowing token
 
   GroundedVerdict* = enum
     gvUnknown
@@ -430,23 +447,29 @@ type
     ops: seq[string]
     narrowBits: int
     narrowOp: string
+    narrowNode: PNode   ## the parsed narrowing token (method sugar or cast callee)
+    accessor: string    ## source op that reads the field on an Opt[T] field
 
 func isFieldBase(n: PNode; paramName, fieldName: string): bool =
   not n.isNil and n.kind == nkDotExpr and n.len == 2 and
     pnodeName(n[0]) == paramName and pnodeName(n[1]) == fieldName
 
-func applyChainOp(m: var ChainMatch; op: string) =
+func applyChainOp(m: var ChainMatch; op: string; node: PNode) =
   let bits = narrowingBitsOf(op)
   if bits > 0 and m.narrowBits == 0:
     m.narrowBits = bits
     m.narrowOp = op
+    m.narrowNode = node
   elif op.len > 0:
     m.ops.add(op)
 
 func matchValueChain(n: PNode; paramName, fieldName: string): ChainMatch =
   ## Matches an expression rooted at `<param>.<field>` and records the
   ## postfix conversions applied to it (method chain / cast sugar / cast call)
-  ## up to and including a narrowing conversion.
+  ## up to and including a narrowing conversion. The first recorded op after
+  ## the field base is the accessor the witness value must traverse (for an
+  ## Opt[T] field: `get` or `default(...)`), so the harness can rebuild the
+  ## field from the witness value.
   if n.isNil: return
   case n.kind
   of nkPar:
@@ -455,11 +478,15 @@ func matchValueChain(n: PNode; paramName, fieldName: string): ChainMatch =
     if n.len != 2: return
     if isFieldBase(n, paramName, fieldName):
       result.matched = true
+      result.accessor = pnodeName(n[1])
       return
     let inner = matchValueChain(n[0], paramName, fieldName)
     if not inner.matched: return
     result = inner
-    result.applyChainOp(pnodeName(n[1]))
+    let op = pnodeName(n[1])
+    result.applyChainOp(op, n[1])
+    if result.accessor == fieldName and op in ["get", "default"]:
+      result.accessor = op
   of nkCall:
     if n.len < 1: return
     let callee = n[0]
@@ -472,12 +499,21 @@ func matchValueChain(n: PNode; paramName, fieldName: string): ChainMatch =
         if result.narrowBits == 0:
           result.narrowBits = narrowingBitsOf(cname)
           result.narrowOp = cname
+          result.narrowNode = callee
+        if result.narrowBits > 0 and result.narrowOp == cname and
+            result.accessor.len == 0:
+          # The chain starts at a bare `<param>.<field>` inside a cast call:
+          # the accessor IS the field (direct scalar), no wrapper.
+          result.accessor = fieldName
       return
     if callee.kind == nkDotExpr and callee.len == 2:
       let inner = matchValueChain(callee[0], paramName, fieldName)
       if not inner.matched: return
       result = inner
-      result.applyChainOp(pnodeName(callee[1]))
+      let op = pnodeName(callee[1])
+      result.applyChainOp(op, callee[1])
+      if result.accessor == fieldName and op in ["get", "default"]:
+        result.accessor = op
   else:
     discard
 
@@ -590,6 +626,41 @@ func classifySpecGrounding*(p: SpecGroundingInput):
   g.provenance = provenance.join("; ")
   ok(g)
 
+# --- source positions --------------------------------------------------------
+
+func nodeStart(n: PNode): tuple[ok: bool; line, col: int] {.raises: [].} =
+  ## Start token position of a parsed node (1-based line, 0-based column).
+  ## The parsed tree carries the position of the first token on every node;
+  ## a missing position fails closed.
+  if n.isNil: return (false, 0, 0)
+  let info = n.info
+  let line = int(info.line)
+  let col = int(info.col)
+  if line <= 0 or col < 0: return (false, 0, 0)
+  (true, line, col)
+
+func lineOffset(source: string; line: int): int {.raises: [].} =
+  ## Byte offset of the start of 1-based `line` ("" when out of range).
+  if line <= 0: return -1
+  var offset = 0
+  var cur = 1
+  while offset < source.len and cur < line:
+    if source[offset] == '\n': inc cur
+    inc offset
+  if cur != line: return -1
+  offset
+
+func optWrapperParts(fieldType: string; wrapper, inner: var string): bool =
+  let lb = fieldType.find('[')
+  if lb < 0 or not fieldType.endsWith("]"): return false
+  let parts = fieldType[0 ..< lb].strip().split('.')
+  if parts.len == 0: return false
+  let base = parts[^1].strip()
+  if base notin ["Opt", "Option"]: return false
+  wrapper = base
+  inner = fieldType[lb + 1 .. ^2].strip()
+  true
+
 # --- obligation synthesis ----------------------------------------------------
 
 proc analyzeSourceWidthLaw*(source: string; funcName, fieldName: string):
@@ -635,7 +706,34 @@ proc analyzeSourceWidthLaw*(source: string; funcName, fieldName: string):
       fieldName)
   if chain.narrowBits == 0:
     return err("NO_OBLIGATION:no narrowing conversion on " & fieldName)
+  # Classify how the witness value must enter the field. An Opt[T] field is
+  # read through `get` (or `default`): the chain's first op after the field
+  # base is the accessor the witness value traverses, so the harness wraps the
+  # witness value in the field's own wrapper and inverts the observation
+  # accessor. A field read directly (no accessor op, or a scalar type without
+  # Opt/Option wrapper) takes the value as-is.
+  var access = WidthFieldAccess(kind: wfkDirectScalar)
+  if chain.accessor.len > 0 and chain.accessor != fieldName:
+    if chain.accessor == "get":
+      access = WidthFieldAccess(kind: wfkOptionGet)
+    elif chain.accessor == "default":
+      access = WidthFieldAccess(kind: wfkOptionDefault)
+    else:
+      return err("UNSUPPORTED_AST:unsupported field accessor " & chain.accessor &
+        " on " & fieldName)
+  else:
+    var wrapKind = ""
+    var inner = ""
+    if optWrapperParts(fieldType, wrapKind, inner):
+      # Opt/Option-typed field without a recognisable accessor chain: the
+      # witness cannot be rebuilt without guessing the accessor semantics.
+      return err("UNSUPPORTED_AST:opt field without recognised accessor on " &
+        fieldName)
   let high = 1'i64 shl chain.narrowBits
+  let narrowStart = nodeStart(chain.narrowNode)
+  if not narrowStart.ok or chain.narrowOp.len == 0:
+    return err("UNSUPPORTED_AST:narrowing token position unavailable on " &
+      fieldName)
   ok(WidthLawObligation(
     subjectFunction: funcName,
     paramName: sig.name,
@@ -645,7 +743,66 @@ proc analyzeSourceWidthLaw*(source: string; funcName, fieldName: string):
     accessorChain: chain.ops,
     narrowingWidthBits: chain.narrowBits,
     witnessHigh: high,
-    witnessZero: 0'i64))
+    witnessZero: 0'i64,
+    fieldAccess: access,
+    narrowingOp: chain.narrowOp,
+    narrowingLine: narrowStart.line,
+    narrowingCol: narrowStart.col))
+
+type
+  WidthLawControlSources* = object
+    ## Deterministic sensitivity controls derived from the pinned source: a
+    ## width-preserving fixed variant (the narrowing conversion widened to
+    ## the next wider integer type) and a semantically neutral mutation (a
+    ## trailing comment that changes the module bytes). Both are derived from
+    ## the obligation's own narrowing token position; neither is a
+    ## hand-authored per-defect fixture.
+    fixed*: string
+    mutated*: string
+
+func widenedNarrowingName(op: string): string {.raises: [].} =
+  ## Width-preserving replacement for a recognized narrowing conversion:
+  ## uint8/16/32 -> uint64, int8/16/32 -> int64. "" for anything else
+  ## (fail-closed: the control is not admissible).
+  case op
+  of "uint8", "uint16", "uint32": "uint64"
+  of "int8", "int16", "int32": "int64"
+  else: ""
+
+func deriveWidthLawControlSources*(source: string; ob: WidthLawObligation):
+    Result[WidthLawControlSources, string] {.raises: [].} =
+  ## Derives the fixed and mutated sensitivity controls from the pinned source
+  ## and the obligation's recorded narrowing token position. The fixed control
+  ## replaces exactly the narrowing token with a wider integer type (so the
+  ## encoded value no longer truncates); the mutated control appends a
+  ## deterministic comment line (same semantics, different module bytes). Any
+  ## position or token mismatch fails closed with a named reason.
+  if ob.narrowingLine <= 0 or ob.narrowingCol < 0 or
+      ob.narrowingOp.len == 0:
+    return err("CONTROL_UNSUPPORTED:narrowing token position unavailable")
+  let widened = widenedNarrowingName(ob.narrowingOp)
+  if widened.len == 0:
+    return err("CONTROL_UNSUPPORTED:no width-preserving replacement for " &
+      ob.narrowingOp)
+  let lo = lineOffset(source, ob.narrowingLine)
+  if lo < 0:
+    return err("CONTROL_UNSUPPORTED:narrowing line out of range")
+  let pos = lo + ob.narrowingCol
+  let stop = pos + ob.narrowingOp.len
+  if pos < 0 or stop > source.len or
+      source[pos ..< stop] != ob.narrowingOp:
+    return err("CONTROL_UNSUPPORTED:narrowing token mismatch at recorded position")
+  let prevOk = pos == 0 or source[pos - 1] notin
+    {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+  let nextOk = stop >= source.len or source[stop] notin
+    {'a'..'z', 'A'..'Z', '0'..'9', '_'}
+  if not prevOk or not nextOk:
+    return err("CONTROL_UNSUPPORTED:narrowing token is not a standalone identifier")
+  let fixed = source[0 ..< pos] & widened & source[stop .. ^1]
+  let mutated = source &
+    (if source.endsWith("\n"): "" else: "\n") &
+    "# axiom-width-law-sensitivity-mutation\n"
+  ok(WidthLawControlSources(fixed: fixed, mutated: mutated))
 
 func groundedWidthPostcondition*(ob: WidthLawObligation): IRExpr =
   ## The law side checked concretely on the replay observation: the encoded
@@ -653,17 +810,6 @@ func groundedWidthPostcondition*(ob: WidthLawObligation): IRExpr =
   irEq(irVar("result", irTypeBitVec64()), irLit(ob.witnessHigh))
 
 # --- signature-derived replay harness --------------------------------------
-
-func optWrapperParts(fieldType: string; wrapper, inner: var string): bool =
-  let lb = fieldType.find('[')
-  if lb < 0 or not fieldType.endsWith("]"): return false
-  let parts = fieldType[0 ..< lb].strip().split('.')
-  if parts.len == 0: return false
-  let base = parts[^1].strip()
-  if base notin ["Opt", "Option"]: return false
-  wrapper = base
-  inner = fieldType[lb + 1 .. ^2].strip()
-  true
 
 func ctorExprFromWitness(varName: string; chain: seq[string];
                          wrapKind: string): string =
@@ -675,6 +821,29 @@ func ctorExprFromWitness(varName: string; chain: seq[string];
   if wrapKind.len > 0:
     e = wrapKind & ".some(" & e & ")"
   e
+
+func renderFieldWitnessExpr(ob: WidthLawObligation; varName: string): Result[string, string] {.raises: [].} =
+  ## Renders the field assignment value for one witness: the witness literal
+  ## wrapped in the field's own Opt/Option wrapper when the chain reads an
+  ## Opt[T] field through `get`/`default`, with the observation accessor
+  ## inverted (the witness value traverses `.seconds` before the narrowing).
+  ## A direct scalar field takes the value as-is. Fails closed when the field
+  ## shape or the accessor chain cannot be reconstructed from the obligation.
+  var chain = ob.accessorChain
+  var wrapKind = ""
+  if ob.fieldAccess.kind in {wfkOptionGet, wfkOptionDefault}:
+    var inner = ""
+    if not optWrapperParts(ob.fieldType, wrapKind, inner):
+      return err("harness: opt accessor chain but field type is not Opt[T]")
+    if chain.len == 0 or chain[0] notin ["get", "default"]:
+      return err("harness: opt accessor chain does not start with get/default")
+    chain = chain[1 .. ^1]
+  elif chain.len > 0 and chain[0] in ["get", "default"]:
+    return err("harness: chain starts with get/default but field is not Opt[T]")
+  elif chain.len > 0 and chain[0] != "" and not isNimIdentifier(chain[0]):
+    return err("harness: accessor op is not an identifier: " & chain[0])
+  let ctor = ctorExprFromWitness(varName, chain, wrapKind)
+  ok(ctor)
 
 func renderGroundedReplayHarness*(ob: WidthLawObligation; moduleName: string):
     Result[string, string] {.raises: [], axiomDecision(
@@ -696,17 +865,12 @@ func renderGroundedReplayHarness*(ob: WidthLawObligation; moduleName: string):
   if ob.witnessHigh <= 0 or ob.narrowingWidthBits <= 0 or
       ob.narrowingWidthBits >= 63:
     return err("harness: witness width out of range")
-  var chain = ob.accessorChain
-  var wrapKind = ""
-  if chain.len > 0 and chain[0] == "get":
-    var inner = ""
-    if not optWrapperParts(ob.fieldType, wrapKind, inner):
-      return err("harness: chain starts with get but field type is not Opt[T]")
-    chain = chain[1 .. ^1]
-  elif chain.len > 0:
-    return err("harness: unsupported accessor chain root: " & chain[0])
-  let ctorHigh = ctorExprFromWitness("axWitnessHigh", chain, wrapKind)
-  let ctorZero = ctorExprFromWitness("axWitnessZero", chain, wrapKind)
+  let highRes = renderFieldWitnessExpr(ob, "axWitnessHigh")
+  if not highRes.ok: return err(highRes.err)
+  let zeroRes = renderFieldWitnessExpr(ob, "axWitnessZero")
+  if not zeroRes.ok: return err(zeroRes.err)
+  let ctorHigh = highRes.value
+  let ctorZero = zeroRes.value
   let src =
     "include " & moduleName & "\n" &
     "let axWitnessHigh = " & $ob.witnessHigh & "'i64\n" &
