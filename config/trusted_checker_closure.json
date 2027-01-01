@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5758c8b769dfd037fa7f1ac9b727eaa1229505f"
+      "sha": "b0fe2ae6c43e194cca3cf0b51d9759fd60dc96a5"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -2034,7 +2034,7 @@
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "46419051da08d580c68a7abe04255dce975d1501"
+      "sha": "ae8b30cc8b4da6f449d62f7061962faf9f04de1f"
     },
     "src/core/trusted/claim_store.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b5419274b39fd606bb5f8f2e02a032caa9fc04d3"
+      "sha": "821b018ed11ad5e051ac63162fce4e8f4792ed05"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
