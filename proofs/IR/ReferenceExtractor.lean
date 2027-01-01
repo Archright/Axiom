@@ -30,8 +30,10 @@
     int literals (all widths, one unified Int), char literals, nil (→ lit 0),
     identifiers (vars), infix operators + - * / div mod < <= > >= == and or
     (Nim spellings), prefix operators - (bvNeg), not (not_), and @ (named
-    sequence constructor), calls (irCall; self-name -> irRecCall), dot access
-    and dot-call receivers, bracket/index nodes, bounded conversions as named
+    sequence constructor), calls (irCall; a DIRECT self-name -> irRecCall),
+    dot access and dot-call receivers (awDotCall 0x29: a method call on a
+    receiver is a plain irCall even when its name equals the enclosing
+    function name), bracket/index nodes, bounded conversions as named
     calls, let/var/const single-name bindings, assignment-to-identifier (name
     "result" -> body expression), return statements, single-branch early-return
     if statements, tail-position value-form if statements (required else,
@@ -70,6 +72,7 @@ inductive WAst where
   | infix (op : String) (lhs : WAst) (rhs : WAst)
   | prefix (op : String) (arg : WAst)
   | call (name : String) (args : List WAst)
+  | dotCall (name : String) (args : List WAst)
   | dot (field : String) (receiver : WAst)
   | bracket (items : List WAst)
   | conversion (typeName : String) (value : WAst)
@@ -218,6 +221,20 @@ mutual
                 match readNodeList data countU64.toNat off2 with
                 | none => none
                 | some (args, off3) => some (WAst.call name args, off3)
+        -- 0x29 dotCall: String name, UInt64 count, node* (receiver first).
+        -- A method call on a receiver is never a direct recursive call, so it
+        -- decodes to a distinct node and extracts as a plain irCall even when
+        -- the callee name equals the enclosing function name.
+        | 0x29 =>
+            match readString data off0 with
+            | none => none
+            | some (name, off1) =>
+              match readU64 data off1 with
+              | none => none
+              | some (countU64, off2) =>
+                match readNodeList data countU64.toNat off2 with
+                | none => none
+                | some (args, off3) => some (WAst.dotCall name args, off3)
         -- 0x23 dot: String field, node receiver
         | 0x23 =>
             match readString data off0 with
@@ -439,6 +456,14 @@ private partial def extractExpr (env : List (String × IRType)) (fnName : String
       | some argEs =>
         if name == fnName then some (IRExpr.recCall argEs)
         else some (IRExpr.call name argEs)
+  | .dotCall name args =>
+      -- A dot call is a method call on its receiver (the receiver is args[0]),
+      -- never a direct recursive call: it extracts as a plain irCall even when
+      -- the callee name equals the enclosing function name (mirrors
+      -- ast_to_ir.convertCallCanon's `not shape.hasReceiver` rule).
+      match args.mapM (extractExpr env fnName) with
+      | none => none
+      | some argEs => some (IRExpr.call name argEs)
   | .dot field receiver =>
       if field == "" then none else
         match extractExpr env fnName receiver with

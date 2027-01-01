@@ -333,6 +333,16 @@ func bindingMultiset(names: seq[string]): Table[string, int] {.raises: [].} =
   for name in names:
     result[name] = result.getOrDefault(name) + 1
 
+func isTranslatorIntroducedBinding(name: string): bool {.raises: [].} =
+  ## True for binding names the translator introduces that no Nim source
+  ## identifier can spell: the certified effect-statement fresh temps
+  ## "__ax_effect@<index>" (ast_to_ir.effectTempName). '@' is not a valid
+  ## identifier character in Nim, so a source binding can never carry this
+  ## prefix and the independent source inventory can never contain one. Such
+  ## names are excluded from the binding correspondence instead of being
+  ## reported as missing source bindings.
+  name.startsWith("__ax_effect@")
+
 func correspondenceHolds*(irNames: seq[string]; inventory: BindingInventory): bool {.
     raises: [].} =
   ## True iff the IR's binding-name multiset and the inventory's non-opaque
@@ -636,9 +646,22 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
 
   # IR binding-name multiset (collectLetNames + params + loopVars).
   let irLetNames = irBindingNames(irFuncDef)
+  # The certified effect-statement lowering introduces translator-introduced
+  # fresh-temp bindings ("__ax_effect@<index>") that no source identifier can
+  # spell; they are excluded from the correspondence because the independent
+  # source inventory can never contain them. Every SOURCE-level IR name is
+  # still compared in both directions, so a dropped or invented source binding
+  # remains fail-closed evidence.
+  let sourceIrNames = irLetNames.filterIt(not isTranslatorIntroducedBinding(it))
 
-  # Correspondence: IR name multiset ↔ inventory name multiset.
-  let correspondenceOk = correspondenceHolds(irLetNames, inventory)
+  # Correspondence: source-level IR name multiset <-> inventory name multiset.
+  let correspondenceOk = correspondenceHolds(sourceIrNames, inventory)
+  when defined(AXIOM_DEBUG_1783):
+    echo "DEBUG1783 irLetNames=", irLetNames
+    echo "DEBUG1783 sourceIrNames=", sourceIrNames
+    for w in inventory.witnesses:
+      echo "DEBUG1783 inv witness name='", w.name, "' kind=", w.bindingKind, " opaque=", w.opaque
+    echo "DEBUG1783 correspondenceOk=", correspondenceOk
 
   # Completeness evidence — independent-source observation.
   let lossFree = irFuncDef.translationLossFree
@@ -866,18 +889,14 @@ type
     hasFuncDef*: bool
 
 const
+  ## Infix operator spellings the CanonNode translator lowers without a sentinel
+  ## (ast_to_ir.convertBinOp maps every other spelling to boUnsupported/boShl/
+  ## boShr, which checkedBinOp records as a translation loss). Keep this table
+  ## in lockstep with convertBinOp: an operator missing here is refused precisely
+  ## instead of being recorded as a generic translation loss.
   SupportedExtractionInfix = ["+", "-", "*", "/", "div", "mod", "%%",
     "<", "<=", ">", ">=", "==", "and", "or"]
   LayoutIntrinsicNames = ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
-  AllowedExtractionNodeKinds: set[TNodeKind] = {
-    nkEmpty, nkIdent, nkSym, nkCharLit,
-    nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
-    nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit, nkNilLit,
-    nkStmtList, nkStmtListExpr, nkPar, nkDotExpr, nkBracketExpr, nkCall,
-    nkInfix, nkPrefix, nkIfExpr, nkElifExpr, nkElseExpr, nkIfStmt,
-    nkElifBranch, nkElse, nkCaseStmt, nkOfBranch, nkLetSection, nkVarSection,
-    nkConstSection, nkIdentDefs, nkConstDef, nkAsgn, nkReturnStmt,
-    nkDiscardStmt}
 
 # -- small JSON / digest helpers --------------------------------------------
 
@@ -1091,9 +1110,19 @@ func measureSymbolSpanP(node: PNode): tuple[startLine, endLine: int] =
 
 func preScanUnsupported(root: PNode; symbolName: string):
     tuple[code: ExtractionUnsupportedCode; detail: string] =
-  ## Language-neutral fail-closed pre-scan: every construct outside the
-  ## extraction subset is named before translation can turn it into a lossy
-  ## placeholder. Returns eucNone when no unsupported construct is present.
+  ## Language-neutral fail-closed pre-scan: constructs the CanonNode translator
+  ## cannot represent AT ALL are named before translation can turn them into a
+  ## lossy placeholder. Returns eucNone when no such construct is present.
+  ##
+  ## The scan deliberately does NOT re-declare the expression surface: bounded
+  ## conversions and casts (lowered as named calls), the `@` sequence-constructor
+  ## prefix, bracket/index nodes, sequence constructors, dot-call receivers,
+  ## generic callees and childless documentation comments are all lowered by the
+  ## translator now, so refusing them here would contradict the certified
+  ## surface. Anything the translator cannot spell is still fail-closed, but
+  ## through its own loss accounting (translationLossFree -> eucTranslationLoss)
+  ## and the sentinel-bin-op contradiction check (eucLossFreeContradiction), and
+  ## the AST wire names any node outside the certified differential surface.
   if root.isNil: return (eucNone, "")
   var stack: seq[PNode] = @[root]
   while stack.len > 0:
@@ -1108,24 +1137,34 @@ func preScanUnsupported(root: PNode; symbolName: string):
     if n.kind == nkObjConstr:
       return (eucUnsupportedObjectConstructor,
         "object constructor (nkObjConstr): no IR translation")
-    if n.kind in {nkCast, nkConv, nkHiddenStdConv, nkHiddenSubConv}:
-      return (eucUnsupportedCast, "conversion node " & $n.kind & ": no IR translation")
     if n.kind == nkPrefix:
+      # Mirror ast_to_ir.convertPrefixCanon: exactly the operators the
+      # translator lowers without loss ("-", "not", and the "@" sequence
+      # constructor); any other prefix operator is a translation loss.
       let op = pnodeOpName(n)
-      if op != "-" and op != "not":
+      if op notin canonWirePrefixOps:
         return (eucUnsupportedPrefix,
           "prefix operator " & (if op.len > 0: op else: "<unknown>"))
     if n.kind == nkInfix:
+      # Mirror ast_to_ir.convertBinOp: an operator outside this table maps to a
+      # sentinel bin-op (boUnsupported/boShl/boShr), which checkedBinOp records
+      # as a translation loss. Naming it here keeps the refusal precise.
       let op = pnodeOpName(n)
       if op notin SupportedExtractionInfix:
         return (eucUnsupportedOperator,
           "infix operator " & (if op.len > 0: op else: "<unknown>"))
-    if n.kind == nkCall:
+    if n.kind == nkCall and n.len > 0:
       let callee = pnodeCalleeName(n)
       if callee in LayoutIntrinsicNames:
         return (eucUnsupportedLayoutIntrinsic,
           "layout intrinsic " & callee & " is not extracted")
-      if symbolName.len > 0 and callee == symbolName:
+      # Only a DIRECT self-call is recursion: a dot call (obj.toBytes()) is a
+      # method call on its receiver, and a generic callee (toBytes[T](...))
+      # carries its type spelling in the name. This mirrors
+      # ast_to_ir.containsRecCallCanon and the awDotCall wire tag.
+      let directCallee = n[0].kind in {nkIdent, nkSym, nkClosedSymChoice,
+        nkOpenSymChoice}
+      if symbolName.len > 0 and directCallee and callee == symbolName:
         return (eucUnsupportedRecursion,
           "recursive call to " & symbolName & " is outside the extraction subset")
     if n.kind == nkCaseStmt:
@@ -1147,8 +1186,6 @@ func preScanUnsupported(root: PNode; symbolName: string):
       return (eucUnsupportedConstruct, "index expression without an index")
     if n.kind == nkDotExpr and n.len < 2:
       return (eucUnsupportedConstruct, "field access without a field")
-    if n.kind notin AllowedExtractionNodeKinds:
-      return (eucUnsupportedConstruct, "node kind " & $n.kind)
     if n.kind in {nkEmpty, nkIdent, nkSym, nkCharLit,
         nkIntLit..nkInt64Lit, nkUIntLit..nkUInt64Lit,
         nkFloatLit..nkFloat128Lit, nkStrLit, nkRStrLit, nkTripleStrLit,

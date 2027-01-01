@@ -60,6 +60,8 @@ import verification/solver_adapter
 import verification/certificate_verifier
 import verification/counterexample_replay
 import verification/symbolic_test_synth
+import verification/extraction_agreement
+import infrastructure/external_ir_materializer
 import core/logic/smt_logic
 import core/proof/proof_budget
 import core/trusted/axiom_ir
@@ -1579,8 +1581,92 @@ func claimV2AnalysisUnsupportedToken(analysisErr: string): string {.raises: [].}
   else:
     "unsupported-type"
 
+func payloadLineValue(s: string): string {.raises: [].} =
+  ## Witness payload lines are newline-joined and digest-bound, so a measured
+  ## value must never carry a line break.
+  s.replace('\n', ' ').replace('\r', ' ')
+
+proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
+    subjectRepository, subjectCommit, claimSpecDigest: string): seq[string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Extracted-IR evidence for a replay-bound claim-v2 witness (issue #1783
+  ## criterion 2): extract the replay-bound function's body from the PINNED
+  ## subject source through the external IR materializer (declared subject
+  ## binding over the claim's repository/commit, loss-free translation,
+  ## binding-universe correspondence) and run the Nim/Lean reference-extractor
+  ## differential, then render both as deterministic witness payload lines.
+  ##
+  ## Every line is a measured fact: an unsupported extraction or an unavailable
+  ## reference worker is recorded with its named reason, never fabricated as
+  ## agreement, and no constructed model is substituted for the extracted body.
+  ## The lines are additive to the shared axiom.proposition-disproved.v1 payload
+  ## (the strict payload validator ignores unknown prefixes) and are bound by
+  ## witnessDigest = sha256 over the exact payload lines.
+  result = @[]
+  let blob = sha256Hex(source)
+  var binding = newJObject()
+  binding["schemaVersion"] = %"axiom.subject-binding.v1"
+  binding["repository"] = %subjectRepository
+  binding["commit"] = %subjectCommit
+  binding["language"] = %"nim"
+  binding["version"] = %"ax-claim-v2-replay-v1"
+  binding["target"] = %""
+  binding["features"] = newJArray()
+  var sym = newJObject()
+  sym["name"] = %symbol
+  sym["sourceLines"] = %""
+  var syms = newJArray()
+  syms.add(sym)
+  var modNode = newJObject()
+  modNode["module"] = %moduleRelPath
+  modNode["symbols"] = syms
+  modNode["blobSha256"] = %blob
+  var mods = newJArray()
+  mods.add(modNode)
+  binding["modules"] = mods
+  result.add("extraction.module=" & moduleRelPath)
+  result.add("extraction.symbol=" & symbol)
+  result.add("extraction.blobSha256=" & blob)
+  let carrier = extractNimCarrier(moduleRelPath, symbol, source,
+    claimSpecDigest, binding)
+  if carrier.record.status == xsExtracted:
+    result.add("extraction.status=extracted")
+    result.add("extraction.irDigest=" & carrier.record.irDigest)
+    result.add("extraction.completenessDigest=" &
+      carrier.record.completeness.completenessDigest)
+    result.add("extraction.translationLossFree=" &
+      $carrier.record.completeness.translationLossFree)
+    result.add("extraction.bindingUniverseComplete=" &
+      $carrier.record.completeness.bindingUniverseComplete)
+    result.add("extraction.sourceBindingCount=" &
+      $carrier.record.completeness.sourceBindingCount)
+    result.add("extraction.irBindingCount=" &
+      $carrier.record.completeness.irBindingCount)
+    result.add("extraction.modelBoundary=" &
+      payloadLineValue(carrier.record.modelBoundary))
+  else:
+    result.add("extraction.status=unsupported")
+    result.add("extraction.unsupportedCode=" & $carrier.record.unsupportedCode)
+    result.add("extraction.reason=" &
+      payloadLineValue(carrier.record.unsupportedDetail))
+  try:
+    let agree = runExtractionAgreement(source, symbol)
+    result.add("extraction.differential=" & $agree.verdict)
+    if agree.verdict == eaAgree:
+      result.add("extraction.nimDigest=" & agree.nimDigest)
+      result.add("extraction.leanDigest=" & agree.leanDigest)
+    else:
+      result.add("extraction.differentialReason=" &
+        payloadLineValue(agree.reason))
+  except CatchableError:
+    result.add("extraction.differential=eaInternalError")
+    result.add("extraction.differentialReason=" &
+      "reference extractor invocation failed")
+
 proc claimV2GroundedReplay(projectRoot: string;
-    binding: ClaimV2ReplayBinding): tuple[attempt: ClaimV2ReplayAttempt;
+    binding: ClaimV2ReplayBinding; subjectRepository, subjectCommit,
+    claimSpecDigest: string): tuple[attempt: ClaimV2ReplayAttempt;
     diagnostics: string] {.raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Source-grounded general replay adapter for a claim-v2 `replay` binding
@@ -1588,9 +1674,12 @@ proc claimV2GroundedReplay(projectRoot: string;
   ## source AST, classify the grounding provenance, replay the generated
   ## witness against that source, and bind the shared
   ## axiom.proposition-disproved.v1 payload only when the replay agreed and
-  ## the grounding derived gvDisproved. Every other path is fail-closed with
-  ## a closed replay-unsupported token (no per-defect lane, no constructed
-  ## model, no fabricated observation).
+  ## the grounding derived gvDisproved. The payload also carries the
+  ## extracted-IR evidence of the replay-bound function's body (criterion 2):
+  ## the materializer extraction record and the Nim/Lean reference-extractor
+  ## differential, each recorded as measured payload lines. Every other path is
+  ## fail-closed with a closed replay-unsupported token (no per-defect lane, no
+  ## constructed model, no fabricated observation).
   if projectRoot.strip().len == 0:
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
@@ -1651,10 +1740,13 @@ proc claimV2GroundedReplay(projectRoot: string;
   let replay = sensitivity.pinned
   let harnessFixture = if replay.record.harnessSource.len > 0:
       "sha256:" & sha256Hex(replay.record.harnessSource) else: "none"
+  let extractionLines = claimV2ExtractionEvidence(binding.file,
+    binding.functionName, source, subjectRepository, subjectCommit,
+    claimSpecDigest)
   let payload = witnessEnvelopePayload(WitnessAdapterNim, root, binding.file,
     analysis.value.subjectFunction, @[], @[], harnessFixture) &
     @["propertyViolated=" & irExprToSmt(groundedWidthPostcondition(analysis.value))] &
-    replayRecordPayload(replay.record)
+    replayRecordPayload(replay.record) & extractionLines
   let payloadProblem = propositionDisprovedPayloadProblem(payload)
   if payloadProblem.len > 0:
     return claimV2ReplayRefusal("unsupported-call-shape",
@@ -1800,7 +1892,8 @@ proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
     var attempt = ClaimV2ReplayAttempt()
     let replayBound = draft.replay.isSome
     if replayBound and modelComplete:
-      attempt = claimV2GroundedReplay(projectRoot, draft.replay.get).attempt
+      attempt = claimV2GroundedReplay(projectRoot, draft.replay.get,
+        doc.subjectRepository, doc.subjectCommit, spec.specIdentity).attempt
     result["replayWitness"] = claimV2ReplayWitness(claim, spec, doc,
       modelNode, modelComplete, solverStatusName, replayBound, attempt)
 

@@ -1182,6 +1182,48 @@ func label(c: Color): int =
     else: 2)
 """
 
+## A dot call whose callee name equals the enclosing function name: a method
+## call on its receiver, never a direct recursive call (issue #1783 criterion
+## 2 integration - the awDotCall wire tag keeps the two apart).
+const ExtractDotSameNameSource = """
+type Peer* = object
+  id*: int64
+  port*: int64
+
+proc encodePort*(peer: Peer): seq[byte] =
+  let p16 = peer.port.uint16
+  let q = peer.encodePort()
+  @[byte(p16), byte(q)]
+"""
+
+## The pinned nim-libp2p toBytes shape: doc comments, a dot-call let chain, a
+## generic-callee var, intermediate effect statements (one plain dot call, one
+## @-prefixed toBytesBE/conversion call) and a trailing sequence value.
+const ExtractEffectChainSource = """
+type Ticket* = object
+  wait: Opt[Duration]
+
+proc toBytes*(ticket: Ticket): seq[byte] =
+  ## Domain-separated signing input.
+  let ad = ticket.wait.get(ZeroDuration).seconds
+  var buf = newSeqOfCap[byte](32)
+  buf.add(ticketDomain.toBytes())
+  buf.add(@(toBytesBE(ad.uint64)))
+  buf
+"""
+
+## A non-identifier assignment target (obj.field = x): the store has no IR
+## statement node, so the production path must record the loss instead of
+## silently keeping only the value.
+const ExtractFieldAsgnSource = """
+type Pair = object
+  left: int
+
+func bump(p: var Pair, x: int): int =
+  p.left = x
+  p.left
+"""
+
 const ExtractNumMismatchSource = """
 func f(x: int): int =
   return x
@@ -1258,6 +1300,78 @@ suite "source extraction carrier - extracted records (#1173)":
       check json["status"].getStr("") == "extracted"
       check extractionCarrierRecordProblem(json).len == 0
 
+  test "bounded conversions and casts extract as named calls, never as denotation":
+    # Issue #1783 criterion 2 integration: the pre-scan no longer refuses the
+    # conversion surface the translator now lowers. A source conversion is
+    # preserved as a NAMED CALL (IRType collapses integer widths, so no irCast
+    # denotation is claimed) and extracts loss-free.
+    let claim = sha256Hex("claim:cast-named-call-v1")
+    let binding = carrierBinding("subjects/cast.nim", "asInt", "1-3",
+      ExtractCastSource)
+    let outcome = extractNimCarrier("subjects/cast.nim", "asInt",
+      ExtractCastSource, claim, binding)
+    check outcome.record.status == xsExtracted
+    check outcome.hasFuncDef
+    check outcome.funcDef.translationLossFree
+    check outcome.record.completeness.translationLossFree
+    let serialized = serializeIRFuncDef(outcome.funcDef)
+    check serialized.contains("CALL(int,[V(x:BV64)])")
+    check not serialized.contains("irCast")
+    check extractionCarrierRecordProblem(extractionCarrierToJson(outcome.record)).len == 0
+
+  test "a same-named dot call is a method call, not a recursive call":
+    # The awDotCall wire tag keeps a method call on a receiver apart from a
+    # direct self-call: obj.encodePort() inside encodePort extracts as a plain
+    # call and the function is not marked recursive.
+    let claim = sha256Hex("claim:dot-same-name-v1")
+    let binding = carrierBinding("subjects/dot.nim", "encodePort", "1-9",
+      ExtractDotSameNameSource)
+    let outcome = extractNimCarrier("subjects/dot.nim", "encodePort",
+      ExtractDotSameNameSource, claim, binding)
+    check outcome.record.status == xsExtracted
+    check outcome.hasFuncDef
+    check not outcome.funcDef.isRecursive
+    check outcome.funcDef.translationLossFree
+    let serialized = serializeIRFuncDef(outcome.funcDef)
+    check serialized.contains("CALL(encodePort,[V(peer:BV64)])")
+    check not serialized.contains("REC(")
+
+  test "certified effect statements keep the binding correspondence complete":
+    # The translator-introduced fresh-temp bindings (__ax_effect@<index>) cannot
+    # appear in the source inventory, so they are excluded from the
+    # correspondence; every source-level binding is still compared both ways.
+    let claim = sha256Hex("claim:effect-chain-v1")
+    let binding = carrierBinding("subjects/effectchain.nim", "toBytes", "1-12",
+      ExtractEffectChainSource)
+    let outcome = extractNimCarrier("subjects/effectchain.nim", "toBytes",
+      ExtractEffectChainSource, claim, binding)
+    check outcome.record.status == xsExtracted
+    check outcome.hasFuncDef
+    check outcome.funcDef.translationLossFree
+    check outcome.record.completeness.translationLossFree
+    check outcome.record.completeness.bindingUniverseComplete
+    check outcome.record.completeness.sourceBindingCount == 3
+    let serialized = serializeIRFuncDef(outcome.funcDef)
+    check serialized.contains("__ax_effect@")
+    check serialized.contains("CALL(add,")
+    check serialized.contains("CALL(toBytesBE,")
+    check extractionCarrierRecordProblem(extractionCarrierToJson(outcome.record)).len == 0
+
+  test "a non-identifier assignment target fails closed as a translation loss":
+    # obj.field = x has no IR statement node for the store; keeping only the
+    # value would silently drop it, so the production path records the loss and
+    # the extraction fails closed.
+    let claim = sha256Hex("claim:field-asgn-v1")
+    let binding = carrierBinding("subjects/fieldasgn.nim", "bump", "1-8",
+      ExtractFieldAsgnSource)
+    let outcome = extractNimCarrier("subjects/fieldasgn.nim", "bump",
+      ExtractFieldAsgnSource, claim, binding)
+    check outcome.record.status == xsUnsupported
+    check outcome.record.unsupportedCode == eucTranslationLoss
+    check outcome.record.unsupportedDetail.len > 0
+    check not outcome.hasFuncDef
+    check outcome.record.irDigest.len == 0
+
   test "the same claim instantiates on two subjects with only the pin changed":
     let claim = sha256Hex("claim:clamp-law-v1")
     let bA = carrierBinding("subjects/alpha/clamp.nim", "clampTo", "1-5",
@@ -1328,7 +1442,6 @@ suite "source extraction carrier - extracted records (#1173)":
       ("subjects/loop.nim", "sumTo", ExtractLoopSource, eucUnsupportedForLoop),
       ("subjects/while.nim", "firstPositive", ExtractWhileSource, eucUnsupportedWhileLoop),
       ("subjects/obj.nim", "mkPoint", ExtractObjSource, eucUnsupportedObjectConstructor),
-      ("subjects/cast.nim", "asInt", ExtractCastSource, eucUnsupportedCast),
       ("subjects/shift.nim", "shiftLeft", ExtractShiftSource, eucUnsupportedOperator),
       ("subjects/slice.nim", "sliceAt", ExtractSliceSource, eucUnsupportedOperator),
       ("subjects/sizeof.nim", "sizeBytes", ExtractSizeofSource, eucUnsupportedLayoutIntrinsic),

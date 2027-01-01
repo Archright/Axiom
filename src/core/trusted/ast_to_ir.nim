@@ -1374,7 +1374,12 @@ func convertCallCanon(n: CanonNode, ctx: var IrContext): IRExpr =
   # preserved unevaluated and carry no value this IR can represent.
   if isLayoutIntrinsic(calleeName):
     markLoss(ctx)
-  if calleeName == ctx.funcName: irRecCall(args)
+  # Only a DIRECT call is a recursive call. A dot call (obj.funcName(...)) is
+  # a method call on its receiver - the receiver is already args[0] - so it
+  # stays a plain irCall even when the callee name equals the enclosing
+  # function name; the AST wire carries that distinction as awDotCall and the
+  # Lean reference extractor derives the same plain irCall.
+  if calleeName == ctx.funcName and not shape.hasReceiver: irRecCall(args)
   else: irCall(calleeName, args)
 
 func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
@@ -1603,7 +1608,19 @@ func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExp
         let value = convertExprCanon(getChild(child, 1), ctx)
         ctx.recordBinding(target.name, "stmt[" & $i & "]/assign", value, mark, false)
         letBindings.add((target.name, value, false))
+      elif target.kind == ckIdent and target.name == "result":
+        # Function-result assignment: the assigned value IS the body value.
+        bodyExpr = getChild(child, 1)
       else:
+        # A non-identifier target (obj.field = x, a[i] = x, ...) stores into a
+        # field or element the IR has no statement node for. Keeping only the
+        # value would silently drop the store and certify a body whose store
+        # is absent, so the drop is recorded as a translation loss: any
+        # extraction over such a body fails closed (translationLossFree=false)
+        # instead of certifying the loss. The compile-time NimNode path keeps
+        # its existing accounting (kernel scope lock); this arm is the
+        # external CanonNode path only.
+        markLoss(ctx)
         bodyExpr = getChild(child, 1)
     of ckReturnStmt:
       if getChildCount(child) > 0 and getChild(child, 0).kind != ckEmpty:
@@ -1626,11 +1643,13 @@ func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExp
       # expression-level loss).
       #
       # `ckUnknown` on the PNode path is what an unmapped leaf expression becomes
-      # — a deref, a dot-call — and `ckCommentStmt` is a documentation comment.
-      # Neither holds a declaration, so neither can hide one; requiring the node
-      # to be childless keeps that reading from extending to a kind this table
-      # has never seen and which does carry statements. A supported final
-      # expression is the result, not an overwritten intermediate statement.
+      # (a deref, a dot-call). `ckCommentStmt` is a documentation comment: a
+      # childless one is elided as a statement-position no-op (see the arm
+      # below), a comment carrying children is not. Neither holds a declaration,
+      # so neither can hide one; requiring the node to be childless keeps that
+      # reading from extending to a kind this table has never seen and which
+      # does carry statements. A supported final expression is the result, not
+      # an overwritten intermediate statement.
       #
       # Certified intermediate effect statements (e.g. `buf.add(x)`) are the
       # exception: their effect is preserved as a fresh-temp binding instead of
@@ -1643,8 +1662,17 @@ func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExp
         let value = convertExprCanon(child, ctx)
         ctx.recordBinding(effectName, "stmt[" & $i & "]/effect", value, mark, false)
         letBindings.add((effectName, value, false))
+      elif child.kind == ckCommentStmt and child.children.len == 0:
+        # A childless documentation comment is a statement-position no-op:
+        # the AST wire elides the same shape and neither extractor gives it an
+        # IR image, so the production path elides it too. It binds nothing and
+        # emits nothing, so it must not mark the function lossy and must not
+        # become the body value (tests/unit/canon_comment_kind_test.nim pins
+        # that a doc comment changes nothing a caller can observe). A comment
+        # CARRYING children is not a no-op shape and stays fail-closed below.
+        discard
       else:
-        if child.kind in {ckUnknown, ckCommentStmt} and child.children.len == 0:
+        if child.kind == ckUnknown and child.children.len == 0:
           markLoss(ctx)
         elif not isFinalStatement and traversesSubtreeAsExpression(child.kind):
           markLoss(ctx)
@@ -1680,17 +1708,20 @@ func containsRecCall*(n: NimNode, funcName: string): bool =
 # ── CanonNode read-only versions (M5) ────────────────────────
 
 func containsRecCallCanon(n: CanonNode, funcName: string): bool =
-  ## CanonNode read-only version of containsRecCall.
+  ## CanonNode read-only version of containsRecCall. A DIRECT self-call only:
+  ## a dot call (obj.funcName(...)) is a method call on its receiver, not
+  ## recursion, and a generic callee (funcName[T](...)) carries its type
+  ## spelling in the call name. This mirrors convertCallCanon's
+  ## `not shape.hasReceiver` recursion rule, so isRecursive and the emitted IR
+  ## agree with the awDotCall wire tag and the Lean reference extractor.
   if n.kind == ckCall and getChildCount(n) > 0:
     let calleeNode = getChild(n, 0)
-    var calleeName = ""
     case calleeNode.kind
-    of ckIdent, ckSym: calleeName = calleeNode.name
-    of ckDotExpr:
-      if getChildCount(calleeNode) > 0: calleeName = getChild(calleeNode, 1).name
-    else: discard
-    if calleeName == funcName:
-      return true
+    of ckIdent, ckSym, ckOpenSymChoice, ckClosedSymChoice:
+      if canonSimpleName(calleeNode) == funcName:
+        return true
+    else:
+      discard
   for child in getChildren(n):
     if containsRecCallCanon(child, funcName):
       return true

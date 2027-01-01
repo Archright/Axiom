@@ -1421,6 +1421,20 @@ const replayPortTruncatingSource =
   "  result = @[byte(p16), byte(p16 shr 8), byte(p16 shr 16), byte(p16 shr 24),\n" &
   "             byte(p16 shr 32), byte(p16 shr 40), byte(p16 shr 48), byte(p16 shr 56)]\n"
 
+# Same narrowing obligation, but every byte lane is inside the certified
+# extraction surface (no shr): the replay-bound body extracts loss-free and the
+# Nim/Lean differential can agree. Widening the narrowing cast to uint32 keeps
+# the high word in lane 2, so the fixed control still disagrees.
+const replayPortCertifiedSource =
+  "type Peer* = object\n" &
+  "  id*: int64\n" &
+  "  port*: int64\n" &
+  "\n" &
+  "proc encodePort*(peer: Peer): seq[byte] =\n" &
+  "  let p16 = peer.port.uint16\n" &
+  "  result = @[byte(p16), byte(uint64(p16) div 256'u64), byte(uint64(p16) div 65536'u64),\n" &
+  "             byte(uint64(p16) div 16777216'u64), byte(uint64(p16) div 4294967296'u64)]\n"
+
 # A lossy two-byte encoding: widening the narrowing cast alone still collides
 # for the boundary witness (the function has no byte lane for the high word).
 # Used as the fail-closed negative control for automatic sensitivity.
@@ -1545,6 +1559,14 @@ suite "claim-v2 source-grounded replay binding (#1783)":
       check lines.anyIt(it == "witness.target=port_mod.nim::encodePort")
       check lines.anyIt(it == "witness.call=encodePort()")
       check lines.anyIt(it == "replay.verdict=rvAgree")
+      # The extraction evidence is bound honestly: this synthetic body uses
+      # shr, which is outside the certified wire surface, so the carrier and
+      # the differential record the named refusal instead of agreement.
+      check lines.anyIt(it == "extraction.module=port_mod.nim")
+      check lines.anyIt(it == "extraction.symbol=encodePort")
+      check lines.anyIt(it == "extraction.status=unsupported")
+      check lines.anyIt(it == "extraction.unsupportedCode=unsupported-operator")
+      check lines.anyIt(it.startsWith("extraction.differential="))
       check rw{"sensitivity"}{"checked"}.getBool(false) == true
       check rw{"sensitivity"}{"sensitive"}.getBool(false) == true
       check rw{"sensitivity"}{"pinned"}.getStr("") == "rvAgree"
@@ -1559,6 +1581,50 @@ suite "claim-v2 source-grounded replay binding (#1783)":
       check solverOnly.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
         getStr("") == "no-adapter"
       check claimRollupVerdictOf(solverOnly.claimOutputs[0]) == "DISPROVED"
+
+  test "replay binding binds extracted-IR evidence on a certified body":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeReplaySubjectRepo("ax_tpi_replay_certified",
+        replayPortCertifiedSource)
+      let intake = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode())), "certified", root)
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"solverStatus"}.getStr("") == "sat"
+      check outNode{"modelComplete"}.getBool(false) == true
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(false) == true
+      check rw{"replayResult"}.getStr("") == "agreed"
+      check rw{"unsupportedReason"}.getStr("") == ""
+      let lines = witnessPayloadLines(outNode)
+      check lines.anyIt(it == "extraction.module=port_mod.nim")
+      check lines.anyIt(it == "extraction.symbol=encodePort")
+      check lines.anyIt(it == "extraction.status=extracted")
+      check lines.anyIt(it.startsWith("extraction.irDigest="))
+      check lines.anyIt(it == "extraction.translationLossFree=true")
+      check lines.anyIt(it == "extraction.bindingUniverseComplete=true")
+      let diffLines = lines.filterIt(it.startsWith("extraction.differential="))
+      check diffLines.len == 1
+      if diffLines.len == 1:
+        # The reference worker is optional in this suite: when it is absent the
+        # line records eaReferenceError explicitly instead of pretending.
+        check diffLines[0] in ["extraction.differential=eaAgree",
+          "extraction.differential=eaReferenceError",
+          "extraction.differential=eaInternalError"]
+        if diffLines[0] == "extraction.differential=eaAgree":
+          let nimLines = lines.filterIt(it.startsWith("extraction.nimDigest="))
+          let leanLines = lines.filterIt(it.startsWith("extraction.leanDigest="))
+          check nimLines.len == 1
+          check leanLines.len == 1
+          if nimLines.len == 1 and leanLines.len == 1:
+            check nimLines[0][len("extraction.nimDigest=") .. ^1] ==
+              leanLines[0][len("extraction.leanDigest=") .. ^1]
+      check claimDisproofEstablished(outNode)
+      check claimRollupVerdictOf(outNode) == "DISPROVED"
 
   test "negative control: fixed source disagrees and stays fail-closed UNKNOWN":
     if findExe("z3").len == 0:
