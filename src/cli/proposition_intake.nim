@@ -1251,6 +1251,86 @@ func claimV2Specification(draft: ClaimV2Draft): SpecificationArtifact =
     ruleId: claimV2RuleId,
     ruleVersion: claimV2RuleVersion)
 
+func claimV2ParseReplayBinding(node: JsonNode):
+    Result[Option[ClaimV2ReplayBinding], PropositionCapabilityReason] {.
+    raises: [].} =
+  ## Parse the optional closed claim-v2 `replay` binding. Missing node ->
+  ## none; any malformed shape fails closed with MALFORMED_CLAIM_IR.
+  if node.isNil:
+    return ok(none(ClaimV2ReplayBinding))
+  if node.kind != JObject:
+    return err(pcrMalformedClaimIr)
+  for key, _ in node.pairs:
+    if key notin ["file", "func", "field", "grounding"]:
+      return err(pcrMalformedClaimIr)
+  let fileNode = node.getOrDefault("file")
+  let funcNode = node.getOrDefault("func")
+  let fieldNode = node.getOrDefault("field")
+  if fileNode.isNil or fileNode.kind != JString or
+      funcNode.isNil or funcNode.kind != JString or
+      fieldNode.isNil or fieldNode.kind != JString:
+    return err(pcrMalformedClaimIr)
+  let relFile = fileNode.getStr("")
+  let funcName = funcNode.getStr("")
+  let fieldName = fieldNode.getStr("")
+  if relFile.len == 0 or funcName.len == 0 or fieldName.len == 0:
+    return err(pcrMalformedClaimIr)
+  # Fail-closed path discipline: a repo-relative source path with no drive
+  # or root prefix and no `..` traversal segment.
+  if relFile.startsWith("/") or relFile.startsWith("\\") or
+      relFile.find(':') >= 0:
+    return err(pcrMalformedClaimIr)
+  for seg in relFile.replace('\\', '/').split('/'):
+    if seg == "..":
+      return err(pcrMalformedClaimIr)
+  var binding = ClaimV2ReplayBinding(file: relFile, functionName: funcName,
+    field: fieldName)
+  let groundingNode = node.getOrDefault("grounding")
+  if not groundingNode.isNil:
+    if groundingNode.kind != JObject:
+      return err(pcrMalformedClaimIr)
+    for key, _ in groundingNode.pairs:
+      if key notin ["normativeClause", "normativeRequiresPreservation",
+          "normativeWireWidthBits", "normativeProvenance",
+          "adoptedOverlayPresent", "adoptedOverlayProvenance"]:
+        return err(pcrMalformedClaimIr)
+    let clauseNode = groundingNode.getOrDefault("normativeClause")
+    if not clauseNode.isNil:
+      if clauseNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeClause = clauseNode.getBool()
+    let preserveNode =
+      groundingNode.getOrDefault("normativeRequiresPreservation")
+    if not preserveNode.isNil:
+      if preserveNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeRequiresPreservation = preserveNode.getBool()
+    let overlayNode = groundingNode.getOrDefault("adoptedOverlayPresent")
+    if not overlayNode.isNil:
+      if overlayNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.adoptedOverlayPresent = overlayNode.getBool()
+    let provenanceNode = groundingNode.getOrDefault("normativeProvenance")
+    if not provenanceNode.isNil:
+      if provenanceNode.kind != JString:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeProvenance = provenanceNode.getStr("")
+    let overlayProvNode =
+      groundingNode.getOrDefault("adoptedOverlayProvenance")
+    if not overlayProvNode.isNil:
+      if overlayProvNode.kind != JString:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.adoptedOverlayProvenance = overlayProvNode.getStr("")
+    let widthNode = groundingNode.getOrDefault("normativeWireWidthBits")
+    if not widthNode.isNil:
+      if widthNode.kind != JInt:
+        return err(pcrMalformedClaimIr)
+      let width = widthNode.getInt()
+      if width < 0 or width > 1024:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeWireWidthBits = int(width)
+  ok(some(binding))
+
 proc classifyStructuredClaimV2(p: PropositionInput):
     Result[ClaimV2Draft, PropositionCapabilityReason] {.raises: [].} =
   var raw: JsonNode
@@ -1360,85 +1440,10 @@ proc classifyStructuredClaimV2(p: PropositionInput):
         fixture.add((name: key,
           smtLiteral: (if val.getBool(): "true" else: "false")))
     fixture.sort(proc (a, b: ClaimV2Fixture): int = cmp(a.name, b.name))
-  var replayBinding = none(ClaimV2ReplayBinding)
-  let replayNode = raw.getOrDefault("replay")
-  if not replayNode.isNil:
-    if replayNode.kind != JObject:
-      return err(pcrMalformedClaimIr)
-    for key, _ in replayNode.pairs:
-      if key notin ["file", "func", "field", "grounding"]:
-        return err(pcrMalformedClaimIr)
-    let fileNode = replayNode.getOrDefault("file")
-    let funcNode = replayNode.getOrDefault("func")
-    let fieldNode = replayNode.getOrDefault("field")
-    if fileNode.isNil or fileNode.kind != JString or
-        funcNode.isNil or funcNode.kind != JString or
-        fieldNode.isNil or fieldNode.kind != JString:
-      return err(pcrMalformedClaimIr)
-    let relFile = fileNode.getStr("")
-    let funcName = funcNode.getStr("")
-    let fieldName = fieldNode.getStr("")
-    if relFile.len == 0 or funcName.len == 0 or fieldName.len == 0:
-      return err(pcrMalformedClaimIr)
-    # Fail-closed path discipline: a repo-relative source path with no drive
-    # or root prefix and no `..` traversal segment.
-    if relFile.startsWith("/") or relFile.startsWith("\\") or
-        relFile.find(':') >= 0:
-      return err(pcrMalformedClaimIr)
-    for seg in relFile.replace('\\', '/').split('/'):
-      if seg == "..":
-        return err(pcrMalformedClaimIr)
-    var binding = ClaimV2ReplayBinding(file: relFile, functionName: funcName,
-      field: fieldName)
-    let groundingNode = replayNode.getOrDefault("grounding")
-    if not groundingNode.isNil:
-      if groundingNode.kind != JObject:
-        return err(pcrMalformedClaimIr)
-      for key, _ in groundingNode.pairs:
-        if key notin ["normativeClause", "normativeRequiresPreservation",
-            "normativeWireWidthBits", "normativeProvenance",
-            "adoptedOverlayPresent", "adoptedOverlayProvenance"]:
-          return err(pcrMalformedClaimIr)
-      proc boolMember(n: JsonNode; key: string; ok: var bool): bool =
-        let v = n.getOrDefault(key)
-        if v.isNil:
-          return true
-        if v.kind != JBool:
-          return false
-        ok = v.getBool()
-        true
-      proc strMember(n: JsonNode; key: string; ok: var string): bool =
-        let v = n.getOrDefault(key)
-        if v.isNil:
-          return true
-        if v.kind != JString:
-          return false
-        ok = v.getStr("")
-        true
-      var widthNode = groundingNode.getOrDefault("normativeWireWidthBits")
-      if not widthNode.isNil and widthNode.kind != JInt:
-        return err(pcrMalformedClaimIr)
-      if not boolMember(groundingNode, "normativeClause",
-          binding.grounding.normativeClause):
-        return err(pcrMalformedClaimIr)
-      if not boolMember(groundingNode, "normativeRequiresPreservation",
-          binding.grounding.normativeRequiresPreservation):
-        return err(pcrMalformedClaimIr)
-      if not boolMember(groundingNode, "adoptedOverlayPresent",
-          binding.grounding.adoptedOverlayPresent):
-        return err(pcrMalformedClaimIr)
-      if not strMember(groundingNode, "normativeProvenance",
-          binding.grounding.normativeProvenance):
-        return err(pcrMalformedClaimIr)
-      if not strMember(groundingNode, "adoptedOverlayProvenance",
-          binding.grounding.adoptedOverlayProvenance):
-        return err(pcrMalformedClaimIr)
-      if not widthNode.isNil:
-        let width = widthNode.getInt()
-        if width < 0 or width > 1024:
-          return err(pcrMalformedClaimIr)
-        binding.grounding.normativeWireWidthBits = int(width)
-    replayBinding = some(binding)
+  let replayRes = claimV2ParseReplayBinding(raw.getOrDefault("replay"))
+  if replayRes.isErr():
+    return err(replayRes.error)
+  let replayBinding = replayRes.get()
   var draft = ClaimV2Draft(targets: targets, functions: funcs,
     preTexts: preTexts, postTexts: postTexts, pre: preExprs, post: postExprs,
     freeVars: vars, fixture: fixture, replay: replayBinding)

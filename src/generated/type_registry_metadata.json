@@ -11178,21 +11178,6 @@
     {
       "hasAxiomHint": false,
       "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/proposition_intake.nim",
-      "name": "boolMember",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
       "leanType": "String",
       "module": "src/cli/proposition_intake.nim",
       "name": "buildClaimV2SmtScript",
@@ -11483,6 +11468,22 @@
       "leanType": "Unit",
       "module": "src/cli/proposition_intake.nim",
       "name": "claimV2ParseFunctionJSON",
+      "negativeConstraints": [
+        "result does not exist in this function's scope",
+        "SMT: (>= result 0) is a SORT ERROR — result has no type",
+        "Lean: referencing result will cause 'unknown identifier' error"
+      ],
+      "resultConstraintTemplate": "",
+      "returnType": "void",
+      "smtSort": "Unit",
+      "typeCategory": "void"
+    },
+    {
+      "hasAxiomHint": false,
+      "ignorable": true,
+      "leanType": "Unit",
+      "module": "src/cli/proposition_intake.nim",
+      "name": "claimV2ParseReplayBinding",
       "negativeConstraints": [
         "result does not exist in this function's scope",
         "SMT: (>= result 0) is a SORT ERROR — result has no type",
@@ -12502,21 +12503,6 @@
       "returnType": "Option[SelectedSpec]",
       "smtSort": "(Option SelectedSpec)",
       "typeCategory": "option"
-    },
-    {
-      "hasAxiomHint": false,
-      "ignorable": false,
-      "leanType": "Bool",
-      "module": "src/cli/proposition_intake.nim",
-      "name": "strMember",
-      "negativeConstraints": [
-        "result >= 0 is invalid — Bool is not numeric",
-        "Use '(= result true) or (= result false)' instead"
-      ],
-      "resultConstraintTemplate": "(or (= result true) (= result false))",
-      "returnType": "bool",
-      "smtSort": "Bool",
-      "typeCategory": "bool"
     },
     {
       "hasAxiomHint": false,
