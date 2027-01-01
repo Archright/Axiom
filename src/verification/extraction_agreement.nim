@@ -204,6 +204,16 @@ proc runReferenceExtractorOnWire*(
       try: removeFile(outPath)
       except CatchableError: discard # axiom:best-effort(ioboundary catch) temp cleanup
 
+func unsupportedAstReason*(kindName: string): string {.raises: [], axiomDecision(
+  id = "DECISION-1783-05",
+  reason = "issue #1783: fail closed with a named UNSUPPORTED_AST reason when the canonical AST node is outside the certified-subset wire set",
+  adr = "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  introduced = "v112").} =
+  ## Named fail-closed reason for an AST node the extraction wire cannot bind.
+  ## The kind name is preserved so callers can classify the refusal.
+  "UNSUPPORTED_AST:" & kindName &
+    " outside the certified-subset wire set (fail-closed)"
+
 proc runExtractionAgreement*(
   funcSource: string;
   funcName: string;
@@ -244,7 +254,7 @@ proc runExtractionAgreement*(
   let wire = serializeAstWire(canon)
   if not wire.ok:
     result.verdict = eaUnsupported
-    result.reason = "unsupported AST node (" & wire.kindName & ") outside the certified-subset wire set"
+    result.reason = unsupportedAstReason(wire.kindName)
     return
   result = agreementFromWire(canon, wire, ircheckExe, projectRoot, timeoutMs)
 
