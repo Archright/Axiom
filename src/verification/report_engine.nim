@@ -279,13 +279,13 @@ func ciDiagnosticSanitize(s: string; maxLen: int = ciDiagnosticMessageMaxLen): s
     if result.len >= maxLen:
       break
 
-func ciDiagnosticSeverity*(code: string): string {.raises: [].} =
+func ciDiagnosticSeverity(code: string): string {.raises: [].} =
   ## Fixed Core severity pairing for the closed code vocabulary.
   if code == "unit.disproved": "error"
   elif code == "unit.verified": "info"
   else: "warning"
 
-func ciSafeRelativeModulePath*(path: string): bool {.raises: [].} =
+func ciSafeRelativeModulePath(path: string): bool {.raises: [].} =
   ## Safe workspace-relative path: non-empty, no leading '/', no backslash, no
   ## NUL, no empty/'.'/'..' segments, and a '.nim' module suffix (v1 resolves
   ## Nim modules only; other languages fail closed to a null location).
@@ -332,7 +332,7 @@ proc ciSymlinkComponent(subjectRoot, relPath: string): bool {.
       return true
   false
 
-proc ciResolveUnitLocation*(subjectRoot, unit, expectedBlob: string;
+proc ciResolveUnitLocation(subjectRoot, unit, expectedBlob: string;
     subjectMatchesCurrent: bool): JsonNode {.
     raises: [CatchableError], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
