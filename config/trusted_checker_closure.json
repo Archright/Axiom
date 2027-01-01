@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "02231ea3c96c45a370ae4279159b94b0ad8af29d"
+      "sha": "0ce79c51c2f7d052f3b57645cf15e4d85383d516"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -2034,7 +2034,7 @@
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "6104006d418c7c8c32755cd69a73ea97b8f52370"
+      "sha": "697ed56a4ff04813fc4d467338290e024347d37d"
     },
     "src/core/trusted/claim_store.nim": {
       "mode": "100644",
@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c340a6352ba2d4661aa91743c98bf59c5cee7388"
+      "sha": "c7c29a61030927f26963145984d456b5f8325561"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3939,7 +3939,7 @@
     "src/verification/obligation/verification_decision_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c0e4c60a1f4c726b25e087225c1c9bac4b880439"
+      "sha": "a47ad0b7708aacf83bc4e4c0b3ad0b505bdae796"
     },
     "src/verification/obligation/verification_result_interpreter.nim": {
       "mode": "100644",
@@ -4134,7 +4134,7 @@
     "src/verification/report_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0a2dfa85b9e29ba82e2ce7cbdade852ade3fa0ec"
+      "sha": "7a406ed676d2df943944c1ed392c63dfb07ea32e"
     },
     "src/verification/reporter.nim": {
       "mode": "100644",
