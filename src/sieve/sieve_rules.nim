@@ -15,6 +15,7 @@ import sieve/sieve_types
 import sieve/sieve_bridge
 import sieve/subjective_logic
 import core/parsers/pnode_nav # findNodesP, findFirstNodeP, pNodeText, declarationTags, ProcDefKinds
+import core/parser_utils # symbolRoutineKeywords / symbolNonRoutineKeywords SSOT
 
 const
   maxAstAnalysisMs* = 50
@@ -170,16 +171,14 @@ func evaluateSymbolValidity*(ctx: SieveContext): Option[RuleResult] {.raises: []
 
   let symName = ctx.functionName
 
-  # 실행 가능한 루틴 키워드
-  const routineKeywords = ["proc", "func", "method", "iterator", "converter"]
-  # 비실행 선언 키워드 (template, macro, type, const 등)
-  const nonRoutineKeywords = ["template", "macro", "type", "const", "var", "let"]
+  # Closed keyword vocabularies: ONE SSOT in core/parser_utils (shared with
+  # the capability disclosure's subjectReachable projection).
 
   # 1단계: 토폴로지 nodeType 확인 (가장 신뢰도 높음)
   if ctx.nodeType.len > 0:
-    if ctx.nodeType in routineKeywords:
+    if ctx.nodeType in symbolRoutineKeywords:
       return none(RuleResult)  # 루틴이면 통과
-    if ctx.nodeType in nonRoutineKeywords:
+    if ctx.nodeType in symbolNonRoutineKeywords:
       # template, macro, type, const 등 → 차단
       return some(RuleResult(
         source: rsTopology,
@@ -192,8 +191,8 @@ func evaluateSymbolValidity*(ctx: SieveContext): Option[RuleResult] {.raises: []
   if ctx.sourceCode.len > 0:
     let srcLower = ctx.sourceCode.toLower
     let symLower = symName.toLower
-    for kw in ["proc ", "func ", "method ", "iterator ", "converter "]:
-      if (kw & symLower) in srcLower:
+    for kw in symbolRoutineKeywords:
+      if (kw & " " & symLower) in srcLower:
         return none(RuleResult)  # 루틴으로 확인됨 → 통과
 
   # 3단계: AST 기반 확인 (astCache 사용 가능 시)

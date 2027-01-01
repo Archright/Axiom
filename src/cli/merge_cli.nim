@@ -1449,7 +1449,24 @@ const
     "tests/ci/test_proof_ratchet.nim",
     "tests/unit/test_fresh_prove_verdict.nim",
     "tools/ci/fresh_prove_verdict.nim",
-    "tools/ci/proof_ratchet.nim"]
+    "tools/ci/proof_ratchet.nim",
+    # Amendment A54 (2027-01-01, #1745 BytesView reproduction status and
+    # subject reachability disclosure): the rotation subject edits the
+    # trusted-closure members capability_cli.nim (subjectReachable /
+    # subjectReachableReason projection), external_subject_registry.nim
+    # (subject.symbolKinds validation), core/parser_utils.nim (closed
+    # symbol-kind vocabulary SSOT), sieve_rules.nim (consume the SSOT) and
+    # merge_cli.nim (this registration), re-anchors the closure pin,
+    # regenerates the A6 type registry, and updates
+    # docs/spec/byo_agent_proposition_contract.md (A13), docs/adr/** and
+    # tests/unit/test_lane_dispatch_equipped.nim /
+    # tests/unit/test_external_subject_registry.nim (already admitted).
+    # config/spec/nim_libp2p_bytesview_slice.json is already covered by A52.
+    # The path below is the exact remaining companion: the campaign evidence
+    # record whose reproduction status is stated. Enumeration only -- no
+    # globs (A4 rule); non-member production src/ stays outside (A2 (i)).
+    # Authority: ADR-0025 Amendment A54.
+    "docs/evidence/external_verification_campaign_live_agent_2026-11-13.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

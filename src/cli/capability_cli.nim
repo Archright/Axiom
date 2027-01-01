@@ -11,12 +11,22 @@ axiomLayer "presentation"
 ## this command never decides a capability, it discloses one. It requires no
 ## subject and no AXIOM_STATE_DIR — a pure catalog+engine query.
 ##
-## Three concepts are disclosed as DISTINCT machine-readable fields and are
-## never conflated (ADR-0107):
+## Four concepts are disclosed as DISTINCT machine-readable fields and are
+## never conflated (ADR-0107 + 2027-01-01 #1745 amendment):
 ##   - laneFamily: the reusable lane family discriminator, derived from
 ##     `entry.capability` (same closed spelling as `laneClass`);
 ##   - adapterEquipped: the adapter/dispatch truth from
 ##     `laneDispatchEquipped(entry)`; legacy `status` mirrors it;
+##   - subjectReachable / subjectReachableReason: whether the declared
+##     subject symbols are reachable by the verification frontier — derived
+##     from the document's optional `subject.symbolKinds` declaration through
+##     the closed pre-sieve symbol-kind vocabulary (core/parser_utils, the
+##     same SSOT `sieve/sieve_rules.evaluateSymbolValidity` consumes).
+##     `false` with reason "subject-symbol-kind-unsupported" when a declared
+##     symbol is a non-routine kind the pre-sieve blocks; `true` when all
+##     declared kinds are executable routines; JSON null when undeclared
+##     (never invented). adapterEquipped/status are unchanged — an equipped
+##     adapter does not imply the subject symbol is reachable;
 ##   - subjectInstance: the subject-bound binding identity, projected
 ##     read-only from the registry entry and its declared `subject` block.
 ##
@@ -24,14 +34,10 @@ axiomLayer "presentation"
 ##   {"specId": …, "status": "EQUIPPED" | "NOT_EQUIPPED",
 ##    "laneClass": <capability spelling>, "specRelPath": <registry identity>}]}
 ## Each entry additionally carries "laneFamily", "adapterEquipped",
-## "reachability" ({"reachable": bool, "reason": string} - an additive
-## reachability disclosure: a spec is reachable only when the adapter is
-## equipped AND the subject intake admits its governed symbols; an
-## unreachable spec is never presented as reachable, whatever the legacy
-## status says), and "subjectInstance" (specRelPath, specId, ruleId,
-## precedence, presence, plus the declared subject fields repository, commit,
-## module, symbols, sourceLines, blobSha256; absent fields are JSON null,
-## never invented).
+## "subjectReachable", "subjectReachableReason", and "subjectInstance"
+## (specRelPath, specId, ruleId, precedence, presence, plus the declared
+## subject fields repository, commit, module, symbols, sourceLines,
+## blobSha256; absent fields are JSON null, never invented).
 ## Top-level "laneFamilies" groups specRelPath values by family (derived, not
 ## authoritative); per-entry fields and registry order are authoritative.
 
@@ -41,7 +47,13 @@ import cli/cli_outcome
 import cli/external_subject_registry
 import cli/version
 import core/axiom_pragmas
+import core/parser_utils # classifySymbolKeyword / closed symbol-kind vocabulary SSOT
 import core/results
+
+const subjectSymbolKindUnsupported = "subject-symbol-kind-unsupported"
+  ## Closed subjectReachableReason code: at least one declared subject symbol
+  ## carries a pre-sieve non-routine declaration keyword (template, macro,
+  ## type, const, var, let) the verification frontier cannot reach.
 
 const subjectDeclaredFields = ["repository", "commit", "module", "symbols",
                                "sourceLines", "blobSha256"]
@@ -85,6 +97,35 @@ func subjectInstanceJson(entry: RegistryEntry): JsonNode {.raises: [].} =
   for field in subjectDeclaredFields:
     result[field] = declaredSubjectField(subjectNode, field)
 
+func subjectReachability(entry: RegistryEntry):
+    tuple[reachable: JsonNode; reason: JsonNode] {.raises: [].} =
+  ## Read-only projection of the declared `subject.symbolKinds` map through
+  ## the closed pre-sieve symbol-kind vocabulary. JSON null when the document
+  ## declares no kind map (never invented); true when every declared kind is
+  ## an executable routine keyword; false with the closed reason code when
+  ## any declared kind is a non-routine keyword the pre-sieve blocks.
+  result = (newJNull(), newJNull())
+  let subjectNode =
+    if entry.raw.isNil or entry.raw.kind != JObject: newJNull()
+    else: entry.raw{"subject"}
+  if subjectNode.isNil or subjectNode.kind != JObject:
+    return
+  let kindsNode = subjectNode{"symbolKinds"}
+  if kindsNode.isNil or kindsNode.kind != JObject or kindsNode.len == 0:
+    return
+  var allRoutine = true
+  for _, kindNode in kindsNode:
+    if kindNode.kind != JString:
+      return
+    let classified = classifySymbolKeyword(kindNode.getStr(""))
+    if classified.isNone:
+      return
+    if not classified.get():
+      allRoutine = false
+  result.reachable = %allRoutine
+  if not allRoutine:
+    result.reason = %subjectSymbolKindUnsupported
+
 proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
     raises: [].} =
   ## Pure projection of the loaded catalog into the disclosure document.
@@ -94,6 +135,11 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
   for entry in entries:
     let family = $entry.capability
     let equipped = laneDispatchEquipped(entry)
+    # issue #1750 `reachability`: whether the LANE DISPATCH can reach the spec
+    # at all (adapter equipped + declared intake). This is a different concept
+    # from #1745 `subjectReachable` below (whether the declared subject symbol
+    # kinds survive the pre-sieve). Both are disclosed; neither substitutes
+    # for the other.
     let reachable = equipped
     let reachReason =
       if not equipped: "adapter not equipped (lane dispatch cannot reach this spec)"
@@ -101,6 +147,10 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
         "constructed-only subject intake declared: " &
           entry.subjectIntake.get.mode
       else: "adapter equipped; default routine subject intake"
+    # issue #1745 `subjectReachable`: the declared subject symbol kinds judged
+    # against the closed pre-sieve vocabulary (JSON null when no kind map is
+    # declared -- never invented).
+    let reachability = subjectReachability(entry)
     capabilities.add(%*{
       "specId": entry.specId,
       "status": (if equipped: "EQUIPPED" else: "NOT_EQUIPPED"),
@@ -109,6 +159,8 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
       "laneFamily": family,
       "adapterEquipped": equipped,
       "reachability": {"reachable": reachable, "reason": reachReason},
+      "subjectReachable": reachability.reachable,
+      "subjectReachableReason": reachability.reason,
       "subjectInstance": subjectInstanceJson(entry)})
     if family notin familyNames:
       familyNames.add(family)

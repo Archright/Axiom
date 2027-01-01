@@ -5,6 +5,44 @@
 > **선행 대비 차이**: 캠페인-001(2026-11-10, [증거](external_verification_campaign_001_2026-11-10.md))은 핀된 고정 명제 문서(fixture, sha256 `beca3b0c…`)로 파이프라인을 실증했다. 본 런은 **Job 2가 실제 AI 에이전트(llama.cpp b12340 + Qwen2.5-Coder-1.5B, 시크릿 0)를 실행해 명제 문서를 자율 생성**한 최초의 라이브 캠페인이다(`agent-provenance.mode: "live"`).
 > **최종 판정**: `campaign_class: DISPROVED_REPRODUCIBLE`, `accepted: true` — "exit 1 on both legs; all 5 guards passed; canonical digests equal"(`classification.json` 원문).
 
+> **Reproduction status (2027-01-01): FROZEN, not reproducible as published.**
+> The recorded release `v0.6.3` (Archright/axiom-cli, bundle sha256
+> `16180f3b1944c786d17de33db9f05f9989ec54e4d108dfcbce0eb67a1753ef2e`) is no
+> longer distributed: the repository, the release tag, and the bundle asset
+> all answer HTTP 404 on 2027-01-01. The recorded campaign run 43363278211
+> answers HTTP 404 in both Archright/nim-libp2p and iftech/nim-libp2p, and
+> commit 87cf67b9 answers HTTP 422 in Archright/Axiom. The recorded subject
+> iftech/nim-libp2p@a130a7f32219909bdcda14b7f1e64d0804fc832c is still public
+> (commit API HTTP 200). The current shipping release v0.10.2 (tag commit
+> b80f7c33, published 2026-12-31T18:00:47Z) does not reproduce the record,
+> and neither did the previous release v0.10.1. The shipped catalog overlay
+> is v1.1.0 (file sha256
+> `a8f1705d773bdffe992c9ccec3bc288ec9218bde0ff8c4fda6661da49cdb5d8c`,
+> SpecID `c5d0bb1a0ced00c041d3f9cdb41b381e1698dd1281c0452316882b3147665baa`)
+> and pins the fixed tree d9e8769c. With the shipped catalog on target
+> `libp2p/utils/bytesview.nim::toOpenArray` over subject 583f2c2e, v0.10.2
+> ends pre-sieved: runOutcome INCONCLUSIVE, basis NONE, gateVerdict FAIL,
+> requiredCount 1, satisfiedCount 0, pendingCount 1, canonicalRunDigest
+> `952c866a5ebd9e69ec60dc67ce5f4d9aa4dd5f47c5519b01615353d74c5b8a9a`;
+> v0.10.1 also ends pre-sieved: INCONCLUSIVE, basis NONE, requiredCount 2,
+> satisfiedCount 0, pendingCount 2, canonicalRunDigest
+> `d45ed6c2a4c521eab82c5b10445efeee4a112dd84c6b9f47dfb864073b49507a`.
+> A current-release working path exists only with the historical v1.0.0
+> overlay (file sha256
+> `16094ef282fec1832e7a104d0fbca6e319d6c394e06cc157e827e4009b95146e`,
+> SpecID `bfb2a9fa9c1bfc341f867793a21b756fe82a39fca63eef0eb6ff71821a3a6971`)
+> placed under AXIOM_STATE_DIR/specs over a minimal git-initialized subject
+> tree holding the pre-fix module blob b205c969. On v0.10.2 two cold runs both
+> exit 1 with canonicalRunDigest
+> `19c59347ec9d2e44575516624563810c315e91f7ead42dbc9cf9f0f7ab6ca5e3`,
+> runOutcome FAIL with basis DISPROVED, claimOutcome clDisproved, replay
+> verdict rvAgree, and witness.call bvSliceLenActual(e=4). On v0.10.1 the
+> same recipe both exits 1 with canonicalRunDigest
+> `d6faf3e424ebcf4ea94ee6f541eb9c97bbefadc73412ee29d5136847bc69c503` and
+> basis NONE. Neither is the original record: different release, verifier
+> build, digest, and subject tree. See section 6.1 below for the commands,
+> the release probes, and the code path.
+
 ## §1. 궁극 목적 대비 결과
 
 이 슬라이스의 Ultimate Purpose는 "AI 에이전트가 외부 소프트웨어의 검증 후보를 발견·명제화하고, Axiom이 그 주장을 독립적으로 검증하며, 제3자가 GitHub에서 결과를 재현할 수 있게 한다"였다. 2026-11-13 기준 다섯 사실이 관측됐다:
@@ -167,9 +205,252 @@ git -C subject rev-parse 'HEAD^{tree}'                       # → ec4a0c7e… (
 
 **실측 재현 결과(로컬 2회 독립 실행)**: `state_canonical_run_digest` `29418089…`·`engine_build_id` `e3c42d50…`·2축 롤업(1/1)·서브젝트 트리 `ec4a0c7e…`·prove exit=1 모두 CI 레그와 일치. `canonical_digest`는 로컬에서 `9ee9d512…`(2회 모두 동일)로 CI(`1603765c…`)와 다르다 — `executionIdentity` 대조에서 `executionBundleFingerprint`·`toolchainIdentity`·`verifierBuildId`·`platform`은 동일이고 차이는 `executionConfigDigest`·`executionEpoch`(실행 환경 결속 필드)에 격리된다. 즉 `canonical_digest`는 환경 내 결정론(CI A==B, 로컬 1회==2회 — 모두 관측됨)이며, **호스트 무관 재현 판정 축은 `state_canonical_run_digest`**(§8)다. 서브젝트 워크트리는 재현 후 원상복구됐다.
 
+### 6.1 Reproduction status (2027-01-01)
+
+**Verdict: FROZEN - the 2026-11-13 record is not reproducible as published.**
+The original release path is gone and the current shipping release v0.10.2
+(and the previous release v0.10.1) does not reproduce the recorded outcome
+with the shipped catalog. A current-release run is possible only with a
+changed spec overlay and a minimal subject tree, and that run is explicitly
+NOT the original record.
+
+**Original record derivation inputs (recorded in section 5).**
+
+- Release: Archright/axiom-cli v0.6.3, bundle sha256
+  `16180f3b1944c786d17de33db9f05f9989ec54e4d108dfcbce0eb67a1753ef2e`;
+  the manifest records source commit and build hash `87cf67b9`, and the journal records engine build id
+  `e3c42d5025ce38cda445a04b399ad0d6cfd5231d31b3ec13df6cab1a642adbfb`.
+- Subject: the pinned iftech/nim-libp2p commit `a130a7f32219909bdcda14b7f1e64d0804fc832c`,
+  tree `ec4a0c7ee22ddc63338c32d3639e49fd9ab4c841`; libp2p/utils/bytesview.nim
+  blob sha256 `b205c969ba04f4199d8fd4a121d4b6fccdc82c426e336add0e1e9fd0e961e5ee`.
+- Proposals: sha256
+  `5b66721e1eb58aa4b311c661b17d38951a3d81784ccba864777c596bed987eee`.
+- Spec overlay v1.0.0 (historical): extracted from
+  `git show 752319b9^:config/spec/nim_libp2p_bytesview_slice.json`; file
+  sha256 `16094ef282fec1832e7a104d0fbca6e319d6c394e06cc157e827e4009b95146e`;
+  ruleVersion 1.0.0; SpecID
+  `bfb2a9fa9c1bfc341f867793a21b756fe82a39fca63eef0eb6ff71821a3a6971`;
+  the record pins commit a130a7f3 and module blob b205c969, and the defect model subtracts one
+  law e over 1 <= e <= 5.
+- Recorded run digest:
+  `294180890d20a35a46eb17a3b3d50bed8cb651f7bc581b25470532c91c44b590`.
+
+**Availability probes (2027-01-01).**
+
+```text
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/Archright/axiom-cli
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/Archright/axiom-cli/releases/tags/v0.6.3
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://github.com/Archright/axiom-cli/releases/tag/v0.6.3
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/Archright/Axiom/releases/tags/v0.6.3
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/Archright/nim-libp2p/actions/runs/43363278211
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/iftech/nim-libp2p/actions/runs/43363278211
+404
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/Archright/Axiom/commits/87cf67b9
+422
+$ curl -sS -o /dev/null -w "%{http_code}\n" https://api.github.com/repos/iftech/nim-libp2p/commits/a130a7f32219909bdcda14b7f1e64d0804fc832c
+200
+```
+
+`gh api "repos/Archright/Axiom/releases?per_page=100"` lists 17 releases on
+2027-01-01; the earliest is v0.6.4 (2026-11-14T02:05:11Z) with 0 assets,
+v0.6.4 through v0.6.8 carry 0 assets, and assets start at v0.7.1. No v0.6.3
+release or tag exists in Archright/Axiom. The latest release observed on
+2027-01-01 is v0.10.2 (published 2026-12-31T18:00:47Z); v0.10.1 was published
+2026-12-31T01:38:30Z.
+
+**Current shipping release v0.10.2 (latest on 2027-01-01).**
+
+- Bundle sha256
+  `8295bb60ef7f306d62f175d0268f85bb9dce5ed2db47e6d779c2baff821e7626`;
+  manifest sha256
+  `2e0e00267988e3e3dc077d9bcfb5e1e52ee77c1ee5cca9e69427a194f548175d`;
+  and the manifest records source commit `b80f7c33a29753576b9927bdacba7ee13aff5d3f`;
+  manifest verifierBuildId
+  `df6e429687108fb5d1841468d98ed5f6b5c7e104e750d7ebc7dfd70fabf80300`;
+  binary sha256
+  `e34743ccea9fd45d07181c0bd7541472cec15a78d352247d970b4a562e0610f5`.
+  `sha256sum -c SHA256SUMS` returns both lines OK; `gh attestation verify`
+  exits 0.
+- Shipped catalog overlay v1.1.0 is unchanged from v0.10.1: file sha256
+  `a8f1705d773bdffe992c9ccec3bc288ec9218bde0ff8c4fda6661da49cdb5d8c`, SpecID
+  `c5d0bb1a0ced00c041d3f9cdb41b381e1698dd1281c0452316882b3147665baa`, pins
+  commit `d9e8769c3c989fc7dc78182b1358f60c85f14238` and module blob
+  `e5c73a4fc4b4f390a74a95078809639f4773510e029673c3fb7884d53f584c85`;
+  ruleVersion 1.1.0.
+- The shipped catalog does NOT reproduce the record. Command (proposals
+  document sha256
+  `f2af8d5f07e3009f92ee7b3216378fcfa70c2ba509dbca981264ae972cc9d401` with
+  target libp2p/utils/bytesview.nim::toOpenArray over subject
+  583f2c2e0bb005a82af40eed73d1dbb6ea798227, tree 853aadba):
+
+```text
+$ AXIOM_ROOT=<v0.10.2-bundle> AXIOM_STATE_DIR=<fresh-state> AXIOM_PROVE_WORKERS=1 \
+    <bundle>/ax prove --project <nim-libp2p@583f2c2e> --proposals <proposals.json>
+exit=1
+[Depth 1/1] Checking: bytesview.nim::toOpenArray... [PRE-SIEVED]
+# loop driver reports node libp2p/utils/bytesview.nim::toOpenArray as pre-sieved
+```
+
+Observed on two cold runs (identical outputs): exit 1; `runOutcome` verdict
+INCONCLUSIVE, basis NONE, gateVerdict FAIL; `runAccounting` requiredCount 1,
+satisfiedCount 0, pendingCount 1, unsatisfiedCount 0, preSievedCount 1
+(libp2p/utils/bytesview.nim::toOpenArray REQUIRED/PENDING/ATTEMPTED;
+libp2p/utils/bytesview.nim::bvSliceLenControl
+NOT_REQUIRED/PENDING/NOT_ATTEMPTED/PRE_SIEVED); `canonicalRunDigest`
+`952c866a5ebd9e69ec60dc67ce5f4d9aa4dd5f47c5519b01615353d74c5b8a9a`;
+`nodeReports[0].status` `pre_sieved`; `findingEvidence`
+`libp2p/utils/bytesview.nim::toOpenArray` claimOutcome `clProved`, rowStatus
+`pre_sieved`, machineVerdict `INCONCLUSIVE`, machineEstablished false.
+
+**Previous release v0.10.1 (observed before v0.10.2 shipped).**
+
+- Bundle sha256
+  `8d1e2a590e37f502502c771a97da464736084478766f1b56b3b4a4083bc23d2c`;
+  and the manifest records source commit `f47218c3e7749cd83b67dbb4ec5bc9e23964b33e`; and the manifest
+  verifierBuildId
+  `072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff`.
+  `sha256sum -c SHA256SUMS` returns OK; `gh attestation verify` exits 0.
+- Shipped catalog overlay v1.1.0 has the same file sha256 `a8f1705d...`,
+  SpecID `c5d0bb1a...`, and pins as v0.10.2.
+- v0.10.1 does NOT reproduce the record. A v0.10.1 run with the shipped
+  catalog and target libp2p/utils/bytesview.nim::toOpenArray over subject
+  583f2c2e ends pre-sieved: runOutcome `{"verdict": "INCONCLUSIVE",
+  "basis": "NONE", "gateVerdict": "FAIL"}`; `runAccounting` requiredCount 2,
+  satisfiedCount 0, pendingCount 2, unsatisfiedCount 0; `canonicalRunDigest`
+  `d45ed6c2a4c521eab82c5b10445efeee4a112dd84c6b9f47dfb864073b49507a`;
+  `nodeReports[0].status` `pre_sieved`. Carrier-name targets
+  bvSliceLenActual and bvSliceLenControl over the same subject also end
+  pre-sieved (canonicalRunDigest
+  `6472daaf0317aedb0c21456d35881d23ac638007e4cc27416491cc003de5e855` and
+  `2ed7f837b2f0c5e563666a15cf05c79f4d7fdf15c2845da6661023ecc2e1e643`).
+
+**Why this matters: the code path, cited by line numbers at the release source commits.**
+
+Line numbers below are at the v0.10.2 tag source commit
+`b80f7c33a29753576b9927bdacba7ee13aff5d3f`; where v0.10.1
+(`f47218c3e7749cd83b67dbb4ec5bc9e23964b33e`) differs, both are given.
+
+1. `src/sieve/sieve_rules.nim` `evaluateSymbolValidity`: the topology
+   nodeType of toOpenArray is `template`, a member of the closed non-routine
+   declaration keyword list (line 176 at both commits; membership check at
+   line 182), so the rule returns verdict `blocked_non_routine` (line 187;
+   the fallback at line 209 emits the same verdict).
+2. `src/verification/batch_uap/stages.nim` `isPreSieveTerminalBlock`:
+   `fatalVerdicts` at line 322 includes `blocked_non_routine`, and
+   `decidePreSieveNode` (line 369) returns `psndPreSieved`, so the node is
+   never dispatched to the obligation pipeline.
+3. `src/verification/accounting/run_accounting.nim` `statusToOutcome` (line
+   232 at v0.10.2; line 229 at v0.10.1): status `pre_sieved` falls in the
+   else branch (line 238 at v0.10.2; line 235 at v0.10.1) and maps to
+   `voPending`. The required unit therefore stays PENDING, satisfiedCount is
+   0, and the run ends INCONCLUSIVE with basis NONE.
+4. The shipped catalog moved the overlay to v1.1.0 (fixed subject d9e8769c,
+   law-conformance obligations where model equals law) instead of the
+   recorded v1.0.0 defect overlay. `--proposals` intake installs the resolved
+   overlay under `$AXIOM_STATE_DIR/specs` (`src/cli/proposition_intake.nim`
+   `installRuntimeOverlays`: line 1625 at v0.10.2, line 1434 at v0.10.1),
+   and the proof run loads that directory as `overlayDir`
+   (`src/cli/axiom_engine.nim`: line 4838 at v0.10.2, line 4700 at v0.10.1),
+   so the pre-placed overlay is replaced by the committed v1.1.0 document.
+   Observed on v0.10.1: a run pre-placing the v1.0.0 overlay before the same
+   `--proposals` command ends with the same pre-sieved digest and the
+   installed state/specs document is v1.1.0 (sha256
+   `7ac1b815877bb94e96d5bf14a0ce61a0efbdb33e1560769a574ff05e26063c09`,
+   differing from the shipped file only in the normalized
+   subject.repository string).
+5. v0.10.1 predates #1754 and #1759, so its `runOutcome.basis` is NONE even
+   when `findingEvidence` records clDisproved with machineEstablished true
+   (observed below). v0.10.2 contains both fixes, so the Option 2 recipe now
+   reports basis DISPROVED; the shipped catalog still never reaches a
+   disproof because the node stays pre-sieved and basis is NONE.
+
+**Current-release working path (Option 2, NOT the original record).**
+
+Two cold runs on v0.10.2 (and separately two cold runs on v0.10.1) reproduce
+a replay-confirmed DISPROVED path only with the historical v1.0.0 overlay and
+a minimal git-initialized subject tree:
+
+```bash
+# 1) verify the v0.10.2 bundle (sha256 8295bb60..., attestation rc=0)
+# 2) place the historical v1.0.0 overlay in the state dir (not the committed v1.1.0 document)
+mkdir -p state/specs
+git -C <axiom-repo> show 752319b9^:config/spec/nim_libp2p_bytesview_slice.json \
+  > state/specs/nim_libp2p_bytesview_slice.json     # sha256 16094ef2...
+# 3) build a minimal git-initialized subject tree holding only the pre-fix module
+#    libp2p/utils/bytesview.nim (blob sha256 b205c969... from iftech/nim-libp2p@a130a7f3)
+#    in a fresh git repository (commit 21b34522740c26c58dff05466e61730904545f4d,
+#    tree 21aa29564c65d2ff32390c76ee63e56eda2b3ed2 in this run)
+# 4) run without --proposals
+AXIOM_ROOT=<v0.10.2-bundle> AXIOM_STATE_DIR=$PWD/state AXIOM_PROVE_WORKERS=1 \
+  <v0.10.2-bundle>/ax prove --project <subject-tree> \
+    --target libp2p/utils/bytesview.nim::toOpenArray
+```
+
+Observed on v0.10.2, two cold runs identical: exit 1; `runOutcome` verdict
+FAIL with basis DISPROVED and gateVerdict FAIL; `canonicalRunDigest`
+`19c59347ec9d2e44575516624563810c315e91f7ead42dbc9cf9f0f7ab6ca5e3`;
+verifierBuildId
+`df6e429687108fb5d1841468d98ed5f6b5c7e104e750d7ebc7dfd70fabf80300`;
+`runAccounting` requiredCount 1, notRequiredCount 1, satisfiedCount 0,
+unsatisfiedCount 1, pendingCount 0, preSievedCount 1, attemptedCount 1,
+notAttemptedCount 1 (libp2p/utils/bytesview.nim::toOpenArray
+REQUIRED/UNSATISFIED/ATTEMPTED/NONE; libp2p/utils/bytesview.nim::bvSliceLenControl
+NOT_REQUIRED/PENDING/NOT_ATTEMPTED/PRE_SIEVED); `findingEvidence`
+claimOutcome clDisproved, rowStatus failed, machineVerdict FAIL,
+machineEstablished true, witness.call bvSliceLenActual(e=4),
+propertyViolated `(= result e)`, replay.verdict rvAgree, replay.exitCode 0,
+replay.moduleSha256
+`b205c969ba04f4199d8fd4a121d4b6fccdc82c426e336add0e1e9fd0e961e5ee`
+(matching the pinned module blob), and the subject commit
+`21b34522740c26c58dff05466e61730904545f4d`, subjectBlob `b205c969...`; a
+certificate manifest entry was persisted (modulePath
+libp2p/utils/bytesview.nim, functionName toOpenArray, status certRed,
+carrierName bvSliceLenActual).
+
+Observed on v0.10.1, two cold runs (identical outputs): exit 1; runOutcome
+FAIL with basis NONE and gateVerdict FAIL; canonicalRunDigest
+`d6faf3e424ebcf4ea94ee6f541eb9c97bbefadc73412ee29d5136847bc69c503`;
+verifierBuildId
+`072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff`;
+runAccounting requiredCount 2, satisfiedCount 0, unsatisfiedCount 1,
+pendingCount 1 (libp2p/utils/bytesview.nim::toOpenArray UNSATISFIED/ATTEMPTED;
+libp2p/utils/bytesview.nim::bvSliceLenControl PENDING/NOT_ATTEMPTED);
+findingEvidence claimOutcome clDisproved, machineEstablished true,
+witness.call bvSliceLenActual(e=4), propertyViolated `(= result e)`,
+replay.verdict rvAgree, replay.exitCode 0, replay.moduleSha256
+`b205c969ba04f4199d8fd4a121d4b6fccdc82c426e336add0e1e9fd0e961e5ee`.
+
+Neither run is the original record: the original is release v0.6.3 with
+verifier build e3c42d50, run digest 29418089, subject commit/tree
+a130a7f3/ec4a0c7e, and the 2026-11-13 campaign classification
+DISPROVED_REPRODUCIBLE with its guard set. The v0.10.2 run is release v0.10.2
+with verifier build df6e4296, run digest 19c59347, and minimal subject tree
+21b34522/21aa2956; the v0.10.1 run is release v0.10.1 with verifier build
+07277487, run digest d6faf3e4, and basis NONE. Both are Option 2 artifacts
+and must not be cited as reproduction of the original record.
+
+Recipe limits: a full v1.0.0 checkout a130a7f3 on v0.10.2 (and on v0.10.1)
+is rejected exit 3 by the unrelated SPEC-LIBP2P-TICKET-WAIT overlay pin
+(libp2p/protocols/kademlia/protobuf.nim hashes to 5502a635..., while the
+committed ticket-wait overlay pins 7c1b8843...); a minimal non-git tree
+yields no replay git ref (subjectGitRef unmeasurable) and ends pre-sieved.
+
+
 ## §7. 증거 보존 정책
 
 캠페인-001과 동일 구조를 따른다(원문 근거: [캠페인-001 §7](external_verification_campaign_001_2026-11-10.md)): 아티팩트(5종 — `campaign-evidence` 9파일, `propositions`, `agent-provenance` 3파일, 레그별 `ax-verify-evidence-propositions-A/B` 각 15파일)는 Actions 기본 90일, 릴리스 자산(v0.6.3 번들·SHA256SUMS·manifest·attestation)은 만료 규정 없음, digest·판정·식별자는 본 문서(git)에 보존. 신규 인프라 없음.
+
+Reproduction status update (2027-01-01): the no-expiry assumption above no
+longer holds for the v0.6.3 release assets. The distribution repository
+Archright/axiom-cli returns HTTP 404, and the recorded run artifacts are not
+retrievable. The 2026-11-13 record is frozen as published; section 6.1 carries
+the availability probes, valid releases, derivation inputs, and the current
+release observations.
 
 ## §8. 한계 — 본 증거가 주장하지 않는 것 (Claim integrity)
 
@@ -195,3 +476,7 @@ git -C subject rev-parse 'HEAD^{tree}'                       # → ec4a0c7e… (
 | 생성 문서 | proposals.json sha256 `5b66721e…` (fixture `beca3b0c…`와 상이, mode=live, elapsed 104s) |
 | 제3자 재현 | 로컬 콜드 리플레이 2회 (2026-11-13): `state_canonical_run_digest` `29418089…`·`engine_build_id` `e3c42d50…`·롤업 1/1·트리 `ec4a0c7e…`·exit=1 — 전부 CI와 일치 |
 | 문서 작성 시점 관측 | 2026-11-13 (KST) |
+
+Reproduction status update (2027-01-01): the recorded v0.6.3 distribution
+repository returns HTTP 404 and no available release reproduces the record;
+see the Reproduction status block at the top and section 6.1.

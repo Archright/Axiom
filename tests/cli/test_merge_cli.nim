@@ -5900,6 +5900,40 @@ suite "adjudicateRotation -- Amendment A51 rotation companions (#1760 differenti
 
   test "the measured A51 differential-control delta qualifies for ROTATION":
     let adj = adjudicateRotation(h, b, h, some(b), some(h), a51Delta)
+
+suite "adjudicateRotation -- Amendment A54 rotation companions (#1745 BytesView reproduction status / subject reachability disclosure)":
+  let b53 = lineSet(
+    "100644 blob b01\tsrc/cli/capability_cli.nim",
+    "100644 blob b02\tsrc/cli/external_subject_registry.nim",
+    "100644 blob b03\tsrc/cli/merge_cli.nim",
+    "100644 blob b04\tsrc/core/parser_utils.nim",
+    "100644 blob b05\tsrc/sieve/sieve_rules.nim")
+  let h53 = lineSet(
+    "100644 blob a01\tsrc/cli/capability_cli.nim",
+    "100644 blob a02\tsrc/cli/external_subject_registry.nim",
+    "100644 blob a03\tsrc/cli/merge_cli.nim",
+    "100644 blob a04\tsrc/core/parser_utils.nim",
+    "100644 blob a05\tsrc/sieve/sieve_rules.nim")
+  let a53Companions = @[
+    "docs/evidence/external_verification_campaign_live_agent_2026-11-13.md"]
+  let a53Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/adr/0107-capability-family-adapter-instance-disclosure.md",
+    "docs/adr/0126-subject-reachability-disclosure.md",
+    "docs/spec/byo_agent_proposition_contract.md",
+    "src/cli/capability_cli.nim",
+    "src/cli/external_subject_registry.nim",
+    "src/cli/merge_cli.nim",
+    "src/core/parser_utils.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/sieve/sieve_rules.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_external_subject_registry.nim",
+    "tests/unit/test_lane_dispatch_equipped.nim"] & a53Companions
+
+  test "the measured A54 #1745 delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h53, b53, h53, some(b53), some(h53), a53Delta)
     check adj.qualification == rqRotation
     check adj.check.closureChange
     check adj.check.allowlistOk
@@ -5907,33 +5941,30 @@ suite "adjudicateRotation -- Amendment A51 rotation companions (#1760 differenti
     check adj.check.newAnchorOk
     check adj.reasonCode.len == 0
 
-  test "A51 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+  test "A54 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
     for neighbor in @[
-      "tests/unit/differential_control_observation_test.nim.bak",
-      "tests/unit/differential_control_observation_test_v2.nim",
-      "tests/unit/differential_control_observation_v2.nim",
-      "src/verification/batch_uap/loop_driver.nim.bak",
-      "src/verification/batch_uap/loop_driver_v2.nim",
-      "src/verification/accounting/run_accounting.nim.bak",
-      "src/cli/axiom_engine.nim.bak",
-      "tests/cli/test_ci_result_contract_v2.nim"]:
+      "config/spec/nim_libp2p_bytesview_slice.json.bak",
+      "config/spec_v2/nim_libp2p_bytesview_slice.json",
+      "docs/evidence/external_verification_campaign_live_agent_2026-11-13.md.bak",
+      "docs/evidence/external_verification_campaign_live_agent_2026-11-13_v2.md",
+      "docs/evidence_extra/external_verification_campaign_live_agent_2026-11-13.md"]:
       checkpoint neighbor
-      let adj = adjudicateRotation(h, b, h, some(b), some(h),
-        a51Delta & @[neighbor])
+      let adj = adjudicateRotation(h53, b53, h53, some(b53), some(h53),
+        a53Delta & @[neighbor])
       check adj.qualification == rqNone
       check not adj.check.allowlistOk
       check adj.reasonCode == "ROT_ALLOWLIST"
 
-  test "registered A51 companions and an unregistered neighbor leave NORMAL unchanged":
-    let adj = adjudicateRotation(b, b, b, some(b), some(b),
-      a51Companions & @["tests/unit/differential_control_observation_test_v2.nim"])
+  test "registered A54 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b53, b53, b53, some(b53), some(b53),
+      a53Companions & @["docs/evidence/external_verification_campaign_live_agent_2026-11-13_v2.md"])
     check adj.qualification == rqNormal
     check not adj.check.closureChange
     check adj.check.allowlistOk
     check adj.reasonCode.len == 0
 
-  test "a stale pin still denies the full A51 delta before trust-surface routing":
-    let stale = adjudicateRotation(h, b, h, some(b), some(b), a51Delta)
+  test "a stale pin still denies the full A54 delta before trust-surface routing":
+    let stale = adjudicateRotation(h53, b53, h53, some(b53), some(b53), a53Delta)
     check stale.qualification == rqRotation
     check stale.check.allowlistOk
     check stale.check.oldAnchorOk
@@ -5948,6 +5979,7 @@ suite "adjudicateRotation -- Amendment A51 rotation companions (#1760 differenti
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
 
 suite "adjudicateRotation -- Amendment A52 rotation companions (#1750/#1753/#1745 accounting axes)":
   let b = lineSet(

@@ -575,6 +575,39 @@ suite "envelope rejections — fail-closed, message names the rule":
     let dir = writeTempSpecDir("badpin", @[("x.json", $doc)])
     expectLoadErr(dir, "malformed pin")
 
+  test "subject.symbolKinds is a closed, exact-coverage declaration (fail-closed)":
+    block notAnObject:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %["template"]
+      let dir = writeTempSpecDir("badkinds_shape", @[("x.json", $doc)])
+      expectLoadErr(dir, "subject.symbolKinds must be a JSON object")
+    block wrongCoverage:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %*{}
+      let dir = writeTempSpecDir("badkinds_coverage", @[("x.json", $doc)])
+      expectLoadErr(dir, "must map exactly the declared subject.symbols entries")
+    block missingSymbol:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %*{"otherSymbol": "template"}
+      let dir = writeTempSpecDir("badkinds_missing", @[("x.json", $doc)])
+      expectLoadErr(dir, "missing declared subject symbol \"gateAccept\"")
+    block notAString:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %*{"gateAccept": 7}
+      let dir = writeTempSpecDir("badkinds_type", @[("x.json", $doc)])
+      expectLoadErr(dir, "subject.symbolKinds[\"gateAccept\"] must be a string")
+    block unknownKeyword:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %*{"gateAccept": "class"}
+      let dir = writeTempSpecDir("badkinds_keyword", @[("x.json", $doc)])
+      expectLoadErr(dir, "UNKNOWN subject.symbolKinds[\"gateAccept\"] declaration keyword \"class\"")
+    block validRoutineKindAccepted:
+      var doc = fixtureDoc()
+      doc["subject"]["symbolKinds"] = %*{"gateAccept": "proc"}
+      let dir = writeTempSpecDir("goodkinds", @[("x.json", $doc)])
+      let entry = singleLoadedEntry(dir)
+      check entry.governedSymbols == @["gateAccept"]
+
   test "invalid JSON and a missing specOrigin are rejected with the path":
     block badJson:
       let dir = writeTempSpecDir("badjson", @[("x.json", "{not json")])
@@ -1518,6 +1551,10 @@ suite "constructed carrier overlay envelope (#1173)":
       elif entry.specRelPath == "nim_libp2p_bytesview_slice.json":
         sawBv = true
         check entry.capability == capArithmeticLaw
+        # #1745: the declared subject symbol kind drives capability disclosure
+        check entry.raw{"subject"}{"symbolKinds"}{"toOpenArray"}.kind == JString
+        check entry.raw{"subject"}{"symbolKinds"}{"toOpenArray"}.getStr("") ==
+          "template"
         check entry.constructed.isSome
         check entry.constructed.get.symbols == @["bvSliceLenActual", "bvSliceLenControl"]
         check entry.replay.isSome

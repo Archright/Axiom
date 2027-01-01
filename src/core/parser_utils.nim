@@ -29,6 +29,28 @@ var configRef* {.threadvar.}: ConfigRef
 # (docs/spec/nim_ast_node_shape_quirks.md Q4).
 const ParseMemoCapacity = 16
 
+# ── Closed Nim declaration-keyword vocabulary (pre-sieve SSOT) ─────
+# One SSOT shared by the pre-sieve symbol-validity rule
+# (`src/sieve/sieve_rules.nim` evaluateSymbolValidity) and the capability
+# disclosure (`src/cli/capability_cli.nim` subjectReachable projection).
+const
+  symbolRoutineKeywords* = ["proc", "func", "method", "iterator", "converter"]
+    ## Declaration keywords the pre-sieve admits as executable routines.
+  symbolNonRoutineKeywords* = ["template", "macro", "type", "const", "var", "let"]
+    ## Declaration keywords the pre-sieve classifies non-routine and blocks
+    ## with verdict `blocked_non_routine` (a fatal pre-sieve terminal).
+
+func classifySymbolKeyword*(keyword: string): Option[bool] {.raises: [],
+    axiomDecision.} =
+  ## Closed classification of a Nim declaration keyword: some(true) for an
+  ## executable routine keyword, some(false) for a non-routine declaration
+  ## keyword, none for anything outside the two vocabularies.
+  if keyword in symbolRoutineKeywords:
+    return some(true)
+  if keyword in symbolNonRoutineKeywords:
+    return some(false)
+  none(bool)
+
 type
   ParseMemoEntry = object
     contentSha: string
