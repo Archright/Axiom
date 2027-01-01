@@ -925,7 +925,7 @@ unit (unique match; absent/duplicate/misaligned output → fail-closed):
   `solverEvidence=true`, `replayability=false`, `kernelChecking=false`),
   `claimId` matching the `deriveClaim` recomputation, and expected
   `legacyStatus`.
-- **Disproof predicate** (`claimDisproofEstablished`): common valid ∧
+- **Disproof predicate** (`claimDisproofEstablished`): requires common validity ∧
   `claimOutcome=clDisproved` ∧ `solverStatus=sat` ∧ `modelComplete=true` ∧
   an exact and complete model binding (one entry per free variable, exact SMT sort,
   non-empty value, sorted, no extra/missing/duplicate names) ∧ exact
