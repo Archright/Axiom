@@ -1835,7 +1835,7 @@ func deriveRunOutcome*(
     runAccounting.contestedCount == 0 and
     runAccounting.unsatisfiedCount == 0 and runAccounting.unresolvedDecisionCount == 0
 
-proc applyClaimOutputs*(runResult: var CanonicalRunResult;
+func applyClaimOutputs*(runResult: var CanonicalRunResult;
     claimOutputs: JsonNode; eligibility: JsonNode) {.raises: [].} =
   ## Attach claim-path accounting units to a constructed CanonicalRunResult and
   ## refresh the RAW completeness projection (planInput required ids include

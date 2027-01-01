@@ -4904,7 +4904,7 @@ func attachPreHydratedEligibility(prepared: var PreparedRun) {.raises: [].} =
       if unitId.len > 0 and not eligibilityObj.hasKey(unitId):
         eligibilityObj[unitId] = %"elProofCandidate"
 
-proc attachClaimAccountingEligibility(prepared: var PreparedRun) {.raises: [].} =
+func attachClaimAccountingEligibility(prepared: var PreparedRun) {.raises: [].} =
   ## Admit each claim-path accounting unit (`claim:<propositionId>`) into the
   ## eligibility map as `ogrGenerated` (REQUIRED) so the canonical OGR plan
   ## input, runAccounting reducer and VDA all see the same claim unit universe.
