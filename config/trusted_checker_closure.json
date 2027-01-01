@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "864a7782d7e6d46ef3e89d36e06e5fde2c61bd3c"
+      "sha": "991a7bca19c8f69f84ece46f158f912d9ef850dd"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -3664,7 +3664,7 @@
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c20451a618ee0aff100bfef8ed80d69a5b49958d"
+      "sha": "c07f67ab91e4718ad2fb94b655521969119126b0"
     },
     "src/verification/cross_validation.nim": {
       "mode": "100644",
