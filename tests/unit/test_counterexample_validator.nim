@@ -898,6 +898,133 @@ suite "Call-sequence witness extension and ticket-shaped adapter":
     check propositionDisprovedPayloadProblem(rustCall).contains("final step call")
 
 # ---------------------------------------------------------------------------
+# General multi-module relational replay (#1783)
+# ---------------------------------------------------------------------------
+
+proc validRelationalCallSequenceWitnessPayload(): seq[string] =
+  result = validCallSequenceWitnessPayload()
+  for i, line in result:
+    if line.startsWith("witness.target="):
+      result[i] = "witness.target=b/accept_mod.nim::ticketAccept"
+    elif line.startsWith("witness.targets="):
+      result[i] = "witness.targets=a/sign_mod.nim::ticketSign,b/accept_mod.nim::ticketAccept"
+  result.add("witness.callSequenceTarget.0=a/sign_mod.nim::ticketSign")
+  result.add("witness.callSequenceTarget.1=a/sign_mod.nim::ticketSign")
+  result.add("witness.callSequenceTarget.2=b/accept_mod.nim::ticketAccept")
+
+proc relationalUnitSteps(): seq[CallSequenceStep] =
+  @[
+    CallSequenceStep(resultVar: "r0", symbol: "ticketSign",
+      paramNames: @["serviceId", "waitFor"], argValues: @["7", "1"],
+      modulePath: "a/sign_mod.nim"),
+    CallSequenceStep(resultVar: "r1", symbol: "ticketAccept",
+      paramNames: @["sigA", "sigB"], argValues: @["r0", "1"],
+      modulePath: "b/accept_mod.nim")
+  ]
+
+proc writeRelationalUnitSubject(dirName, acceptSource: string): string =
+  let root = getTempDir() / dirName
+  removeDir(root)
+  createDir(root / "a")
+  createDir(root / "b")
+  writeFile(root / "a" / "sign_mod.nim",
+    "func ticketSign*(serviceId: int64; waitFor: int64): int64 =\n" &
+    "  waitFor\n")
+  writeFile(root / "b" / "accept_mod.nim", acceptSource)
+  discard execCmdEx("git -C \"" & root & "\" init -q",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" add -A",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root &
+    "\" -c user.name=ax -c user.email=ax@test commit -q -m init",
+    options = {poStdErrToStdOut, poUsePath})
+  root
+
+suite "General relational replay and witness validation":
+  test "relational payload binds every module target and rejects tampering":
+    let payload = validRelationalCallSequenceWitnessPayload()
+    check propositionDisprovedPayloadProblem(payload) == ""
+    let missingTarget = payload.filterIt(
+      not it.startsWith("witness.callSequenceTarget.2="))
+    check propositionDisprovedPayloadProblem(missingTarget).contains(
+      "one target per step")
+    var wrongTarget = payload
+    for i, line in wrongTarget:
+      if line == "witness.callSequenceTarget.2=b/accept_mod.nim::ticketAccept":
+        wrongTarget[i] = "witness.callSequenceTarget.2=c/accept_mod.nim::ticketAccept"
+    check propositionDisprovedPayloadProblem(wrongTarget).contains("first-use")
+    var forwardRef = payload
+    for i, line in forwardRef:
+      if line.startsWith("witness.callSequence.0="):
+        forwardRef[i] = "witness.callSequence.0=r0 = ticketSign(serviceId=r2, waitFor=1)"
+    check propositionDisprovedPayloadProblem(forwardRef).contains(
+      "forward variable")
+    var duplicateIndex = payload
+    for i, line in duplicateIndex:
+      if line.startsWith("witness.callSequenceTarget.1="):
+        duplicateIndex[i] = "witness.callSequenceTarget.0=a/sign_mod.nim::ticketSign"
+    check propositionDisprovedPayloadProblem(duplicateIndex).contains(
+      "contiguous")
+
+  test "relational harness is deterministic and rejects invalid dataflow":
+    var steps = relationalUnitSteps()
+    steps[0].argValues[0] = "-1"
+    let harness = relationalCallSequenceHarnessSource(steps)
+    check harness.len > 0
+    check harness == relationalCallSequenceHarnessSource(steps)
+    check harness.contains("include sign_mod\ninclude accept_mod\n")
+    check harness.contains("ticketSign(serviceId=(-1), waitFor=1)")
+    check harness.contains("echo $axReplayStep0\n")
+    check harness.contains("echo $axReplayStep1\n")
+    var forward = steps
+    forward[0].argValues[0] = "r1"
+    check relationalCallSequenceHarnessSource(forward) == ""
+    var duplicate = steps
+    duplicate[1].resultVar = "r0"
+    check relationalCallSequenceHarnessSource(duplicate) == ""
+    var collision = steps
+    collision[0].modulePath = "a/shared.nim"
+    collision[1].modulePath = "b/shared.nim"
+    check relationalCallSequenceHarnessSource(collision) == ""
+    check relationalCallSequenceHarnessSource(steps[0 .. 0]) == ""
+
+  test "multi-module replay agrees on the violation and fails on the fixed control":
+    putEnv("AXIOM_STATE_DIR", getTempDir() / "ax_ce_relational_state")
+    let violatedSource =
+      "func ticketAccept*(sigA: int64; sigB: int64): int64 =\n" &
+      "  if sigA == sigB: 1 else: 0\n"
+    let fixedSource =
+      "func ticketAccept*(sigA: int64; sigB: int64): int64 =\n" &
+      "  if sigA == sigB: 0 else: 1\n"
+    let root = writeRelationalUnitSubject("ax_ce_relational_violated",
+      violatedSource)
+    let post = irEq(irVar("result", bv64), irLit(0))
+    let replay = replayConfirmedRelationalCallSequence(root,
+      relationalUnitSteps(), @[post])
+    check replay.agreed
+    check replay.diagnostics.len == 0
+    check replay.payload.anyIt(it ==
+      "witness.callSequenceTarget.0=a/sign_mod.nim::ticketSign")
+    check replay.payload.anyIt(it ==
+      "witness.callSequenceTarget.1=b/accept_mod.nim::ticketAccept")
+    let witnessProblem = propositionDisprovedPayloadProblem(replay.payload)
+    check witnessProblem == "" or witnessProblem == "replay.stdlibHash is empty"
+    let fixedRoot = writeRelationalUnitSubject("ax_ce_relational_fixed",
+      fixedSource)
+    let control = replayConfirmedRelationalCallSequence(fixedRoot,
+      relationalUnitSteps(), @[post])
+    check not control.agreed
+    check control.payload.len == 0
+    check control.diagnostics.startsWith("rvDisagree")
+    var forward = relationalUnitSteps()
+    forward[0].argValues[0] = "r1"
+    let malformed = replayConfirmedRelationalCallSequence(root, forward, @[post])
+    check not malformed.agreed
+    check malformed.payload.len == 0
+    check malformed.diagnostics ==
+      "rvUnavailable:relational call sequence is not replayable"
+
+# ---------------------------------------------------------------------------
 # nim-libp2p Kademlia ticket-wait signing-input truncation lane
 # (config/spec/nim_libp2p_ticket_wait_truncation.json,
 #  docs/spec/nim_libp2p_ticket_wait_truncation_contract.md)

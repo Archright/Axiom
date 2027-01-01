@@ -1503,13 +1503,22 @@ proc v2ReplayClaim(replay: JsonNode): JsonNode =
   result = v2TicketWidthClaim()
   result["replay"] = replay
 
-proc intakeClaimV2Replay(expression, caseName, projectRoot: string):
-    PropositionIntake {.raises: [CatchableError].} =
+proc replaySubjectCommit(projectRoot: string): string {.raises: [OSError, IOError].} =
+  let (output, code) = execCmdEx("git -C \"" & projectRoot &
+    "\" rev-parse HEAD", options = {poStdErrToStdOut, poUsePath})
+  doAssert code == 0
+  output.strip()
+
+proc intakeClaimV2Replay(expression, caseName, projectRoot: string;
+    target: string = v2TicketTarget; bindCommit: bool = true):
+    PropositionIntake {.raises: [CatchableError, OSError, IOError].} =
   let stateDir = freshStateDir("claim_v2_replay_" & caseName)
   removeDir(stateDir)
   createDir(stateDir)
   let propsPath = stateDir / "props.json"
-  var raw = validPropositionsJson(claimForm = true, target = v2TicketTarget)
+  var raw = validPropositionsJson(claimForm = true, target = target)
+  if projectRoot.len > 0 and bindCommit:
+    raw["subject"]["commit"] = %replaySubjectCommit(projectRoot)
   raw["propositions"][0]["logic"] = %"axiom-claim-ir-v2"
   raw["propositions"][0]["expression"] = %expression
   writeFile(propsPath, pretty(raw))
@@ -1740,4 +1749,249 @@ suite "claim-v2 source-grounded replay binding (#1783)":
         badAbsolute, badGroundingKey, badWidth, badBoolType, badEmptyFunc]:
       check intakeClaimV2($bad, "replay_malformed_" & $i).incapableSeeds ==
         @[("prop-1", pcrMalformedClaimIr)]
+
+# ---------------------------------------------------------------------------
+# Suite 9 - general relational claim-v2 replay (#1783 criterion 3/5)
+# ---------------------------------------------------------------------------
+
+const relationalSignTarget = "a/sign_mod.nim::sourceSign"
+const relationalAcceptTarget = "b/accept_mod.nim::sourceAccept"
+const relationalSignSource =
+  "func sourceSign*(x: int64): int64 =\n" &
+  "  x + 1\n"
+const relationalAcceptTrueSource =
+  "func sourceAccept*(x: int64; y: int64): bool =\n" &
+  "  x == x\n"
+const relationalAcceptEqualSource =
+  "func sourceAccept*(x: int64; y: int64): bool =\n" &
+  "  x == y\n"
+
+proc writeRelationalSubjectRepo(dirName, acceptSource: string): string {.
+    raises: [CatchableError, OSError, IOError].} =
+  let root = getTempDir() / dirName
+  if dirExists(root):
+    removeDir(root)
+  createDir(root / "a")
+  createDir(root / "b")
+  writeFile(root / "a" / "sign_mod.nim", relationalSignSource)
+  writeFile(root / "b" / "accept_mod.nim", acceptSource)
+  discard execCmdEx("git -C \"" & root & "\" init -q",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" add -A",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" -c user.name=ax " &
+    "-c user.email=ax@test commit -q -m init",
+    options = {poStdErrToStdOut, poUsePath})
+  root
+
+proc v2RelationalReplayClaim(): JsonNode =
+  %*{
+    "version": 2,
+    "targets": [relationalSignTarget, relationalAcceptTarget],
+    "functions": [
+      {"name": "sourceSignModel",
+       "params": [{"name": "x", "type": "BV64"}],
+       "returns": "BV64", "body": "BIN(boAdd,V(x:BV64),L(1))"},
+      {"name": "sourceAcceptModel",
+       "params": [{"name": "x", "type": "BV64"},
+                  {"name": "y", "type": "BV64"}],
+       "returns": "BOOL", "body": "BIN(boEq,V(x:BV64),V(x:BV64))"},
+      {"name": "serviceBoundLaw",
+       "params": [{"name": "request", "type": "BV64"},
+                  {"name": "ticket", "type": "BV64"}],
+       "returns": "BOOL",
+       "body": "BIN(boEq,V(request:BV64),V(ticket:BV64))"}
+    ],
+    "post": ["BIN(boOr,UN(uoNot,CALL(sourceAcceptModel,[CALL(sourceSignModel,[V(request:BV64)]),V(request:BV64)])),CALL(serviceBoundLaw,[V(request:BV64),V(ticket:BV64)]))"]
+  }
+
+proc v2RelationalReplayBinding(): JsonNode =
+  %*{
+    "kind": "relational",
+    "steps": [
+      {"target": relationalSignTarget, "result": "r0",
+       "params": ["x"], "args": ["request"]},
+      {"target": relationalAcceptTarget, "result": "r1",
+       "params": ["x", "y"], "args": ["r0", "request"]}
+    ],
+    "bindings": [
+      {"function": "sourceSignModel", "step": "r0"},
+      {"function": "sourceAcceptModel", "step": "r1"},
+      {"function": "serviceBoundLaw", "law": true}
+    ]
+  }
+
+proc v2RelationalReplayClaimWithBinding(): JsonNode =
+  result = v2RelationalReplayClaim()
+  result["replay"] = v2RelationalReplayBinding()
+
+proc v2SignedRelationalReplayClaim(): JsonNode {.raises: [CatchableError].} =
+  result = v2RelationalReplayClaimWithBinding()
+  result["functions"] = %*[
+    {"name": "sourceSignModel",
+     "params": [{"name": "x", "type": "BV64"}],
+     "returns": "BV64", "body": "BIN(boAdd,V(x:BV64),L(1))"},
+    {"name": "sourceAcceptModel",
+     "params": [{"name": "x", "type": "BV64"},
+                {"name": "y", "type": "BV64"}],
+     "returns": "BOOL", "body": "BIN(boEq,V(x:BV64),V(x:BV64))"}
+  ]
+  result["post"] = %[
+    "BIN(boAnd,CALL(sourceAcceptModel,[CALL(sourceSignModel,[V(request:BV64)]),V(request:BV64)]),UN(uoNot,BIN(boLt,V(request:BV64),L(0))))"
+  ]
+  result["fixture"] = %*{"request": -1}
+  result["replay"]["bindings"] = %*[
+    {"function": "sourceSignModel", "step": "r0"},
+    {"function": "sourceAcceptModel", "step": "r1"}
+  ]
+
+suite "claim-v2 general relational replay (#1783)":
+  test "multi-module source steps and an explicit law reproduce a SAT violation":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_pinned",
+        relationalAcceptTrueSource)
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_pinned", root,
+        target = relationalSignTarget)
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(false) == true
+      check rw{"replayResult"}.getStr("") == "agreed"
+      check rw{"unsupportedReason"}.getStr("") == ""
+      let lines = witnessPayloadLines(outNode)
+      check propositionDisprovedPayloadProblem(lines) == ""
+      check lines.anyIt(it ==
+        "witness.callSequenceTarget.0=a/sign_mod.nim::sourceSign")
+      check lines.anyIt(it ==
+        "witness.callSequenceTarget.1=b/accept_mod.nim::sourceAccept")
+      check lines.anyIt(it == "replay.extraction.0.status=extracted")
+      check lines.anyIt(it == "replay.extraction.1.status=extracted")
+      check lines.anyIt(it == "replay.lawFunction.2=serviceBoundLaw")
+      check rw{"witnessDigest"}.getStr("") ==
+        "sha256:" & sha256Hex(lines.join("\n"))
+      check claimDisproofEstablished(outNode)
+      check claimRollupVerdictOf(outNode) == "DISPROVED"
+
+  test "fixed source disagreement stays explicit UNKNOWN":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_fixed",
+        relationalAcceptEqualSource)
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_fixed", root,
+        target = relationalSignTarget)
+      check intake.incapableSeeds.len == 0
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "subject-unavailable"
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
+      check not claimDisproofEstablished(outNode)
+
+  test "checkout commit mismatch fails closed before replay":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_wrong_commit",
+        relationalAcceptTrueSource)
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_wrong_commit", root,
+        target = relationalSignTarget, bindCommit = false)
+      let rw = intake.claimOutputs[0]{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"unsupportedReason"}.getStr("") == "subject-unavailable"
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(intake.claimOutputs[0]) == "UNKNOWN"
+
+  test "signed comparisons retain solver semantics in replay":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_signed",
+        relationalAcceptTrueSource)
+      let intake = intakeClaimV2Replay($v2SignedRelationalReplayClaim(),
+        "relational_signed", root, target = relationalSignTarget)
+      let outNode = intake.claimOutputs[0]
+      check outNode{"replayWitness"}{"observed"}.getBool(false) == true
+      check outNode{"replayWitness"}{"replayResult"}.getStr("") == "agreed"
+      let propertyLines = witnessPayloadLines(outNode).filterIt(
+        it.startsWith("propertyViolated="))
+      check propertyLines.len == 1
+      check propertyLines[0].contains("bvslt")
+      check not propertyLines[0].contains("bvult")
+
+  test "pre and fixture are evaluated in the exact relation":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      var claim = v2RelationalReplayClaimWithBinding()
+      claim["pre"] = %[
+        "CALL(sourceAcceptModel,[CALL(sourceSignModel,[V(request:BV64)]),V(request:BV64)])",
+        "BIN(boEq,V(domain:BV64),V(domain:BV64))"
+      ]
+      claim["post"] = %["CALL(serviceBoundLaw,[V(request:BV64),V(ticket:BV64)])"]
+      claim["fixture"] = %*{"domain": 7, "request": -1, "ticket": 0}
+      let pinnedRoot = writeRelationalSubjectRepo("ax_tpi_relational_pre_pinned",
+        relationalAcceptTrueSource)
+      let pinned = intakeClaimV2Replay($claim, "relational_pre_pinned",
+        pinnedRoot, target = relationalSignTarget)
+      let pinnedOut = pinned.claimOutputs[0]
+      check pinnedOut{"replayWitness"}{"observed"}.getBool(false) == true
+      check pinnedOut{"replayWitness"}{"replayResult"}.getStr("") == "agreed"
+      let relationLines = witnessPayloadLines(pinnedOut).filterIt(
+        it.startsWith("replay.relationViolation="))
+      check relationLines.len == 1
+      check relationLines[0].contains("0000000000000007")
+      check relationLines[0].contains("r1")
+      let fixedRoot = writeRelationalSubjectRepo("ax_tpi_relational_pre_fixed",
+        relationalAcceptEqualSource)
+      let fixed = intakeClaimV2Replay($claim, "relational_pre_fixed",
+        fixedRoot, target = relationalSignTarget)
+      let fixedOut = fixed.claimOutputs[0]
+      check fixedOut{"replayWitness"}{"observed"}.getBool(true) == false
+      check fixedOut{"replayWitness"}{"replayResult"}.getStr("") == "unavailable"
+      check claimRollupVerdictOf(fixedOut) == "UNKNOWN"
+
+  test "malformed and unmappable relational plans fail closed":
+    var badKind = v2RelationalReplayClaimWithBinding()
+    badKind["replay"]["kind"] = %"width-law"
+    check intakeClaimV2($badKind, "relational_bad_kind",
+      target = relationalSignTarget).incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var missingBindings = v2RelationalReplayClaimWithBinding()
+    missingBindings["replay"].delete("bindings")
+    check intakeClaimV2($missingBindings, "relational_missing_bindings",
+      target = relationalSignTarget).incapableSeeds ==
+      @[("prop-1", pcrMalformedClaimIr)]
+    var unknownTarget = v2RelationalReplayClaimWithBinding()
+    unknownTarget["replay"]["steps"][0]["target"] = %"missing.nim::sourceSign"
+    let root = writeRelationalSubjectRepo("ax_tpi_relational_unknown_target",
+      relationalAcceptTrueSource)
+    let unknownIntake = intakeClaimV2Replay($unknownTarget,
+      "relational_unknown_target", root, target = relationalSignTarget)
+    check unknownIntake.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+      getStr("") == "unsupported-call-shape"
+    var forward = v2RelationalReplayClaimWithBinding()
+    forward["replay"]["steps"][0]["args"] = %["r1"]
+    let forwardIntake = intakeClaimV2Replay($forward, "relational_forward", root,
+      target = relationalSignTarget)
+    check forwardIntake.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+      getStr("") == "unsupported-call-shape"
+    var mismatched = v2RelationalReplayClaimWithBinding()
+    mismatched["replay"]["steps"][1]["args"] = %["r0", "ticket"]
+    let mismatchIntake = intakeClaimV2Replay($mismatched,
+      "relational_mismatched_args", root, target = relationalSignTarget)
+    let mismatchOut = mismatchIntake.claimOutputs[0]
+    check mismatchOut{"replayWitness"}{"observed"}.getBool(true) == false
+    check claimRollupVerdictOf(mismatchOut) == "UNKNOWN"
+    check not claimDisproofEstablished(mismatchOut)
 

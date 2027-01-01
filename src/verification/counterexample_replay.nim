@@ -87,7 +87,11 @@ type
 
   ReplayConfig* = object
     subjectRepoRoot*: string    ## git root of the subject ("" → discovered via git)
-    subjectModulePath*: string  ## absolute path of the subject module file
+    subjectModulePath*: string  ## absolute path of the primary subject module file
+    subjectModulePaths*: seq[string] = @[]
+    ## Optional complete module set for relational replay. When present, every
+    ## module is hashed before and after the run and the repo-wide input digest
+    ## is used; the primary path remains the harness/repo discovery anchor.
     funcName*: string
     paramNames*: seq[string]    ## subject parameter names, positional order
     inputLiterals*: seq[string] ## Nim source literals, positional (model → modelToTestInputs)
@@ -104,6 +108,9 @@ type
                                 ## renderReplayHarness wrapper is skipped. The
                                 ## template imports the subject's public API
                                 ## module and observes the ORIGINAL decoder.
+    observedStepVars*: seq[string] = @[]
+    ## Optional ordered result-variable names for relational replay. The
+    ## harness must echo one literal per name between the replay markers.
     depSearchPaths*: seq[string] ## d2-agent binding only: explicit `--path:`
                                  ## entries for the subject's nimble dependency
                                  ## package roots (appended AFTER the subject
@@ -570,8 +577,41 @@ func decideReplayVerdict*(harnessRan: bool; propertyHolds: Option[bool]): Replay
   else:
     rvAgree
 
+func extractObservedValues(output: string): seq[string] {.raises: [].} =
+  ## Strict observation channel for relational replay: exactly one complete
+  ## marker block, one non-empty literal per observed step, and no other
+  ## output that could be mistaken for a step result.
+  result = @[]
+  var inBlock = false
+  var sawBlock = false
+  var sawEnd = false
+  for line in output.splitLines():
+    let t = line.strip()
+    if t == ReplayBeginMarker:
+      if inBlock or sawBlock or sawEnd:
+        return @[]
+      inBlock = true
+      sawBlock = true
+      continue
+    if t == ReplayEndMarker:
+      if not inBlock or sawEnd:
+        return @[]
+      inBlock = false
+      sawEnd = true
+      continue
+    if t.len == 0:
+      continue
+    if not inBlock or sawEnd:
+      return @[]
+    result.add(t)
+  if inBlock or not sawBlock or not sawEnd:
+    return @[]
+  return result
+
 func extractObservedResult(output: string): Option[string] {.raises: [].} =
-  ## Value echoed between the harness markers ("" marker lines excluded).
+  ## Single-value compatibility projection for the original replay adapter.
+  ## Preserve its historical first-value behavior independently of the strict
+  ## multi-value relational channel above.
   let lines = output.splitLines()
   var inBlock = false
   for line in lines:
@@ -581,7 +621,7 @@ func extractObservedResult(output: string): Option[string] {.raises: [].} =
       continue
     if t == ReplayEndMarker:
       if inBlock:
-        return none(string)  # no value line between markers
+        return none(string)
       continue
     if inBlock and t.len > 0:
       return some(t)
@@ -1265,6 +1305,29 @@ func composeReplayDepPaths*(cfgDepSearchPaths, subjectRepoRoots: seq[string]): s
 # I/O boundary — the adapter execution (staged)
 # ---------------------------------------------------------------------------
 
+proc measureRelationalModuleDigest(cfg: ReplayConfig; repoRoot: string):
+    tuple[hash: string; error: string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Hash every relational module in deterministic step order using repo-relative
+  ## identities. A missing or unreadable module fails closed.
+  var moduleDigestInput = ""
+  for path in cfg.subjectModulePaths:
+    if not fileExists(path):
+      return ("", "subject module not found: " & path)
+    let hash = measuredFileSha256(path)
+    if hash.len == 0:
+      return ("", "subject module unreadable: " & path)
+    var rel = ""
+    try:
+      rel = relativePath(path, repoRoot).replace('\\', '/')
+    except CatchableError:
+      return ("", "relational module path is unmeasurable: " & path)
+    if rel.len == 0 or isAbsolute(rel) or rel == ".." or
+        rel.startsWith("../"):
+      return ("", "relational module is outside the subject repository: " & path)
+    moduleDigestInput.add(rel & ":" & hash & "\n")
+  (sha256Hex(moduleDigestInput), "")
+
 proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[repoRoot: string; error: string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## ① Subject integrity binding — measured before anything runs. Folds the
   ## exact-commit identity (gitRef + tree OID), the pre-run module hash, and
@@ -1276,12 +1339,15 @@ proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[re
   ## live in the Axiom repo, and the identity folds, the worktree-stability
   ## checks, and the harness compile roots must all describe THAT repo, not
   ## the caller's analysis root. `cfg.subjectRepoRoot` stays the fallback
-  ## (fixtures, discovery-resistant layouts).
+  ## (fixtures, discovery-resistant layouts). Relational replay supplies a
+  ## complete module set; every module is bound before execution.
   if not fileExists(cfg.subjectModulePath):
     return ("", "subject module not found: " & cfg.subjectModulePath)
-  record.moduleSha256 = measuredFileSha256(cfg.subjectModulePath)
-  if record.moduleSha256.len == 0:
-    return ("", "subject module unreadable")
+  let relationalModules = cfg.subjectModulePaths.len > 0
+  if not relationalModules:
+    record.moduleSha256 = measuredFileSha256(cfg.subjectModulePath)
+    if record.moduleSha256.len == 0:
+      return ("", "subject module unreadable")
   let repoRoot = block:
     var discovered = subjectRepoRootFor(cfg.subjectModulePath)
     if discovered.len == 0:
@@ -1289,12 +1355,18 @@ proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[re
     discovered
   if repoRoot.len == 0:
     return ("", "subject repo root not discoverable (exact-commit binding required)")
+  if relationalModules:
+    let measured = measureRelationalModuleDigest(cfg, repoRoot)
+    if measured.error.len > 0:
+      return ("", measured.error)
+    record.moduleSha256 = measured.hash
   record.subjectGitRef = gitCapture("-C \"" & repoRoot & "\" rev-parse HEAD")
   record.subjectTreeMerkle = gitCapture("-C \"" & repoRoot & "\" rev-parse HEAD^{tree}")
   if record.subjectGitRef.len == 0 or record.subjectTreeMerkle.len == 0:
     return ("", "subject git identity unavailable (rev-parse failed)")
-  record.subjectInputsPre = measureSubjectInputsDigest(
-    repoRoot, cfg.subjectModulePath.parentDir())
+  let inputRoot = if relationalModules: repoRoot
+                  else: cfg.subjectModulePath.parentDir()
+  record.subjectInputsPre = measureSubjectInputsDigest(repoRoot, inputRoot)
   record.repoFootprintPre = measureRepoFootprintDigest(repoRoot)
   (repoRoot, "")
 
@@ -1351,8 +1423,16 @@ proc synthesizeAndRunHarness(cfg: ReplayConfig; record: var ReplayRecord; repoRo
   record.stdlibHash = toolchain.stdlibHash
   if toolchain.nimExe.len == 0:
     return ("", "nim not found on PATH (GateEnvLock toolchain required)")
-  let bindingSeed = cfg.funcName & "|" & cfg.subjectModulePath & "|" &
-                    cfg.inputLiterals.join(",") & "|" & record.subjectGitRef
+  let bindingSeed = if cfg.subjectModulePaths.len == 0 and
+                        cfg.observedStepVars.len == 0:
+      cfg.funcName & "|" & cfg.subjectModulePath & "|" &
+        cfg.inputLiterals.join(",") & "|" & record.subjectGitRef
+    else:
+      cfg.funcName & "|" & cfg.subjectModulePath & "|" &
+        cfg.subjectModulePaths.join(",") & "|" &
+        cfg.observedStepVars.join(",") & "|" &
+        cfg.inputLiterals.join(",") & "|" &
+        sha256Hex(cfg.harnessSource) & "|" & record.subjectGitRef
   let harnessDir = stateTmpBase() / sha256Hex(bindingSeed)[0 ..< 16]
   try:
     createDir(harnessDir)
@@ -1422,9 +1502,19 @@ proc confirmPostRunIntegrity(cfg: ReplayConfig; record: var ReplayRecord; repoRo
   ## noise (stale build stamp, untracked files) never seals. "" when the
   ## observation is admissible; the failure diagnostic otherwise (verdict
   ## stays rvUnavailable).
-  record.moduleSha256AfterRun = measuredFileSha256(cfg.subjectModulePath)
-  record.subjectInputsPost = measureSubjectInputsDigest(
-    repoRoot, cfg.subjectModulePath.parentDir())
+  let relationalModules = cfg.subjectModulePaths.len > 0
+  if relationalModules:
+    let measured = measureRelationalModuleDigest(cfg, repoRoot)
+    if measured.error.len > 0:
+      record.diagnostics = measured.error
+      record.verdict = rvUnavailable
+      return record.diagnostics
+    record.moduleSha256AfterRun = measured.hash
+  else:
+    record.moduleSha256AfterRun = measuredFileSha256(cfg.subjectModulePath)
+  let inputRoot = if relationalModules: repoRoot
+                  else: cfg.subjectModulePath.parentDir()
+  record.subjectInputsPost = measureSubjectInputsDigest(repoRoot, inputRoot)
   record.repoFootprintPost = measureRepoFootprintDigest(repoRoot)
   record.worktreeStable = worktreeStableFrom(
     record.moduleSha256, record.moduleSha256AfterRun,
@@ -1438,13 +1528,8 @@ proc confirmPostRunIntegrity(cfg: ReplayConfig; record: var ReplayRecord; repoRo
 
 func decideReplayAgreement(cfg: ReplayConfig; rawOutput: string; record: var ReplayRecord) {.raises: [].} =
   ## Agreement decision — pure projection over the observation: the violated
-  ## postconditions are re-evaluated concretely on the observed result.
+  ## postconditions are re-evaluated concretely on the observed result(s).
   ## `propertyHolds == false` (violation reproduced) is the PROPOSITION_DISPROVED agreement.
-  let observed = extractObservedResult(rawOutput)
-  if observed.isNone:
-    record.diagnostics = "harness output missing " & ReplayBeginMarker & "/" & ReplayEndMarker & " value"
-    record.verdict = rvUnavailable
-    return
   let paramCount = min(cfg.paramNames.len, cfg.inputLiterals.len)
   if paramCount != cfg.paramNames.len or paramCount != cfg.inputLiterals.len:
     record.diagnostics = "input/param arity mismatch"
@@ -1458,12 +1543,37 @@ func decideReplayAgreement(cfg: ReplayConfig; rawOutput: string; record: var Rep
       record.verdict = rvUnavailable
       return
     env[cfg.paramNames[i]] = v.get
-  let observedVal = parseConcreteLiteral(observed.get)
-  if observedVal.isNone:
-    record.diagnostics = "observed result unparsable: " & observed.get
-    record.verdict = rvUnavailable
-    return
-  env["result"] = observedVal.get
+  if cfg.observedStepVars.len > 0:
+    let observedValues = extractObservedValues(rawOutput)
+    if observedValues.len != cfg.observedStepVars.len:
+      record.diagnostics = "harness output does not carry one value per relational step"
+      record.verdict = rvUnavailable
+      return
+    for i, lit in observedValues:
+      let v = parseConcreteLiteral(lit)
+      if v.isNone:
+        record.diagnostics = "observed step result unparsable: " & lit
+        record.verdict = rvUnavailable
+        return
+      env[cfg.observedStepVars[i]] = v.get
+    let lastValue = parseConcreteLiteral(observedValues[^1])
+    if lastValue.isNone:
+      record.diagnostics = "observed result unparsable"
+      record.verdict = rvUnavailable
+      return
+    env["result"] = lastValue.get
+  else:
+    let observed = extractObservedResult(rawOutput)
+    if observed.isNone:
+      record.diagnostics = "harness output missing " & ReplayBeginMarker & "/" & ReplayEndMarker & " value"
+      record.verdict = rvUnavailable
+      return
+    let observedVal = parseConcreteLiteral(observed.get)
+    if observedVal.isNone:
+      record.diagnostics = "observed result unparsable: " & observed.get
+      record.verdict = rvUnavailable
+      return
+    env["result"] = observedVal.get
   let holds = evaluatePostconditions(cfg.postconditions, env)
   record.verdict = decideReplayVerdict(harnessRan = true, propertyHolds = holds)
   if record.verdict == rvUnavailable:
@@ -1778,6 +1888,9 @@ type
     symbol*: string
     paramNames*: seq[string]
     argValues*: seq[string]
+    modulePath*: string = ""
+    ## Repo-relative module for relational replay. Empty preserves the original
+    ## same-module CallSequenceStep contract.
 
 func renderCallSequenceCall*(step: CallSequenceStep): string {.raises: [].} =
   ## Canonical call text `symbol(param=value, ...)`; "" when malformed.
@@ -1923,5 +2036,201 @@ proc replayConfirmedCallSequence*(subjectRepoRoot, sourcePath: string;
     inputLines &
     @["propertyViolated=" & propertySmt] &
     replayRecordPayload(replay)
+
+
+func relationalModulePathOk(path: string): bool {.raises: [].} =
+  ## Repo-relative, single-module path grammar for relational replay targets.
+  if path.len == 0 or isAbsolute(path) or path.find(':') >= 0 or
+      path.find('\\') >= 0 or path.find("::") >= 0 or path.find(',') >= 0:
+    return false
+  for c in path:
+    if c in {' ', '\t', '\n', '\r'}:
+      return false
+  for seg in path.replace('\\', '/').split('/'):
+    if seg.len == 0 or seg == "." or seg == "..":
+      return false
+  true
+
+
+func relationalStepTarget(step: CallSequenceStep): string {.raises: [].} =
+  if not relationalModulePathOk(step.modulePath) or
+      not isWitnessIdentifier(step.symbol):
+    return ""
+  step.modulePath & "::" & step.symbol
+
+
+func relationalCallSequenceHarnessSource*(steps: seq[CallSequenceStep]): string {.
+    raises: [].} =
+  ## Render a multi-module relational harness. Every step result is echoed in
+  ## order so the concrete relation can use all observed values, not only the
+  ## final return value. Unsupported shapes return an empty source.
+  if steps.len < 2:
+    return ""
+  var seenVars: seq[string] = @[]
+  var targets: seq[string] = @[]
+  var moduleNames: seq[string] = @[]
+  var modulePaths: seq[string] = @[]
+  for step in steps:
+    let target = relationalStepTarget(step)
+    if target.len == 0 or not isWitnessIdentifier(step.resultVar) or
+        step.resultVar in seenVars:
+      return ""
+    if step.paramNames.len != step.argValues.len:
+      return ""
+    var stepParams: seq[string] = @[]
+    for i, pn in step.paramNames:
+      if not isWitnessIdentifier(pn) or pn in stepParams:
+        return ""
+      stepParams.add(pn)
+      let value = step.argValues[i]
+      if not isWitnessLiteral(value) and
+          (not isWitnessIdentifier(value) or value notin seenVars):
+        return ""
+    if target notin targets:
+      targets.add(target)
+    let moduleName = splitFile(step.modulePath).name
+    if not isWitnessIdentifier(moduleName):
+      return ""
+    var priorPath = ""
+    for i, name in moduleNames:
+      if name == moduleName:
+        priorPath = modulePaths[i]
+        break
+    if priorPath.len > 0 and priorPath != step.modulePath:
+      return ""
+    if priorPath.len == 0:
+      moduleNames.add(moduleName)
+      modulePaths.add(step.modulePath)
+    seenVars.add(step.resultVar)
+  if targets.len < 2:
+    return ""
+  var lines: seq[string] = @[]
+  for name in moduleNames:
+    lines.add("include " & name)
+  lines.add("echo \"" & ReplayBeginMarker & "\"")
+  for i, step in steps:
+    var parts: seq[string] = @[]
+    for j, pn in step.paramNames:
+      let value = step.argValues[j]
+      var rendered = value
+      if not isWitnessLiteral(value):
+        var mapped = ""
+        for k in 0 ..< i:
+          if steps[k].resultVar == value:
+            mapped = "axReplayStep" & $k
+            break
+        if mapped.len == 0:
+          return ""
+        rendered = mapped
+      elif value.startsWith("-"):
+        # Nim tokenizes `x=-1` as named-argument `x` followed by `=-`;
+        # parenthesize negative literals without changing the canonical
+        # witness payload spelling.
+        rendered = "(" & value & ")"
+      parts.add(pn & "=" & rendered)
+    lines.add("let axReplayStep" & $i & " = " & step.symbol & "(" &
+      parts.join(", ") & ")")
+    lines.add("echo $axReplayStep" & $i)
+  lines.add("echo \"" & ReplayEndMarker & "\"")
+  lines.join("\n") & "\n"
+
+
+proc replayConfirmedRelationalCallSequence*(subjectRepoRoot: string;
+    steps: seq[CallSequenceStep]; postconditions: seq[IRExpr];
+    propertySmtOverride: string = ""):
+    tuple[agreed: bool; payload: seq[string]; diagnostics: string] {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Replay a general relational call sequence over one or more modules in the
+  ## same subject repository. The claim-independent harness observes every
+  ## step result; the supplied relation is evaluated over those observations.
+  ## No constructed function body is used as a replay observation.
+  result.agreed = false
+  let root = subjectRepoRoot.strip()
+  if root.len == 0 or postconditions.len == 0:
+    result.diagnostics = "rvUnavailable:relational replay requires a subject and relation"
+    return
+  let harness = relationalCallSequenceHarnessSource(steps)
+  if harness.len == 0:
+    result.diagnostics = "rvUnavailable:relational call sequence is not replayable"
+    return
+  var modulePaths: seq[string] = @[]
+  var moduleDirs: seq[string] = @[]
+  var observedVars: seq[string] = @[]
+  for step in steps:
+    observedVars.add(step.resultVar)
+    # Do not use ceReplayModulePath here: its Axiom/CWD fallback could bind a
+    # different repository's module to this relational subject.
+    let path = joinPath(root, step.modulePath)
+    if path.len == 0 or not fileExists(path):
+      result.diagnostics = "rvUnavailable:relational module not found: " & step.modulePath
+      return
+    let discovered = subjectRepoRootFor(path)
+    if discovered.len == 0 or discovered != root:
+      result.diagnostics = "rvUnavailable:relational modules must share one subject repository"
+      return
+    modulePaths.add(path)
+    let dir = path.parentDir()
+    if dir notin moduleDirs:
+      moduleDirs.add(dir)
+  let cfg = ReplayConfig(
+    subjectRepoRoot: root,
+    subjectModulePath: modulePaths[0],
+    subjectModulePaths: modulePaths,
+    funcName: steps[^1].symbol,
+    paramNames: @[],
+    inputLiterals: @[],
+    postconditions: postconditions,
+    harnessSource: harness,
+    observedStepVars: observedVars,
+    depSearchPaths: moduleDirs)
+  let replay = runCounterexampleReplay(cfg)
+  if replay.verdict != rvAgree:
+    result.diagnostics = $replay.verdict & ":" & replay.diagnostics
+    return
+  var propertySmt = propertySmtOverride
+  if propertySmt.len == 0:
+    for pc in postconditions:
+      if pc == nil:
+        continue
+      let pcSmt = irExprToSmt(pc)
+      propertySmt = if propertySmt.len == 0: pcSmt
+                    else: "(and " & propertySmt & " " & pcSmt & ")"
+  if propertySmt.len == 0:
+    result.diagnostics = "rvUnavailable:relational property is not concretely evaluable"
+    return
+  var targets: seq[string] = @[]
+  var seqLines: seq[string] = @[]
+  var inputLines: seq[string] = @[]
+  for i, step in steps:
+    let target = relationalStepTarget(step)
+    if target.len == 0:
+      result.diagnostics = "rvUnavailable:relational target is malformed"
+      return
+    if target notin targets:
+      targets.add(target)
+    seqLines.add("witness.callSequenceTarget." & $i & "=" & target)
+    seqLines.add("witness.callSequence." & $i & "=" & step.resultVar & " = " &
+      renderCallSequenceCall(step))
+    for j, pn in step.paramNames:
+      let value = step.argValues[j]
+      if isWitnessLiteral(value):
+        inputLines.add("input." & step.resultVar & "." & pn & "=" & value)
+  let lastStep = steps[^1]
+  var payload = witnessEnvelopePayload(WitnessAdapterNim, root,
+      lastStep.modulePath, lastStep.symbol, @[], @[], "none",
+      callOverride = renderCallSequenceCall(lastStep)) &
+    @["witness.targets=" & targets.join(",")] &
+    seqLines &
+    @["witness.observedVar=" & lastStep.resultVar] &
+    inputLines &
+    @["propertyViolated=" & propertySmt] &
+    replayRecordPayload(replay)
+  let problem = propositionDisprovedPayloadProblem(payload)
+  if problem.len > 0:
+    result.diagnostics = "rvUnavailable:relational witness payload invalid: " & problem
+    return
+  result.agreed = true
+  result.payload = payload
 
 {.pop.}
