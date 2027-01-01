@@ -28,6 +28,7 @@ axiomLayer "infrastructure"
 import verification/obligation/kernel_acceptance_authority
 import verification/obligation/identity
 import verification/accounting/run_accounting
+import core/trusted/claim_projection
 import core/crypto/hash_kernel
 import std/[algorithm, json, strutils]
 
@@ -249,6 +250,104 @@ func decideSatisfiedPass(
     result.verdict = vrPass
     result.basis = rbNoObligation
 
+func claimOutputsAligned(accounting: RunAccounting;
+    claimOutputs: JsonNode): bool {.raises: [].} =
+  ## Claim-path accounting alignment: when the state carries claimOutputs,
+  ## every output must own exactly one REQUIRED accounting unit
+  ## (`claim:<id>`) and no extra claim units may exist. Pre-fix states with
+  ## claimOutputs but no claim units fail this guard → fail-closed (the
+  ## claim output never establishes evidence without its accounting unit).
+  if claimOutputs.isNil or claimOutputs.kind != JArray or claimOutputs.len == 0:
+    return true
+  var expectedUids: seq[string] = @[]
+  for i, co in claimOutputs.elems:
+    let uid = claimOutputUnitId(co, i)
+    if uid in expectedUids:
+      return false
+    expectedUids.add(uid)
+  var actualClaimUnits = 0
+  for u in accounting.units:
+    if not u.unitId.startsWith(claimUnitIdPrefix):
+      continue
+    inc actualClaimUnits
+    if u.requirementDecision != rdRequired:
+      return false
+    if u.unitId notin expectedUids:
+      return false
+  actualClaimUnits == expectedUids.len
+
+func claimSatisfactionGuardHolds(accounting: RunAccounting;
+    claimOutputs: JsonNode): bool {.raises: [].} =
+  ## Claim-path positive basis guard: every SATISFIED claim unit must be
+  ## REQUIRED + FRESH and backed by the unique claim output whose proof
+  ## predicate holds (common digest/identity validity + unsat + empty model +
+  ## no replayWitness). Otherwise VDA fails closed INCONCLUSIVE.
+  for u in accounting.units:
+    if u.unitId.startsWith(claimUnitIdPrefix) and
+        u.verificationOutcome == voSatisfied:
+      if u.requirementDecision != rdRequired: return false
+      if u.satisfactionSource != ssFresh: return false
+      let co = claimOutputForUnit(claimOutputs, u.unitId)
+      if co.isNil or not claimProofEstablished(co):
+        return false
+  true
+
+func provenEvidenceClass(accounting: RunAccounting): EvidenceClass {.raises: [].} =
+  ## Evidence class of a PASS/PROVEN outcome: classes present among REQUIRED
+  ## SATISFIED units (claim solver-proof / lane fresh verification); mixed
+  ## only when both classes contribute. Reused satisfied units do not change
+  ## the PROVEN witness class.
+  var laneFresh = false
+  var claimProof = false
+  for u in accounting.units:
+    if u.requirementDecision != rdRequired: continue
+    if u.verificationOutcome != voSatisfied: continue
+    if u.unitId.startsWith(claimUnitIdPrefix):
+      claimProof = true
+    elif u.satisfactionSource == ssFresh:
+      laneFresh = true
+  if laneFresh and claimProof: ecMixed
+  elif claimProof: ecSolverProof
+  elif laneFresh: ecFreshVerification
+  else: ecNone
+
+type DisproofClassFacts = object
+  established: bool
+  evidenceClass: EvidenceClass
+
+func disproofClassFacts(accounting: RunAccounting; evidenceEstablished: bool;
+    claimOutputs: JsonNode): DisproofClassFacts {.raises: [].} =
+  ## FAIL/DISPROVED evidence classes: lane failing units require the legacy
+  ## replay-confirmed `evidenceEstablished` conjunction (#1759); claim failing
+  ## units require the claim-path disproof predicate from their unique
+  ## `claimOutputs` record. ALL failing units across classes must be
+  ## established — any unestablished unit keeps FAIL/NONE. Evidence class is
+  ## named honestly: a claim solver model is `solver-model`, never replayed.
+  var claimFailures = 0
+  var claimAllEstablished = true
+  for u in accounting.units:
+    if u.requirementDecision == rdRequired and
+        u.verificationOutcome == voUnsatisfied and
+        u.unitId.startsWith(claimUnitIdPrefix):
+      inc claimFailures
+      let co = claimOutputForUnit(claimOutputs, u.unitId)
+      if co.isNil or not claimDisproofEstablished(co):
+        claimAllEstablished = false
+  let countedOk = claimFailures <= accounting.proofFailedCount
+  let laneFailures =
+    if countedOk: accounting.proofFailedCount - claimFailures else: 0
+  let claimOk = claimFailures == 0 or claimAllEstablished
+  let laneOk = laneFailures == 0 or evidenceEstablished
+  if accounting.proofFailedCount >= 1 and countedOk and claimOk and laneOk and
+      claimFailures + laneFailures >= 1:
+    result.established = true
+    if claimFailures > 0 and laneFailures > 0:
+      result.evidenceClass = ecMixed
+    elif claimFailures > 0:
+      result.evidenceClass = ecSolverModel
+    else:
+      result.evidenceClass = ecReplayConfirmed
+
 func makeRunOutcomeVerdict(
   accounting: RunAccounting;
   noObligation: NoObligationProvenance;
@@ -256,7 +355,8 @@ func makeRunOutcomeVerdict(
   identityBound: bool = true;
   subjectBound: bool = true;
   evidenceEstablished: bool = false;
-  differential: DifferentialObservation = doNone
+  differential: DifferentialObservation = doNone;
+  claimOutputs: JsonNode = nil
 ): RunOutcome {.raises: [].} =
   ## Private run-verdict constructor — the SINGLE run-level PASS production
   ## point (the KAA analogue of makeVerifiedDecision). Only the evaluate*
@@ -291,6 +391,7 @@ func makeRunOutcomeVerdict(
     verificationComplete: accounting.runOutcome.verificationComplete,
     differential: differential
   )
+  let aligned = claimOutputsAligned(accounting, claimOutputs)
   # Verdict precedence (decision tree, contract §17 — FAIL 축소: FAIL is
   # exclusively proof-level; everything else classifies down/inconclusive).
   # Differential control SAT: the indictment is the spec injection itself,
@@ -303,7 +404,16 @@ func makeRunOutcomeVerdict(
     result.basis = rbSpecInjection
   elif accounting.proofFailedCount >= 1:
     result.verdict = vrFail
-    result.basis = if evidenceEstablished: rbDisproved else: rbNone
+    if aligned:
+      let facts = disproofClassFacts(accounting, evidenceEstablished,
+        claimOutputs)
+      if facts.established:
+        result.basis = rbDisproved
+        result.evidenceClass = facts.evidenceClass
+      else:
+        result.basis = rbNone
+    else:
+      result.basis = rbNone
   elif accounting.timeoutUnsatCount >= 1:
     # timeout rows are a raw fact — VDA interprets them as INCONCLUSIVE,
     # never as FAIL (the accounting aggregation is left untouched).
@@ -330,15 +440,25 @@ func makeRunOutcomeVerdict(
     # obligation enumeration incomplete → PASS impossible.
     result.verdict = vrInconclusive
   elif identityBound and subjectBound:
-    # REUSED is a provenance/basis, not a decision-maker: the per-row
-    # 5-condition re-verification (reducer) established the basis for every
-    # reuse row (rejected rows are PENDING and would have hit the branch
-    # above); VDA decides the final PASS here. `decideSatisfiedPass`
-    # fail-closes an unreachable reducer-invariant violation.
-    let pass = decideSatisfiedPass(accounting, noObligation)
-    result.verdict = pass.verdict
-    result.basis = pass.basis
-    result.reusedConditionsMet = pass.conditions
+    # Claim-path alignment/positive-evidence guard: claim output satisfaction
+    # is established ONLY by the claim-proof predicate against the matching
+    # claim accounting unit; any misalignment or unestablished claim
+    # satisfaction fails closed INCONCLUSIVE (never PASS on lane-only rows
+    # ignoring persisted claimOutputs).
+    if not aligned or not claimSatisfactionGuardHolds(accounting, claimOutputs):
+      result.verdict = vrInconclusive
+    else:
+      # REUSED is a provenance/basis, not a decision-maker: the per-row
+      # 5-condition re-verification (reducer) established the basis for every
+      # reuse row (rejected rows are PENDING and would have hit the branch
+      # above); VDA decides the final PASS here. `decideSatisfiedPass`
+      # fail-closes an unreachable reducer-invariant violation.
+      let pass = decideSatisfiedPass(accounting, noObligation)
+      result.verdict = pass.verdict
+      result.basis = pass.basis
+      result.reusedConditionsMet = pass.conditions
+      if result.verdict == vrPass and result.basis == rbProven:
+        result.evidenceClass = provenEvidenceClass(accounting)
   else:
     # empty universe, absent enumeration, or an UNBOUND identity/subject —
     # zero units never imply PASS, and an unbound state may not assert a PASS
@@ -351,18 +471,23 @@ proc evaluateRunOutcome*(
   factGateActive: bool;
   subjectBound: bool = true;
   evidenceEstablished: bool = false;
-  differential: DifferentialObservation = doNone
+  differential: DifferentialObservation = doNone;
+  claimOutputs: JsonNode = nil
 ): RunOutcome {.raises: [].} =
   ## Run-level decision boundary (INV-X1 inversion): the ONLY authority that
   ## may produce a run-level PASS. Input = raw accounting state + universe
   ## enumeration provenance + fact-gate signal + run-subject binding +
-  ## replay-confirmed disproof evidence. Execution path: the state was produced
-  ## under the context measured now, so the identity precondition of §17.1
-  ## holds by construction; `subjectBound` is false when the run could not
-  ## record a measurable commit/tree (§17.2). `evidenceEstablished` defaults to
-  ## false (fail-closed: a caller without the witness never obtains DISPROVED).
+  ## replay-confirmed disproof evidence (lane units) + persisted claimOutputs
+  ## (claim-path evidence predicates: complete solver model for disproof,
+  ## digest-verified spec + unsat + empty model for proof). Execution path: the
+  ## state was produced under the context measured now, so the identity
+  ## precondition of §17.1 holds by construction; `subjectBound` is false when
+  ## the run could not record a measurable commit/tree (§17.2).
+  ## `evidenceEstablished` defaults to false (fail-closed: a caller without the
+  ## witness never obtains DISPROVED); legacy lane callers keep its
+  ## replay-confirmed semantics (evidenceClass=replay-confirmed).
   makeRunOutcomeVerdict(accounting, noObligation, factGateActive, true,
-    subjectBound, evidenceEstablished, differential)
+    subjectBound, evidenceEstablished, differential, claimOutputs)
 
 # ---------------------------------------------------------------------------
 # Read path — restored state (contract §15.3 + §17.1 + §17.2)
@@ -456,6 +581,7 @@ func evaluateRestoredStateRunOutcome*(
   let demotedCandidates = demoteRestoredCandidateUnits(stateJson)
   let demoted = demoteRestoredReusedUnits(stateJson, reval, ctx)
   let priorDifferential = stateJson{"runOutcome"}{"differential"}.getStr("")
+  let demotedClaims = demoteRestoredClaimUnits(stateJson)
   let outcome = makeRunOutcomeVerdict(
     runAccountingFromJson(stateJson{"runAccounting"}),
     NoObligationProvenance(universeEnumerated: false, source: restoredStateSource),
@@ -463,15 +589,18 @@ func evaluateRestoredStateRunOutcome*(
     reval.established,
     subjectBound,
     restoredStateEvidenceEstablished(stateJson),
-    parseDifferential(priorDifferential))
+    parseDifferential(priorDifferential),
+    stateJson{"claimOutputs"})
   let outcomeJson = runOutcomeToJson(outcome)
-  if not reval.established or demoted > 0 or demotedCandidates > 0 or not subjectBound:
+  if not reval.established or demoted > 0 or demotedCandidates > 0 or
+      demotedClaims > 0 or not subjectBound:
     var reasons = newJArray()
     for reason in reval.reasons: reasons.add(%reason)
     outcomeJson["readTimeRevalidation"] = %*{
       "established": reval.established,
       "demotedReusedUnits": demoted,
       "demotedCandidateUnits": demotedCandidates,
+      "demotedClaimUnits": demotedClaims,
       "reasons": reasons
     }
   stateJson["runOutcome"] = outcomeJson
@@ -506,7 +635,8 @@ func applyRestoredStateSubjectBinding*(
     identityBound,
     subjectBound,
     restoredStateEvidenceEstablished(stateJson),
-    parseDifferential(prior{"differential"}.getStr("")))
+    parseDifferential(prior{"differential"}.getStr("")),
+    stateJson{"claimOutputs"})
   let outcomeJson = runOutcomeToJson(outcome)
   if not revalidation.isNil:
     outcomeJson["readTimeRevalidation"] = revalidation

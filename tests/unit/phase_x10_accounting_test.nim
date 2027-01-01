@@ -44,6 +44,8 @@ import std/[json, sequtils, strutils, unittest]
 import verification/accounting/run_accounting
 import verification/obligation/identity
 import verification/obligation/verification_decision_authority
+import core/trusted/claim_projection
+import core/crypto/hash_kernel
 
 # ── Synthetic wave fixture helpers ─────────────────────────────────
 
@@ -1625,3 +1627,271 @@ suite "PRE_SIEVED_NON_ROUTINE — terminal non-attempt (never attempted, disting
     check liftedDown.passedUnsealedCount == 0
     check liftedDown.units[0].verificationOutcome == voUnsatisfied
 
+# ── Claim-path evidence predicates + accounting (claim-output-v1) ──
+
+proc claimOutputFixture(proved: bool; completeModel = true;
+    id = "claim-1"; target = "mod::target"): JsonNode =
+  let subjectRepo = "acme/subject"
+  let subjectCommit = "0123456789abcdef0123456789abcdef01234567"
+  let specId = sha256Hex("spec|" & id)
+  let semanticProfileId = "claim-ir-v2-qfbv-z3"
+  let policyId = "apV1"
+  let obligationId = "obl:" & semanticProfileId
+  let script = "(set-logic QF_BV)\n" &
+    "(set-option :rlimit 30000000)\n" &
+    "(declare-fun w () (_ BitVec 64))\n" &
+    "(assert (not (= w w)))\n" &
+    "(check-sat)"
+  let scriptDigest = sha256Hex(script)
+  let evidenceId = sha256Hex("z3|" & scriptDigest)
+  let depId = sha256Hex(target & "|axiom-claim-ir-v2")
+  let subjectId = subjectRepo & "@" & subjectCommit & "#" & id
+  let outcome = if proved: "clProved" else: "clDisproved"
+  let claimId = sha256Hex(subjectId & "|" & outcome & "|" &
+    "truetruetruefalsefalse" & "|" & specId & "|" & semanticProfileId & "|" &
+    obligationId & "|" & evidenceId & "|" & depId & "|" & policyId)
+  let model =
+    if proved or not completeModel: newJArray()
+    else: %*[{"name": "w", "sort": "(_ BitVec 64)",
+              "value": "#x4000000000000000"}]
+  let cert = %*{
+    "schemaVersion": "2",
+    "subjectId": subjectId,
+    "outcome": outcome,
+    "specificationId": specId,
+    "semanticProfileId": semanticProfileId,
+    "obligationId": obligationId,
+    "evidenceId": evidenceId,
+    "dependencySnapshotId": depId,
+    "policyId": policyId,
+    "smtHash": "",
+    "proofArtifactDigest": "",
+    "identityDigest": sha256Hex(specId & "|" & semanticProfileId & "|" & policyId),
+    "assurance": {
+      "specificationAuthority": true,
+      "translationTrust": true,
+      "solverEvidence": true,
+      "replayability": false,
+      "kernelChecking": false},
+    "claimId": claimId,
+    "legacyStatus": (if proved: "certZ3Verified" else: "certRed")}
+  result = %*{
+    "schemaVersion": "claim-output-v1",
+    "id": id,
+    "logic": "axiom-claim-ir-v2",
+    "targets": [target],
+    "freeVariables": [{"name": "w", "sort": "BV64"}],
+    "claimId": claimId,
+    "specDigest": specId,
+    "specificationId": specId,
+    "semanticProfileId": semanticProfileId,
+    "policyId": policyId,
+    "obligationId": obligationId,
+    "evidenceId": evidenceId,
+    "dependencySnapshotId": depId,
+    "subjectRepository": subjectRepo,
+    "subjectCommit": subjectCommit,
+    "adoptionProvenance": {
+      "kind": "claim-form-agent-proposition",
+      "adopted": false,
+      "agentId": "test-agent",
+      "agentVersion": "1.0.0",
+      "propositionId": id,
+      "sourceFile": "",
+      "sourceLine": 0},
+    "claimOutcome": outcome,
+    "solverStatus": (if proved: "unsat" else: "sat"),
+    "claimReason": "",
+    "modelComplete": (if proved: false else: completeModel),
+    "model": model,
+    "smtScript": script,
+    "smtScriptDigest": scriptDigest,
+    "claimCertificate": cert}
+  if not proved:
+    result["replayWitness"] = %*{
+      "schemaVersion": "axiom.claim-replay-witness.v1",
+      "claimId": claimId,
+      "specDigest": specId,
+      "subjectRepository": subjectRepo,
+      "subjectCommit": subjectCommit,
+      "claimOutcome": "clDisproved",
+      "solverStatus": "sat",
+      "modelComplete": completeModel,
+      "modelDigest": "sha256:" & sha256Hex($model),
+      "observed": false,
+      "replayResult": "unavailable",
+      "unsupportedReason": (if completeModel: "no-adapter"
+                           else: "model-incomplete"),
+      "witnessDigest": "",
+      "witnessPayload": newJArray()}
+
+suite "claim-path evidence predicates (claim-output-v1)":
+  test "complete disproof and proof fixtures satisfy their predicates":
+    let d = claimOutputFixture(proved = false)
+    check claimCommonValid(d)
+    check claimDisproofEstablished(d)
+    check not claimProofEstablished(d)
+    let p = claimOutputFixture(proved = true)
+    check claimCommonValid(p)
+    check claimProofEstablished(p)
+    check not claimDisproofEstablished(p)
+
+  test "tampered identity/digest/model/witness fails closed":
+    let d = claimOutputFixture(proved = false)
+    var bad = d.copy()
+    bad["claimId"] = %("0".repeat(64))
+    check not claimCommonValid(bad)
+    check not claimDisproofEstablished(bad)
+    bad = d.copy()
+    bad["model"][0]["value"] = %""
+    check not claimCommonValid(bad)
+    bad = d.copy()
+    bad["smtScript"] = %(bad["smtScript"].getStr() & "\n;")
+    check not claimCommonValid(bad)
+    bad = d.copy()
+    bad["replayWitness"]["observed"] = %true
+    check not claimDisproofEstablished(bad)
+    bad = d.copy()
+    bad["replayWitness"]["modelDigest"] = %("sha256:" & "0".repeat(64))
+    check not claimDisproofEstablished(bad)
+    bad = d.copy()
+    bad["claimCertificate"]["assurance"]["replayability"] = %true
+    check not claimCommonValid(bad)
+    let incomplete = claimOutputFixture(proved = false, completeModel = false)
+    check claimCommonValid(incomplete)
+    check not claimDisproofEstablished(incomplete)
+    var p = claimOutputFixture(proved = true)
+    p["modelComplete"] = %true
+    check not claimProofEstablished(p)
+    p = claimOutputFixture(proved = true)
+    p["replayWitness"] = claimOutputFixture(proved = false)["replayWitness"]
+    check not claimProofEstablished(p)
+
+suite "claim-path run accounting + VDA evidence classes":
+  test "clDisproved -> FAIL/DISPROVED evidenceClass=solver-model":
+    var acc = reduceRunAccounting(@[], newJObject())
+    let outputs = %*[claimOutputFixture(proved = false)]
+    discard mergeClaimAccounting(acc, outputs)
+    check acc.requiredCount == 1
+    check acc.unsatisfiedCount == 1
+    check acc.proofFailedCount == 1
+    check acc.attemptedCount == 1
+    check acc.units.len == 1
+    check acc.units[0].unitId == "claim:claim-1"
+    check acc.units[0].requirementDecision == rdRequired
+    check acc.units[0].executionEvidence == eeAttempted
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, claimOutputs = outputs)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check decided.evidenceClass == ecSolverModel
+    check runOutcomeToJson(decided)["evidenceClass"].getStr() == "solver-model"
+
+  test "clProved proof satisfies the run -> PASS/PROVEN evidenceClass=solver-proof":
+    var acc = reduceRunAccounting(@[], newJObject())
+    let outputs = %*[claimOutputFixture(proved = true)]
+    discard mergeClaimAccounting(acc, outputs)
+    check acc.requiredCount == 1
+    check acc.satisfiedCount == 1
+    check acc.satisfiedByFresh == 1
+    check acc.proofFailedCount == 0
+    check acc.units[0].satisfactionSource == ssFresh
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, claimOutputs = outputs)
+    check decided.verdict == vrPass
+    check decided.basis == rbProven
+    check decided.evidenceClass == ecSolverProof
+
+  test "incomplete model stays FAIL/NONE; unaccounted claim outputs fail closed":
+    var acc = reduceRunAccounting(@[], newJObject())
+    let badOutputs = %*[claimOutputFixture(proved = false, completeModel = false)]
+    discard mergeClaimAccounting(acc, badOutputs)
+    check acc.proofFailedCount == 1
+    var decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, claimOutputs = badOutputs)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+    check decided.evidenceClass == ecNone
+    # Pre-fix state shape: claimOutputs persisted but NO claim: accounting
+    # units -> alignment fail-closed, never DISPROVED from the unaccounted record.
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let laneAcc = reduceRunAccounting(waves, elig)
+    let outputs = %*[claimOutputFixture(proved = false)]
+    decided = evaluateRunOutcome(laneAcc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, claimOutputs = outputs)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+    check decided.evidenceClass == ecNone
+
+  test "lane failure keeps replay-confirmed; mixed classes require all established":
+    let waves = @[makeWave(@[makeNodeReport(UnitA, "failed")])]
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let laneAcc = reduceRunAccounting(waves, elig)
+    var decided = evaluateRunOutcome(laneAcc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, evidenceEstablished = true)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check decided.evidenceClass == ecReplayConfirmed
+    decided = evaluateRunOutcome(laneAcc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, evidenceEstablished = false)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+    check decided.evidenceClass == ecNone
+    # Mixed: lane failure + claim failure. Both established -> mixed;
+    # lane unestablished -> NONE even though the claim witness is complete.
+    var mixedAcc = laneAcc
+    mixedAcc.units.add(UnitAccounting(
+      unitId: "claim:claim-1", requirementDecision: rdRequired,
+      verificationOutcome: voUnsatisfied, consistency: csConsistent,
+      executionEvidence: eeAttempted, satisfactionSource: ssNone))
+    mixedAcc.requiredCount = 2
+    mixedAcc.unsatisfiedCount = 2
+    mixedAcc.proofFailedCount = 2
+    mixedAcc.attemptedCount = 2
+    let outputs = %*[claimOutputFixture(proved = false)]
+    decided = evaluateRunOutcome(mixedAcc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, evidenceEstablished = true, claimOutputs = outputs)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check decided.evidenceClass == ecMixed
+    decided = evaluateRunOutcome(mixedAcc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false, evidenceEstablished = false, claimOutputs = outputs)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+    check decided.evidenceClass == ecNone
+
+  test "claim accounting merge is deterministic and idempotent":
+    let outputs = %*[claimOutputFixture(proved = true)]
+    var a1 = reduceRunAccounting(@[], newJObject())
+    var a2 = reduceRunAccounting(@[], newJObject())
+    discard mergeClaimAccounting(a1, outputs)
+    discard mergeClaimAccounting(a2, outputs)
+    check a1.toJson() == a2.toJson()
+    let before = a1.toJson()
+    discard mergeClaimAccounting(a1, outputs)
+    check a1.toJson() == before
+
+  test "claim saturation without matching claimOutputs fails closed INCONCLUSIVE":
+    var acc = reduceRunAccounting(@[], newJObject())
+    acc.units = @[UnitAccounting(
+      unitId: "claim:claim-1", requirementDecision: rdRequired,
+      verificationOutcome: voSatisfied, consistency: csConsistent,
+      executionEvidence: eeAttempted, satisfactionSource: ssFresh)]
+    acc.requiredCount = 1
+    acc.satisfiedCount = 1
+    acc.satisfiedByFresh = 1
+    acc.attemptedCount = 1
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: false, source: "test"),
+      false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone

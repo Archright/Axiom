@@ -31,6 +31,8 @@ import verification/report_engine
 import verification/accounting/run_accounting
 import verification/obligation/identity
 import verification/obligation/verification_decision_authority
+import core/trusted/claim_projection
+import core/crypto/hash_kernel
 
 # ---------------------------------------------------------------------------
 # Helper: build a minimal proof-state JSON with a summary
@@ -765,5 +767,109 @@ suite "run-subject admission (VDA, §17.2 subject binding)":
       subjectBound = true)
     check decided{"runOutcome"}{"verdict"}.getStr() == $vrFail
     check decided{"runOutcome"}{"basis"}.getStr() == $rbNone
+
+  test "claim-path SATISFIED rows: matching proof output survives, tampered output demotes":
+    # Build claimOutputs by evaluating the same pure predicate module the
+    # engine/intake path uses: materialise one verified proof record.
+    let subjectRepo = "acme/subject"
+    let subjectCommit = "0123456789abcdef0123456789abcdef01234567"
+    let id = "claim-read-1"
+    let specId = sha256Hex("spec|" & id)
+    let semanticProfileId = "claim-ir-v2-qfbv-z3"
+    let policyId = "apV1"
+    let obligationId = "obl:" & semanticProfileId
+    let script = "(set-logic QF_BV)\n(set-option :rlimit 30000000)\n" &
+      "(declare-fun w () (_ BitVec 64))\n(assert (not (= w w)))\n(check-sat)"
+    let scriptDigest = sha256Hex(script)
+    let evidenceId = sha256Hex("z3|" & scriptDigest)
+    let depId = sha256Hex("mod::target|axiom-claim-ir-v2")
+    let subjectId = subjectRepo & "@" & subjectCommit & "#" & id
+    let claimId = sha256Hex(subjectId & "|clProved|truetruetruefalsefalse|" &
+      specId & "|" & semanticProfileId & "|" & obligationId & "|" & evidenceId &
+      "|" & depId & "|" & policyId)
+    let co = %*{
+      "schemaVersion": "claim-output-v1", "id": id,
+      "logic": "axiom-claim-ir-v2", "targets": ["mod::target"],
+      "freeVariables": [{"name": "w", "sort": "BV64"}],
+      "claimId": claimId, "specDigest": specId, "specificationId": specId,
+      "semanticProfileId": semanticProfileId, "policyId": policyId,
+      "obligationId": obligationId, "evidenceId": evidenceId,
+      "dependencySnapshotId": depId,
+      "subjectRepository": subjectRepo, "subjectCommit": subjectCommit,
+      "adoptionProvenance": {"kind": "claim-form-agent-proposition",
+        "adopted": false, "agentId": "a", "agentVersion": "1",
+        "propositionId": id, "sourceFile": "", "sourceLine": 0},
+      "claimOutcome": "clProved", "solverStatus": "unsat", "claimReason": "",
+      "modelComplete": false, "model": newJArray(),
+      "smtScript": script, "smtScriptDigest": scriptDigest,
+      "claimCertificate": {
+        "schemaVersion": "2", "subjectId": subjectId, "outcome": "clProved",
+        "specificationId": specId, "semanticProfileId": semanticProfileId,
+        "obligationId": obligationId, "evidenceId": evidenceId,
+        "dependencySnapshotId": depId, "policyId": policyId,
+        "smtHash": "", "proofArtifactDigest": "",
+        "identityDigest": sha256Hex(specId & "|" & semanticProfileId & "|" & policyId),
+        "assurance": {"specificationAuthority": true, "translationTrust": true,
+          "solverEvidence": true, "replayability": false, "kernelChecking": false},
+        "claimId": claimId, "legacyStatus": "certZ3Verified"}}
+    check claimProofEstablished(co)
+    var state = %*{
+      executionIdentityKey: executionIdentityToJson(currentCtx()),
+      "blockedNodes": [],
+      "claimOutputs": [co],
+      "runAccounting": {
+        "requiredCount": 1, "notRequiredCount": 0, "unresolvedDecisionCount": 0,
+        "satisfiedCount": 1, "unsatisfiedCount": 0, "pendingCount": 0,
+        "contestedCount": 0, "satisfiedByFresh": 1, "satisfiedByReused": 0,
+        "preSievedCount": 0, "attemptedCount": 1, "notAttemptedCount": 0,
+        "freshExecutionCount": 1, "executedCount": 1,
+        "proofFailedCount": 0, "timeoutUnsatCount": 0,
+        "reuseEligibleRowCount": 0, "reuseRejectedRowCount": 0,
+        "units": [%*{"unitId": "claim:" & id,
+          "requirementDecision": $rdRequired,
+          "verificationOutcome": $voSatisfied,
+          "consistency": $csConsistent,
+          "executionEvidence": $eeAttempted,
+          "satisfactionSource": $ssFresh}],
+        "anomalies": [], "derivations": []},
+      "runOutcome": runOutcomeBlock(vrPass, rbProven)}
+    let reval = revalidateRestoredStateIdentity(state, currentCtx())
+    check reval.established
+    var decided = evaluateRestoredStateRunOutcome(state, reval, currentCtx(),
+      subjectBound = true)
+    check decided{"runOutcome"}{"verdict"}.getStr() == $vrPass
+    check decided{"runOutcome"}{"basis"}.getStr() == $rbProven
+    check decided{"runOutcome"}{"evidenceClass"}.getStr() == "solver-proof"
+    # Tampered persisted output: demote the claim satisfaction → INCONCLUSIVE.
+    var tampered = %*{
+      executionIdentityKey: executionIdentityToJson(currentCtx()),
+      "blockedNodes": [], "claimOutputs": [co],
+      "runAccounting": decided{"runAccounting"},
+      "runOutcome": decided{"runOutcome"}}
+    tampered["claimOutputs"][0]["claimCertificate"]["outcome"] = %"clDisproved"
+    let reval2 = revalidateRestoredStateIdentity(tampered, currentCtx())
+    let demoted = evaluateRestoredStateRunOutcome(tampered, reval2, currentCtx(),
+      subjectBound = true)
+    check demoted{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check demoted{"runOutcome"}{"basis"}.getStr() == $rbNone
+    check demoted{"runOutcome"}{"readTimeRevalidation"}{"demotedClaimUnits"}.getInt() == 1
+    # Missing claimOutputs entirely: same fail-closed demotion.
+    var missing = freshOnlyState(executionIdentityToJson(currentCtx()))
+    missing["runAccounting"]["units"] = %*[%*{"unitId": "claim:" & id,
+      "requirementDecision": $rdRequired, "verificationOutcome": $voSatisfied,
+      "consistency": $csConsistent, "executionEvidence": $eeAttempted,
+      "satisfactionSource": $ssFresh}]
+    missing["runAccounting"]["requiredCount"] = %1
+    missing["runAccounting"]["notRequiredCount"] = %0
+    missing["runAccounting"]["satisfiedCount"] = %1
+    missing["runAccounting"]["satisfiedByFresh"] = %1
+    missing["runAccounting"]["pendingCount"] = %0
+    missing["runAccounting"]["attemptedCount"] = %1
+    missing["runAccounting"]["notAttemptedCount"] = %0
+    let reval3 = revalidateRestoredStateIdentity(missing, currentCtx())
+    let missingDecided = evaluateRestoredStateRunOutcome(missing, reval3,
+      currentCtx(), subjectBound = true)
+    check missingDecided{"runOutcome"}{"verdict"}.getStr() == $vrInconclusive
+    check missingDecided{"runOutcome"}{"basis"}.getStr() == $rbNone
 
 {.pop.}

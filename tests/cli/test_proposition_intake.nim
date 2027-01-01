@@ -1367,3 +1367,40 @@ suite "ax prove --subject/--spec/--witness surface (#1163)":
     # `ax cert capsule-export` (ADR-0125 D1).
     check witnessRequirementProblem(true, @[], 1) == ""
     check parseAxProveFlags(@["--capsule-out", "/tmp/x"]).isErr
+
+suite "claim-only intake classification":
+  test "all-claim propositions document is claim-only; lane-form and mixed are not":
+    let stateDir = freshStateDir("claim_only_flag")
+    createDir(stateDir)
+    defer: removeDir(stateDir)
+    var raw = validPropositionsJson(claimForm = true)
+    raw["propositions"][0]["logic"] = %"axiom-claim-ir-v2"
+    raw["propositions"][0]["expression"] = %"""(claim-v2-expr)"""
+    let propsPath = stateDir / "props.json"
+    writeFile(propsPath, pretty(raw))
+    # Malformed v2 expression still parses as a claim-form proposition: the
+    # document is claim-only (zero lane units; INCAPABLE seed only).
+    let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+    check res.isOk
+    check res.get.propositions.len == 1
+    check res.get.propositions[0].form == pfClaim
+    check isClaimOnlyIntake(res.get)
+    check res.get.claimOutputs.len == 0
+    # A lane-form document is not claim-only.
+    var laneRaw = validPropositionsJson(claimForm = false)
+    writeFile(propsPath, pretty(laneRaw))
+    let laneRes = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+    check laneRes.isOk
+    check not isClaimOnlyIntake(laneRes.get)
+    # A malformed claim-only document (v1 claim logic) is still claim-only.
+    laneRaw["propositions"][0]["logic"] = %"axiom-claim-ir-v1"
+    laneRaw["propositions"][0]["expression"] = %"(expr)"
+    laneRaw["propositions"][0].delete("specId")
+    writeFile(propsPath, pretty(laneRaw))
+    let v1Res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir)
+    check v1Res.isOk
+    check v1Res.get.propositions[0].form == pfClaim
+    check isClaimOnlyIntake(v1Res.get)
+    check v1Res.get.claimOutputs.len == 0
+    # Empty-intake default is not claim-only.
+    check not isClaimOnlyIntake(PropositionIntake())

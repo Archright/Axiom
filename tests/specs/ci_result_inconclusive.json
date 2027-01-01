@@ -39,6 +39,7 @@
   "runOutcome": {
     "verdict": "INCONCLUSIVE",
     "basis": "NONE",
+    "evidenceClass": "none",
     "gateVerdict": "FAIL",
     "planComplete": true,
     "executionComplete": false,

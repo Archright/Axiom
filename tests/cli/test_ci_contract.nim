@@ -525,6 +525,7 @@ suite "P2 canonical CI result projection":
     let doc = docRes.get
     check doc["runOutcome"]["verdict"].getStr == "FAIL"
     check doc["runOutcome"]["basis"].getStr == "DISPROVED"
+    check doc["runOutcome"]["evidenceClass"].getStr == "replay-confirmed"
     check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
     check doc["exit"]["axis"].getStr == "BLOCK"
     check doc["exit"]["exitCode"].getInt == 1
@@ -1003,6 +1004,7 @@ suite "P3 Rust subject-lane canonical state mapping":
     check state["schemaVersion"].getStr == axiomReportSchemaVersion
     check state["runOutcome"]["verdict"].getStr == "PASS"
     check state["runOutcome"]["basis"].getStr == "PROVEN"
+    check state["runOutcome"]["evidenceClass"].getStr == "fresh-verification"
     check state["runOutcome"]["gateVerdict"].getStr == "PASS"
     check state["runOutcome"]["planComplete"].getBool
     check state["runOutcome"]["executionComplete"].getBool
@@ -1044,6 +1046,7 @@ suite "P3 Rust subject-lane canonical state mapping":
     let state = parseFile(statePath)
     check state["runOutcome"]["verdict"].getStr == "FAIL"
     check state["runOutcome"]["basis"].getStr == "DISPROVED"
+    check state["runOutcome"]["evidenceClass"].getStr == "replay-confirmed"
     check state["runOutcome"]["gateVerdict"].getStr == "FAIL"
     check state["findingEvidence"]["subset_crate::checked_add_u8"]["machineEstablished"].getBool
     let repRes = runReportCli(@["--ci-result", "--state-file", statePath,

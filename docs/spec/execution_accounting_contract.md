@@ -28,12 +28,21 @@ RunOutcome (Plan 1 — INV-X1 inversion, §9):
   raw completeness projections: planComplete, executionComplete, verificationComplete
   run-level verdict + verbal basis: verdict ∈ {PASS, FAIL, BLOCKED, INCONCLUSIVE}
                                      basis ∈ {PROVEN, NO_OBLIGATION, REUSED, DISPROVED, NONE}
+                                     evidenceClass ∈ {none, fresh-verification,
+                                       replay-confirmed, solver-model, solver-proof, mixed}
     PASS outcomes carry PROVEN, NO_OBLIGATION, or REUSED.
-    FAIL outcomes carry DISPROVED only when the failing unit's replay-confirmed
-    evidence conjunction holds (rowStatus=failed ∧ claimOutcome=clDisproved ∧
-    complete §2.2 quartet — `machineEstablishedOf`); otherwise FAIL carries NONE
-    (proof-level failure without a claimed disproof, e.g. cvUnresolved).
-    BLOCKED and INCONCLUSIVE outcomes carry NONE.
+    FAIL outcomes carry DISPROVED only when every failing unit's evidence is
+    established under its evidence class: lane units require the replay-confirmed
+    §2.4d conjunction (rowStatus=failed ∧ claimOutcome=clDisproved ∧ complete
+    §2.2 quartet — `machineEstablishedOf`, evidenceClass=replay-confirmed);
+    claim-path units require the claim-path disproof predicate (complete solver
+    model + solverStatus=sat + solver-only witness, evidenceClass=solver-model).
+    Mixed classes are allowed only when EVERY failing unit is established.
+    Otherwise FAIL carries NONE (proof-level failure without an established
+    witness, e.g. cvUnresolved or an incomplete claim model).
+    PASS(PROVEN) names solver-proof when claim proof units establish it,
+    fresh-verification for lane fresh evidence, mixed when both.
+    FAIL(NONE), PASS(REUSED/NO_OBLIGATION), BLOCKED and INCONCLUSIVE carry none.
   authority: verification_decision_authority.evaluateRunOutcome — the SOLE
              run-verdict producer (only it may produce PASS; §17)
 ```
@@ -278,7 +287,7 @@ canonical hash of the RUN RESULT (not the report document).
 
 **Fixed-key schema change (Plan 1, approved)**: the `runOutcome` block now
 carries `{planComplete, executionComplete, verificationComplete, verdict,
-basis, gateVerdict, reuseConditions}` (previously
+basis, evidenceClass, gateVerdict, reuseConditions}` (previously
 `{planComplete, executionComplete, verificationComplete, gateVerdict}`) and
 the `runAccounting` block gained `proofFailedCount`, `timeoutUnsatCount`,
 `reuseEligibleRowCount`, `reuseRejectedRowCount` while dropping its
@@ -543,6 +552,25 @@ serial-style `verified + cacheHit=true` row (byte-identical unit rows).
   disproof. `DISPROVED` therefore means "we refuted it and can show the
   witness", distinguishable from both an incomplete run
   (`BLOCKED`/`INCONCLUSIVE`, basis `NONE`) and an unconfirmed failure.
+- **Claim-path units (axiom-claim-ir-v2)**: the claim path gets its own
+  accounting unit `claim:<propositionId>` (from `claimOutputs[].id`; fallback
+  `claim:index-<i>` for a malformed persisted record), admitted in the
+  eligibility/OGR map as `ogrGenerated` → REQUIRED / CONSISTENT / ATTEMPTED
+  (`mergeClaimAccounting` / `applyClaimOutputs` in
+  `src/verification/accounting/run_accounting.nim`, pure predicate module
+  `src/core/trusted/claim_projection.nim`). Outcome mapping:
+  common-valid `clDisproved` → UNSATISFIED/ssNone (`proofFailedCount++`);
+  common-valid `clProved` with an established proof predicate →
+  SATISFIED/ssFresh; every other state (clUnknown, timeout, incomplete/tampered
+  output, duplicate unit id) → PENDING/ssNone fail-closed. Invalid claim
+  outputs are recorded as anomalies; a claim id colliding with a lane unit marks
+  the existing row UNRESOLVED. The claim path does NOT reuse lane-unit quartet
+  semantics: its evidence predicates are explicit and solver-only (§17.3). A
+  claim-form-only propositions document suppresses lane registry payload
+  preparation, dispatch/carrier synthesis, target routing, frontier selection
+  and pre-frontier reuse hydration, so a claim target matching a governed lane
+  symbol never silently adopts that lane and `display.units[]` is empty for the
+  claim-only run (the proposition rollup carries the claim result).
 - **NO_OBLIGATION conditions (Plan 1)**: PASS(NO_OBLIGATION) requires a
   non-empty universe (units ≥ 1), every unit NOT_REQUIRED
   (`requiredCount == 0 ∧ unresolvedDecisionCount == 0`), and
@@ -679,15 +707,20 @@ raw state (RunAccounting + universe/REUSED evidence)
 ┌────────────────────────────────────────────────────────────────────┐
 │ VDA decision tree (precedence top-down; ONLY VDA may produce PASS) │
 ├────────────────────────────────────────────────────────────────────┤
-│ 1. proofFailedCount ≥ 1: FAIL; basis DISPROVED iff evidence       │
-│    established, else basis NONE                                    │
+│ 1. proofFailedCount ≥ 1: FAIL; basis DISPROVED iff EVERY failing  │
+│    unit's evidence is established under its evidence class, else   │
+│    basis NONE                                                      │
 │    (proof-level failure only: counterexample/UNSATISFIED after     │
-│     a genuine attempt — status=failed rows. Evidence established   │
-│     = every unit in the evidence carrier satisfies the §2.4d       │
-│     conjunction: rowStatus=failed ∧ claimOutcome=clDisproved ∧     │
-│     complete §2.2 quartet — machineEstablishedOf(collectUnitQuartet │
-│     ); a cvUnresolved/cvSpurious demotion or unreplayable           │
-│     counterexample stays FAIL/NONE)                                │
+│     a genuine attempt — status=failed rows / claim clDisproved.    │
+│     Lane failing units: §2.4d conjunction (rowStatus=failed ∧      │
+│     claimOutcome=clDisproved ∧ complete §2.2 quartet —              │
+│     machineEstablishedOf; evidenceClass=replay-confirmed).         │
+│     Claim failing units: claim-path disproof predicate from the    │
+│     unique claimOutputs record (§17.3; evidenceClass=solver-model). │
+│     Any unestablished failing unit — cvUnresolved/cvSpurious,       │
+│     unreplayable counterexample, incomplete claim model — stays     │
+│     FAIL/NONE. evidenceClass=mixed only when every failing unit     │
+│     across both classes is established.)                            │
 │ 2. timeoutUnsatCount ≥ 1          → INCONCLUSIVE (raw timeout —     │
 │    the accounting's timeout→UNSATISFIED aggregation is never       │
 │    rewritten; VDA interprets it — never mixed into FAIL)           │
@@ -726,11 +759,24 @@ raw state (RunAccounting + universe/REUSED evidence)
   `passedUnsealedCount >= 1`. Soundness is unchanged: no PASS without the
   canonical seal.
 - **Basis vocabulary**: PASS outcomes carry PROVEN, REUSED, or NO_OBLIGATION;
-  a FAIL outcome carries DISPROVED when the replay-confirmed evidence
-  conjunction holds and NONE otherwise; BLOCKED and INCONCLUSIVE outcomes
-  always carry NONE. The CI-result pairing `basis=DISPROVED` +
-  `diagnostics[].code=unit.unresolved` is impossible by construction (a
-  `machineEstablished=false` unit forbids the DISPROVED basis).
+  a FAIL outcome carries DISPROVED when every failing unit's witness is
+  established under its evidence class and NONE otherwise; BLOCKED and
+  INCONCLUSIVE outcomes always carry NONE. The CI-result pairing
+  `basis=DISPROVED` + `diagnostics[].code=unit.unresolved` is impossible by
+  construction (a `machineEstablished=false` unit forbids the DISPROVED basis).
+- **Evidence class vocabulary** (closed, VDA-only): `none`,
+  `fresh-verification` (lane fresh PASS PROVEN),
+  `replay-confirmed` (lane replay-confirmed FAIL DISPROVED), `solver-model`
+  (claim complete solver model FAIL DISPROVED), `solver-proof` (claim solver
+  proof PASS PROVEN), `mixed` (every contributing unit established across
+  more than one class). `basis=DISPROVED` is emitted only with
+  `evidenceClass=replay-confirmed`, `solver-model`, or `mixed`; it never
+  appears with `none`, and the claim class never pretends a replay.
+- Claim-path positive guard: a SATISFIED `claim:` unit must be REQUIRED +
+  FRESH and backed by the unique claim output whose proof predicate holds;
+  any misalignment between persisted `claimOutputs` and `claim:` accounting
+  units, or an unestablished claim satisfaction, makes VDA fail closed to
+  INCONCLUSIVE (never PASS on lane rows that ignore claim outputs).
 - `gateVerdict` in the report's `runOutcome` block is a serialization
   projection: `PASS` iff `verdict == PASS`, else `FAIL`.
 - The unit-level analogue stays: only VDA may produce `vdVerified`
@@ -765,15 +811,25 @@ row is untouched. No second authority or duplicated semantic state is added:
 the row binding is the same §15.3 basis the reducer applied at execution time.
 
 - rules 1-6 and 10 are **unchanged** (with rule 1's `DISPROVED` basis gated
-  by the restored `findingEvidence` evidence conjunction — the read path never
-  upgrades a `failed` row to `DISPROVED` unless every persisted evidence entry
-  has `rowStatus=failed`, `claimOutcome=clDisproved`, and
-  `machineEstablished=true`, so an old `basis=NONE` state with
-  `machineEstablished=false` stays `FAIL/NONE`; an old state whose stored
-  witness was replay-confirmed re-decides to `FAIL/DISPROVED`). A proof-level FAIL, a timeout, a PENDING
-  unit, a contested or unresolved enumeration are facts of the run itself and
-  are not identity-dependent — an unbound envelope must never obtain a MORE
-  favourable verdict by hiding them.
+  by the restored evidence class: lane failing units require the persisted
+  `findingEvidence` all-entry conjunction — `rowStatus=failed`,
+  `claimOutcome=clDisproved`, `machineEstablished=true` — and claim failing
+  units require the claim-path disproof predicate against the persisted
+  `claimOutputs` record, so an old `basis=NONE` state with
+  `machineEstablished=false` or an unaccounted/tampered claim output stays
+  `FAIL/NONE`; an old state whose stored witness was replay-confirmed
+  re-decides to `FAIL/DISPROVED` with `evidenceClass=replay-confirmed`). A
+  proof-level FAIL, a timeout, a PENDING unit, a contested or unresolved
+  enumeration are facts of the run itself and are not identity-dependent — an
+  unbound envelope must never obtain a MORE favourable verdict by hiding them.
+- Claim-path satisfactions are re-validated on read by
+  `demoteRestoredClaimUnits`: a persisted `claim:` SATISFIED row keeps
+  SATISFIED(FRESH) only when `claimOutputs` still contains its unique output
+  and the claim proof predicate holds; otherwise it is demoted to PENDING and
+  `readTimeRevalidation.demotedClaimUnits` counts it. `claimOutputs` that lack
+  matching `claim:` accounting units (pre-fix states) fail alignment
+  fail-closed: they never establish evidence and cannot yield PASS or
+  DISPROVED from the unaccounted claim record.
 - the PASS rules require binding. An unbound state cannot assert a PASS: the
   satisfaction it records was established under an identity that is no longer
   provably current. This is §15.0's "a cache is acceleration, never evidence
@@ -837,3 +893,62 @@ the identity/accounting decision.
 
 C1a's observation-only slice is therefore superseded: `subjectStatus` is not
 merely reported, it is an admission precondition for every PASS.
+
+### 17.3 Claim-path evidence predicates and evidence classes
+
+The claim path (`axiom-claim-ir-v2`, `claim-output-v1`) has NO subject replay
+quartet. Its evidence is defined explicitly by the pure module
+`src/core/trusted/claim_projection.nim` and consumed by VDA from the persisted
+`claimOutputs[]` record matched 1:1 to its `claim:<propositionId>` accounting
+unit (unique match; absent/duplicate/misaligned output → fail-closed):
+
+- **Common digest/identity validation** (`claimCommonProblem == ""`):
+  `schemaVersion=claim-output-v1`; non-empty `id`; `logic=axiom-claim-ir-v2`;
+  unique non-empty `targets`; sorted unique `freeVariables` with closed sorts
+  `BV64|BOOL`; `claimId`/`specDigest`/`specificationId`/`evidenceId`/
+  `dependencySnapshotId` 64-hex and `specDigest == specificationId`;
+  non-empty semanticProfileId/policyId/obligationId/subject fields;
+  `adoptionProvenance.kind=claim-form-agent-proposition`, `adopted=false`,
+  `propositionId=id`; closed `claimOutcome`/`solverStatus` vocabulary and
+  consistency (`clProved`↔`unsat`, `clDisproved`↔`sat`); `claimReason` empty
+  for sat/unsat and non-empty otherwise; canonical sorted model entries
+  `{name,sort,value}` whose names/sorts match the declared free variables;
+  deterministic SMT script shape `(set-logic QF_BV)` / `:rlimit 30000000` /
+  exact `declare-fun` lines / `(assert …)` / `(check-sat)` with
+  `smtScriptDigest == sha256Hex(smtScript)`; `dependencySnapshotId ==
+  sha256Hex(sorted targets | axiom-claim-ir-v2)`; `evidenceId ==
+  sha256Hex((z3 or empty on processError) | smtScriptDigest)`;
+  `claimCertificate` v2 projection: matching subjectId/outcome/identity fields,
+  empty smtHash/proofArtifactDigest, recomputed `identityDigest ==
+  sha256Hex(specId|semanticProfileId|policyId)`, solver-only assurance bits
+  (`specificationAuthority=true`, `translationTrust=true`,
+  `solverEvidence=true`, `replayability=false`, `kernelChecking=false`),
+  `claimId` matching the `deriveClaim` recomputation, and expected
+  `legacyStatus`.
+- **Disproof predicate** (`claimDisproofEstablished`): requires common validity ∧
+  `claimOutcome=clDisproved` ∧ `solverStatus=sat` ∧ `modelComplete=true` ∧
+  an exact and complete model binding (one entry per free variable, exact SMT sort,
+  non-empty value, sorted, no extra/missing/duplicate names) ∧ exact
+  solver-only `replayWitness` shape (`schemaVersion=
+  axiom.claim-replay-witness.v1`, claimId/specDigest/subjectRepository/
+  subjectCommit/claimOutcome/solverStatus/modelComplete matching the output,
+  `modelDigest == "sha256:" + sha256Hex($model)`, `observed=false`,
+  `replayResult="unavailable"`, `unsupportedReason="no-adapter"`,
+  `witnessDigest=""`, `witnessPayload=[]`). A `clDisproved` output with an
+  incomplete model is still a proof-level failure (UNSATISFIED +
+  `proofFailedCount++`) but fails this predicate → FAIL/NONE, never DISPROVED.
+- **Proof predicate** (`claimProofEstablished`): common valid (including the
+  digest-verified spec identity) ∧ `claimOutcome=clProved` ∧
+  `solverStatus=unsat` ∧ `modelComplete=false` ∧ empty `model` ∧ no
+  `replayWitness`. An established proof marks the claim unit SATISFIED(FRESH)
+  and can satisfy the run → PASS/PROVEN with `evidenceClass=solver-proof`.
+- **Evidence classes**: `replay-confirmed` is emitted for FAIL/DISPROVED only
+  when the established failing units are lane units (`evidenceEstablished`
+  all-carrier replay conjunction); `solver-model` only when they are claim
+  units (`claimDisproofEstablished`); `mixed` only when failing units exist in
+  both classes and EVERY one is established. `PASS/PROVEN` emits
+  `fresh-verification` for lane fresh evidence, `solver-proof` for
+  claim proof evidence, `mixed` when both contribute. All other outcomes emit
+  `none`. The legacy `evidenceEstablished=true` caller without claim outputs
+  keeps replay-confirmed semantics; basis=DISPROVED never appears without its
+  matching established evidence class.

@@ -130,6 +130,7 @@
       "required": [
         "verdict",
         "basis",
+        "evidenceClass",
         "gateVerdict",
         "planComplete",
         "executionComplete",
@@ -143,7 +144,11 @@
         },
         "basis": {
           "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "SPEC_INJECTION", "NONE"],
-          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS; DISPROVED for a proof-level FAIL whose failing unit's replay-confirmed evidence conjunction holds (machineEstablished=true, rowStatus failed, claimOutcome clDisproved, complete quartet); SPEC_INJECTION for a fail-closed FAIL whose differential CONTROL carrier was SAT (the indictment is the spec injection, not the subject — adopted_model_observation_contract §2.6 criterion 6, §4 row 3); NONE for FAIL without established disproof evidence (e.g. cvUnresolved/unreplayable) and for BLOCKED/INCONCLUSIVE."
+          "description": "Verbal basis of the run-level verdict: PROVEN/REUSED/NO_OBLIGATION for PASS; DISPROVED for a proof-level FAIL whose failing unit's evidence is established under its evidenceClass (lane: replay-confirmed §2.4d conjunction, evidenceClass=replay-confirmed; claim: complete solver model + sat + solver-only witness, evidenceClass=solver-model); SPEC_INJECTION for a fail-closed FAIL whose differential CONTROL carrier was SAT (the indictment is the spec injection, not the subject — adopted_model_observation_contract §2.6 criterion 6, §4 row 3); NONE for FAIL without established disproof evidence (e.g. cvUnresolved/unreplayable/incomplete model) and for BLOCKED/INCONCLUSIVE."
+        },
+        "evidenceClass": {
+          "enum": ["none", "fresh-verification", "replay-confirmed", "solver-model", "solver-proof", "mixed"],
+          "description": "Evidence class establishing the basis, decided only by verification_decision_authority: none for REUSED/NO_OBLIGATION/BLOCKED/INCONCLUSIVE/FAIL-NONE/SPEC_INJECTION; fresh-verification for lane PASS PROVEN; replay-confirmed for lane FAIL DISPROVED; solver-model for claim-path FAIL DISPROVED (complete solver model, replay-unsupported); solver-proof for claim-path PASS PROVEN; mixed when every contributing unit is established across more than one class."
         },
         "differential": {
           "enum": ["control-unsat", "control-sat", "defect-sat/control-unsat", "defect-sat/control-unobserved"],
@@ -167,9 +172,10 @@
             "established": {"type": "boolean"},
             "demotedReusedUnits": {"type": "integer", "minimum": 0},
             "demotedCandidateUnits": {"type": "integer", "minimum": 0},
+            "demotedClaimUnits": {"type": "integer", "minimum": 0},
             "reasons": {"type": "array", "items": {"type": "string"}}
           },
-          "description": "Optional: present when the read path re-decided/demoted the restored state (identity/subject not bound)."
+          "description": "Optional: present when the read path re-decided/demoted the restored state (identity/subject not bound or a claim-path satisfaction was demoted)."
         }
       }
     },
