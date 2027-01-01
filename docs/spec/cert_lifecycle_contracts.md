@@ -1894,18 +1894,26 @@ the `claim-output-v1` record when the derived claim outcome is `clDisproved`
 `subjectCommit`, `claimOutcome`, `solverStatus`, `modelComplete`, and
 `modelDigest` (`sha256:` followed by the SHA-256 of the deterministic sorted
 model JSON), plus `observed`, `replayResult`, `unsupportedReason`,
-`witnessDigest`, and `witnessPayload`. Claim IR v2 targets are opaque labels
-with no bound subject replay adapter, so the record carries
-`observed=false`, `replayResult="unavailable"`, `unsupportedReason` equal to
-the closed token `model-incomplete` when `modelComplete` is false or
-`no-adapter` when the model is complete, an empty `witnessDigest`, and an
-empty `witnessPayload`; no adapter observation is fabricated and missing
-replay is never silent. A future adapter that observes a replay supplies
-`observed=true`, `replayResult="agreed"`, the shared
-`axiom.proposition-disproved.v1` payload, and its digest; disagreed or
-unavailable replay stays `replay-unsupported`. Non-disproved outputs omit the
-field. The record is deterministic (no timing or path fields) and leaves the
-existing `claimCertificate`, verdict display, and lane replay wires unchanged.
+`witnessDigest`, and `witnessPayload`. Without a claim-v2 `replay` binding the
+record keeps the solver-only shape: `observed=false`,
+`replayResult="unavailable"`, `unsupportedReason` equal to the closed token
+`model-incomplete` when `modelComplete` is false or `no-adapter` when the
+model is complete, an empty `witnessDigest`, and an empty `witnessPayload`; no
+adapter observation is fabricated and missing replay is never silent. With a
+`replay` binding and a complete `clDisproved` model, the intake runs the
+source-grounded width-law adapter against the `--project` checkout; only a
+replay-agreed observation whose grounding derives a model-level disproof
+records `observed=true`, `replayResult="agreed"`, `unsupportedReason=""`, the
+shared `axiom.proposition-disproved.v1` payload in `witnessPayload`, and
+`witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`. A replay-bound
+claim whose replay disagreed, was unavailable, or whose source analysis
+failed records `observed=false`, `replayResult="unavailable"`, and a closed
+non-`no-adapter` replay-unsupported token (`fixture-missing`,
+`subject-unavailable`, `unsupported-call-shape`, `unsupported-type`,
+`unsupported-toolchain`); its claim rollup stays fail-closed `UNKNOWN` and the
+disproof predicate rejects the record. Non-disproved outputs omit the field.
+The record is deterministic (no timing or path fields) and leaves the existing
+`claimCertificate`, verdict display, and lane replay wires unchanged.
 
 ### 12.33 v0.9.0 minor release (standalone evidence verifier + canonical export consumption)
 

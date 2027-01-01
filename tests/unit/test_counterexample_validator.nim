@@ -1800,3 +1800,72 @@ suite "source-grounded width-law replay sensitivity":
     check rep.fixed.record.verdict == rvAgree
     check rep.fixed.report.verdict == gvDisproved
 
+suite "nimble dependency resolution for source-grounded replay (#1783)":
+  test "multi-line requires parse quoted segments and normalize URL forms":
+    let nimbleText =
+      "mode = ScriptMode.Verbose\n" &
+      "requires \"nim >= 2.2.6\",\n" &
+      "  \"nimcrypto >= 0.6.0\", \"bearssl >= 0.2.7\",\n" &
+      "  \"https://github.com/vacp2p/nim-boringssl >= 0.0.17\", \"chronicles >= 0.12.3\",\n" &
+      "  \"chronos >= 4.2.2\", \"metrics >= 0.2.2\", \"secp256k1\", \"stew >= 0.4.2\", \"results\",\n" &
+      "  \"serialization >= 0.5.0\", \"json_serialization >= 0.4.4\", \"lsquic >= 0.11.3\",\n" &
+      "  \"protobuf_serialization >= 0.6.2\",\n" &
+      "  \"https://github.com/status-im/nim-websock >= 0.4.1\",\n" &
+      "  \"https://github.com/logos-storage/nim-libplum >= 0.6.2\"\n" &
+      "\n" &
+      "import os\n"
+    check nimbleRequiresNames(nimbleText) == @[
+      "nimcrypto", "bearssl", "boringssl", "chronicles", "chronos",
+      "metrics", "secp256k1", "stew", "results", "serialization",
+      "json_serialization", "lsquic", "protobuf_serialization", "websock",
+      "libplum"]
+    check nimbleRequiresNames("requires \"malebolgia >= 1.3.0\"\n") ==
+      @["malebolgia"]
+
+  test "installed store wins over the download cache; full version dirName ranks":
+    let root = getTempDir() / "ax_ce_store_priority"
+    removeDir(root)
+    let installed = root / "pkgs2"
+    let cache = root / "pkgcache"
+    createDir(installed / "foo-0.1.0-aaaa" / "foo")
+    createDir(cache / "githubcom_vendornimfoo_090" / "foo")
+    createDir(installed / "stew-0.12.9-aaaa" / "stew")
+    createDir(installed / "stew-0.12.10-bbbb" / "stew")
+    let preferred = resolveNimblePackageRootsFrom(@["foo"],
+      @[installed, cache])
+    check preferred.missing.len == 0
+    check preferred.paths == @[installed / "foo-0.1.0-aaaa"]
+    let reversed = resolveNimblePackageRootsFrom(@["foo"], @[cache, installed])
+    check reversed.paths == @[cache / "githubcom_vendornimfoo_090"]
+    let ranked = resolveNimblePackageRootsFrom(@["stew"], @[installed])
+    check ranked.paths == @[installed / "stew-0.12.10-bbbb"]
+
+  test "subject dependency roots close transitively over package nimble files":
+    let fakeHome = getTempDir() / "ax_ce_transitive_home"
+    let repo = getTempDir() / "ax_ce_transitive_repo"
+    removeDir(fakeHome)
+    removeDir(repo)
+    createDir(fakeHome / ".nimble" / "pkgs2" / "dep_a-1.0.0-aaaa")
+    createDir(fakeHome / ".nimble" / "pkgs2" / "dep_b-1.0.0-bbbb")
+    writeFile(fakeHome / ".nimble" / "pkgs2" / "dep_a-1.0.0-aaaa" / "dep_a.nim",
+      "proc depA*(): int = 1\n")
+    writeFile(fakeHome / ".nimble" / "pkgs2" / "dep_a-1.0.0-aaaa" / "dep_a.nimble",
+      "requires \"nim >= 2.0.0\"\nrequires \"dep_b >= 1.0.0\"\n")
+    writeFile(fakeHome / ".nimble" / "pkgs2" / "dep_b-1.0.0-bbbb" / "dep_b.nim",
+      "proc depB*(): int = 2\n")
+    writeFile(fakeHome / ".nimble" / "pkgs2" / "dep_b-1.0.0-bbbb" / "dep_b.nimble",
+      "requires \"nim >= 2.0.0\"\n")
+    createDir(repo)
+    writeFile(repo / "subject.nimble", "requires \"dep_a >= 1.0.0\"\n")
+    let savedHome = getEnv("HOME", "")
+    putEnv("HOME", fakeHome)
+    try:
+      let roots = subjectRepoDepSearchPaths(repo, "")
+      check roots == @[
+        fakeHome / ".nimble" / "pkgs2" / "dep_a-1.0.0-aaaa",
+        fakeHome / ".nimble" / "pkgs2" / "dep_b-1.0.0-bbbb"]
+    finally:
+      if savedHome.len > 0: putEnv("HOME", savedHome)
+      else: delEnv("HOME")
+
+

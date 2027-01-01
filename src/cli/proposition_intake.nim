@@ -57,6 +57,9 @@ import core/trusted/verification_result_types as vrt
 import verification/batch_uap/ir_pipeline_runner
 import verification/obligation/kernel_acceptance_authority
 import verification/solver_adapter
+import verification/certificate_verifier
+import verification/counterexample_replay
+import verification/symbolic_test_synth
 import core/logic/smt_logic
 import core/proof/proof_budget
 import core/trusted/axiom_ir
@@ -651,7 +654,7 @@ proc structuredMalformedDiagnostic(p: PropositionInput): string {.raises: [].} =
   let grammar = if isV2: claimIrStructuredV2GrammarPointer
                 else: claimIrStructuredV1GrammarPointer
   let expected = if isV2:
-      "closed JSON object {version:2,targets,functions?,pre?,post,fixture?} " &
+      "closed JSON object {version:2,targets,functions?,pre?,post,fixture?,replay?} " &
         "with canonical Bool IRExpr clauses (e.g. " &
         claimIrCanonicalExample & ")"
     else:
@@ -675,7 +678,8 @@ proc structuredMalformedDiagnostic(p: PropositionInput): string {.raises: [].} =
       note = " (expected JSON object)"
     else:
       let allowed = if isV2:
-          @["version", "targets", "functions", "pre", "post", "fixture"]
+          @["version", "targets", "functions", "pre", "post", "fixture",
+            "replay"]
         else:
           @["version", "targets", "pre", "post"]
       var unknownKey = ""
@@ -784,6 +788,27 @@ type
 
   ClaimV2Fixture = tuple[name: string, smtLiteral: string]
 
+  ClaimV2ReplayGrounding = object
+    ## Provenance inputs for the source-grounded replay grounding
+    ## classification (SpecGroundingInput declared in symbolic_test_synth;
+    ## mirrored as plain data so claim classification stays pure).
+    normativeClause: bool
+    normativeRequiresPreservation: bool
+    normativeWireWidthBits: int
+    normativeProvenance: string
+    adoptedOverlayPresent: bool
+    adoptedOverlayProvenance: string
+
+  ClaimV2ReplayBinding = object
+    ## Optional `replay` claim-v2 key: binds a source-grounded replay adapter
+    ## to the claim (issue #1783). The target source path is repo-relative under
+    ## the --project root; `functionName`/`field` name the pinned subject
+    ## function and semantic field the width-law obligation is derived from.
+    file: string
+    functionName: string
+    field: string
+    grounding: ClaimV2ReplayGrounding
+
   ClaimV2Draft = object
     targets: seq[string]
     functions: seq[ClaimV2Function]
@@ -793,6 +818,7 @@ type
     post: seq[IRExpr]
     freeVars: seq[ClaimV2Var]
     fixture: seq[ClaimV2Fixture]
+    replay: Option[ClaimV2ReplayBinding]
     script: string
 
 func claimV2IsIdentStart(c: char): bool =
@@ -1225,6 +1251,86 @@ func claimV2Specification(draft: ClaimV2Draft): SpecificationArtifact =
     ruleId: claimV2RuleId,
     ruleVersion: claimV2RuleVersion)
 
+func claimV2ParseReplayBinding(node: JsonNode):
+    Result[Option[ClaimV2ReplayBinding], PropositionCapabilityReason] {.
+    raises: [].} =
+  ## Parse the optional closed claim-v2 `replay` binding. Missing node ->
+  ## none; any malformed shape fails closed with MALFORMED_CLAIM_IR.
+  if node.isNil:
+    return ok(none(ClaimV2ReplayBinding))
+  if node.kind != JObject:
+    return err(pcrMalformedClaimIr)
+  for key, _ in node.pairs:
+    if key notin ["file", "func", "field", "grounding"]:
+      return err(pcrMalformedClaimIr)
+  let fileNode = node.getOrDefault("file")
+  let funcNode = node.getOrDefault("func")
+  let fieldNode = node.getOrDefault("field")
+  if fileNode.isNil or fileNode.kind != JString or
+      funcNode.isNil or funcNode.kind != JString or
+      fieldNode.isNil or fieldNode.kind != JString:
+    return err(pcrMalformedClaimIr)
+  let relFile = fileNode.getStr("")
+  let funcName = funcNode.getStr("")
+  let fieldName = fieldNode.getStr("")
+  if relFile.len == 0 or funcName.len == 0 or fieldName.len == 0:
+    return err(pcrMalformedClaimIr)
+  # Fail-closed path discipline: a repo-relative source path with no drive
+  # or root prefix and no `..` traversal segment.
+  if relFile.startsWith("/") or relFile.startsWith("\\") or
+      relFile.find(':') >= 0:
+    return err(pcrMalformedClaimIr)
+  for seg in relFile.replace('\\', '/').split('/'):
+    if seg == "..":
+      return err(pcrMalformedClaimIr)
+  var binding = ClaimV2ReplayBinding(file: relFile, functionName: funcName,
+    field: fieldName)
+  let groundingNode = node.getOrDefault("grounding")
+  if not groundingNode.isNil:
+    if groundingNode.kind != JObject:
+      return err(pcrMalformedClaimIr)
+    for key, _ in groundingNode.pairs:
+      if key notin ["normativeClause", "normativeRequiresPreservation",
+          "normativeWireWidthBits", "normativeProvenance",
+          "adoptedOverlayPresent", "adoptedOverlayProvenance"]:
+        return err(pcrMalformedClaimIr)
+    let clauseNode = groundingNode.getOrDefault("normativeClause")
+    if not clauseNode.isNil:
+      if clauseNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeClause = clauseNode.getBool()
+    let preserveNode =
+      groundingNode.getOrDefault("normativeRequiresPreservation")
+    if not preserveNode.isNil:
+      if preserveNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeRequiresPreservation = preserveNode.getBool()
+    let overlayNode = groundingNode.getOrDefault("adoptedOverlayPresent")
+    if not overlayNode.isNil:
+      if overlayNode.kind != JBool:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.adoptedOverlayPresent = overlayNode.getBool()
+    let provenanceNode = groundingNode.getOrDefault("normativeProvenance")
+    if not provenanceNode.isNil:
+      if provenanceNode.kind != JString:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeProvenance = provenanceNode.getStr("")
+    let overlayProvNode =
+      groundingNode.getOrDefault("adoptedOverlayProvenance")
+    if not overlayProvNode.isNil:
+      if overlayProvNode.kind != JString:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.adoptedOverlayProvenance = overlayProvNode.getStr("")
+    let widthNode = groundingNode.getOrDefault("normativeWireWidthBits")
+    if not widthNode.isNil:
+      if widthNode.kind != JInt:
+        return err(pcrMalformedClaimIr)
+      let width = widthNode.getInt()
+      if width < 0 or width > 1024:
+        return err(pcrMalformedClaimIr)
+      binding.grounding.normativeWireWidthBits = int(width)
+  ok(some(binding))
+
 proc classifyStructuredClaimV2(p: PropositionInput):
     Result[ClaimV2Draft, PropositionCapabilityReason] {.raises: [].} =
   var raw: JsonNode
@@ -1235,7 +1341,8 @@ proc classifyStructuredClaimV2(p: PropositionInput):
   if raw.isNil or raw.kind != JObject:
     return err(pcrMalformedClaimIr)
   for key, _ in raw.pairs:
-    if key notin ["version", "targets", "functions", "pre", "post", "fixture"]:
+    if key notin ["version", "targets", "functions", "pre", "post", "fixture",
+        "replay"]:
       return err(pcrMalformedClaimIr)
   let version = raw.getOrDefault("version")
   if version.isNil or version.kind != JInt:
@@ -1333,9 +1440,13 @@ proc classifyStructuredClaimV2(p: PropositionInput):
         fixture.add((name: key,
           smtLiteral: (if val.getBool(): "true" else: "false")))
     fixture.sort(proc (a, b: ClaimV2Fixture): int = cmp(a.name, b.name))
+  let replayRes = claimV2ParseReplayBinding(raw.getOrDefault("replay"))
+  if replayRes.isErr():
+    return err(replayRes.error)
+  let replayBinding = replayRes.get()
   var draft = ClaimV2Draft(targets: targets, functions: funcs,
     preTexts: preTexts, postTexts: postTexts, pre: preExprs, post: postExprs,
-    freeVars: vars, fixture: fixture)
+    freeVars: vars, fixture: fixture, replay: replayBinding)
   draft.script = buildClaimV2SmtScript(draft)
   ok(draft)
 
@@ -1431,18 +1542,164 @@ func claimV2FreeVarsJson(draft: ClaimV2Draft): JsonNode =
 func claimV2ModelDigest(model: JsonNode): string {.raises: [].} =
   "sha256:" & sha256Hex($model)
 
+type ClaimV2ReplayAttempt = object
+  ## Outcome of the optional source-grounded replay binding for one
+  ## clDisproved claim. `agreed` is true only when the pinned source replay
+  ## ran, agreed with the obligation, and the grounding classification
+  ## derived gvDisproved; every other outcome carries a closed
+  ## replay-unsupported token and never fabricates an observation.
+  agreed: bool
+  unsupportedReason: string
+  witnessDigest: string
+  witnessPayload: seq[string]
+
+func claimV2ReplayRefusal(reason, diagnostics: string):
+    tuple[attempt: ClaimV2ReplayAttempt; diagnostics: string] {.raises: [].} =
+  (ClaimV2ReplayAttempt(agreed: false, unsupportedReason: reason,
+    witnessDigest: "", witnessPayload: @[]), diagnostics)
+
+func claimV2AnalysisUnsupportedToken(analysisErr: string): string {.raises: [].} =
+  ## Deterministic closed token for a source-grounded obligation analysis
+  ## failure: subject/signature/field shape is an unsupported call shape;
+  ## AST or no-narrowing-obligation outcomes are unsupported property types.
+  if analysisErr.startsWith("UNSUPPORTED_SUBJECT:"):
+    "unsupported-call-shape"
+  else:
+    "unsupported-type"
+
+func claimV2ReplayUnsupportedToken(diagnostics: string): string {.raises: [].} =
+  ## Deterministic classification of a source-grounded replay diagnostic into
+  ## the closed replay-unsupported taxonomy (observation envelope contract
+  ## section 7.3); the same table as the lane observation producer.
+  if diagnostics.len == 0:
+    return "unsupported-call-shape"
+  if "subject module not found" in diagnostics or
+      "subject module unreadable" in diagnostics or
+      "subject repo root not discoverable" in diagnostics or
+      "subject git identity unavailable" in diagnostics or
+      "subject tree drifted during replay" in diagnostics or
+      "replay build invocation mismatch" in diagnostics or
+      "property holds on observed result" in diagnostics:
+    return "subject-unavailable"
+  if "not found on PATH" in diagnostics:
+    return "unsupported-toolchain"
+  if "subject dep resolution failed" in diagnostics or
+      "entry is not a directory" in diagnostics or
+      "harness output missing" in diagnostics:
+    return "fixture-missing"
+  if "input literal unparsable" in diagnostics or
+      "observed result unparsable" in diagnostics or
+      "property not concretely evaluable" in diagnostics:
+    return "unsupported-type"
+  if "harness compile failed" in diagnostics or
+      "harness nonzero exit" in diagnostics or
+      "cannot render harness" in diagnostics or
+      "harness:" in diagnostics:
+    return "unsupported-call-shape"
+  "unsupported-call-shape"
+
+proc claimV2GroundedReplay(projectRoot: string;
+    binding: ClaimV2ReplayBinding): tuple[attempt: ClaimV2ReplayAttempt;
+    diagnostics: string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Source-grounded general replay adapter for a claim-v2 `replay` binding
+  ## (issue #1783): derive the width-law obligation from the pinned subject
+  ## source AST, classify the grounding provenance, replay the generated
+  ## witness against that source, and bind the shared
+  ## axiom.proposition-disproved.v1 payload only when the replay agreed and
+  ## the grounding derived gvDisproved. Every other path is fail-closed with
+  ## a closed replay-unsupported token (no per-defect lane, no constructed
+  ## model, no fabricated observation).
+  if projectRoot.strip().len == 0:
+    return claimV2ReplayRefusal("fixture-missing",
+      "subject project root not supplied (--project absent)")
+  let root = projectRoot
+  let modulePath = ceReplayModulePath(root, binding.file)
+  if modulePath.len == 0 or not fileExists(modulePath):
+    return claimV2ReplayRefusal("subject-unavailable",
+      "subject module not found: " & binding.file)
+  var source = ""
+  try:
+    source = readFile(modulePath)
+  except CatchableError:
+    return claimV2ReplayRefusal("subject-unavailable",
+      "subject module unreadable: " & binding.file)
+  let analysis = analyzeSourceWidthLaw(source, binding.functionName,
+    binding.field)
+  if not analysis.ok:
+    return claimV2ReplayRefusal(claimV2AnalysisUnsupportedToken(analysis.err),
+      analysis.err)
+  let groundingRes = classifySpecGrounding(SpecGroundingInput(
+    normativeClause: binding.grounding.normativeClause,
+    normativeRequiresPreservation: binding.grounding.normativeRequiresPreservation,
+    normativeWireWidthBits: binding.grounding.normativeWireWidthBits,
+    normativeProvenance: binding.grounding.normativeProvenance,
+    adoptedOverlayPresent: binding.grounding.adoptedOverlayPresent,
+    adoptedOverlayProvenance: binding.grounding.adoptedOverlayProvenance))
+  if not groundingRes.ok:
+    return claimV2ReplayRefusal("unsupported-type", groundingRes.err)
+  let replay = runGroundedWidthLawReplay(root, binding.file, analysis.value,
+    groundingRes.value)
+  if replay.record.verdict == rvAgree and replay.report.verdict == gvDisproved:
+    let harnessFixture = if replay.record.harnessSource.len > 0:
+        "sha256:" & sha256Hex(replay.record.harnessSource) else: "none"
+    let payload = witnessEnvelopePayload(WitnessAdapterNim, root, binding.file,
+      analysis.value.subjectFunction, @[], @[], harnessFixture) &
+      @["propertyViolated=" & irExprToSmt(groundedWidthPostcondition(analysis.value))] &
+      replayRecordPayload(replay.record)
+    let payloadProblem = propositionDisprovedPayloadProblem(payload)
+    if payloadProblem.len > 0:
+      return claimV2ReplayRefusal("unsupported-call-shape",
+        "replay witness payload invalid: " & payloadProblem)
+    return (ClaimV2ReplayAttempt(agreed: true, unsupportedReason: "",
+      witnessDigest: "sha256:" & sha256Hex(payload.join("\n")),
+      witnessPayload: payload), "")
+  if replay.record.verdict == rvAgree:
+    return claimV2ReplayRefusal("unsupported-type",
+      "grounding did not assert the law")
+  if replay.record.verdict == rvDisagree:
+    return claimV2ReplayRefusal("subject-unavailable",
+      "property holds on observed result (replay disagrees with the solver model)")
+  let diag = if replay.diagnostics.len > 0: replay.diagnostics
+             else: replay.record.diagnostics
+  claimV2ReplayRefusal(claimV2ReplayUnsupportedToken(diag), diag)
+
 func claimV2ReplayWitness(claim: VerifiedClaim;
     spec: SpecificationArtifact; doc: PropositionsDocument;
-    model: JsonNode; modelComplete: bool; solverStatus: string): JsonNode {.
+    model: JsonNode; modelComplete: bool; solverStatus: string;
+    replayBound: bool; attempt: ClaimV2ReplayAttempt): JsonNode {.
     raises: [].} =
   ## Explicit claim-path witness record bound to the claim identity
-  ## (observation envelope contract section 7.3). Claim IR v2 targets are
-  ## opaque labels with no bound subject replay adapter, so a clDisproved
-  ## result records replay-unsupported with the closed reason
-  ## `model-incomplete` (incomplete solver model) or `no-adapter` (complete
-  ## model, no replay adapter). No adapter observation is fabricated and no
-  ## missing replay is silent. Deterministic: no timing or path fields.
-  let reason = if modelComplete: "no-adapter" else: "model-incomplete"
+  ## (observation envelope contract section 7.3). A replay-bound clDisproved
+  ## claim whose source-grounded replay agreed records observed=true,
+  ## replayResult="agreed", the shared axiom.proposition-disproved.v1 payload
+  ## and witnessDigest = "sha256:" + sha256Hex(payload.join("\n")). A
+  ## replay-bound claim whose replay disagreed, was unavailable, or whose
+  ## obligation analysis failed stays replay-unsupported with the closed
+  ## reason (never the solver-only `no-adapter` token, so the disproof
+  ## predicate fails closed). A claim with no replay binding records the
+  ## solver-only replay-unsupported shape: `model-incomplete` when the
+  ## model is incomplete, otherwise `no-adapter`. No adapter observation is
+  ## fabricated and no missing replay is silent. Deterministic: no timing or
+  ## path fields.
+  var observed = false
+  var replayResult = "unavailable"
+  var unsupportedReason = ""
+  var witnessDigest = ""
+  var payloadJson = newJArray()
+  if replayBound and modelComplete and attempt.agreed:
+    observed = true
+    replayResult = "agreed"
+    unsupportedReason = ""
+    witnessDigest = attempt.witnessDigest
+    for line in attempt.witnessPayload:
+      payloadJson.add(%line)
+  elif replayBound and modelComplete:
+    unsupportedReason = if attempt.unsupportedReason.len > 0:
+        attempt.unsupportedReason else: "unsupported-call-shape"
+  else:
+    unsupportedReason = if modelComplete: "no-adapter"
+      else: "model-incomplete"
   result = %*{
     "schemaVersion": "axiom.claim-replay-witness.v1",
     "claimId": claim.claimId,
@@ -1453,22 +1710,27 @@ func claimV2ReplayWitness(claim: VerifiedClaim;
     "solverStatus": solverStatus,
     "modelComplete": modelComplete,
     "modelDigest": claimV2ModelDigest(model),
-    "observed": false,
-    "replayResult": "unavailable",
-    "unsupportedReason": reason,
-    "witnessDigest": "",
-    "witnessPayload": newJArray()
+    "observed": observed,
+    "replayResult": replayResult,
+    "unsupportedReason": unsupportedReason,
+    "witnessDigest": witnessDigest,
+    "witnessPayload": payloadJson
   }
 
 proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
-    doc: PropositionsDocument): JsonNode {.raises: [].} =
+    doc: PropositionsDocument; projectRoot: string): JsonNode {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## Evaluate one admitted claim v2 through the single solver adapter and the
   ## single claim authority. SAT (a model of pre /\ not post) derives the
   ## clDisproved claim; UNSAT derives the solver-proved claim (the preconditions
   ## rule the violation out); every other solver state derives clUnknown and
-  ## carries a specific machine-readable reason. The claim output is
-  ## deterministic (no timings, no paths) and retains claim id, spec digest,
-  ## subject commit and explicit adoption provenance.
+  ## carries a specific machine-readable reason. When the claim carries an
+  ## optional `replay` binding and derives clDisproved with a complete model,
+  ## the source-grounded replay adapter runs against the --project checkout
+  ## and binds an observed replay-agreed witness on agreement. The claim
+  ## output is deterministic (no timings, no paths) and retains claim id, spec
+  ## digest, subject commit and explicit adoption provenance.
   let spec = claimV2Specification(draft)
   let adapter = newSolverAdapter()
   let outcome = adapter.solve(draft.script)
@@ -1526,8 +1788,34 @@ proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
     "smtScriptDigest": sha256Hex(draft.script),
     "claimCertificate": certNode}
   if claim.outcome == clDisproved:
+    var attempt = ClaimV2ReplayAttempt()
+    let replayBound = draft.replay.isSome
+    if replayBound and modelComplete:
+      attempt = claimV2GroundedReplay(projectRoot, draft.replay.get).attempt
     result["replayWitness"] = claimV2ReplayWitness(claim, spec, doc,
-      modelNode, modelComplete, solverStatusName)
+      modelNode, modelComplete, solverStatusName, replayBound, attempt)
+
+func claimRollupVerdictOf*(co: JsonNode): string {.raises: [].} =
+  ## Claim-form rollup verdict spelling for one persisted claim output: the
+  ## claim-lane display projection fails closed UNKNOWN when a replay-bound
+  ## clDisproved claim's witness record is not an observed replay-agreed
+  ## record (replay disagreed / unavailable / analysis failed -> the record
+  ## carries a closed non-`no-adapter` replay-unsupported token). A solver-only
+  ## record (no replay binding: unsupportedReason `no-adapter`) keeps the
+  ## existing claim-lane spelling.
+  let outcome = co.getOrDefault("claimOutcome").getStr("")
+  let modelComplete = co.getOrDefault("modelComplete").getBool(false)
+  if outcome == "clDisproved" and modelComplete:
+    let rw = co{"replayWitness"}
+    var replayOk = false
+    if not rw.isNil and rw.kind == JObject:
+      if rw{"observed"}.getBool(false):
+        replayOk = rw{"replayResult"}.getStr("") == "agreed"
+      else:
+        replayOk = rw{"unsupportedReason"}.getStr("") == "no-adapter"
+    if not replayOk:
+      return propositionUnknownSpelling
+  claimPropositionVerdictOf(outcome, modelComplete)
 
 proc claimFormCapabilityReason(p: PropositionInput): PropositionCapabilityReason {.raises: [].} =
   ## Claim-form intake remains INCAPABLE (never an adopted specification).
@@ -1939,7 +2227,7 @@ proc ingestPropositionsFile*(path: string;
     bindingMode: SubjectBindingMode = sbmStatic;
     projectRoot: string = ""): Result[PropositionIntake, string] {.
     raises: [], axiomDecision, axiomEffect: IOEffect,
-    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## One propositions file → validated claims + installed runtime overlay.
   ## Fail-closed at every step; the reason-code contract lives in the module
   ## doc. `specDir` / `stateDirOverride` are loader seams for tests (the
@@ -2028,7 +2316,8 @@ proc ingestPropositionsFile*(path: string;
         matched = true
         break
     if matched:
-      claimOutputs.add(evaluateClaimV2(proposition, entry.draft, evalDoc))
+      claimOutputs.add(evaluateClaimV2(proposition, entry.draft, evalDoc,
+        projectRoot))
   var incapableDetails: seq[tuple[id: string; detail: string]] = @[]
   for seed in resolution.incapableSeeds:
     if seed.reason == pcrMalformedClaimIr:
