@@ -179,6 +179,16 @@ func layoutFx(x: int): int =
   sizeof(x)
 """
 
+const TicketChainFx = """
+func ticketChain(ticket: Ticket): seq[byte] =
+  let ad = ticket.advertisement.get(@[])
+  var buf = newSeqOfCap[byte](ticketDomain.len + 32 + 20)
+  buf.add(ticketDomain.toBytes())
+  buf.add(sha256.digest(ad).data)
+  buf.add(@(toBytesBE(ticket.tWaitFor.get(ZeroDuration).seconds.uint32)))
+  buf
+"""
+
 proc canonOf(src: string; name: string): CanonNode =
   let ast = parseStringAST(src)
   let defNode = findFuncDefP(ast, name, "")
@@ -303,6 +313,12 @@ let rLayout = runExtractionAgreement(LayoutFx, "layoutFx",
 checkVerdict("layout intrinsic -> eaUnsupported", rLayout.verdict, eaUnsupported)
 checkTrue("layout intrinsic has a named reason",
   rLayout.reason.contains("UNSUPPORTED_AST:ckCall(sizeof)"))
+let rTicketChain = runExtractionAgreement(TicketChainFx, "ticketChain",
+  "/nonexistent/ircheck", repoRoot, 10_000)
+checkVerdict("ticket chain stops at effectful statement -> eaUnsupported",
+  rTicketChain.verdict, eaUnsupported)
+checkTrue("ticket chain keeps the precise statement boundary",
+  rTicketChain.reason.contains("UNSUPPORTED_AST:ckCall(statement)"))
 
 # input validation (no Lean needed)
 let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
