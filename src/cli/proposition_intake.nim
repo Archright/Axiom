@@ -801,15 +801,33 @@ type
     adoptedOverlayPresent: bool
     adoptedOverlayProvenance: string
 
+  ClaimV2ReplayStep = object
+    ## One source call in a closed relational replay plan. `target` is an
+    ## opaque claim target (<module>::<symbol>); arguments are literals,
+    ## earlier result variables, or exact solver-model free variables.
+    target: string
+    resultVar: string
+    paramNames: seq[string]
+    argValues: seq[string]
+
+  ClaimV2ReplayFunctionBinding = object
+    ## Bind one claim function either to an observed source step or to an
+    ## explicitly declared formal law that is inlined for concrete evaluation.
+    functionName: string
+    stepResult: string
+    law: bool
+
   ClaimV2ReplayBinding = object
     ## Optional `replay` claim-v2 key: binds a source-grounded replay adapter
-    ## to the claim (issue #1783). The target source path is repo-relative under
-    ## the --project root; `functionName`/`field` name the pinned subject
-    ## function and semantic field the width-law obligation is derived from.
+    ## to the claim (issue #1783). The empty kind is the legacy width-law
+    ## variant; `relational` selects the closed multi-step replay variant.
+    kind: string
     file: string
     functionName: string
     field: string
     grounding: ClaimV2ReplayGrounding
+    steps: seq[ClaimV2ReplayStep]
+    functionBindings: seq[ClaimV2ReplayFunctionBinding]
 
   ClaimV2Draft = object
     targets: seq[string]
@@ -1253,6 +1271,145 @@ func claimV2Specification(draft: ClaimV2Draft): SpecificationArtifact =
     ruleId: claimV2RuleId,
     ruleVersion: claimV2RuleVersion)
 
+func claimV2ReplayTargetParts(target: string; modulePath, symbol: var string): bool {.
+    raises: [].} =
+  modulePath = ""
+  symbol = ""
+  let sep = target.find("::")
+  if sep <= 0 or sep + 2 >= target.len:
+    return false
+  let modPart = target[0 ..< sep]
+  let symPart = target[sep + 2 .. ^1]
+  if modPart.len == 0 or modPart.startsWith("/") or
+      modPart.startsWith("\\") or modPart.find(':') >= 0 or
+      modPart.find('\\') >= 0 or modPart.find(',') >= 0 or
+      not isWitnessIdentifier(symPart):
+    return false
+  for c in modPart:
+    if c in {' ', '\t', '\n', '\r'}:
+      return false
+  for seg in modPart.replace('\\', '/').split('/'):
+    if seg.len == 0 or seg == "." or seg == "..":
+      return false
+  modulePath = modPart
+  symbol = symPart
+  true
+
+func claimV2ReplayArgOk(value: string): bool {.raises: [].} =
+  value.len > 0 and (isWitnessLiteral(value) or isWitnessIdentifier(value))
+
+func claimV2ParseReplayStep(node: JsonNode):
+    Result[ClaimV2ReplayStep, PropositionCapabilityReason] {.raises: [].} =
+  if node.isNil or node.kind != JObject or node.len != 4 or
+      not node.hasKey("target") or not node.hasKey("result") or
+      not node.hasKey("params") or not node.hasKey("args"):
+    return err(pcrMalformedClaimIr)
+  let targetNode = node.getOrDefault("target")
+  let resultNode = node.getOrDefault("result")
+  let paramsNode = node.getOrDefault("params")
+  let argsNode = node.getOrDefault("args")
+  if targetNode.kind != JString or resultNode.kind != JString or
+      paramsNode.kind != JArray or argsNode.kind != JArray:
+    return err(pcrMalformedClaimIr)
+  var modulePath, symbol: string
+  if not claimV2ReplayTargetParts(targetNode.getStr(""), modulePath, symbol):
+    return err(pcrMalformedClaimIr)
+  let resultVar = resultNode.getStr("")
+  if not isWitnessIdentifier(resultVar) or paramsNode.len != argsNode.len:
+    return err(pcrMalformedClaimIr)
+  var step = ClaimV2ReplayStep(target: targetNode.getStr(""),
+    resultVar: resultVar)
+  var seenParams: seq[string] = @[]
+  for paramNode in paramsNode.items:
+    if paramNode.kind != JString or
+        not isWitnessIdentifier(paramNode.getStr("")) or
+        paramNode.getStr("") in seenParams:
+      return err(pcrMalformedClaimIr)
+    seenParams.add(paramNode.getStr(""))
+    step.paramNames.add(paramNode.getStr(""))
+  for argNode in argsNode.items:
+    if argNode.kind != JString or not claimV2ReplayArgOk(argNode.getStr("")):
+      return err(pcrMalformedClaimIr)
+    step.argValues.add(argNode.getStr(""))
+  ok(step)
+
+func claimV2ParseReplayFunctionBinding(node: JsonNode):
+    Result[ClaimV2ReplayFunctionBinding, PropositionCapabilityReason] {.
+    raises: [].} =
+  if node.isNil or node.kind != JObject or
+      not node.hasKey("function"):
+    return err(pcrMalformedClaimIr)
+  for key, _ in node.pairs:
+    if key notin ["function", "step", "law"]:
+      return err(pcrMalformedClaimIr)
+  let functionNode = node.getOrDefault("function")
+  if functionNode.kind != JString or
+      not isWitnessIdentifier(functionNode.getStr("")):
+    return err(pcrMalformedClaimIr)
+  let stepNode = node.getOrDefault("step")
+  let lawNode = node.getOrDefault("law")
+  if (stepNode.isNil) == (lawNode.isNil):
+    return err(pcrMalformedClaimIr)
+  var binding = ClaimV2ReplayFunctionBinding(
+    functionName: functionNode.getStr(""))
+  if not stepNode.isNil:
+    if stepNode.kind != JString or
+        not isWitnessIdentifier(stepNode.getStr("")):
+      return err(pcrMalformedClaimIr)
+    binding.stepResult = stepNode.getStr("")
+  else:
+    if lawNode.kind != JBool or not lawNode.getBool():
+      return err(pcrMalformedClaimIr)
+    binding.law = true
+  ok(binding)
+
+func claimV2ParseRelationalReplayBinding(node: JsonNode):
+    Result[Option[ClaimV2ReplayBinding], PropositionCapabilityReason] {.
+    raises: [].} =
+  for key, _ in node.pairs:
+    if key notin ["kind", "steps", "bindings"]:
+      return err(pcrMalformedClaimIr)
+  let kindNode = node.getOrDefault("kind")
+  let stepsNode = node.getOrDefault("steps")
+  let bindingsNode = node.getOrDefault("bindings")
+  if kindNode.kind != JString or kindNode.getStr("") != "relational" or
+      stepsNode.isNil or stepsNode.kind != JArray or stepsNode.len == 0 or
+      bindingsNode.isNil or bindingsNode.kind != JArray or
+      bindingsNode.len == 0:
+    return err(pcrMalformedClaimIr)
+  var binding = ClaimV2ReplayBinding(kind: "relational")
+  var resultVars: seq[string] = @[]
+  for stepNode in stepsNode.items:
+    let parsed = claimV2ParseReplayStep(stepNode)
+    if parsed.isErr():
+      return err(parsed.error)
+    let step = parsed.get()
+    if step.resultVar in resultVars:
+      return err(pcrMalformedClaimIr)
+    resultVars.add(step.resultVar)
+    binding.steps.add(step)
+  var functionNames: seq[string] = @[]
+  var boundSteps: seq[string] = @[]
+  for bindingNode in bindingsNode.items:
+    let parsed = claimV2ParseReplayFunctionBinding(bindingNode)
+    if parsed.isErr():
+      return err(parsed.error)
+    let functionBinding = parsed.get()
+    if functionBinding.functionName in functionNames:
+      return err(pcrMalformedClaimIr)
+    functionNames.add(functionBinding.functionName)
+    if functionBinding.law:
+      binding.functionBindings.add(functionBinding)
+      continue
+    if functionBinding.stepResult notin resultVars or
+        functionBinding.stepResult in boundSteps:
+      return err(pcrMalformedClaimIr)
+    boundSteps.add(functionBinding.stepResult)
+    binding.functionBindings.add(functionBinding)
+  if boundSteps.len != binding.steps.len:
+    return err(pcrMalformedClaimIr)
+  ok(some(binding))
+
 func claimV2ParseReplayBinding(node: JsonNode):
     Result[Option[ClaimV2ReplayBinding], PropositionCapabilityReason] {.
     raises: [].} =
@@ -1262,6 +1419,9 @@ func claimV2ParseReplayBinding(node: JsonNode):
     return ok(none(ClaimV2ReplayBinding))
   if node.kind != JObject:
     return err(pcrMalformedClaimIr)
+  let kindNode = node.getOrDefault("kind")
+  if not kindNode.isNil:
+    return claimV2ParseRelationalReplayBinding(node)
   for key, _ in node.pairs:
     if key notin ["file", "func", "field", "grounding"]:
       return err(pcrMalformedClaimIr)
@@ -1544,6 +1704,321 @@ func claimV2FreeVarsJson(draft: ClaimV2Draft): JsonNode =
 func claimV2ModelDigest(model: JsonNode): string {.raises: [].} =
   "sha256:" & sha256Hex($model)
 
+func claimV2ModelBinding(bindings: seq[ModelBinding]; name: string):
+    Option[ModelBinding] {.raises: [].} =
+  for binding in bindings:
+    if binding.name == name:
+      return some(binding)
+  none(ModelBinding)
+
+func claimV2IntLiteral(value: int64): IRExpr {.raises: [].} =
+  IRExpr(kind: irLit, litVal: value, litU64: 0'u64,
+    typ: irTypeBitVec64())
+
+func claimV2BvLiteral(text: string): Option[IRExpr] {.raises: [].} =
+  ## Preserve the exact BV64 bit pattern without introducing a new u64-domain
+  ## marker. A model variable has no literal signedness of its own; adding
+  ## `litU64` here would incorrectly change signed comparisons to unsigned.
+  var value: int64
+  if text.len == 18 and text.startsWith("#x"):
+    for c in text[2 .. ^1]:
+      if c notin {'0'..'9', 'a'..'f', 'A'..'F'}:
+        return none(IRExpr)
+    value = z3BvHexToI64(text)
+  else:
+    let concrete = parseConcreteLiteral(text)
+    if concrete.isNone or concrete.get().kind != ckInt:
+      return none(IRExpr)
+    value = concrete.get().i
+  some(IRExpr(kind: irLit, litVal: value, litU64: 0'u64,
+    typ: irTypeBitVec64()))
+
+func claimV2BoolLiteral(value: bool): IRExpr {.raises: [].} =
+  irEq(claimV2IntLiteral(1), claimV2IntLiteral(if value: 1 else: 0))
+
+func claimV2ModelExpr(binding: ModelBinding; sort: ClaimV2Sort):
+    Option[IRExpr] {.raises: [].} =
+  if sort == csBool:
+    if binding.value == "true" or binding.value == "1":
+      return some(claimV2BoolLiteral(true))
+    if binding.value == "false" or binding.value == "0":
+      return some(claimV2BoolLiteral(false))
+    return none(IRExpr)
+  claimV2BvLiteral(binding.value)
+
+func claimV2BindingNimLiteral(binding: ModelBinding; sort: ClaimV2Sort): string {.
+    raises: [].} =
+  ## Render an exact solver value as a valid Nim scalar literal. Invalid or
+  ## unsupported values return an empty string; no default value is guessed.
+  if sort == csBool:
+    if binding.value == "true" or binding.value == "1":
+      return "true"
+    if binding.value == "false" or binding.value == "0":
+      return "false"
+    return ""
+  let literal = claimV2BvLiteral(binding.value)
+  if literal.isNone:
+    return ""
+  $literal.get().litVal
+
+func claimV2FixtureExpr(text: string; sort: ClaimV2Sort):
+    Option[IRExpr] {.raises: [].} =
+  if sort == csBool:
+    if text == "true": return some(claimV2BoolLiteral(true))
+    if text == "false": return some(claimV2BoolLiteral(false))
+    return none(IRExpr)
+  claimV2BvLiteral(text)
+
+func claimV2ReplayFunctionBinding(replay: ClaimV2ReplayBinding;
+    name: string): Option[ClaimV2ReplayFunctionBinding] {.raises: [].} =
+  for binding in replay.functionBindings:
+    if binding.functionName == name:
+      return some(binding)
+  none(ClaimV2ReplayFunctionBinding)
+
+func claimV2ReplayStep(replay: ClaimV2ReplayBinding; resultVar: string):
+    Option[ClaimV2ReplayStep] {.raises: [].} =
+  for step in replay.steps:
+    if step.resultVar == resultVar:
+      return some(step)
+  none(ClaimV2ReplayStep)
+
+func claimV2ConcreteEqual(lhs, rhs: ConcreteValue): bool {.raises: [].} =
+  if lhs.kind != rhs.kind:
+    return false
+  if lhs.kind == ckInt:
+    lhs.i == rhs.i
+  else:
+    lhs.b == rhs.b
+
+func claimV2ReplayLiteralValue(e: IRExpr; draft: ClaimV2Draft;
+    model: seq[ModelBinding];
+    localArgs: seq[tuple[name: string; value: IRExpr]]):
+    Option[ConcreteValue] {.raises: [].} =
+  ## Evaluate only the closed argument forms that can be compared without an
+  ## observation: an IR literal or a free/local variable instantiated from the
+  ## exact solver model. Calls and step variables deliberately do not match.
+  var actual = e
+  if actual.kind == irVar:
+    for local in localArgs:
+      if local.name == actual.varName:
+        actual = local.value
+        break
+  if actual.kind == irLit:
+    return evalConcreteIr(actual, initTable[string, ConcreteValue]())
+  if actual.kind == irVar:
+    for variable in draft.freeVars:
+      if variable.name == actual.varName:
+        let modelBinding = claimV2ModelBinding(model, variable.name)
+        if modelBinding.isNone:
+          return none(ConcreteValue)
+        let modelExpr = claimV2ModelExpr(modelBinding.get(), variable.sort)
+        if modelExpr.isNone:
+          return none(ConcreteValue)
+        return evalConcreteIr(modelExpr.get(),
+          initTable[string, ConcreteValue]())
+  none(ConcreteValue)
+
+func claimV2ReplayArgMatches(e: IRExpr; expected: string; draft: ClaimV2Draft;
+    model: seq[ModelBinding]; replay: ClaimV2ReplayBinding;
+    localArgs: seq[tuple[name: string; value: IRExpr]]): bool {.raises: [].} =
+  ## Check that a claim call argument denotes the same closed value as the
+  ## corresponding source-step argument. A prior result must be the result of
+  ## the bound call, not merely a value that might coincide after execution.
+  var actual = e
+  if actual.kind == irVar:
+    for local in localArgs:
+      if local.name == actual.varName:
+        actual = local.value
+        break
+  for step in replay.steps:
+    if step.resultVar == expected:
+      if actual.kind == irCall:
+        let functionBinding = claimV2ReplayFunctionBinding(replay, actual.callName)
+        return functionBinding.isSome and
+          functionBinding.get().stepResult == expected
+      return actual.kind == irVar and actual.varName == expected
+  var expectedVariable = none(ClaimV2Var)
+  for variable in draft.freeVars:
+    if variable.name == expected:
+      expectedVariable = some(variable)
+      break
+  if expectedVariable.isSome:
+    if actual.kind == irVar and actual.varName == expected:
+      return true
+    let modelBinding = claimV2ModelBinding(model, expected)
+    if modelBinding.isNone:
+      return false
+    let modelExpr = claimV2ModelExpr(modelBinding.get(),
+      expectedVariable.get().sort)
+    if modelExpr.isNone:
+      return false
+    let expectedValue = evalConcreteIr(modelExpr.get(),
+      initTable[string, ConcreteValue]())
+    let actualValue = claimV2ReplayLiteralValue(actual, draft, model, localArgs)
+    return expectedValue.isSome and actualValue.isSome and
+      claimV2ConcreteEqual(expectedValue.get(), actualValue.get())
+  let expectedValue = parseConcreteLiteral(expected)
+  if expectedValue.isNone:
+    return false
+  let actualValue = claimV2ReplayLiteralValue(actual, draft, model, localArgs)
+  actualValue.isSome and
+    claimV2ConcreteEqual(expectedValue.get(), actualValue.get())
+
+func claimV2TransformReplayExpr(e: IRExpr; draft: ClaimV2Draft;
+    model: seq[ModelBinding]; replay: ClaimV2ReplayBinding;
+    localArgs: seq[tuple[name: string; value: IRExpr]] = @[]):
+    Option[IRExpr] {.raises: [].} =
+  ## Instantiate a claim expression over exact model inputs and observed step
+  ## results. Formal laws are inlined only when explicitly bound; every other
+  ## user call must name an observed source step. Unsupported shapes fail closed.
+  if e == nil:
+    return none(IRExpr)
+  case e.kind
+  of irLit:
+    some(e)
+  of irVar:
+    for local in localArgs:
+      if local.name == e.varName:
+        return some(local.value)
+    for variable in draft.freeVars:
+      if variable.name == e.varName:
+        let binding = claimV2ModelBinding(model, variable.name)
+        if binding.isNone:
+          return none(IRExpr)
+        return claimV2ModelExpr(binding.get(), variable.sort)
+    none(IRExpr)
+  of irBinOp:
+    let lhs = claimV2TransformReplayExpr(e.binLhs, draft, model, replay,
+      localArgs)
+    let rhs = claimV2TransformReplayExpr(e.binRhs, draft, model, replay,
+      localArgs)
+    if lhs.isNone or rhs.isNone:
+      return none(IRExpr)
+    some(IRExpr(kind: irBinOp, binOp: e.binOp, binLhs: lhs.get(),
+      binRhs: rhs.get(), typ: e.typ))
+  of irUnaryOp:
+    let arg = claimV2TransformReplayExpr(e.unaryArg, draft, model, replay,
+      localArgs)
+    if arg.isNone:
+      return none(IRExpr)
+    some(IRExpr(kind: irUnaryOp, unaryOp: e.unaryOp, unaryArg: arg.get(),
+      typ: e.typ))
+  of irIf:
+    let cond = claimV2TransformReplayExpr(e.ifCond, draft, model, replay,
+      localArgs)
+    let thenExpr = claimV2TransformReplayExpr(e.ifThen, draft, model, replay,
+      localArgs)
+    let elseExpr = claimV2TransformReplayExpr(e.ifElse, draft, model, replay,
+      localArgs)
+    if cond.isNone or thenExpr.isNone or elseExpr.isNone:
+      return none(IRExpr)
+    some(IRExpr(kind: irIf, ifCond: cond.get(), ifThen: thenExpr.get(),
+      ifElse: elseExpr.get(), typ: e.typ))
+  of irCall:
+    if e.callName in ["and", "or"]:
+      if e.callArgs.len != 2:
+        return none(IRExpr)
+      let lhs = claimV2TransformReplayExpr(e.callArgs[0], draft, model,
+        replay, localArgs)
+      let rhs = claimV2TransformReplayExpr(e.callArgs[1], draft, model,
+        replay, localArgs)
+      if lhs.isNone or rhs.isNone:
+        return none(IRExpr)
+      let op = if e.callName == "and": boAnd else: boOr
+      return some(IRExpr(kind: irBinOp, binOp: op, binLhs: lhs.get(),
+        binRhs: rhs.get(), typ: e.typ))
+    # Casts and min/max are deliberately outside this first concrete replay
+    # subset. They remain explicit UNKNOWN rather than being guessed.
+    if e.callName in ["opCastToBool", "opCastToBv64", "min", "max"]:
+      return none(IRExpr)
+    let functionIndex = claimV2FindFunction(draft.functions, e.callName)
+    if functionIndex < 0:
+      return none(IRExpr)
+    let function = draft.functions[functionIndex]
+    var argExprs: seq[IRExpr] = @[]
+    for arg in e.callArgs:
+      let transformed = claimV2TransformReplayExpr(arg, draft, model, replay,
+        localArgs)
+      if transformed.isNone:
+        return none(IRExpr)
+      argExprs.add(transformed.get())
+    let functionBinding = claimV2ReplayFunctionBinding(replay, e.callName)
+    if functionBinding.isNone:
+      return none(IRExpr)
+    let binding = functionBinding.get()
+    if binding.stepResult.len > 0:
+      let step = claimV2ReplayStep(replay, binding.stepResult)
+      if step.isNone or step.get().paramNames.len != e.callArgs.len or
+          function.params.len != e.callArgs.len:
+        return none(IRExpr)
+      for j in 0 ..< e.callArgs.len:
+        if not claimV2ReplayArgMatches(e.callArgs[j], step.get().argValues[j],
+            draft, model, replay, localArgs):
+          return none(IRExpr)
+      return some(IRExpr(kind: irVar, varName: binding.stepResult,
+        varType: claimV2SortIrType(function.retSort),
+        typ: claimV2SortIrType(function.retSort)))
+    if not binding.law or function.params.len != argExprs.len:
+      return none(IRExpr)
+    var nestedArgs: seq[tuple[name: string; value: IRExpr]] = @[]
+    for i, param in function.params:
+      nestedArgs.add((name: param.name, value: argExprs[i]))
+    claimV2TransformReplayExpr(function.body, draft, model, replay, nestedArgs)
+  of irCast, irLet, irCase, irLoop, irRecCall, irFloatLit, irStringLit:
+    none(IRExpr)
+
+func claimV2Conjunction(exprs: seq[IRExpr]): Option[IRExpr] {.raises: [].} =
+  var combined = claimV2BoolLiteral(true)
+  for expr in exprs:
+    if expr == nil:
+      return none(IRExpr)
+    combined = irAnd(combined, expr)
+  some(combined)
+
+func claimV2RelationalRelation(draft: ClaimV2Draft; model: seq[ModelBinding];
+    replay: ClaimV2ReplayBinding):
+    Option[tuple[replayPost: IRExpr; property: IRExpr]] {.raises: [].} =
+  ## Build the exact replay relation. Agreement means the observed values
+  ## satisfy pre/fixture and falsify post, matching the SAT counterexample.
+  var assumptions: seq[IRExpr] = @[]
+  for expr in draft.pre:
+    let transformed = claimV2TransformReplayExpr(expr, draft, model, replay)
+    if transformed.isNone:
+      return none(tuple[replayPost: IRExpr; property: IRExpr])
+    assumptions.add(transformed.get())
+  for fixture in draft.fixture:
+    var variable = none(ClaimV2Var)
+    for candidate in draft.freeVars:
+      if candidate.name == fixture.name:
+        variable = some(candidate)
+        break
+    if variable.isNone:
+      return none(tuple[replayPost: IRExpr; property: IRExpr])
+    let modelBinding = claimV2ModelBinding(model, variable.get().name)
+    if modelBinding.isNone:
+      return none(tuple[replayPost: IRExpr; property: IRExpr])
+    let modelExpr = claimV2ModelExpr(modelBinding.get(), variable.get().sort)
+    let fixtureExpr = claimV2FixtureExpr(fixture.smtLiteral,
+      variable.get().sort)
+    if modelExpr.isNone or fixtureExpr.isNone:
+      return none(tuple[replayPost: IRExpr; property: IRExpr])
+    assumptions.add(irEq(modelExpr.get(), fixtureExpr.get()))
+  let assumption = claimV2Conjunction(assumptions)
+  if assumption.isNone:
+    return none(tuple[replayPost: IRExpr; property: IRExpr])
+  var posts: seq[IRExpr] = @[]
+  for expr in draft.post:
+    let transformed = claimV2TransformReplayExpr(expr, draft, model, replay)
+    if transformed.isNone:
+      return none(tuple[replayPost: IRExpr; property: IRExpr])
+    posts.add(transformed.get())
+  let property = claimV2Conjunction(posts)
+  if property.isNone:
+    return none(tuple[replayPost: IRExpr; property: IRExpr])
+  let violation = irAnd(assumption.get(), irNot(property.get()))
+  some((replayPost: irNot(violation), property: property.get()))
+
 type ClaimV2ReplayAttempt = object
   ## Outcome of the optional source-grounded replay binding for one
   ## clDisproved claim. `agreed` is true only when the pinned source replay
@@ -1587,7 +2062,9 @@ func payloadLineValue(s: string): string {.raises: [].} =
   s.replace('\n', ' ').replace('\r', ' ')
 
 proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
-    subjectRepository, subjectCommit, claimSpecDigest: string): seq[string] {.
+    subjectRepository, subjectCommit, claimSpecDigest: string;
+    sourceBound: var bool; carrierOut: var ExtractionCarrierOutcome;
+    prefix: string = "extraction"): seq[string] {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extracted-IR evidence for a replay-bound claim-v2 witness (issue #1783
@@ -1596,14 +2073,10 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
   ## binding over the claim's repository/commit, loss-free translation,
   ## binding-universe correspondence) and run the Nim/Lean reference-extractor
   ## differential, then render both as deterministic witness payload lines.
-  ##
-  ## Every line is a measured fact: an unsupported extraction or an unavailable
-  ## reference worker is recorded with its named reason, never fabricated as
-  ## agreement, and no constructed model is substituted for the extracted body.
-  ## The lines are additive to the shared axiom.proposition-disproved.v1 payload
-  ## (the strict payload validator ignores unknown prefixes) and are bound by
-  ## witnessDigest = sha256 over the exact payload lines.
+  ## `sourceBound` is true only for a loss-free, binding-complete extraction;
+  ## the differential is always recorded, including named unavailability.
   result = @[]
+  sourceBound = false
   let blob = sha256Hex(source)
   var binding = newJObject()
   binding["schemaVersion"] = %"axiom.subject-binding.v1"
@@ -1625,44 +2098,323 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
   var mods = newJArray()
   mods.add(modNode)
   binding["modules"] = mods
-  result.add("extraction.module=" & moduleRelPath)
-  result.add("extraction.symbol=" & symbol)
-  result.add("extraction.blobSha256=" & blob)
+  result.add(prefix & ".module=" & moduleRelPath)
+  result.add(prefix & ".symbol=" & symbol)
+  result.add(prefix & ".blobSha256=" & blob)
   let carrier = extractNimCarrier(moduleRelPath, symbol, source,
     claimSpecDigest, binding)
+  carrierOut = carrier
   if carrier.record.status == xsExtracted:
-    result.add("extraction.status=extracted")
-    result.add("extraction.irDigest=" & carrier.record.irDigest)
-    result.add("extraction.completenessDigest=" &
+    result.add(prefix & ".status=extracted")
+    result.add(prefix & ".irDigest=" & carrier.record.irDigest)
+    result.add(prefix & ".completenessDigest=" &
       carrier.record.completeness.completenessDigest)
-    result.add("extraction.translationLossFree=" &
+    result.add(prefix & ".translationLossFree=" &
       $carrier.record.completeness.translationLossFree)
-    result.add("extraction.bindingUniverseComplete=" &
+    result.add(prefix & ".bindingUniverseComplete=" &
       $carrier.record.completeness.bindingUniverseComplete)
-    result.add("extraction.sourceBindingCount=" &
+    result.add(prefix & ".sourceBindingCount=" &
       $carrier.record.completeness.sourceBindingCount)
-    result.add("extraction.irBindingCount=" &
+    result.add(prefix & ".irBindingCount=" &
       $carrier.record.completeness.irBindingCount)
-    result.add("extraction.modelBoundary=" &
+    result.add(prefix & ".modelBoundary=" &
       payloadLineValue(carrier.record.modelBoundary))
+    sourceBound = carrier.record.completeness.translationLossFree and
+      carrier.record.completeness.bindingUniverseComplete
   else:
-    result.add("extraction.status=unsupported")
-    result.add("extraction.unsupportedCode=" & $carrier.record.unsupportedCode)
-    result.add("extraction.reason=" &
+    result.add(prefix & ".status=unsupported")
+    result.add(prefix & ".unsupportedCode=" & $carrier.record.unsupportedCode)
+    result.add(prefix & ".reason=" &
       payloadLineValue(carrier.record.unsupportedDetail))
   try:
     let agree = runExtractionAgreement(source, symbol)
-    result.add("extraction.differential=" & $agree.verdict)
+    result.add(prefix & ".differential=" & $agree.verdict)
     if agree.verdict == eaAgree:
-      result.add("extraction.nimDigest=" & agree.nimDigest)
-      result.add("extraction.leanDigest=" & agree.leanDigest)
+      result.add(prefix & ".nimDigest=" & agree.nimDigest)
+      result.add(prefix & ".leanDigest=" & agree.leanDigest)
     else:
-      result.add("extraction.differentialReason=" &
+      result.add(prefix & ".differentialReason=" &
         payloadLineValue(agree.reason))
   except CatchableError:
-    result.add("extraction.differential=eaInternalError")
-    result.add("extraction.differentialReason=" &
+    result.add(prefix & ".differential=eaInternalError")
+    result.add(prefix & ".differentialReason=" &
       "reference extractor invocation failed")
+
+proc claimV2ProjectCommitProblem(projectRoot, subjectCommit: string): string {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect].} =
+  ## Replay admission requires the measured checkout HEAD to equal the claim's
+  ## subject commit. The declared value is never used as a substitute for the
+  ## checkout measurement.
+  if projectRoot.strip().len == 0:
+    return "fixture-missing"
+  try:
+    let measured = captureRunSubject(projectRoot)
+    if measured.isErr:
+      return "subject-unavailable"
+    let actual = measured.get{"commit"}.getStr("")
+    if actual.len != 40 or
+        actual.toLowerAscii() != subjectCommit.toLowerAscii():
+      return "subject-unavailable"
+  except Exception:
+    return "subject-unavailable"
+  ""
+
+func claimV2CallCount(e: IRExpr; name: string): int {.raises: [].} =
+  if e == nil:
+    return 0
+  case e.kind
+  of irCall:
+    result = if e.callName == name: 1 else: 0
+    for arg in e.callArgs:
+      result += claimV2CallCount(arg, name)
+  of irBinOp:
+    result = claimV2CallCount(e.binLhs, name) +
+      claimV2CallCount(e.binRhs, name)
+  of irUnaryOp:
+    result = claimV2CallCount(e.unaryArg, name)
+  of irIf:
+    result = claimV2CallCount(e.ifCond, name) +
+      claimV2CallCount(e.ifThen, name) + claimV2CallCount(e.ifElse, name)
+  of irCast:
+    result = claimV2CallCount(e.castExpr, name)
+  else:
+    discard
+
+type ClaimV2RelationalStepsResult = object
+  steps: seq[CallSequenceStep]
+  sorts: seq[ClaimV2Sort]
+  paramSorts: seq[seq[ClaimV2Sort]]
+  extractionLines: seq[string]
+  refusal: Option[ClaimV2ReplayAttempt]
+  diagnostics: string
+
+func claimV2RelationalStepsFailure(reason, diagnostics: string):
+    ClaimV2RelationalStepsResult {.raises: [].} =
+  let refusal = claimV2ReplayRefusal(reason, diagnostics)
+  result.refusal = some(refusal.attempt)
+  result.diagnostics = refusal.diagnostics
+
+proc claimV2RelationalSourceSteps(root: string;
+    binding: ClaimV2ReplayBinding; draft: ClaimV2Draft;
+    model: seq[ModelBinding]; subjectRepository, subjectCommit,
+    claimSpecDigest: string): ClaimV2RelationalStepsResult {.
+    raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## Extract and type-check the closed source steps separately from claim
+  ## relation construction, keeping each verification stage reviewable.
+  result = ClaimV2RelationalStepsResult(
+    refusal: none(ClaimV2ReplayAttempt))
+  for i, step in binding.steps:
+    var modulePath, symbol: string
+    if not claimV2ReplayTargetParts(step.target, modulePath, symbol) or
+        step.target notin draft.targets:
+      return claimV2RelationalStepsFailure("unsupported-call-shape",
+        "relational step target is not a declared claim target")
+    for variable in draft.freeVars:
+      if variable.name == step.resultVar:
+        return claimV2RelationalStepsFailure("unsupported-call-shape",
+          "step result collides with a claim variable")
+    # Relational targets are resolved only below the declared subject root;
+    # never fall back to an Axiom/CWD module with the same relative name.
+    let moduleAbs = joinPath(root, modulePath)
+    if moduleAbs.len == 0 or not fileExists(moduleAbs):
+      return claimV2RelationalStepsFailure("subject-unavailable",
+        "relational module not found: " & modulePath)
+    var source = ""
+    try:
+      source = readFile(moduleAbs)
+    except CatchableError:
+      return claimV2RelationalStepsFailure("subject-unavailable",
+        "relational module unreadable: " & modulePath)
+    var sourceBound = false
+    var carrier = ExtractionCarrierOutcome()
+    let prefix = "replay.extraction." & $i
+    let lines = claimV2ExtractionEvidence(modulePath, symbol, source,
+      subjectRepository, subjectCommit, claimSpecDigest, sourceBound, carrier,
+      prefix)
+    result.extractionLines.add(lines)
+    if not sourceBound or not carrier.hasFuncDef:
+      return claimV2RelationalStepsFailure("unsupported-type",
+        "relational source body is not loss-free and binding-complete: " &
+        step.target)
+    let function = carrier.funcDef
+    if not function.translationLossFree or function.name != symbol or
+        function.params.len != step.paramNames.len:
+      return claimV2RelationalStepsFailure("unsupported-call-shape",
+        "relational source signature does not match the replay plan: " &
+        step.target)
+    let returnSort = claimV2SortFromIrType(function.retType)
+    if returnSort.isNone:
+      return claimV2RelationalStepsFailure("unsupported-type",
+        "relational source return type is outside BV64/BOOL: " & step.target)
+    var argValues: seq[string] = @[]
+    var sourceParamSorts: seq[ClaimV2Sort] = @[]
+    for j, arg in step.argValues:
+      var argSort = none(ClaimV2Sort)
+      if isWitnessLiteral(arg):
+        let concrete = parseConcreteLiteral(arg)
+        if concrete.isNone:
+          return claimV2RelationalStepsFailure("unsupported-type",
+            "relational argument literal is not scalar: " & arg)
+        argSort = some(if concrete.get().kind == ckBool: csBool
+                       else: csBitVec64)
+        if concrete.get().kind == ckBool:
+          argValues.add(arg)
+        else:
+          # Use the exact int64 bit pattern in the generated Nim harness;
+          # positive uint64 spellings above int64.high are not Nim literals.
+          argValues.add($concrete.get().i)
+      else:
+        var prior = false
+        for k in 0 ..< i:
+          if binding.steps[k].resultVar == arg:
+            argSort = some(result.sorts[k])
+            argValues.add(arg)
+            prior = true
+            break
+        if not prior:
+          var variable = none(ClaimV2Var)
+          for candidate in draft.freeVars:
+            if candidate.name == arg:
+              variable = some(candidate)
+              break
+          if variable.isNone:
+            return claimV2RelationalStepsFailure("unsupported-call-shape",
+              "relational argument is not a literal, prior result, or model variable: " &
+              arg)
+          let modelBinding = claimV2ModelBinding(model, arg)
+          if modelBinding.isNone:
+            return claimV2RelationalStepsFailure("unsupported-call-shape",
+              "solver model does not bind relational argument: " & arg)
+          argSort = some(variable.get().sort)
+          let literal = claimV2BindingNimLiteral(modelBinding.get(),
+            variable.get().sort)
+          if literal.len == 0:
+            return claimV2RelationalStepsFailure("unsupported-type",
+              "relational argument cannot be rendered as a scalar literal")
+          argValues.add(literal)
+      let parameterSort = claimV2SortFromIrType(function.params[j].ty)
+      if parameterSort.isNone or argSort.isNone or
+          parameterSort.get() != argSort.get():
+        return claimV2RelationalStepsFailure("unsupported-type",
+          "relational argument type does not match source parameter: " &
+          step.target)
+      if function.params[j].name != step.paramNames[j]:
+        return claimV2RelationalStepsFailure("unsupported-call-shape",
+          "relational parameter order does not match source signature: " &
+          step.target)
+      sourceParamSorts.add(parameterSort.get())
+    result.steps.add(CallSequenceStep(resultVar: step.resultVar,
+      symbol: symbol, paramNames: step.paramNames, argValues: argValues,
+      modulePath: modulePath))
+    result.sorts.add(returnSort.get())
+    result.paramSorts.add(sourceParamSorts)
+  return result
+
+proc claimV2RelationalReplay(projectRoot: string;
+    binding: ClaimV2ReplayBinding; draft: ClaimV2Draft;
+    model: seq[ModelBinding]; subjectRepository, subjectCommit,
+    claimSpecDigest: string): tuple[attempt: ClaimV2ReplayAttempt;
+    diagnostics: string] {.raises: [], axiomEffect: IOEffect,
+    tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
+  ## General closed relational replay plan. Every source step is extracted and
+  ## type-checked, every claim call is bound to an observed step or an explicit
+  ## formal law, and the exact solver model instantiates all free variables.
+  if binding.kind != "relational":
+    return claimV2ReplayRefusal("unsupported-call-shape",
+      "relational replay kind is missing")
+  if projectRoot.strip().len == 0:
+    return claimV2ReplayRefusal("fixture-missing",
+      "subject project root not supplied (--project absent)")
+  let root = projectRoot.strip()
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  if commitProblem.len > 0:
+    return claimV2ReplayRefusal(commitProblem,
+      "checkout HEAD does not equal claim subjectCommit")
+  let sourceSteps = claimV2RelationalSourceSteps(root, binding, draft, model,
+    subjectRepository, subjectCommit, claimSpecDigest)
+  if sourceSteps.refusal.isSome:
+    return (sourceSteps.refusal.get, sourceSteps.diagnostics)
+  let replaySteps = sourceSteps.steps
+  let stepSorts = sourceSteps.sorts
+  let stepParamSorts = sourceSteps.paramSorts
+  let extractionLines = sourceSteps.extractionLines
+  for functionBinding in binding.functionBindings:
+    let functionIndex = claimV2FindFunction(draft.functions,
+      functionBinding.functionName)
+    if functionIndex < 0:
+      return claimV2ReplayRefusal("unsupported-call-shape",
+        "replay binding names an unknown claim function")
+    let function = draft.functions[functionIndex]
+    var count = 0
+    for expr in draft.pre:
+      count += claimV2CallCount(expr, functionBinding.functionName)
+    for expr in draft.post:
+      count += claimV2CallCount(expr, functionBinding.functionName)
+    for candidate in draft.functions:
+      count += claimV2CallCount(candidate.body, functionBinding.functionName)
+    if count != 1:
+      return claimV2ReplayRefusal("unsupported-call-shape",
+        "each bound claim function must have exactly one replay call site")
+    if functionBinding.stepResult.len > 0:
+      var found = false
+      for i, step in binding.steps:
+        if step.resultVar == functionBinding.stepResult:
+          found = true
+          if stepSorts[i] != function.retSort:
+            return claimV2ReplayRefusal("unsupported-type",
+              "source step return type does not match claim function")
+          if function.params.len != step.paramNames.len or
+              function.params.len != stepParamSorts[i].len:
+            return claimV2ReplayRefusal("unsupported-call-shape",
+              "source step arity does not match claim function")
+          for j in 0 ..< function.params.len:
+            if function.params[j].sort != stepParamSorts[i][j]:
+              return claimV2ReplayRefusal("unsupported-type",
+                "source step parameter type does not match claim function")
+      if not found:
+        return claimV2ReplayRefusal("unsupported-call-shape",
+          "source binding does not name a replay step")
+  let relation = claimV2RelationalRelation(draft, model, binding)
+  if relation.isNone:
+    return claimV2ReplayRefusal("unsupported-type",
+      "relational claim is outside the concrete replay subset")
+  let relationValue = relation.get()
+  let propertySmt = irExprToSmt(relationValue.property)
+  let replay = replayConfirmedRelationalCallSequence(root, replaySteps,
+    @[relationValue.replayPost], propertySmt)
+  if not replay.agreed:
+    return claimV2ReplayRefusal("subject-unavailable", replay.diagnostics)
+  var bindingLines: seq[string] = @[
+    "replay.relationalKind=call-sequence",
+    # The evaluated replayPost is the negation of the exact SAT violation.
+    # Record that violation separately so pre/fixture/post are all digest-bound
+    # even though propertyViolated retains the postcondition vocabulary.
+    "replay.relationViolation=" & irExprToSmt(irNot(relationValue.replayPost))
+  ]
+  for i, functionBinding in binding.functionBindings:
+    if functionBinding.law:
+      bindingLines.add("replay.lawFunction." & $i & "=" &
+        functionBinding.functionName)
+    else:
+      var target = ""
+      for step in binding.steps:
+        if step.resultVar == functionBinding.stepResult:
+          target = step.target
+          break
+      bindingLines.add("replay.sourceBinding." & $i & "=" &
+        functionBinding.functionName & "@" & target)
+  var attempt = ClaimV2ReplayAttempt()
+  attempt.agreed = true
+  attempt.witnessPayload = replay.payload & extractionLines & bindingLines
+  let payloadProblem = propositionDisprovedPayloadProblem(attempt.witnessPayload)
+  if payloadProblem.len > 0:
+    return claimV2ReplayRefusal("unsupported-call-shape",
+      "relational witness payload invalid: " & payloadProblem, attempt)
+  attempt.unsupportedReason = ""
+  attempt.witnessDigest = "sha256:" & sha256Hex(attempt.witnessPayload.join("\n"))
+  (attempt, "")
 
 proc claimV2GroundedReplay(projectRoot: string;
     binding: ClaimV2ReplayBinding; subjectRepository, subjectCommit,
@@ -1683,7 +2435,11 @@ proc claimV2GroundedReplay(projectRoot: string;
   if projectRoot.strip().len == 0:
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
-  let root = projectRoot
+  let root = projectRoot.strip()
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  if commitProblem.len > 0:
+    return claimV2ReplayRefusal(commitProblem,
+      "checkout HEAD does not equal claim subjectCommit")
   let modulePath = ceReplayModulePath(root, binding.file)
   if modulePath.len == 0 or not fileExists(modulePath):
     return claimV2ReplayRefusal("subject-unavailable",
@@ -1740,9 +2496,11 @@ proc claimV2GroundedReplay(projectRoot: string;
   let replay = sensitivity.pinned
   let harnessFixture = if replay.record.harnessSource.len > 0:
       "sha256:" & sha256Hex(replay.record.harnessSource) else: "none"
+  var extractionBound = false
+  var extractionCarrier = ExtractionCarrierOutcome()
   let extractionLines = claimV2ExtractionEvidence(binding.file,
     binding.functionName, source, subjectRepository, subjectCommit,
-    claimSpecDigest)
+    claimSpecDigest, extractionBound, extractionCarrier)
   let payload = witnessEnvelopePayload(WitnessAdapterNim, root, binding.file,
     analysis.value.subjectFunction, @[], @[], harnessFixture) &
     @["propertyViolated=" & irExprToSmt(groundedWidthPostcondition(analysis.value))] &
@@ -1892,8 +2650,14 @@ proc evaluateClaimV2(p: PropositionInput; draft: ClaimV2Draft;
     var attempt = ClaimV2ReplayAttempt()
     let replayBound = draft.replay.isSome
     if replayBound and modelComplete:
-      attempt = claimV2GroundedReplay(projectRoot, draft.replay.get,
-        doc.subjectRepository, doc.subjectCommit, spec.specIdentity).attempt
+      let replayBinding = draft.replay.get
+      if replayBinding.kind == "relational":
+        attempt = claimV2RelationalReplay(projectRoot, replayBinding, draft,
+          bindings, doc.subjectRepository, doc.subjectCommit,
+          spec.specIdentity).attempt
+      else:
+        attempt = claimV2GroundedReplay(projectRoot, replayBinding,
+          doc.subjectRepository, doc.subjectCommit, spec.specIdentity).attempt
     result["replayWitness"] = claimV2ReplayWitness(claim, spec, doc,
       modelNode, modelComplete, solverStatusName, replayBound, attempt)
 

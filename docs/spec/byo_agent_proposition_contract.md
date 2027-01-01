@@ -316,11 +316,13 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
 - `version` must be JSON integer `2`. Missing or non-integer `version` maps to
   `MALFORMED_CLAIM_IR`; any other integer maps to `UNSUPPORTED_CLAIM_VERSION`.
 - `targets` must be a non-empty array of unique non-empty strings. Multiple
-  targets are allowed in v2. Targets are opaque labels: the intake never parses
-  them, so the same schema and lowering path serve Nim and Rust claims (a Rust
-  claim fixture is admitted through this same schema without a
-  language-specific branch). The proposition's scalar `target` must appear in
-  `targets`; otherwise the reason is `UNSUPPORTED_TARGET_MISMATCH`.
+  targets are allowed in v2. Targets are opaque labels for ordinary claim
+  lowering, so the same schema and lowering path serve Nim and Rust claims (a
+  Rust claim fixture is admitted through this same schema without a
+  language-specific branch). A relational replay binding additionally parses
+  and validates its own step targets as repo-relative `<module>::<symbol>`
+  paths. The proposition's scalar `target` must appear in `targets`; otherwise
+  the reason is `UNSUPPORTED_TARGET_MISMATCH`.
 - `functions` is an optional array of closed objects with keys `name`,
   `params`, `returns`, and `body`. `name` is a non-empty identifier; `params`
   is an array of closed `{name, type}` objects; `returns` is a sort name; `body`
@@ -344,15 +346,11 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
   variable name or malformed shape maps to `MALFORMED_CLAIM_IR`; a literal
   type mismatch maps to `CLAIM_TYPE_MISMATCH`.
 - `replay` is an optional closed object binding the claim to a source-grounded
-  replay adapter: keys are exactly `file`, `func`, `field`, and optional
-  `grounding`. `file` is a non-empty repo-relative source path with no drive or
-  root prefix and no `..` traversal segment; `func` and `field` are non-empty
-  strings. `grounding` is a closed object with keys `normativeClause`,
-  `normativeRequiresPreservation`, `normativeWireWidthBits` (integer 0..1024),
-  `normativeProvenance`, `adoptedOverlayPresent`, and
-  `adoptedOverlayProvenance`. Unknown keys, wrong value types, empty required
-  strings, absolute/escaping paths, or an out-of-range width map to
-  `MALFORMED_CLAIM_IR`.
+  replay adapter. The legacy width-law form has keys exactly `file`, `func`,
+  `field`, and optional `grounding`; its path and grounding rules are unchanged.
+  The relational form is described below. Unknown keys, wrong value types,
+  empty required strings, absolute/escaping paths, or an out-of-range width map
+  to `MALFORMED_CLAIM_IR`.
 - Unknown JSON keys, duplicate function or parameter names, duplicate targets,
   non-object/non-string entries, and missing or empty `post` map to
   `MALFORMED_CLAIM_IR` with the diagnostic detail of section 14 (grammar pointer
@@ -437,12 +435,13 @@ path does not fabricate an observation, so it records `observed = false`,
 is complete, `witnessDigest = ""`, and `witnessPayload = []` (closed
 replay-unsupported taxonomy of the observation envelope contract section
 7.3). With a `replay` binding and a complete `clDisproved` model, the intake
-runs the source-grounded width-law adapter against the `--project` checkout:
-it derives the width-law obligation from the pinned source AST, classifies
-the declared grounding provenance, renders and runs the witness replay
-harness, and binds the shared `axiom.proposition-disproved.v1` payload only
-when the replay agrees and the grounding derives a model-level disproof. The
-adapter also runs the automatic source-sensitivity check inside the same run:
+runs the selected source-grounded adapter against the `--project` checkout.
+The legacy width-law adapter derives its obligation from the pinned source AST,
+classifies the declared grounding provenance, renders and runs the witness
+replay harness, and binds the shared `axiom.proposition-disproved.v1` payload
+only when the replay agrees and the grounding derives a model-level disproof.
+The width-law adapter also runs the automatic source-sensitivity check inside
+the same run:
 it derives a width-preserving fixed control (the narrowing conversion widened
 to the next wider integer type) and a semantically neutral mutated control (a
 deterministic trailing comment) from the pinned source itself, materializes
@@ -481,6 +480,84 @@ unavailable reference worker is recorded with its named reason and is never
 presented as agreement, and no constructed model is substituted for the
 extracted body. The lines are additive to the shared payload schema (the strict
 payload validator ignores unknown prefixes) and are bound by `witnessDigest`.
+
+#### Relational replay binding (Nim claim-ir-v2)
+
+A relational replay is a closed, source-bound plan for a cross-function claim.
+It has exactly `kind`, `steps`, and `bindings` keys:
+
+```json
+{
+  "kind": "relational",
+  "steps": [
+    {"target": "a/sign_mod.nim::sourceSign", "result": "r0",
+     "params": ["x"], "args": ["request"]},
+    {"target": "b/accept_mod.nim::sourceAccept", "result": "r1",
+     "params": ["x", "y"], "args": ["r0", "request"]}
+  ],
+  "bindings": [
+    {"function": "sourceSignModel", "step": "r0"},
+    {"function": "sourceAcceptModel", "step": "r1"},
+    {"function": "serviceBoundLaw", "law": true}
+  ]
+}
+```
+
+The closed admission and replay rules are:
+
+- A step has exactly `target`, `result`, `params`, and `args`. Targets are
+  repo-relative `/`-separated `<module>::<symbol>` paths without absolute,
+  drive, traversal, whitespace, or empty segments. Result names are unique
+  identifiers and cannot collide with claim free variables. Arguments are
+  literals, earlier result names, or declared free-variable names; forward and
+  unknown references are rejected. Literal arguments use `true`, `false`, or
+  decimal integer spelling, and BV64 values are rendered to the exact Nim
+  int64 bit pattern in the generated harness.
+- At least two steps and two distinct targets are required for the relational
+  harness. Every step must be bound to exactly one claim function, and modules
+  must belong to the same subject repository. The harness rejects duplicate
+  module basenames that would make `include` resolution ambiguous.
+- A function binding has exactly one of `step` or `law: true`. Every called
+  claim function must have a binding, and each bound function must have exactly
+  one call site across `pre`, `post`, and function bodies. A source-bound
+  function must have the same positional parameter count, parameter sorts, and
+  return sort as its claim function. Its call arguments must denote the same
+  closed values as the corresponding source-step arguments; an earlier result
+  must come from the bound call, not merely happen to have the same value.
+  Formal laws are inlined only when explicitly bound with `law: true`.
+- A complete exact solver model is required for every free variable. Replay
+  constructs the relation `pre /\ fixture /\ not post` from that model and
+  the observed step results. Agreement means the real Nim harness observations
+  satisfy the assumptions and falsify the postcondition, reproducing the SAT
+  violation. A disagreement, incomplete model, unsupported expression, or
+  invalid binding produces an explicit `UNKNOWN`, never a constructed-body
+  substitute or a solver-only `no-adapter` claim.
+- Each source body must extract loss-free with a complete binding universe and
+  a matching source signature before it can be used as a replay step. The
+  harness executes the original pinned modules; the claim's constructed
+  function bodies are not replay observations. Extraction and Nim/Lean
+  differential outcomes, including named unavailability, are recorded as
+  digest-bound evidence rather than silently presented as agreement.
+- Replay admission measures the `--project` checkout with `captureRunSubject`
+  and requires its HEAD to equal `doc.subjectCommit`; a missing project is
+  `fixture-missing`, and an unavailable or mismatched checkout is
+  `subject-unavailable`. The tracked worktree must be clean for this binding.
+
+The relational witness adds `witness.callSequenceTarget.<n>` lines for every
+step, `replay.extraction.<n>.*` evidence for every source body,
+`replay.sourceBinding.<n>` or `replay.lawFunction.<n>` bindings, and
+`replay.relationViolation=<smt>` for the exact SAT violation. These lines are
+additive to `axiom.proposition-disproved.v1` and are covered by
+`witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`.
+
+Current boundaries are explicit: this adapter is Nim-only and supports the
+concrete BV64/BOOL replay subset, not the general claim-IR cast/builtin surface
+or Rust subjects. It does not run the width-law fixed/mutated sensitivity
+machinery and therefore emits no relational `sensitivity` object. Full ordinary
+Nim extraction and automatic relational sensitivity remain follow-up work.
+Model-level replay remains `proofValidity=UNKNOWN [not-lean-kernel]`; only a
+Lean-kernel proof can produce `PROVED`.
+
 Non-disproved claim outputs omit `replayWitness`.
 
 Display projection: a schema-valid v2 claim is `CAPABLE` with

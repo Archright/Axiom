@@ -571,10 +571,36 @@ func parseWitnessCallText(text: string; resultVar, symbol: var string;
   args = avals
   ""
 
+func witnessTargetParts(text: string; modulePath, symbol: var string): bool {.
+    raises: [].} =
+  ## Parse one <module>::<symbol> witness target without conflating modules.
+  modulePath = ""
+  symbol = ""
+  let sep = text.find("::")
+  if sep <= 0 or sep + 2 >= text.len:
+    return false
+  let modPart = text[0 ..< sep]
+  let symPart = text[sep + 2 .. ^1]
+  if modPart.len == 0 or modPart.startsWith("/") or modPart.startsWith("\\") or
+      modPart.find(':') >= 0 or modPart.find(',') >= 0 or
+      not isWitnessIdentifier(symPart):
+    return false
+  for c in modPart:
+    if c in {' ', '\t', '\n', '\r'}:
+      return false
+  for seg in modPart.replace('\\', '/').split('/'):
+    if seg.len == 0 or seg == "." or seg == "..":
+      return false
+  modulePath = modPart
+  symbol = symPart
+  true
+
 func callSequenceTargetsProblem(payload: seq[string]; symbols: seq[string];
-    lastSymbol: string): string {.raises: [].} =
+    lastSymbol: string; stepTargets: seq[string] = @[]): string {.raises: [].} =
   ## Bind witness.targets and witness.target to the distinct step targets
-  ## (first-use order) and the final observed root target.
+  ## (first-use order) and the final observed root target. Relational payloads
+  ## carry one explicit target per step; legacy payloads retain the same-module
+  ## rule and byte-for-byte validation behavior.
   let targetsLine = witnessPayloadValue(payload, "witness.targets")
   if not targetsLine.found or targetsLine.duplicate:
     return "call sequence witness witness.targets is missing or duplicated"
@@ -583,6 +609,21 @@ func callSequenceTargetsProblem(payload: seq[string]; symbols: seq[string];
   let targetParts = targetsLine.value.split(',')
   if targetParts.len != symbols.len:
     return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+  if stepTargets.len > 0:
+    var expectedTargets: seq[string] = @[]
+    for target in stepTargets:
+      var modulePath, symbol: string
+      if not witnessTargetParts(target, modulePath, symbol):
+        return "call sequence witness step target is malformed"
+      let canonical = modulePath & "::" & symbol
+      if canonical notin expectedTargets:
+        expectedTargets.add(canonical)
+    if targetParts != expectedTargets:
+      return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+    let targetLine = witnessPayloadValue(payload, "witness.target")
+    if targetLine.value != stepTargets[^1]:
+      return "call sequence witness witness.target must equal the final observed target"
+    return ""
   var modulePath = ""
   for i, t in targetParts:
     let sep = t.find("::")
@@ -637,37 +678,54 @@ func callSequenceInputsProblem(payload: seq[string]; stepVars: seq[string];
   ""
 
 func witnessCallSequenceProblem(payload: seq[string]): string {.raises: [].} =
-  ## Validate the optional cross-function call-sequence witness extension
-  ## (witness.targets, witness.callSequence.<n>, witness.observedVar, and
-  ## input.<step>.<param> lines). An absent extension passes, preserving
-  ## every single-call witness byte-for-byte; any extension line requires the
-  ## complete, canonical, fail-closed shape.
+  ## Validate the optional cross-function call-sequence witness extension.
+  ## Relational payloads additionally carry one explicit target per step;
+  ## legacy payloads retain their original same-module validation.
   var stepTexts: seq[string] = @[]
+  var stepTargetTexts: seq[string] = @[]
   var sawSeqPrefix = false
+  var sawTargetPrefix = false
   for line in payload:
-    if not line.startsWith("witness.callSequence"):
-      continue
-    sawSeqPrefix = true
-    let eq = line.find('=')
-    if eq <= 0:
-      return "call sequence witness callSequence line is malformed"
-    let key = line[0 ..< eq]
-    if not key.startsWith("witness.callSequence."):
-      return "call sequence witness callSequence lines must be indexed from 0"
-    let idxText = key["witness.callSequence.".len .. ^1]
-    if idxText.len == 0 or idxText.len > 6:
-      return "call sequence witness callSequence index is malformed"
-    var idx = 0
-    for c in idxText:
-      if c notin {'0'..'9'}:
+    if line.startsWith("witness.callSequenceTarget"):
+      sawTargetPrefix = true
+      let eq = line.find('=')
+      if eq <= 0:
+        return "call sequence witness callSequenceTarget line is malformed"
+      let key = line[0 ..< eq]
+      if not key.startsWith("witness.callSequenceTarget."):
+        return "call sequence witness callSequenceTarget lines must be indexed from 0"
+      let idxText = key["witness.callSequenceTarget.".len .. ^1]
+      if idxText.len == 0 or idxText.len > 6:
+        return "call sequence witness callSequenceTarget index is malformed"
+      var idx = 0
+      for c in idxText:
+        if c notin {'0'..'9'}:
+          return "call sequence witness callSequenceTarget index is malformed"
+        idx = idx * 10 + (ord(c) - ord('0'))
+      if idx != stepTargetTexts.len:
+        return "call sequence witness callSequenceTarget indices must be contiguous from 0"
+      stepTargetTexts.add(line[eq + 1 .. ^1])
+    elif line.startsWith("witness.callSequence."):
+      sawSeqPrefix = true
+      let eq = line.find('=')
+      if eq <= 0:
+        return "call sequence witness callSequence line is malformed"
+      let key = line[0 ..< eq]
+      let idxText = key["witness.callSequence.".len .. ^1]
+      if idxText.len == 0 or idxText.len > 6:
         return "call sequence witness callSequence index is malformed"
-      idx = idx * 10 + (ord(c) - ord('0'))
-    if idx != stepTexts.len:
-      return "call sequence witness callSequence indices must be contiguous from 0"
-    stepTexts.add(line[eq + 1 .. ^1])
+      var idx = 0
+      for c in idxText:
+        if c notin {'0'..'9'}:
+          return "call sequence witness callSequence index is malformed"
+        idx = idx * 10 + (ord(c) - ord('0'))
+      if idx != stepTexts.len:
+        return "call sequence witness callSequence indices must be contiguous from 0"
+      stepTexts.add(line[eq + 1 .. ^1])
   let observedLine = witnessPayloadValue(payload, "witness.observedVar")
   let targetsLine = witnessPayloadValue(payload, "witness.targets")
-  if not sawSeqPrefix and not observedLine.found and not targetsLine.found:
+  if not sawSeqPrefix and not sawTargetPrefix and not observedLine.found and
+      not targetsLine.found:
     return ""
   if stepTexts.len < 2:
     return "call sequence witness requires at least two steps"
@@ -675,6 +733,7 @@ func witnessCallSequenceProblem(payload: seq[string]): string {.raises: [].} =
     return "call sequence witness witness.observedVar is missing or duplicated"
   var vars: seq[string] = @[]
   var symbols: seq[string] = @[]
+  var stepSymbols: seq[string] = @[]
   var stepVars: seq[string] = @[]
   var stepParams: seq[seq[string]] = @[]
   var stepArgs: seq[seq[string]] = @[]
@@ -695,15 +754,35 @@ func witnessCallSequenceProblem(payload: seq[string]): string {.raises: [].} =
     vars.add(v)
     if sym notin symbols:
       symbols.add(sym)
+    stepSymbols.add(sym)
     lastSymbol = sym
     stepVars.add(v)
     stepParams.add(ps)
     stepArgs.add(avals)
-  if symbols.len < 2:
-    return "call sequence witness requires at least two distinct target symbols"
   if observedLine.value != stepVars[^1]:
     return "call sequence witness witness.observedVar must equal the final step variable"
-  let targetsProblem = callSequenceTargetsProblem(payload, symbols, lastSymbol)
+  var targetsProblem = ""
+  if sawTargetPrefix:
+    if stepTargetTexts.len != stepTexts.len:
+      return "call sequence witness must carry one target per step"
+    var distinctTargets: seq[string] = @[]
+    for i, target in stepTargetTexts:
+      var modulePath, symbol: string
+      if not witnessTargetParts(target, modulePath, symbol):
+        return "call sequence witness step target is malformed"
+      if symbol != stepSymbols[i]:
+        return "call sequence witness step target does not match its call"
+      let canonical = modulePath & "::" & symbol
+      if canonical notin distinctTargets:
+        distinctTargets.add(canonical)
+    if distinctTargets.len < 2:
+      return "call sequence witness requires at least two distinct targets"
+    targetsProblem = callSequenceTargetsProblem(payload, distinctTargets,
+      lastSymbol, stepTargetTexts)
+  else:
+    if symbols.len < 2:
+      return "call sequence witness requires at least two distinct target symbols"
+    targetsProblem = callSequenceTargetsProblem(payload, symbols, lastSymbol)
   if targetsProblem.len > 0:
     return targetsProblem
   var lastParts: seq[string] = @[]
