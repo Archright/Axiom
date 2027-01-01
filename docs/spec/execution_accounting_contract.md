@@ -928,15 +928,24 @@ unit (unique match; absent/duplicate/misaligned output → fail-closed):
 - **Disproof predicate** (`claimDisproofEstablished`): requires common validity ∧
   `claimOutcome=clDisproved` ∧ `solverStatus=sat` ∧ `modelComplete=true` ∧
   an exact and complete model binding (one entry per free variable, exact SMT sort,
-  non-empty value, sorted, no extra/missing/duplicate names) ∧ exact
-  solver-only `replayWitness` shape (`schemaVersion=
+  non-empty value, sorted, no extra/missing/duplicate names) and one of two exact
+  `replayWitness` shapes (`schemaVersion=
   axiom.claim-replay-witness.v1`, claimId/specDigest/subjectRepository/
   subjectCommit/claimOutcome/solverStatus/modelComplete matching the output,
-  `modelDigest == "sha256:" + sha256Hex($model)`, `observed=false`,
+  `modelDigest == "sha256:" + sha256Hex($model)`):
+  (a) the solver-only shape (`observed=false`,
   `replayResult="unavailable"`, `unsupportedReason="no-adapter"`,
-  `witnessDigest=""`, `witnessPayload=[]`). A `clDisproved` output with an
-  incomplete model is still a proof-level failure (UNSATISFIED +
-  `proofFailedCount++`) but fails this predicate → FAIL/NONE, never DISPROVED.
+  `witnessDigest=""`, `witnessPayload=[]`), or
+  (b) the observed replay-agreed shape (`observed=true`,
+  `replayResult="agreed"`, `unsupportedReason=""`, a non-empty string-array
+  `witnessPayload` passing `propositionDisprovedPayloadProblem`, and
+  `witnessDigest == "sha256:" + sha256Hex(witnessPayload.join("\n"))`).
+  Any mixed or tampered shape (observed with an unavailable replay, a
+  non-empty unsupportedReason, an empty or invalid payload, a digest mismatch,
+  or solver-only fields mixed into an observed record) fails closed. A
+  `clDisproved` output with an incomplete model is still a proof-level failure
+  (UNSATISFIED + `proofFailedCount++`) but fails this predicate -> FAIL/NONE,
+  never DISPROVED.
 - **Proof predicate** (`claimProofEstablished`): common valid (including the
   digest-verified spec identity) ∧ `claimOutcome=clProved` ∧
   `solverStatus=unsat` ∧ `modelComplete=false` ∧ empty `model` ∧ no

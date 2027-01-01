@@ -5162,9 +5162,7 @@ func claimPropositionRollup(intake: PropositionIntake;
         capabilityStatus: propositionCapabilityCapableSpelling,
         capabilityReason: "",
         attempted: true,
-        verdict: claimPropositionVerdictOf(
-          co.getOrDefault("claimOutcome").getStr(""),
-          co.getOrDefault("modelComplete").getBool(false))))
+        verdict: claimRollupVerdictOf(co)))
   none(PropositionRollupDisplay)
 
 proc resolveSubjectProvenanceNodes(intake: PropositionIntake; sourceRoot: string;
@@ -5806,8 +5804,14 @@ proc ingestCliPropositions(
       msg: "--subject-binding execution-bound requires --proposals (or --spec) (fail-closed)"), intake)
   if proposals.len > 0:
     var bindingProjectRoot = ""
+    # Issue #1783: a claim-v2 `replay` binding replays a generated witness
+    # harness against the pinned source under the --project root; the
+    # execution-bound mode additionally measures that checkout for identity.
+    if flags.project.strip().len > 0:
+      let candidateRoot = absolutePath(expandTilde(flags.project))
+      if dirExists(candidateRoot):
+        bindingProjectRoot = candidateRoot
     if bindingMode == sbmExecutionBound:
-      bindingProjectRoot = absolutePath(expandTilde(flags.project))
       if flags.project.strip().len == 0 or not dirExists(bindingProjectRoot):
         return (false, CliError(kind: CliOutcome.INVALID_INPUT,
           msg: "SUBJECT_BINDING_UNAVAILABLE: --subject-binding execution-bound requires --project <existing checkout directory> (fail-closed)"), intake)

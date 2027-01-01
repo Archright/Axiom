@@ -311,7 +311,7 @@ decision.
 
 A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
 `expression` value is a JSON object string with the closed key set `version`,
-`targets`, `functions`, `pre`, `post`, and `fixture`:
+`targets`, `functions`, `pre`, `post`, `fixture`, and `replay`:
 
 - `version` must be JSON integer `2`. Missing or non-integer `version` maps to
   `MALFORMED_CLAIM_IR`; any other integer maps to `UNSUPPORTED_CLAIM_VERSION`.
@@ -343,6 +343,16 @@ A claim-form proposition may declare `logic = "axiom-claim-ir-v2"`. The
   concrete JSON integer (`BV64`) or JSON boolean (`BOOL`) literal. An unknown
   variable name or malformed shape maps to `MALFORMED_CLAIM_IR`; a literal
   type mismatch maps to `CLAIM_TYPE_MISMATCH`.
+- `replay` is an optional closed object binding the claim to a source-grounded
+  replay adapter: keys are exactly `file`, `func`, `field`, and optional
+  `grounding`. `file` is a non-empty repo-relative source path with no drive or
+  root prefix and no `..` traversal segment; `func` and `field` are non-empty
+  strings. `grounding` is a closed object with keys `normativeClause`,
+  `normativeRequiresPreservation`, `normativeWireWidthBits` (integer 0..1024),
+  `normativeProvenance`, `adoptedOverlayPresent`, and
+  `adoptedOverlayProvenance`. Unknown keys, wrong value types, empty required
+  strings, absolute/escaping paths, or an out-of-range width map to
+  `MALFORMED_CLAIM_IR`.
 - Unknown JSON keys, duplicate function or parameter names, duplicate targets,
   non-object/non-string entries, and missing or empty `post` map to
   `MALFORMED_CLAIM_IR` with the diagnostic detail of section 14 (grammar pointer
@@ -420,24 +430,37 @@ object (`schemaVersion = "axiom.claim-replay-witness.v1"`) binding `claimId`,
 `solverStatus`, `modelComplete`, and `modelDigest` (`sha256:` plus the
 SHA-256 of the deterministic sorted model JSON), together with `observed`,
 `replayResult`, `unsupportedReason`, `witnessDigest`, and `witnessPayload`.
-Claim IR v2 targets are opaque labels with no bound replay adapter, so the
-claim path does not fabricate an observation: it records `observed = false`,
+A claim without a `replay` binding keeps the solver-only record: the claim
+path does not fabricate an observation, so it records `observed = false`,
 `replayResult = "unavailable"`, `unsupportedReason = "model-incomplete"` when
 `modelComplete` is false or `unsupportedReason = "no-adapter"` when the model
 is complete, `witnessDigest = ""`, and `witnessPayload = []` (closed
 replay-unsupported taxonomy of the observation envelope contract section
-7.3). A replay adapter that observes a witness sets `observed = true`,
-`replayResult = "agreed"`, `unsupportedReason = ""`, and binds the shared
-`axiom.proposition-disproved.v1` payload through `witnessPayload` and
-`witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`; a disagreed or
-unavailable replay stays `replay-unsupported` and never turns a failed
-observation into `PROVED`. Non-disproved claim outputs omit `replayWitness`.
+7.3). With a `replay` binding and a complete `clDisproved` model, the intake
+runs the source-grounded width-law adapter against the `--project` checkout:
+it derives the width-law obligation from the pinned source AST, classifies
+the declared grounding provenance, renders and runs the witness replay
+harness, and binds the shared `axiom.proposition-disproved.v1` payload only
+when the replay agrees and the grounding derives a model-level disproof. That
+path records `observed = true`, `replayResult = "agreed"`,
+`unsupportedReason = ""`, the payload lines in `witnessPayload`, and
+`witnessDigest = "sha256:" + sha256Hex(payload.join("\n"))`. A replay-bound
+claim whose replay disagrees, is unavailable, or whose source analysis fails
+records `observed = false`, `replayResult = "unavailable"`, and a closed
+non-`no-adapter` replay-unsupported token (`fixture-missing`,
+`subject-unavailable`, `unsupported-call-shape`, `unsupported-type`,
+`unsupported-toolchain`); it never records `no-adapter`, never fabricates a
+payload, and never turns a failed observation into `DISPROVED` or `PROVED`.
+Non-disproved claim outputs omit `replayWitness`.
 
 Display projection: a schema-valid v2 claim is `CAPABLE` with
 `attempted=true`; its rollup `verdict` is `DISPROVED` only when `claimOutcome`
-is `clDisproved` and `modelComplete` is true, and every other state (including
-`clProved` and solver failures) stays fail-closed `UNKNOWN` in the closed
-three-value proposition verdict set. Existing lane-form behavior and the
+is `clDisproved`, `modelComplete` is true, and the `replayWitness` record is
+admissible for the claim shape (solver-only `unsupportedReason = "no-adapter"`
+when unbound, or `observed = true` with `replayResult = "agreed"` when
+replay-bound); every other state (including `clProved`, solver failures, and a
+replay-bound claim whose replay disagreed or was unavailable) stays
+fail-closed `UNKNOWN` in the closed three-value proposition verdict set. Existing lane-form behavior and the
 `axiom-ir-v1` / `axiom-claim-ir-v1` classification are unchanged.
 
 Claim-only lane suppression and run accounting: a propositions document whose

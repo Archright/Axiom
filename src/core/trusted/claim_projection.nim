@@ -66,6 +66,10 @@ const
   claimV2SmtLogicLine* = "(set-logic QF_BV)"
   claimV2RlimitLine* = "(set-option :rlimit 30000000)"
 
+  PropositionDisprovedSchema* = "axiom.proposition-disproved.v1"
+  WitnessAdapterNim* = "nim-replay-v1"
+  WitnessAdapterRust* = "rust-replay-v1"
+
 type
   ClaimOutputAssessment* = object
     unitId*: string                ## deterministic accounting unit id
@@ -436,6 +440,441 @@ func claimCommonProblem(co: JsonNode): string {.raises: [].} =
 func claimCommonValid*(co: JsonNode): bool {.raises: [].} =
   claimCommonProblem(co).len == 0
 
+func replayEnvDigestNim*(nimVersion, nimHash, stdlibHash, hostPlatform,
+    commandDigest: string): string {.raises: [].} =
+  sha256Hex(join([
+    "nimVersion", nimVersion,
+    "nimHash", nimHash,
+    "stdlibHash", stdlibHash,
+    "hostPlatform", hostPlatform,
+    "commandDigest", commandDigest
+  ], "\n"))
+
+type WitnessValue = object
+  found, duplicate: bool
+  value: string
+
+func witnessPayloadValue(payload: seq[string]; key: string): WitnessValue {.raises: [].} =
+  ## Exact-key extraction from `key=value` witness lines; duplicates are
+  ## reported instead of silently taking one.
+  for line in payload:
+    let eq = line.find('=')
+    if eq <= 0: continue
+    if line[0 ..< eq] == key:
+      if result.found: result.duplicate = true
+      else:
+        result.found = true
+        result.value = line[eq + 1 .. ^1]
+
+func isWitnessHex(value: string; n: int): bool {.raises: [].} =
+  value.len == n and value.allCharsInSet({'0'..'9', 'a'..'f'})
+
+func witnessHexValue(payload: seq[string]; key: string; n: int;
+    problem: var string): string {.raises: [].} =
+  let v = witnessPayloadValue(payload, key)
+  if not v.found: problem = key & " is missing"
+  elif v.duplicate: problem = key & " is duplicated"
+  elif not isWitnessHex(v.value, n):
+    problem = key & " must be " & $n & " lowercase hex"
+  else: return v.value
+  ""
+
+func witnessTextValue(payload: seq[string]; key: string;
+    problem: var string; allowEmpty = false): string {.raises: [].} =
+  let v = witnessPayloadValue(payload, key)
+  if not v.found: problem = key & " is missing"
+  elif v.duplicate: problem = key & " is duplicated"
+  elif not allowEmpty and v.value.len == 0: problem = key & " is empty"
+  else: return v.value
+  ""
+
+func isWitnessIdentifier*(s: string): bool {.raises: [], axiomDecision(
+  id = "DECISION-1783-05",
+  reason = "issue #1783: shared witness payload identifier grammar validated in the pure core projection module (moved from the replay adapter so claim disproof predicates can validate the witness payload without importing the verification layer)",
+  adr = "docs/spec/observation_envelope_contract.md",
+  introduced = "v112").} =
+  ## Witness call-sequence identifiers: ASCII letter/underscore start, then
+  ## ASCII alnum/underscore; the boolean keywords are literals, never names.
+  if s.len == 0 or s in ["true", "false", "nil"]:
+    return false
+  if s[0] notin {'A'..'Z', 'a'..'z', '_'}:
+    return false
+  for c in s:
+    if c notin {'A'..'Z', 'a'..'z', '0'..'9', '_'}:
+      return false
+  true
+
+func isWitnessLiteral*(s: string): bool {.raises: [], axiomDecision(
+  id = "DECISION-1783-05",
+  reason = "issue #1783: shared witness payload literal grammar validated in the pure core projection module (moved from the replay adapter)",
+  adr = "docs/spec/observation_envelope_contract.md",
+  introduced = "v112").} =
+  ## Call-sequence argument literals: true/false or an optionally negative
+  ## decimal integer (the same decimal literal form the adapters emit).
+  if s == "true" or s == "false":
+    return true
+  var start = 0
+  if s.len > 0 and s[0] == '-':
+    start = 1
+  if start >= s.len:
+    return false
+  for i in start ..< s.len:
+    if s[i] notin {'0'..'9'}:
+      return false
+  true
+
+func parseWitnessCallText(text: string; resultVar, symbol: var string;
+    params, args: var seq[string]): string {.raises: [].} =
+  ## Parse one call-sequence step `<var> = <symbol>(<param>=<value>, ...)`.
+  ## Returns "" only for the canonical shaping; the caller checks literal or
+  ## earlier-variable argument binding.
+  resultVar = ""
+  symbol = ""
+  params = @[]
+  args = @[]
+  let sep = text.find(" = ")
+  if sep <= 0:
+    return "call sequence step must be <var> = <symbol>(<args>)"
+  let v = text[0 ..< sep]
+  if not isWitnessIdentifier(v):
+    return "call sequence step variable is not an identifier"
+  let rest = text[sep + 3 .. ^1]
+  if rest.len < 3 or not rest.endsWith(")"):
+    return "call sequence step call is malformed"
+  let paren = rest.find('(')
+  if paren <= 0:
+    return "call sequence step call is malformed"
+  let sym = rest[0 ..< paren]
+  if not isWitnessIdentifier(sym):
+    return "call sequence step symbol is not an identifier"
+  let argText = rest[paren + 1 .. ^2]
+  var ps: seq[string] = @[]
+  var avals: seq[string] = @[]
+  if argText.len > 0:
+    for part in argText.split(", "):
+      let eq = part.find('=')
+      if eq <= 0 or eq == part.len - 1:
+        return "call sequence argument must be <param>=<value>"
+      let pn = part[0 ..< eq]
+      let vv = part[eq + 1 .. ^1]
+      if not isWitnessIdentifier(pn):
+        return "call sequence parameter name is not an identifier"
+      if pn in ps:
+        return "call sequence parameter is duplicated in a step"
+      if '=' in vv or vv.len == 0:
+        return "call sequence argument value is malformed"
+      ps.add(pn)
+      avals.add(vv)
+  resultVar = v
+  symbol = sym
+  params = ps
+  args = avals
+  ""
+
+func callSequenceTargetsProblem(payload: seq[string]; symbols: seq[string];
+    lastSymbol: string): string {.raises: [].} =
+  ## Bind witness.targets and witness.target to the distinct step targets
+  ## (first-use order) and the final observed root target.
+  let targetsLine = witnessPayloadValue(payload, "witness.targets")
+  if not targetsLine.found or targetsLine.duplicate:
+    return "call sequence witness witness.targets is missing or duplicated"
+  if targetsLine.value.len == 0 or ' ' in targetsLine.value:
+    return "call sequence witness witness.targets is malformed"
+  let targetParts = targetsLine.value.split(',')
+  if targetParts.len != symbols.len:
+    return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+  var modulePath = ""
+  for i, t in targetParts:
+    let sep = t.find("::")
+    if sep <= 0 or sep + 2 >= t.len:
+      return "call sequence witness witness.targets entry must be <module>::<symbol>"
+    let modPart = t[0 ..< sep]
+    let symPart = t[sep + 2 .. ^1]
+    if modPart.len == 0 or not isWitnessIdentifier(symPart):
+      return "call sequence witness witness.targets entry is malformed"
+    if modulePath.len == 0:
+      modulePath = modPart
+    elif modPart != modulePath:
+      return "call sequence witness witness.targets entries must share one module"
+    if symPart != symbols[i]:
+      return "call sequence witness witness.targets must list the distinct step targets in first-use order"
+  let expectedTarget = modulePath & "::" & lastSymbol
+  let targetLine = witnessPayloadValue(payload, "witness.target")
+  if targetLine.value != expectedTarget:
+    return "call sequence witness witness.target must equal the final observed target"
+  ""
+
+func callSequenceInputsProblem(payload: seq[string]; stepVars: seq[string];
+    stepParams, stepArgs: seq[seq[string]]): string {.raises: [].} =
+  ## Require the exact set of input.<step>.<param>=<literal> lines for the
+  ## literal arguments; variable-referencing arguments take no input line.
+  var expected: seq[string] = @[]
+  for i in 0 ..< stepVars.len:
+    for j, pn in stepParams[i]:
+      let a = stepArgs[i][j]
+      if isWitnessLiteral(a):
+        expected.add("input." & stepVars[i] & "." & pn & "=" & a)
+  var actual: seq[string] = @[]
+  for line in payload:
+    if not line.startsWith("input."):
+      continue
+    let eq = line.find('=')
+    if eq <= "input.".len:
+      return "call sequence witness input line is malformed"
+    let name = line["input.".len ..< eq]
+    let dot = name.find('.')
+    if dot <= 0 or dot == name.len - 1:
+      return "call sequence witness input lines must be input.<step>.<param>=<literal>"
+    actual.add(line)
+  if actual.len != expected.len:
+    return "call sequence witness input lines must match the literal arguments exactly"
+  for a in actual:
+    if a notin expected:
+      return "call sequence witness input line does not match a literal argument"
+  for e in expected:
+    if e notin actual:
+      return "call sequence witness literal argument lacks its input line"
+  ""
+
+func witnessCallSequenceProblem(payload: seq[string]): string {.raises: [].} =
+  ## Validate the optional cross-function call-sequence witness extension
+  ## (witness.targets, witness.callSequence.<n>, witness.observedVar, and
+  ## input.<step>.<param> lines). An absent extension passes, preserving
+  ## every single-call witness byte-for-byte; any extension line requires the
+  ## complete, canonical, fail-closed shape.
+  var stepTexts: seq[string] = @[]
+  var sawSeqPrefix = false
+  for line in payload:
+    if not line.startsWith("witness.callSequence"):
+      continue
+    sawSeqPrefix = true
+    let eq = line.find('=')
+    if eq <= 0:
+      return "call sequence witness callSequence line is malformed"
+    let key = line[0 ..< eq]
+    if not key.startsWith("witness.callSequence."):
+      return "call sequence witness callSequence lines must be indexed from 0"
+    let idxText = key["witness.callSequence.".len .. ^1]
+    if idxText.len == 0 or idxText.len > 6:
+      return "call sequence witness callSequence index is malformed"
+    var idx = 0
+    for c in idxText:
+      if c notin {'0'..'9'}:
+        return "call sequence witness callSequence index is malformed"
+      idx = idx * 10 + (ord(c) - ord('0'))
+    if idx != stepTexts.len:
+      return "call sequence witness callSequence indices must be contiguous from 0"
+    stepTexts.add(line[eq + 1 .. ^1])
+  let observedLine = witnessPayloadValue(payload, "witness.observedVar")
+  let targetsLine = witnessPayloadValue(payload, "witness.targets")
+  if not sawSeqPrefix and not observedLine.found and not targetsLine.found:
+    return ""
+  if stepTexts.len < 2:
+    return "call sequence witness requires at least two steps"
+  if not observedLine.found or observedLine.duplicate:
+    return "call sequence witness witness.observedVar is missing or duplicated"
+  var vars: seq[string] = @[]
+  var symbols: seq[string] = @[]
+  var stepVars: seq[string] = @[]
+  var stepParams: seq[seq[string]] = @[]
+  var stepArgs: seq[seq[string]] = @[]
+  var lastSymbol = ""
+  for text in stepTexts:
+    var v = ""
+    var sym = ""
+    var ps: seq[string] = @[]
+    var avals: seq[string] = @[]
+    let problem = parseWitnessCallText(text, v, sym, ps, avals)
+    if problem.len > 0:
+      return "call sequence witness: " & problem
+    if v in vars:
+      return "call sequence witness step variable is duplicated"
+    for a in avals:
+      if not isWitnessLiteral(a) and a notin vars:
+        return "call sequence witness argument references an unknown or forward variable"
+    vars.add(v)
+    if sym notin symbols:
+      symbols.add(sym)
+    lastSymbol = sym
+    stepVars.add(v)
+    stepParams.add(ps)
+    stepArgs.add(avals)
+  if symbols.len < 2:
+    return "call sequence witness requires at least two distinct target symbols"
+  if observedLine.value != stepVars[^1]:
+    return "call sequence witness witness.observedVar must equal the final step variable"
+  let targetsProblem = callSequenceTargetsProblem(payload, symbols, lastSymbol)
+  if targetsProblem.len > 0:
+    return targetsProblem
+  var lastParts: seq[string] = @[]
+  for j, pn in stepParams[^1]:
+    lastParts.add(pn & "=" & stepArgs[^1][j])
+  let expectedCall = lastSymbol & "(" & lastParts.join(", ") & ")"
+  let callLine = witnessPayloadValue(payload, "witness.call")
+  if callLine.value != expectedCall:
+    return "call sequence witness witness.call must equal the final step call"
+  callSequenceInputsProblem(payload, stepVars, stepParams, stepArgs)
+
+func witnessEnvelopeProblem(payload: seq[string]): string {.raises: [].} =
+  let schema = witnessPayloadValue(payload, "witness.schema")
+  if not schema.found: return "witness.schema is missing (strict witness schema required)"
+  if schema.duplicate: return "witness.schema is duplicated"
+  if schema.value != PropositionDisprovedSchema:
+    return "witness.schema must be '" & PropositionDisprovedSchema & "'"
+  let adapter = witnessPayloadValue(payload, "witness.adapter")
+  if adapter.duplicate: return "witness.adapter is duplicated"
+  if not adapter.found or adapter.value notin [WitnessAdapterNim, WitnessAdapterRust]:
+    return "witness.adapter must be '" & WitnessAdapterNim & "' or '" & WitnessAdapterRust & "'"
+  let target = witnessPayloadValue(payload, "witness.target")
+  if not target.found or target.duplicate:
+    return "witness.target is missing or duplicated"
+  let sep = target.value.find("::")
+  if sep <= 0 or sep + 2 >= target.value.len:
+    return "witness.target must be <module>::<symbol>"
+  let targetSymbol = target.value[sep + 2 .. ^1]
+  let call = witnessPayloadValue(payload, "witness.call")
+  if not call.found or call.duplicate or call.value.len == 0 or
+      not call.value.endsWith(")"):
+    return "witness.call is missing or malformed"
+  let fixture = witnessPayloadValue(payload, "witness.fixture")
+  if not fixture.found or fixture.duplicate or fixture.value.len == 0:
+    return "witness.fixture is missing or empty"
+  var inputCount = 0
+  var seenInputs: seq[string] = @[]
+  for line in payload:
+    if line.startsWith("input."):
+      let eq = line.find('=')
+      if eq <= "input.".len: return "input.<param>=<value> line is malformed"
+      let name = line["input.".len ..< eq]
+      if name.len == 0 or name in seenInputs:
+        return "input.<param>=<value> has an empty or duplicate parameter"
+      seenInputs.add(name)
+      inputCount.inc
+  if inputCount == 0 and call.value != targetSymbol & "()":
+    return "witness has no input.<param>=<value> valuation"
+  let property = witnessPayloadValue(payload, "propertyViolated")
+  if not property.found or property.duplicate or property.value.strip().len == 0:
+    return "propertyViolated is missing or empty"
+  ""
+
+func witnessReplayCoreProblem(payload: seq[string]): string {.raises: [].} =
+  let verdict = witnessPayloadValue(payload, "replay.verdict")
+  if not verdict.found or verdict.duplicate or verdict.value != "rvAgree":
+    return "replay.verdict must be rvAgree for a replay-agreed witness"
+  var problem = ""
+  discard witnessHexValue(payload, "replay.subjectGitRef", 40, problem)
+  if problem.len > 0: return problem
+  discard witnessHexValue(payload, "replay.treeMerkle", 40, problem)
+  if problem.len > 0: return problem
+  let moduleSha = witnessHexValue(payload, "replay.moduleSha256", 64, problem)
+  if problem.len > 0: return problem
+  let moduleAfter = witnessHexValue(payload, "replay.moduleSha256AfterRun", 64, problem)
+  if problem.len > 0: return problem
+  if moduleSha != moduleAfter:
+    return "replay.moduleSha256AfterRun differs from replay.moduleSha256"
+  let stable = witnessPayloadValue(payload, "replay.worktreeStable")
+  if not stable.found or stable.duplicate or stable.value != "true":
+    return "replay.worktreeStable must be true"
+  let inputsPre = witnessHexValue(payload, "replay.subjectInputsPre", 64, problem)
+  if problem.len > 0: return problem
+  let inputsPost = witnessHexValue(payload, "replay.subjectInputsPost", 64, problem)
+  if problem.len > 0: return problem
+  if inputsPre != inputsPost: return "replay.subjectInputsPre/Post differ (worktree drift)"
+  let footPre = witnessHexValue(payload, "replay.repoFootprintPre", 64, problem)
+  if problem.len > 0: return problem
+  let footPost = witnessHexValue(payload, "replay.repoFootprintPost", 64, problem)
+  if problem.len > 0: return problem
+  if footPre != footPost: return "replay.repoFootprintPre/Post differ (worktree drift)"
+  discard witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  discard witnessHexValue(payload, "replay.outputDigest", 64, problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.stubStatus", problem)
+  if problem.len > 0: return problem
+  discard witnessTextValue(payload, "replay.assumptionStatus", problem)
+  if problem.len > 0: return problem
+  ""
+
+func witnessNimEnvProblem(payload: seq[string]): string {.raises: [].} =
+  var problem = ""
+  let nimVersion = witnessTextValue(payload, "replay.nimVersion", problem)
+  if problem.len > 0: return problem
+  let nimHash = witnessTextValue(payload, "replay.nimHash", problem)
+  if problem.len > 0: return problem
+  let stdlibHash = witnessTextValue(payload, "replay.stdlibHash", problem)
+  if problem.len > 0: return problem
+  let host = witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  let commandDigest = witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  let envDigest = witnessHexValue(payload, "replay.envDigest", 64, problem)
+  if problem.len > 0: return problem
+  if envDigest != replayEnvDigestNim(nimVersion, nimHash, stdlibHash, host, commandDigest):
+    return "replay.envDigest does not recompute from the recorded Nim environment"
+  ""
+
+func witnessRustEnvProblem(payload: seq[string]): string {.raises: [].} =
+  var problem = ""
+  let rustVersion = witnessTextValue(payload, "replay.rustVersion", problem)
+  if problem.len > 0: return problem
+  let rustcHash = witnessTextValue(payload, "replay.rustcHash", problem)
+  if problem.len > 0: return problem
+  let componentsHash = witnessTextValue(payload, "replay.componentsHash", problem)
+  if problem.len > 0: return problem
+  let channel = witnessTextValue(payload, "replay.rustChannel", problem)
+  if problem.len > 0: return problem
+  let profile = witnessTextValue(payload, "replay.rustProfile", problem)
+  if problem.len > 0: return problem
+  let components = witnessTextValue(payload, "replay.rustComponents", problem, allowEmpty = true)
+  if problem.len > 0: return problem
+  let declaredPin = witnessTextValue(payload, "replay.rustDeclaredPin", problem, allowEmpty = true)
+  if problem.len > 0: return problem
+  let compileProfile = witnessTextValue(payload, "replay.compileProfile", problem)
+  if problem.len > 0: return problem
+  let host = witnessTextValue(payload, "replay.hostPlatform", problem)
+  if problem.len > 0: return problem
+  let commandDigest = witnessHexValue(payload, "replay.commandDigest", 64, problem)
+  if problem.len > 0: return problem
+  let envDigest = witnessHexValue(payload, "replay.envDigest", 64, problem)
+  if problem.len > 0: return problem
+  let expected = sha256Hex(join([
+    "rustVersion", rustVersion,
+    "rustcHash", rustcHash,
+    "componentsHash", componentsHash,
+    "rustChannel", channel,
+    "rustProfile", profile,
+    "rustComponents", components,
+    "rustDeclaredPin", declaredPin,
+    "compileProfile", compileProfile,
+    "hostPlatform", host,
+    "commandDigest", commandDigest
+  ], "\n"))
+  if envDigest != expected:
+    return "replay.envDigest does not recompute from the recorded Rust environment"
+  ""
+
+func propositionDisprovedPayloadProblem*(payload: seq[string]): string {.raises: [].} =
+  ## Strict, language-neutral validator for a schema-marked PROPOSITION_DISPROVED
+  ## witness payload. Returns "" only when the shared envelope, exact input
+  ## valuation(s), violated property, replay agreement, subject/worktree
+  ## binding, toolchain digests and adapter-specific measured environment all
+  ## agree. Legacy payloads without witness.schema are rejected: new negative
+  ## certificates must carry the replayable witness schema.
+  if payload.len == 0: return "witness payload is empty"
+  let envProblem = witnessEnvelopeProblem(payload)
+  if envProblem.len > 0: return envProblem
+  let seqProblem = witnessCallSequenceProblem(payload)
+  if seqProblem.len > 0: return seqProblem
+  let coreProblem = witnessReplayCoreProblem(payload)
+  if coreProblem.len > 0: return coreProblem
+  let adapter = witnessPayloadValue(payload, "witness.adapter").value
+  if adapter == WitnessAdapterNim:
+    return witnessNimEnvProblem(payload)
+  witnessRustEnvProblem(payload)
+
+
 func claimProofEstablished*(co: JsonNode): bool {.raises: [], axiomDecision.} =
   ## Claim-path proof predicate: common digest/identity validity + clProved
   ## with solverStatus=unsat, modelComplete=false, empty model, and no
@@ -498,9 +937,35 @@ func claimDisproofEstablished*(co: JsonNode): bool {.raises: [], axiomDecision.}
   let expectedModelDigest = "sha256:" & sha256Hex($modelShallow.modelNode)
   if strField(rw, "modelDigest") != expectedModelDigest:
     return false
-  var observed = true
-  if not boolField(rw, "observed", observed) or observed:
+  var observed = false
+  if not boolField(rw, "observed", observed):
     return false
+  if observed:
+    # Replay-agreed observed witness (issue #1783): the solver-only refusal
+    # does not apply when the record binds an observed replay agreement. The
+    # shared schema-marked payload must pass the strict witness validator and
+    # witnessDigest must bind its exact line bytes; empty payloads and any
+    # tampered binding stay fail-closed.
+    if strField(rw, "replayResult") != "agreed":
+      return false
+    if not isStringField(rw, "unsupportedReason") or
+        strField(rw, "unsupportedReason").len > 0:
+      return false
+    let payload = field(rw, "witnessPayload")
+    if payload.isNil or payload.kind != JArray or payload.len == 0:
+      return false
+    var lines: seq[string] = @[]
+    for item in payload.elems:
+      if item.isNil or item.kind != JString:
+        return false
+      lines.add(item.getStr())
+    if propositionDisprovedPayloadProblem(lines).len > 0:
+      return false
+    let digest = strField(rw, "witnessDigest")
+    if not isStringField(rw, "witnessDigest") or
+        digest != "sha256:" & sha256Hex(lines.join("\n")):
+      return false
+    return true
   if strField(rw, "replayResult") != "unavailable":
     return false
   if strField(rw, "unsupportedReason") != "no-adapter":

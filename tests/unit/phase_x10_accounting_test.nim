@@ -46,6 +46,7 @@ import verification/obligation/identity
 import verification/obligation/verification_decision_authority
 import core/trusted/claim_projection
 import core/crypto/hash_kernel
+import verification/counterexample_replay
 
 # ── Synthetic wave fixture helpers ─────────────────────────────────
 
@@ -1725,6 +1726,45 @@ proc claimOutputFixture(proved: bool; completeModel = true;
       "witnessDigest": "",
       "witnessPayload": newJArray()}
 
+proc observedAgreedWitnessFixture(co: JsonNode): JsonNode =
+  let record = ReplayRecord(
+    verdict: rvAgree,
+    exitCode: 0,
+    observedOutput: "AXIOM_REPLAY_BEGIN\n0\nAXIOM_REPLAY_END",
+    subjectGitRef: "0123456789abcdef0123456789abcdef01234567",
+    subjectTreeMerkle: "89abcdef0123456789abcdef0123456789abcdef",
+    moduleSha256: sha256Hex("module"),
+    moduleSha256AfterRun: sha256Hex("module"),
+    worktreeStable: true,
+    subjectInputsPre: sha256Hex("inputs"),
+    subjectInputsPost: sha256Hex("inputs"),
+    repoFootprintPre: sha256Hex("footprint"),
+    repoFootprintPost: sha256Hex("footprint"),
+    nimVersion: "Nim Compiler Version 2.2.10 [Linux: amd64]",
+    nimHash: sha256Hex("nim"),
+    stdlibHash: sha256Hex("stdlib"),
+    hostPlatform: "linux-amd64",
+    replayCommand: "nim c -r harness.nim",
+    stubStatus: "none",
+    assumptionStatus: "none")
+  let lines = @[
+    "witness.schema=axiom.proposition-disproved.v1",
+    "witness.adapter=nim-replay-v1",
+    "witness.target=mod.nim::target",
+    "witness.call=target()",
+    "witness.fixture=none",
+    "propertyViolated=(= result 0)"] & replayRecordPayload(record)
+  doAssert propositionDisprovedPayloadProblem(lines) == ""
+  var payload = newJArray()
+  for line in lines:
+    payload.add(%line)
+  result = co["replayWitness"].copy()
+  result["observed"] = %true
+  result["replayResult"] = %"agreed"
+  result["unsupportedReason"] = %""
+  result["witnessDigest"] = %("sha256:" & sha256Hex(lines.join("\n")))
+  result["witnessPayload"] = payload
+
 suite "claim-path evidence predicates (claim-output-v1)":
   test "complete disproof and proof fixtures satisfy their predicates":
     let d = claimOutputFixture(proved = false)
@@ -1735,6 +1775,44 @@ suite "claim-path evidence predicates (claim-output-v1)":
     check claimCommonValid(p)
     check claimProofEstablished(p)
     check not claimDisproofEstablished(p)
+
+  test "observed replay-agreed witness satisfies disproof; tampering fails closed":
+    let base = claimOutputFixture(proved = false)
+    var agreed = base.copy()
+    agreed["replayWitness"] = observedAgreedWitnessFixture(base)
+    check claimCommonValid(agreed)
+    check claimDisproofEstablished(agreed)
+    check claimDisproofEstablished(base)
+    var tampered = agreed.copy()
+    var rwCopy = tampered["replayWitness"].copy()
+    var payloadCopy = rwCopy["witnessPayload"].copy()
+    payloadCopy.elems[0] = %"witness.schema=tampered"
+    rwCopy["witnessPayload"] = payloadCopy
+    tampered["replayWitness"] = rwCopy
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    tampered["replayWitness"]["witnessDigest"] =
+      %("sha256:" & "0".repeat(64))
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    tampered["replayWitness"]["unsupportedReason"] = %"no-adapter"
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    tampered["replayWitness"]["observed"] = %false
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    tampered["replayWitness"]["replayResult"] = %"unavailable"
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    tampered["replayWitness"]["witnessPayload"] = newJArray()
+    check not claimDisproofEstablished(tampered)
+    tampered = agreed.copy()
+    rwCopy = tampered["replayWitness"].copy()
+    payloadCopy = rwCopy["witnessPayload"].copy()
+    payloadCopy.elems.add(%"extra=line")
+    rwCopy["witnessPayload"] = payloadCopy
+    tampered["replayWitness"] = rwCopy
+    check not claimDisproofEstablished(tampered)
 
   test "tampered identity/digest/model/witness fails closed":
     let d = claimOutputFixture(proved = false)

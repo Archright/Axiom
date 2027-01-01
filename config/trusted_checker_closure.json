@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "83f71fd42605d351d6fb745a4087a853e92b369b"
+      "sha": "98ccfba9ae5756232ade323b6dfd945d4837cbf0"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0ce79c51c2f7d052f3b57645cf15e4d85383d516"
+      "sha": "3d1cbdd503e4599058a57b1ba76dc9cff8d2e453"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -2034,7 +2034,7 @@
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "697ed56a4ff04813fc4d467338290e024347d37d"
+      "sha": "46419051da08d580c68a7abe04255dce975d1501"
     },
     "src/core/trusted/claim_store.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a63056d3bad6629a4bb4703f0babd1a91311699a"
+      "sha": "b5419274b39fd606bb5f8f2e02a032caa9fc04d3"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",

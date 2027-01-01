@@ -12,14 +12,16 @@
 ## dispatch, verdict display) is E2E territory and is intentionally not
 ## exercised here.
 
-import std/[json, os, strutils, times, unittest]
+import std/[json, os, osproc, sequtils, strutils, times, unittest]
 import cli/cli_surface_generated
 import cli/cli_types
 import cli/external_subject_registry
 import cli/proposition_intake
 import cli/verdict_display
+import core/crypto/hash_kernel
 import core/results
 import core/utils/repo_root
+import core/trusted/claim_projection
 import core/trusted/specification_artifact
 
 const fixtureSpecDir = repoRootConst() / "tests" / "fixtures" / "spec_overlays"
@@ -1404,3 +1406,226 @@ suite "claim-only intake classification":
     check v1Res.get.claimOutputs.len == 0
     # Empty-intake default is not claim-only.
     check not isClaimOnlyIntake(PropositionIntake())
+
+# ---------------------------------------------------------------------------
+# Suite 8 - claim-v2 source-grounded replay binding (#1783)
+# ---------------------------------------------------------------------------
+
+const replayPortTruncatingSource =
+  "type Peer* = object\n" &
+  "  id*: int64\n" &
+  "  port*: int64\n" &
+  "\n" &
+  "proc encodePort*(peer: Peer): seq[byte] =\n" &
+  "  let p16 = peer.port.uint16\n" &
+  "  result = @[]\n" &
+  "  result.add(byte(p16 and 0xff'u16))\n" &
+  "  result.add(byte((p16 shr 8) and 0xff'u16))\n"
+
+const replayPortFixedSource =
+  "type Peer* = object\n" &
+  "  id*: int64\n" &
+  "  port*: int64\n" &
+  "\n" &
+  "proc encodePort*(peer: Peer): seq[byte] =\n" &
+  "  let p16 = peer.port.uint16\n" &
+  "  let hi = (peer.port shr 16) and 0xff'i64\n" &
+  "  result = @[]\n" &
+  "  result.add(byte(p16 and 0xff'u16))\n" &
+  "  result.add(byte((p16 shr 8) and 0xff'u16))\n" &
+  "  if hi != 0:\n" &
+  "    result.add(byte(hi))\n"
+
+proc writeReplaySubjectRepo(dirName, source: string): string {.
+    raises: [CatchableError].} =
+  let root = getTempDir() / dirName
+  if dirExists(root):
+    removeDir(root)
+  createDir(root)
+  writeFile(root / "port_mod.nim", source)
+  discard execCmdEx("git -C \"" & root & "\" init -q",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" add -A",
+    options = {poStdErrToStdOut, poUsePath})
+  discard execCmdEx("git -C \"" & root & "\" -c user.name=ax " &
+    "-c user.email=ax@test commit -q -m init",
+    options = {poStdErrToStdOut, poUsePath})
+  root
+
+proc replayBindingNode(file = "port_mod.nim"; fn = "encodePort";
+    field = "port"; width = 16; normativeClause = true;
+    requiresPreservation = false;
+    normativeProvenance = "synthetic spec: port is uint16";
+    adoptedOverlayPresent = true;
+    adoptedOverlayProvenance = "synthetic overlay port injectivity law"): JsonNode =
+  %*{
+    "file": file,
+    "func": fn,
+    "field": field,
+    "grounding": {
+      "normativeClause": normativeClause,
+      "normativeRequiresPreservation": requiresPreservation,
+      "normativeWireWidthBits": width,
+      "normativeProvenance": normativeProvenance,
+      "adoptedOverlayPresent": adoptedOverlayPresent,
+      "adoptedOverlayProvenance": adoptedOverlayProvenance
+    }
+  }
+
+proc v2ReplayClaim(replay: JsonNode): JsonNode =
+  result = v2TicketWidthClaim()
+  result["replay"] = replay
+
+proc intakeClaimV2Replay(expression, caseName, projectRoot: string):
+    PropositionIntake {.raises: [CatchableError].} =
+  let stateDir = freshStateDir("claim_v2_replay_" & caseName)
+  removeDir(stateDir)
+  createDir(stateDir)
+  let propsPath = stateDir / "props.json"
+  var raw = validPropositionsJson(claimForm = true, target = v2TicketTarget)
+  raw["propositions"][0]["logic"] = %"axiom-claim-ir-v2"
+  raw["propositions"][0]["expression"] = %expression
+  writeFile(propsPath, pretty(raw))
+  let savedState = getEnv("AXIOM_STATE_DIR", "")
+  putEnv("AXIOM_STATE_DIR", stateDir)
+  try:
+    let res = ingestPropositionsFile(propsPath, fixtureSpecDir, stateDir,
+      projectRoot = projectRoot)
+    doAssert res.isOk, res.error
+    result = res.get
+  finally:
+    removeDir(stateDir)
+    if savedState.len > 0: putEnv("AXIOM_STATE_DIR", savedState)
+    else: delEnv("AXIOM_STATE_DIR")
+
+proc witnessPayloadLines(co: JsonNode): seq[string] =
+  result = @[]
+  for item in co{"replayWitness"}{"witnessPayload"}.items:
+    result.add(item.getStr(""))
+
+suite "claim-v2 source-grounded replay binding (#1783)":
+  test "replay binding agrees on pinned source and binds a valid disproof witness":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeReplaySubjectRepo("ax_tpi_replay_pinned",
+        replayPortTruncatingSource)
+      let intake = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode())), "pinned", root)
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"solverStatus"}.getStr("") == "sat"
+      check outNode{"modelComplete"}.getBool(false) == true
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(false) == true
+      check rw{"replayResult"}.getStr("") == "agreed"
+      check rw{"unsupportedReason"}.getStr("") == ""
+      check rw{"witnessDigest"}.getStr("").startsWith("sha256:")
+      check rw{"witnessDigest"}.getStr("").len == 71
+      let lines = witnessPayloadLines(outNode)
+      check lines.len > 0
+      check propositionDisprovedPayloadProblem(lines) == ""
+      check rw{"witnessDigest"}.getStr("") ==
+        "sha256:" & sha256Hex(lines.join("\n"))
+      check lines.anyIt(it == "witness.target=port_mod.nim::encodePort")
+      check lines.anyIt(it == "witness.call=encodePort()")
+      check lines.anyIt(it == "replay.verdict=rvAgree")
+      check claimDisproofEstablished(outNode)
+      check claimRollupVerdictOf(outNode) == "DISPROVED"
+      # Solver-only (no replay binding) keeps the existing no-adapter shape.
+      let solverOnly = intakeClaimV2($(v2TicketWidthClaim()),
+        "rollup_solver_only")
+      check solverOnly.claimOutputs.len == 1
+      check solverOnly.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+        getStr("") == "no-adapter"
+      check claimRollupVerdictOf(solverOnly.claimOutputs[0]) == "DISPROVED"
+
+  test "negative control: fixed source disagrees and stays fail-closed UNKNOWN":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeReplaySubjectRepo("ax_tpi_replay_fixed",
+        replayPortFixedSource)
+      let intake = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode())), "fixed", root)
+      check intake.incapableSeeds.len == 0
+      check intake.claimOutputs.len == 1
+      let outNode = intake.claimOutputs[0]
+      check outNode{"claimOutcome"}.getStr("") == "clDisproved"
+      check outNode{"modelComplete"}.getBool(false) == true
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "subject-unavailable"
+      check rw{"unsupportedReason"}.getStr("") != "no-adapter"
+      check rw{"witnessDigest"}.getStr("") == ""
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
+      check not claimDisproofEstablished(outNode)
+      var observedTamper = outNode.copy()
+      observedTamper["replayWitness"]["observed"] = %true
+      check claimRollupVerdictOf(observedTamper) == "UNKNOWN"
+      check not claimDisproofEstablished(observedTamper)
+
+  test "missing project, module, function, or grounding fails closed with tokens":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeReplaySubjectRepo("ax_tpi_replay_tokens",
+        replayPortTruncatingSource)
+      let noProject = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode())), "no_project", "")
+      check noProject.claimOutputs.len == 1
+      check noProject.claimOutputs[0]{"replayWitness"}{"observed"}.
+        getBool(true) == false
+      check noProject.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+        getStr("") == "fixture-missing"
+      check claimRollupVerdictOf(noProject.claimOutputs[0]) == "UNKNOWN"
+      let noModule = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode(file = "missing_mod.nim"))),
+        "no_module", root)
+      check noModule.claimOutputs.len == 1
+      check noModule.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+        getStr("") == "subject-unavailable"
+      check claimRollupVerdictOf(noModule.claimOutputs[0]) == "UNKNOWN"
+      let noFunc = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode(fn = "noSuchFunc"))),
+        "no_func", root)
+      check noFunc.claimOutputs.len == 1
+      check noFunc.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+        getStr("") == "unsupported-call-shape"
+      check claimRollupVerdictOf(noFunc.claimOutputs[0]) == "UNKNOWN"
+      let badGrounding = intakeClaimV2Replay(
+        $(v2ReplayClaim(replayBindingNode(normativeProvenance = ""))),
+        "bad_grounding", root)
+      check badGrounding.claimOutputs.len == 1
+      check badGrounding.claimOutputs[0]{"replayWitness"}{"unsupportedReason"}.
+        getStr("") == "unsupported-type"
+      check claimRollupVerdictOf(badGrounding.claimOutputs[0]) == "UNKNOWN"
+      check not claimDisproofEstablished(noProject.claimOutputs[0])
+      check not claimDisproofEstablished(noModule.claimOutputs[0])
+      check not claimDisproofEstablished(noFunc.claimOutputs[0])
+      check not claimDisproofEstablished(badGrounding.claimOutputs[0])
+
+  test "malformed replay binding shapes are rejected as MALFORMED_CLAIM_IR":
+    var badNotObject = v2TicketWidthClaim()
+    badNotObject["replay"] = %"port_mod.nim"
+    var badExtraKey = v2ReplayClaim(replayBindingNode())
+    badExtraKey["replay"]["extra"] = %true
+    var badMissingField = v2ReplayClaim(replayBindingNode())
+    badMissingField["replay"].delete("field")
+    var badTraversal = v2ReplayClaim(replayBindingNode(file = "../port_mod.nim"))
+    var badAbsolute = v2ReplayClaim(replayBindingNode(file = "/port_mod.nim"))
+    var badGroundingKey = v2ReplayClaim(replayBindingNode())
+    badGroundingKey["replay"]["grounding"]["extra"] = %true
+    var badWidth = v2ReplayClaim(replayBindingNode(width = 2000))
+    var badBoolType = v2ReplayClaim(replayBindingNode())
+    badBoolType["replay"]["grounding"]["normativeClause"] = %"yes"
+    var badEmptyFunc = v2ReplayClaim(replayBindingNode(fn = ""))
+    for i, bad in [badNotObject, badExtraKey, badMissingField, badTraversal,
+        badAbsolute, badGroundingKey, badWidth, badBoolType, badEmptyFunc]:
+      check intakeClaimV2($bad, "replay_malformed_" & $i).incapableSeeds ==
+        @[("prop-1", pcrMalformedClaimIr)]
+
