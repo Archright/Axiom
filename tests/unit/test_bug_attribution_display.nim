@@ -1562,3 +1562,106 @@ suite "claim-form proposition verdict projection (claimPropositionVerdictOf)":
         check claimPropositionVerdictOf(claimOutcome, modelComplete) in [
           propositionDisprovedSpelling, propositionNotDisprovedSpelling,
           propositionUnknownSpelling]
+
+# ---------------------------------------------------------------------------
+# #1753 deterministic authoring path — a grounded record recomputes attribution
+# ---------------------------------------------------------------------------
+
+suite "grounds authoring path — explicit record flips reportability deterministically":
+  test "real base36 spec + committed grounds record: BUG_SUSPECTED and DISPROVED":
+    # The authoring path is explicit: the record is validated against the
+    # adopted spec overlay (validateGroundsFile + validateClaimOwnership) and
+    # assessGrounds projects the record fields; BUG_SUSPECTED is derived from
+    # the validated record, never from the replay quartet alone.
+    let spec = committedSpec("nim_stew_base36_cout_spec.json")
+    let grounds = committedGrounds()
+    check validateGroundsFile(grounds, spec).isOk()
+    let ownerRes = validateClaimOwnership(spec)
+    check ownerRes.isOk()
+    check ownerRes.get() == "axiom-defined-rule"
+    let assessment = assessGrounds(grounds, spec)
+    check assessment.aValid
+    check not assessment.cClaimed
+    check assessment.requirementSourceStatus == "recordedDisclaiming"
+    let input = BugVerdictDisplayInput(
+      machineEstablished: true,
+      machineTuple: %*{"verdict": "FAIL", "recordComplete": true},
+      ruleId: spec{"ruleId"}.getStr(""),
+      ownership: spec{"claimOwnership"}.copy(),
+      groundsRefs: groundsRefEntries(grounds),
+      groundsRawDigest: repeat("5c", 32),
+      assessment: assessment,
+      targetSymbol: "stew/base36.nim::decodedLength",
+      claimOutcome: "clDisproved",
+      quartetComplete: true,
+      specId: "SPEC-B36-COUT",
+      specRelPath: "nim_stew_base36_cout_spec.json")
+    let d = displayBugVerdict(input)
+    check d.ruleJudgment == "Axiom-Defined Rule Violated"
+    check d.bugAttribution == "BUG_SUSPECTED"
+    check d.propositionVerdict == "DISPROVED"
+    check d.requirementSourceStatus == "recordedDisclaiming"
+    check d.uncertaintyKinds == @["upstream-spec"]
+    check d.groundsValidation == ""
+    check d.groundsRefs.len >= 1
+    for refEntry in d.groundsRefs:
+      check refEntry.contains("#" & grounds["recordDigest"].getStr())
+    # Deterministic: the same authored record projects byte-identically.
+    check $displayToJson(displayBugVerdict(input)) == $displayToJson(d)
+
+  test "authoring path is explicit and fail-closed: absent record never suspects":
+    # Without the record the display projection stays Unknown even when the
+    # machine tuple is a replay-confirmed disproof (M corroboration only).
+    let spec = committedSpec("nim_stew_base36_cout_spec.json")
+    let ownerRes = validateClaimOwnership(spec)
+    check ownerRes.isOk()
+    let input = BugVerdictDisplayInput(
+      machineEstablished: true,
+      machineTuple: %*{"verdict": "FAIL", "recordComplete": true},
+      ruleId: spec{"ruleId"}.getStr(""),
+      ownership: spec{"claimOwnership"}.copy(),
+      groundsRefs: @[],
+      groundsRawDigest: "absent",
+      assessment: GroundsAssessment(
+        aValid: false,
+        requirementSourceStatus: "unknown",
+        validationReason: "grounds: absent; grounds: absent"),
+      targetSymbol: "stew/base36.nim::decodedLength",
+      claimOutcome: "clDisproved",
+      quartetComplete: true,
+      specId: "SPEC-B36-COUT",
+      specRelPath: "nim_stew_base36_cout_spec.json")
+    let d = displayBugVerdict(input)
+    check d.bugAttribution == "Unknown"
+    check d.propositionVerdict == "DISPROVED"
+    check d.requirementSourceStatus == "unknown"
+    check d.uncertaintyKinds.len == 0
+    check d.groundsValidation.contains("grounds: absent")
+
+  test "a tampered record (recordDigest mismatch) fails the authoring gate closed":
+    var grounds = committedGrounds()
+    grounds["recordDigest"] = %('0'.repeat(64))
+    let spec = committedSpec("nim_stew_base36_cout_spec.json")
+    let checked = validateGroundsFile(grounds, spec)
+    check checked.isErr()
+    check checked.error.contains("recordDigest does not match")
+    let assessment = assessGrounds(grounds, spec)
+    check not assessment.aValid
+    check assessment.validationReason.contains("grounds: unverified")
+    let input = BugVerdictDisplayInput(
+      machineEstablished: true,
+      machineTuple: %*{"verdict": "FAIL", "recordComplete": true},
+      ruleId: spec{"ruleId"}.getStr(""),
+      ownership: spec{"claimOwnership"}.copy(),
+      groundsRefs: groundsRefEntries(grounds),
+      groundsRawDigest: repeat("5c", 32),
+      assessment: assessment,
+      targetSymbol: "stew/base36.nim::decodedLength",
+      claimOutcome: "clDisproved",
+      quartetComplete: true,
+      specId: "SPEC-B36-COUT",
+      specRelPath: "nim_stew_base36_cout_spec.json")
+    let d = displayBugVerdict(input)
+    check d.bugAttribution == "Unknown"
+    check d.propositionVerdict == "DISPROVED"
+    check d.groundsValidation.contains("grounds: unverified")

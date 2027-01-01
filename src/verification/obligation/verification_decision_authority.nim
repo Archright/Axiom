@@ -197,6 +197,8 @@ func decisionIdentity*(kaaIdentity: string; policyRevision: string): string {.ra
 ##                       a claimed disproof (pre-DISPROVED behavior). The FAIL
 ##                       verdict is still proof-level: the evidence-established
 ##                       gate controls the BASIS only, never the verdict.
+##   INCONCLUSIVE(NONE) — PASSED_UNSEALED (carrier obligations ran and passed
+##                       but the canonical kernel seal is absent: never PASS)
 ##   BLOCKED(NONE)     — pending ∧ attempted==0 ∧ fact-gate
 ##   INCONCLUSIVE(NONE) — timeout (raw) · infra/evidence failure · vacuous ·
 ##                       skipped · contested · unresolved enumeration — never
@@ -228,6 +230,10 @@ func decideSatisfiedPass(
   ## branch here preserves the constructor's single production point while
   ## keeping its decision tree within the architecture SLOC bound.
   result.verdict = vrInconclusive
+  # Defensive fail-closed guard: a PASSED_UNSEALED unit is a carrier-obligation
+  # pass without the canonical kernel seal — it is neither SATISFIED nor PASS.
+  if accounting.passedUnsealedCount >= 1:
+    return result
   if accounting.requiredCount >= 1:
     if accounting.satisfiedByFresh >= 1:
       result.verdict = vrPass
@@ -301,6 +307,12 @@ func makeRunOutcomeVerdict(
   elif accounting.timeoutUnsatCount >= 1:
     # timeout rows are a raw fact — VDA interprets them as INCONCLUSIVE,
     # never as FAIL (the accounting aggregation is left untouched).
+    result.verdict = vrInconclusive
+  elif accounting.passedUnsealedCount >= 1:
+    # PASSED_UNSEALED: the carrier obligations ran and passed (solver unsat)
+    # but the canonical kernel seal is absent. Accounted as passed on the
+    # result axis (not PENDING), yet VDA never decides PASS without the seal
+    # — explicit fail-closed branch, ranked ahead of the PASS rules.
     result.verdict = vrInconclusive
   elif accounting.pendingCount >= 1:
     if accounting.attemptedCount == 0 and factGateActive:
