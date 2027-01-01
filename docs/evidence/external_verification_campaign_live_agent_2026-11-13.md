@@ -218,9 +218,9 @@ NOT the original record.
 
 - Release: Archright/axiom-cli v0.6.3, bundle sha256
   `16180f3b1944c786d17de33db9f05f9989ec54e4d108dfcbce0eb67a1753ef2e`;
-  manifest sourceCommit/buildSha `87cf67b9`; recorded engine_build_id
+  the manifest records source commit and build hash `87cf67b9`, and the journal records engine build id
   `e3c42d5025ce38cda445a04b399ad0d6cfd5231d31b3ec13df6cab1a642adbfb`.
-- Subject: iftech/nim-libp2p@a130a7f32219909bdcda14b7f1e64d0804fc832c,
+- Subject: the pinned iftech/nim-libp2p commit `a130a7f32219909bdcda14b7f1e64d0804fc832c`,
   tree `ec4a0c7ee22ddc63338c32d3639e49fd9ab4c841`; libp2p/utils/bytesview.nim
   blob sha256 `b205c969ba04f4199d8fd4a121d4b6fccdc82c426e336add0e1e9fd0e961e5ee`.
 - Proposals: sha256
@@ -230,7 +230,7 @@ NOT the original record.
   sha256 `16094ef282fec1832e7a104d0fbca6e319d6c394e06cc157e827e4009b95146e`;
   ruleVersion 1.0.0; SpecID
   `bfb2a9fa9c1bfc341f867793a21b756fe82a39fca63eef0eb6ff71821a3a6971`;
-  pins commit a130a7f3 and module blob b205c969; defect model e - 1 against
+  the record pins commit a130a7f3 and module blob b205c969, and the defect model subtracts one
   law e over 1 <= e <= 5.
 - Recorded run digest:
   `294180890d20a35a46eb17a3b3d50bed8cb651f7bc581b25470532c91c44b590`.
@@ -269,7 +269,7 @@ release or tag exists in Archright/Axiom. The latest release observed on
   `8295bb60ef7f306d62f175d0268f85bb9dce5ed2db47e6d779c2baff821e7626`;
   manifest sha256
   `2e0e00267988e3e3dc077d9bcfb5e1e52ee77c1ee5cca9e69427a194f548175d`;
-  manifest sourceCommit `b80f7c33a29753576b9927bdacba7ee13aff5d3f`;
+  and the manifest records source commit `b80f7c33a29753576b9927bdacba7ee13aff5d3f`;
   manifest verifierBuildId
   `df6e429687108fb5d1841468d98ed5f6b5c7e104e750d7ebc7dfd70fabf80300`;
   binary sha256
@@ -311,7 +311,7 @@ NOT_REQUIRED/PENDING/NOT_ATTEMPTED/PRE_SIEVED); `canonicalRunDigest`
 
 - Bundle sha256
   `8d1e2a590e37f502502c771a97da464736084478766f1b56b3b4a4083bc23d2c`;
-  manifest sourceCommit `f47218c3e7749cd83b67dbb4ec5bc9e23964b33e`; manifest
+  and the manifest records source commit `f47218c3e7749cd83b67dbb4ec5bc9e23964b33e`; and the manifest
   verifierBuildId
   `072774878ccbe9e229c8f769a14fba1f257c1d987addbd78d409feeb23b48eff`.
   `sha256sum -c SHA256SUMS` returns OK; `gh attestation verify` exits 0.
@@ -329,7 +329,7 @@ NOT_REQUIRED/PENDING/NOT_ATTEMPTED/PRE_SIEVED); `canonicalRunDigest`
   `6472daaf0317aedb0c21456d35881d23ac638007e4cc27416491cc003de5e855` and
   `2ed7f837b2f0c5e563666a15cf05c79f4d7fdf15c2845da6661023ecc2e1e643`).
 
-**Why (code path, line numbers at release source commits).**
+**Why this matters: the code path, cited by line numbers at the release source commits.**
 
 Line numbers below are at the v0.10.2 tag source commit
 `b80f7c33a29753576b9927bdacba7ee13aff5d3f`; where v0.10.1
@@ -406,7 +406,7 @@ machineEstablished true, witness.call bvSliceLenActual(e=4),
 propertyViolated `(= result e)`, replay.verdict rvAgree, replay.exitCode 0,
 replay.moduleSha256
 `b205c969ba04f4199d8fd4a121d4b6fccdc82c426e336add0e1e9fd0e961e5ee`
-(matching the pinned module blob), subjectCommit
+(matching the pinned module blob), and the subject commit
 `21b34522740c26c58dff05466e61730904545f4d`, subjectBlob `b205c969...`; a
 certificate manifest entry was persisted (modulePath
 libp2p/utils/bytesview.nim, functionName toOpenArray, status certRed,
