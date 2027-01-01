@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f7859ef2c32d2101e4943f07eb2ddab465b7fe7f"
+      "sha": "a6cce6696d4f551860bcf498b57a0f6fa673d4dd"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
