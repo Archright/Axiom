@@ -927,7 +927,7 @@ unit (unique match; absent/duplicate/misaligned output → fail-closed):
   `legacyStatus`.
 - **Disproof predicate** (`claimDisproofEstablished`): common valid ∧
   `claimOutcome=clDisproved` ∧ `solverStatus=sat` ∧ `modelComplete=true` ∧
-  exact complete model binding (one entry per free variable, exact SMT sort,
+  an exact and complete model binding (one entry per free variable, exact SMT sort,
   non-empty value, sorted, no extra/missing/duplicate names) ∧ exact
   solver-only `replayWitness` shape (`schemaVersion=
   axiom.claim-replay-witness.v1`, claimId/specDigest/subjectRepository/
