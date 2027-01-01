@@ -41,6 +41,7 @@ axiomLayer "presentation"
 import std/[algorithm, json, options, os, strutils]
 import core/results
 import core/parser_utils # classifySymbolKeyword / closed symbol-kind vocabulary SSOT
+import core/trusted/pnode_to_canon # findDeclarationKindP (main's symbol-kind probe)
 import core/axiom_pragmas
 import core/crypto/hash_kernel
 import core/trusted/env_access

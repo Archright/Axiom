@@ -135,6 +135,21 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
   for entry in entries:
     let family = $entry.capability
     let equipped = laneDispatchEquipped(entry)
+    # issue #1750 `reachability`: whether the LANE DISPATCH can reach the spec
+    # at all (adapter equipped + declared intake). This is a different concept
+    # from #1745 `subjectReachable` below (whether the declared subject symbol
+    # kinds survive the pre-sieve). Both are disclosed; neither substitutes
+    # for the other.
+    let reachable = equipped
+    let reachReason =
+      if not equipped: "adapter not equipped (lane dispatch cannot reach this spec)"
+      elif entry.subjectIntake.isSome:
+        "constructed-only subject intake declared: " &
+          entry.subjectIntake.get.mode
+      else: "adapter equipped; default routine subject intake"
+    # issue #1745 `subjectReachable`: the declared subject symbol kinds judged
+    # against the closed pre-sieve vocabulary (JSON null when no kind map is
+    # declared -- never invented).
     let reachability = subjectReachability(entry)
     capabilities.add(%*{
       "specId": entry.specId,
@@ -143,6 +158,7 @@ proc capabilityDisclosureJson*(entries: seq[RegistryEntry]): JsonNode {.
       "specRelPath": entry.specRelPath,
       "laneFamily": family,
       "adapterEquipped": equipped,
+      "reachability": {"reachable": reachable, "reason": reachReason},
       "subjectReachable": reachability.reachable,
       "subjectReachableReason": reachability.reason,
       "subjectInstance": subjectInstanceJson(entry)})
