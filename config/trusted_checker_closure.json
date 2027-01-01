@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "864a7782d7e6d46ef3e89d36e06e5fde2c61bd3c"
+      "sha": "991a7bca19c8f69f84ece46f158f912d9ef850dd"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d541475f69efab31eea7c916823142c9b0d54daa"
+      "sha": "a63056d3bad6629a4bb4703f0babd1a91311699a"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -3694,7 +3694,7 @@
     "src/verification/extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7baa71c31554d37f5b1898727fc53f727f9205f7"
+      "sha": "ff6488ad771aba2ff81856bccaf6f9b0ede4b3f4"
     },
     "src/verification/extraction_provenance.nim": {
       "mode": "100644",
@@ -4299,7 +4299,7 @@
     "src/verification/symbolic_test_synth.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "55a71e011bf7c42fbe710ce7dcbc6d92db584aa1"
+      "sha": "7d616a431c3bad9130269164defafb960c34eaca"
     },
     "src/verification/tactic_backtrack.nim": {
       "mode": "100644",

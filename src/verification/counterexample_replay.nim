@@ -62,6 +62,7 @@ axiomLayer "infrastructure"
 import std/[algorithm, options, os, osproc, strutils, tables, sets]
 
 import core/trusted/axiom_pragmas
+import core/results
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers
 import core/crypto/hash_kernel

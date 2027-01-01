@@ -20,6 +20,7 @@ import core/judge/lean_replay
 import verification/canonical_json
 import verification/certificate_identity
 import verification/counterexample_replay
+import verification/symbolic_test_synth
 import verification/kernel_reexecution
 import infrastructure/certificate_attestation
 {.push raises: [].}
@@ -645,4 +646,126 @@ proc verifyCertificateClosure*(
     requireJournal = requireJournal)
 
 {.pop.}
+# ---------------------------------------------------------------------------
+# Source-grounded width-law replay (issue #1783)
+# ---------------------------------------------------------------------------
+# Runs the generated witness harness against the PINNED source module through
+# the same source-grounded replay path used by confirmed counterexamples. The
+# obligation/witness come from symbolic_test_synth.analyzeSourceWidthLaw (the
+# actual source AST), never from a per-defect constructed model.
+
+type
+  GroundedWidthReplay* = object
+    obligation*: WidthLawObligation
+    record*: ReplayRecord
+    report*: GroundedVerdictReport
+    agreed*: bool
+    diagnostics*: string
+
+  GroundedSensitivityReport* = object
+    ## Source-sensitivity evidence: the pinned source reproduces the witness
+    ## (rvAgree), a fixed source makes the replay disagree (rvDisagree, no
+    ## DISPROVED), and an optional mutated source still agrees (rvAgree).
+    pinned*: GroundedWidthReplay
+    fixed*: GroundedWidthReplay
+    mutated*: GroundedWidthReplay
+    sensitive*: bool
+    detail*: string
+
+proc runGroundedWidthLawReplay*(subjectRepoRoot, sourcePath: string;
+    obligation: WidthLawObligation; grounding: SpecGrounding;
+    depSearchPaths: seq[string] = @[]): GroundedWidthReplay {.raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect,
+    TimeEffect].} =
+  ## Replays the witness generated from the obligation against the pinned
+  ## source. Verdict/evidence semantics stay model-level (proofValidity
+  ## UNKNOWN) unless a Lean-kernel proof exists.
+  result.obligation = obligation
+  let modulePath = ceReplayModulePath(subjectRepoRoot, sourcePath)
+  let moduleName = if modulePath.len > 0: splitFile(modulePath).name else: ""
+  let harnessRes = renderGroundedReplayHarness(obligation, moduleName)
+  if not harnessRes.ok:
+    result.record.verdict = rvUnavailable
+    result.diagnostics = harnessRes.err
+    result.report = decideGroundedVerdict(grounding, false, false, gvUnknown)
+    return
+  let cfg = ReplayConfig(
+    subjectRepoRoot: subjectRepoRoot,
+    subjectModulePath: modulePath,
+    funcName: obligation.subjectFunction,
+    paramNames: @[],
+    inputLiterals: @[],
+    postconditions: @[groundedWidthPostcondition(obligation)],
+    harnessSource: harnessRes.value,
+    depSearchPaths: depSearchPaths)
+  let replay = runCounterexampleReplay(cfg)
+  result.record = replay
+  result.agreed = replay.verdict == rvAgree
+  let ran = replay.verdict in {rvAgree, rvDisagree}
+  result.report = decideGroundedVerdict(grounding, ran, result.agreed,
+    gvUnknown)
+  if not result.agreed:
+    result.diagnostics = replay.diagnostics
+
+proc readGroundedSource(root, sourcePath: string): string {.raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect,
+    TimeEffect].} =
+  let modulePath = ceReplayModulePath(root, sourcePath)
+  if modulePath.len == 0: return ""
+  try:
+    readFile(modulePath)
+  except CatchableError:
+    ""
+
+proc runGroundedWidthLawSensitivity*(pinnedRoot, pinnedSourcePath: string;
+    fixedRoot, fixedSourcePath: string; funcName, fieldName: string;
+    pinnedGrounding, fixedGrounding: SpecGrounding;
+    depSearchPaths: seq[string] = @[]; mutatedRoot = "";
+    mutatedSourcePath = ""): GroundedSensitivityReport {.raises: [],
+    axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect,
+    TimeEffect].} =
+  ## Source-grounded sensitivity check as part of the run: the pinned source
+  ## must reproduce the witness, the fixed source must make replay disagree
+  ## (no DISPROVED), and a mutated source (when supplied) must still agree.
+  result.detail = "ok"
+  let pinnedSrc = readGroundedSource(pinnedRoot, pinnedSourcePath)
+  let pinnedOb = analyzeSourceWidthLaw(pinnedSrc, funcName, fieldName)
+  if not pinnedOb.ok:
+    result.detail = "pinned analysis failed: " & pinnedOb.err
+    return
+  # Nim resolves the LAST matching --path root, so each replay carries its own
+  # subject root last (the caller's depSearchPaths never carry sibling roots).
+  result.pinned = runGroundedWidthLawReplay(pinnedRoot, pinnedSourcePath,
+    pinnedOb.value, pinnedGrounding, depSearchPaths & @[pinnedRoot])
+  # Replay the pinned witness against the fixed source even when the fixed
+  # source no longer narrows (NO_OBLIGATION): the observation itself decides.
+  let fixedSrc = readGroundedSource(fixedRoot, fixedSourcePath)
+  let fixedOb = analyzeSourceWidthLaw(fixedSrc, funcName, fieldName)
+  result.fixed = runGroundedWidthLawReplay(fixedRoot, fixedSourcePath,
+    pinnedOb.value, fixedGrounding, depSearchPaths & @[fixedRoot])
+  var fixedNoDisproof = result.fixed.record.verdict == rvDisagree and
+    result.fixed.report.verdict != gvDisproved
+  if not fixedOb.ok and not fixedOb.err.startsWith("NO_OBLIGATION:"):
+    # Fail-closed: a fixed source outside the recognised surface is not
+    # admissible as fix-sensitivity evidence.
+    fixedNoDisproof = false
+    result.fixed.diagnostics = fixedOb.err
+    result.detail = "fixed analysis failed: " & fixedOb.err
+  elif not fixedOb.ok:
+    result.fixed.diagnostics = fixedOb.err
+  var mutatedOk = true
+  if mutatedSourcePath.len > 0:
+    # The mutated source must reproduce the SAME pinned witness.
+    result.mutated = runGroundedWidthLawReplay(mutatedRoot,
+      mutatedSourcePath, pinnedOb.value, pinnedGrounding,
+      depSearchPaths & @[mutatedRoot])
+    mutatedOk = result.mutated.record.verdict == rvAgree
+    if not mutatedOk:
+      result.detail = "mutated source did not reproduce the witness"
+  result.sensitive = result.pinned.record.verdict == rvAgree and
+    fixedNoDisproof and mutatedOk
+  if not result.sensitive and result.detail == "ok":
+    result.detail = "pinned=" & $result.pinned.record.verdict &
+      " fixed=" & $result.fixed.record.verdict
+
 {.pop.}

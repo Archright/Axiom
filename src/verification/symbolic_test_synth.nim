@@ -8,6 +8,9 @@ axiomLayer "infrastructure"
 ## All functions are pure (`func`), no side effects.
 
 import std/strutils
+import compiler/ast
+import core/ast_kernel                # parseSourceToPNode (source-grounded analysis)
+import core/results                   # Result[T, E]
 import core/trusted/axiom_ir
 import core/trusted/axiom_ir_helpers  # for irNot, irAnd, irOr
 import core/trusted/axiom_pragmas  # for axiomIoHint, AxiomIOEffect
@@ -293,5 +296,471 @@ proc synthesizeSymbolicTests*(
     else:
       logger.info("[symbolic-synth] Branch " & $i & " (" & $target.branch &
                   ") unsatisfiable — infeasible path")
+
+# ---------------------------------------------------------------------------
+# Source-grounded width-law synthesis (issue #1783)
+# ---------------------------------------------------------------------------
+# General capability slice: derive a value-preservation obligation and its
+# collision witness mechanically from the PINNED SOURCE AST of a function.
+# The inputs are the pinned module source, the function name and the semantic
+# field name -- no per-defect overlay, no hardcoded carrier names, no authored
+# domain bounds, no constructed defect model and no per-case replay template.
+# The witness harness is rendered from the function signature and the module's
+# own type declaration; the replay runs the pinned source through the existing
+# source-grounded replay machinery (counterexample_replay).
+
+const
+  GroundedHarnessSchema* = "axiom.grounded-width-harness.v1"
+
+type
+  SpecGroundingClass* = enum
+    sgcSpecSilent                ## spec is silent; both encodings allowed
+    sgcNormativeSpecConformant   ## code conforms to a normative wire clause
+    sgcAdoptedOverlayMismatch    ## code contradicts an explicitly adopted law
+    sgcNormativeSpecContradiction ## code contradicts a normative spec clause
+
+  SpecGroundingInput* = object
+    ## Provenance inputs for the grounding classification. Every asserted
+    ## source must carry a non-empty provenance (fail-closed).
+    normativeClause*: bool
+    normativeRequiresPreservation*: bool
+    normativeWireWidthBits*: int   ## normative wire field width (0 = unset)
+    normativeProvenance*: string
+    adoptedOverlayPresent*: bool
+    adoptedOverlayProvenance*: string
+
+  SpecGrounding* = object
+    classification*: SpecGroundingClass
+    normativeContradiction*: bool
+    normativeConformant*: bool
+    adoptedLawMismatch*: bool
+    provenance*: string
+
+  WidthLawObligation* = object
+    ## A value-preservation obligation derived from source: the function's
+    ## encoding of `fieldName` narrows the semantic value through a conversion
+    ## of `narrowingWidthBits`, so two distinct semantic values collide at the
+    ## truncation boundary. No field is supplied by an overlay.
+    subjectFunction*: string
+    paramName*: string
+    paramType*: string
+    fieldName*: string
+    fieldType*: string
+    accessorChain*: seq[string]   ## source ops between field and narrowing
+    narrowingWidthBits*: int
+    witnessHigh*: int64           ## 2^narrowingWidthBits (boundary witness)
+    witnessZero*: int64           ## colliding residue witness (0)
+
+  GroundedVerdict* = enum
+    gvUnknown
+    gvProved
+    gvDisproved
+
+  GroundedClaimTier* = enum
+    gctModelLevelReplay
+    gctLeanKernel
+
+  GroundedVerdictReport* = object
+    ## Honest verdict/evidence contract: a replay/model-level observation can
+    ## never be promoted to PROVED, and its proofValidity stays UNKNOWN unless
+    ## a Lean-kernel proof exists.
+    verdict*: GroundedVerdict
+    tier*: GroundedClaimTier
+    grounding*: SpecGroundingClass
+    proofValidity*: string
+
+# --- small pure string/PNode helpers ---------------------------------------
+
+func isNimIdentifier(s: string): bool =
+  if s.len == 0: return false
+  if not (s[0] in {'a'..'z', 'A'..'Z', '_'}): return false
+  for i in 1 ..< s.len:
+    if s[i] notin {'a'..'z', 'A'..'Z', '0'..'9', '_'}: return false
+  true
+
+func pnodeName(n: PNode): string =
+  if n.isNil: return ""
+  case n.kind
+  of nkIdent:
+    if n.ident.isNil: "" else: n.ident.s
+  of nkSym:
+    if n.sym.isNil or n.sym.name.isNil: "" else: n.sym.name.s
+  of nkPostfix:
+    if n.len >= 2: pnodeName(n[1]) else: ""
+  of nkPragmaExpr:
+    if n.len >= 1: pnodeName(n[0]) else: ""
+  else:
+    ""
+
+func renderTypeText(n: PNode): string =
+  if n.isNil: return ""
+  case n.kind
+  of nkIdent, nkSym:
+    pnodeName(n)
+  of nkBracketExpr:
+    if n.len == 2: renderTypeText(n[0]) & "[" & renderTypeText(n[1]) & "]"
+    else: ""
+  of nkDotExpr:
+    if n.len == 2: renderTypeText(n[0]) & "." & renderTypeText(n[1])
+    else: ""
+  of nkPragmaExpr:
+    if n.len >= 1: renderTypeText(n[0]) else: ""
+  of nkEmpty:
+    ""
+  else:
+    ""
+
+# --- narrowing-cast table (widths, not per-defect constants) ---------------
+
+const NarrowingCastNames = ["int8", "int16", "int32",
+                            "uint8", "uint16", "uint32"]
+
+func narrowingBitsOf(name: string): int =
+  case name
+  of "int8", "uint8": 8
+  of "int16", "uint16": 16
+  of "int32", "uint32": 32
+  else: 0
+
+# --- value-chain matcher over the parsed source AST ------------------------
+
+type
+  ChainMatch = object
+    matched: bool
+    ops: seq[string]
+    narrowBits: int
+    narrowOp: string
+
+func isFieldBase(n: PNode; paramName, fieldName: string): bool =
+  not n.isNil and n.kind == nkDotExpr and n.len == 2 and
+    pnodeName(n[0]) == paramName and pnodeName(n[1]) == fieldName
+
+func applyChainOp(m: var ChainMatch; op: string) =
+  let bits = narrowingBitsOf(op)
+  if bits > 0 and m.narrowBits == 0:
+    m.narrowBits = bits
+    m.narrowOp = op
+  elif op.len > 0:
+    m.ops.add(op)
+
+func matchValueChain(n: PNode; paramName, fieldName: string): ChainMatch =
+  ## Matches an expression rooted at `<param>.<field>` and records the
+  ## postfix conversions applied to it (method chain / cast sugar / cast call)
+  ## up to and including a narrowing conversion.
+  if n.isNil: return
+  case n.kind
+  of nkPar:
+    if n.len == 1: return matchValueChain(n[0], paramName, fieldName)
+  of nkDotExpr:
+    if n.len != 2: return
+    if isFieldBase(n, paramName, fieldName):
+      result.matched = true
+      return
+    let inner = matchValueChain(n[0], paramName, fieldName)
+    if not inner.matched: return
+    result = inner
+    result.applyChainOp(pnodeName(n[1]))
+  of nkCall:
+    if n.len < 1: return
+    let callee = n[0]
+    if callee.kind in {nkIdent, nkSym}:
+      let cname = pnodeName(callee)
+      if narrowingBitsOf(cname) > 0 and n.len == 2:
+        let inner = matchValueChain(n[1], paramName, fieldName)
+        if not inner.matched: return
+        result = inner
+        if result.narrowBits == 0:
+          result.narrowBits = narrowingBitsOf(cname)
+          result.narrowOp = cname
+      return
+    if callee.kind == nkDotExpr and callee.len == 2:
+      let inner = matchValueChain(callee[0], paramName, fieldName)
+      if not inner.matched: return
+      result = inner
+      result.applyChainOp(pnodeName(callee[1]))
+  else:
+    discard
+
+func findFieldChain(n: PNode; paramName, fieldName: string): ChainMatch =
+  ## Finds a value chain rooted at `<param>.<field>`, preferring one that
+  ## reaches a narrowing conversion. A chain that never narrows is still
+  ## reported (so callers can distinguish "no obligation" from "unrecognised").
+  if n.isNil: return
+  let m = matchValueChain(n, paramName, fieldName)
+  if m.matched and m.narrowBits > 0: return m
+  for i in 0 ..< n.safeLen:
+    let sub = findFieldChain(n[i], paramName, fieldName)
+    if sub.matched and sub.narrowBits > 0: return sub
+  if m.matched: return m
+  for i in 0 ..< n.safeLen:
+    let sub = findFieldChain(n[i], paramName, fieldName)
+    if sub.matched: return sub
+
+# --- source AST discovery ---------------------------------------------------
+
+func findProcDefs(n: PNode; funcName: string; found: var seq[PNode]) =
+  if n.isNil: return
+  if n.kind in {nkProcDef, nkFuncDef} and n.len > 0 and
+      pnodeName(n[0]) == funcName:
+    found.add(n)
+  for i in 0 ..< n.safeLen:
+    findProcDefs(n[i], funcName, found)
+
+func containsErrorNode(n: PNode): bool =
+  if n.isNil: return false
+  if n.kind == nkError: return true
+  for i in 0 ..< n.safeLen:
+    if containsErrorNode(n[i]): return true
+  false
+
+func findTypeDefByName(n: PNode; typeName: string): PNode =
+  if n.isNil: return nil
+  if n.kind == nkTypeDef and n.len > 0 and pnodeName(n[0]) == typeName:
+    return n
+  for i in 0 ..< n.safeLen:
+    let hit = findTypeDefByName(n[i], typeName)
+    if not hit.isNil: return hit
+  nil
+
+func findFieldTypeIn(n: PNode; fieldName: string): string =
+  if n.isNil: return ""
+  if n.kind == nkIdentDefs and n.len >= 3 and pnodeName(n[0]) == fieldName:
+    return renderTypeText(n[n.len - 2])
+  for i in 0 ..< n.safeLen:
+    let t = findFieldTypeIn(n[i], fieldName)
+    if t.len > 0: return t
+  ""
+
+type
+  SingleParam = object
+    name: string
+    typeName: string
+
+func singleParamOf(defNode: PNode): SingleParam =
+  ## Only single-parameter functions are synthesised; multi-parameter or
+  ## non-object signatures fail closed with an empty result.
+  if defNode.isNil or defNode.len <= 3: return
+  let fp = defNode[3]
+  if fp.kind != nkFormalParams: return
+  var params: seq[SingleParam] = @[]
+  for i in 1 ..< fp.len:
+    let id = fp[i]
+    if id.kind != nkIdentDefs or id.len < 3: continue
+    let ty = renderTypeText(id[id.len - 2])
+    for j in 0 ..< id.len - 2:
+      params.add(SingleParam(name: pnodeName(id[j]), typeName: ty))
+  if params.len == 1:
+    result = params[0]
+
+# --- grounding classification ----------------------------------------------
+
+func classifySpecGrounding*(p: SpecGroundingInput):
+    Result[SpecGrounding, string] {.raises: [], axiomDecision(
+  id = "DECISION-1783-01",
+  reason = "issue #1783: distinguish normative spec contradiction from an explicitly adopted overlay law mismatch; both asserted clauses require provenance",
+  adr = "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  introduced = "v112").} =
+  ## Distinguishes normative spec contradiction from an adopted-overlay law
+  ## mismatch. Both asserted clauses require provenance; a code path conformant
+  ## to a uint32 wire spec is NOT reported as a spec contradiction.
+  if p.normativeClause and p.normativeProvenance.strip().len == 0:
+    return err("grounding: normative clause claimed without provenance")
+  if p.adoptedOverlayPresent and p.adoptedOverlayProvenance.strip().len == 0:
+    return err("grounding: adopted overlay law claimed without provenance")
+  var g = SpecGrounding(classification: sgcSpecSilent)
+  var provenance: seq[string] = @[]
+  if p.adoptedOverlayPresent:
+    g.adoptedLawMismatch = true
+    provenance.add(p.adoptedOverlayProvenance.strip())
+  if p.normativeClause:
+    provenance.add(p.normativeProvenance.strip())
+    if p.normativeRequiresPreservation:
+      g.normativeContradiction = true
+      g.classification = sgcNormativeSpecContradiction
+    elif p.normativeWireWidthBits > 0 and p.normativeWireWidthBits <= 32:
+      g.normativeConformant = true
+      if p.adoptedOverlayPresent:
+        g.classification = sgcAdoptedOverlayMismatch
+      else:
+        g.classification = sgcNormativeSpecConformant
+    elif p.adoptedOverlayPresent:
+      g.classification = sgcAdoptedOverlayMismatch
+  elif p.adoptedOverlayPresent:
+    g.classification = sgcAdoptedOverlayMismatch
+  g.provenance = provenance.join("; ")
+  ok(g)
+
+# --- obligation synthesis ----------------------------------------------------
+
+proc analyzeSourceWidthLaw*(source: string; funcName, fieldName: string):
+    Result[WidthLawObligation, string] {.raises: [], axiomDecision(
+  id = "DECISION-1783-02",
+  reason = "issue #1783: mechanically derive the narrowing value-preservation obligation from the pinned source AST; fail closed with a named UNSUPPORTED_AST reason",
+  adr = "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  introduced = "v112").} =
+  ## Mechanically derives the narrowing-value-preservation obligation from the
+  ## actual source AST. Any construct outside the recognised surface fails
+  ## closed with a named reason; no model is substituted for the source.
+  if source.len == 0:
+    return err("UNSUPPORTED_AST:empty source")
+  let parsed = parseSourceToPNode(source)
+  if not parsed.ok:
+    return err("UNSUPPORTED_AST:parse failed: " & parsed.err)
+  let root = parsed.value
+  if containsErrorNode(root):
+    return err("UNSUPPORTED_AST:parse error node present in source")
+  var defs: seq[PNode] = @[]
+  findProcDefs(root, funcName, defs)
+  if defs.len == 0:
+    return err("UNSUPPORTED_SUBJECT:function not found: " & funcName)
+  if defs.len > 1:
+    return err("UNSUPPORTED_SUBJECT:ambiguous function overloads: " & funcName)
+  let sig = singleParamOf(defs[0])
+  if sig.name.len == 0 or sig.typeName.len == 0:
+    return err("UNSUPPORTED_SUBJECT:function signature not single-parameter: " &
+      funcName)
+  if not isNimIdentifier(sig.typeName):
+    return err("UNSUPPORTED_AST:parameter type is not a named object type: " &
+      sig.typeName)
+  let typeDef = findTypeDefByName(root, sig.typeName)
+  if typeDef.isNil:
+    return err("UNSUPPORTED_SUBJECT:type declaration not found: " & sig.typeName)
+  let fieldType = findFieldTypeIn(typeDef, fieldName)
+  if fieldType.len == 0:
+    return err("UNSUPPORTED_SUBJECT:field declaration not found: " &
+      sig.typeName & "." & fieldName)
+  let chain = findFieldChain(defs[0], sig.name, fieldName)
+  if not chain.matched:
+    return err("UNSUPPORTED_AST:no value chain from " & sig.name & "." &
+      fieldName)
+  if chain.narrowBits == 0:
+    return err("NO_OBLIGATION:no narrowing conversion on " & fieldName)
+  let high = 1'i64 shl chain.narrowBits
+  ok(WidthLawObligation(
+    subjectFunction: funcName,
+    paramName: sig.name,
+    paramType: sig.typeName,
+    fieldName: fieldName,
+    fieldType: fieldType,
+    accessorChain: chain.ops,
+    narrowingWidthBits: chain.narrowBits,
+    witnessHigh: high,
+    witnessZero: 0'i64))
+
+func groundedWidthPostcondition*(ob: WidthLawObligation): IRExpr =
+  ## The law side checked concretely on the replay observation: the encoded
+  ## semantic value must equal the boundary witness (a collision echoes 0).
+  irEq(irVar("result", irTypeBitVec64()), irLit(ob.witnessHigh))
+
+# --- signature-derived replay harness --------------------------------------
+
+func optWrapperParts(fieldType: string; wrapper, inner: var string): bool =
+  let lb = fieldType.find('[')
+  if lb < 0 or not fieldType.endsWith("]"): return false
+  let parts = fieldType[0 ..< lb].strip().split('.')
+  if parts.len == 0: return false
+  let base = parts[^1].strip()
+  if base notin ["Opt", "Option"]: return false
+  wrapper = base
+  inner = fieldType[lb + 1 .. ^2].strip()
+  true
+
+func ctorExprFromWitness(varName: string; chain: seq[string];
+                         wrapKind: string): string =
+  ## Inverts the observed accessor chain: forward `field.get(d).seconds`
+  ## becomes `<w>.seconds` wrapped in `Opt.some(...)`.
+  var e = varName
+  for i in countdown(chain.len - 1, 0):
+    e = e & "." & chain[i]
+  if wrapKind.len > 0:
+    e = wrapKind & ".some(" & e & ")"
+  e
+
+func renderGroundedReplayHarness*(ob: WidthLawObligation; moduleName: string):
+    Result[string, string] {.raises: [], axiomDecision(
+  id = "DECISION-1783-03",
+  reason = "issue #1783: render the witness replay harness from the obligation signature fields and type declaration, with no per-case template id",
+  adr = "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  introduced = "v112").} =
+  ## Renders the replay harness from the obligation's signature fields -- no
+  ## per-case template id and no hardcoded field names or constants.
+  if not isNimIdentifier(moduleName):
+    return err("harness: module name is not an identifier")
+  if not isNimIdentifier(ob.subjectFunction) or
+      not isNimIdentifier(ob.paramType) or not isNimIdentifier(ob.paramName) or
+      not isNimIdentifier(ob.fieldName):
+    return err("harness: obligation identifier is not a Nim identifier")
+  for op in ob.accessorChain:
+    if not isNimIdentifier(op):
+      return err("harness: accessor op is not an identifier: " & op)
+  if ob.witnessHigh <= 0 or ob.narrowingWidthBits <= 0 or
+      ob.narrowingWidthBits >= 63:
+    return err("harness: witness width out of range")
+  var chain = ob.accessorChain
+  var wrapKind = ""
+  if chain.len > 0 and chain[0] == "get":
+    var inner = ""
+    if not optWrapperParts(ob.fieldType, wrapKind, inner):
+      return err("harness: chain starts with get but field type is not Opt[T]")
+    chain = chain[1 .. ^1]
+  elif chain.len > 0:
+    return err("harness: unsupported accessor chain root: " & chain[0])
+  let ctorHigh = ctorExprFromWitness("axWitnessHigh", chain, wrapKind)
+  let ctorZero = ctorExprFromWitness("axWitnessZero", chain, wrapKind)
+  let src =
+    "include " & moduleName & "\n" &
+    "let axWitnessHigh = " & $ob.witnessHigh & "'i64\n" &
+    "let axWitnessZero = " & $ob.witnessZero & "'i64\n" &
+    "var axInputHigh = default(" & ob.paramType & ")\n" &
+    "var axInputZero = default(" & ob.paramType & ")\n" &
+    "axInputHigh." & ob.fieldName & " = " & ctorHigh & "\n" &
+    "axInputZero." & ob.fieldName & " = " & ctorZero & "\n" &
+    "let axOutHigh = " & ob.subjectFunction & "(axInputHigh)\n" &
+    "let axOutZero = " & ob.subjectFunction & "(axInputZero)\n" &
+    "let axObserved = if axOutHigh == axOutZero: axWitnessZero else: axWitnessHigh\n" &
+    "echo \"AXIOM_REPLAY_BEGIN\"\n" &
+    "echo $axObserved\n" &
+    "echo \"AXIOM_REPLAY_END\"\n"
+  ok(src)
+
+# --- honest verdict/evidence contract --------------------------------------
+
+func decideGroundedVerdict*(grounding: SpecGrounding; replayRan,
+    replayAgreed: bool; kernelOutcome: GroundedVerdict):
+    GroundedVerdictReport {.raises: [], axiomDecision(
+  id = "DECISION-1783-04",
+  reason = "issue #1783: honest verdict/evidence semantics; model-level replay observations stay UNKNOWN in proofValidity and never render green PROVED",
+  adr = "docs/spec/nim_libp2p_ticket_wait_truncation_contract.md",
+  introduced = "v112").} =
+  ## PROVED is reserved for a Lean-kernel proof. A model-level/replay
+  ## observation can at most yield DISPROVED with proofValidity UNKNOWN.
+  if kernelOutcome in {gvProved, gvDisproved}:
+    result.verdict = kernelOutcome
+    result.tier = gctLeanKernel
+    result.proofValidity =
+      if kernelOutcome == gvProved: "PROVED [lean-kernel]"
+      else: "REFUTED [lean-kernel]"
+  else:
+    result.tier = gctModelLevelReplay
+    result.proofValidity = "UNKNOWN [not-lean-kernel]"
+    if replayRan and replayAgreed and
+        (grounding.adoptedLawMismatch or grounding.normativeContradiction):
+      result.verdict = gvDisproved
+    else:
+      result.verdict = gvUnknown
+  result.grounding = grounding.classification
+
+func renderGroundedVerdict*(r: GroundedVerdictReport): string =
+  ## UNKNOWN never renders as a green PROVED; model-level evidence stays
+  ## labelled with its tier.
+  case r.verdict
+  of gvProved:
+    if r.tier == gctLeanKernel: "PROVED"
+    else: "UNKNOWN (proofValidity=" & r.proofValidity & ")"
+  of gvDisproved:
+    if r.tier == gctLeanKernel: "DISPROVED"
+    else: "DISPROVED (model-level replay; proofValidity=" & r.proofValidity & ")"
+  of gvUnknown:
+    "UNKNOWN (proofValidity=" & r.proofValidity & ")"
 
 {.pop.}
