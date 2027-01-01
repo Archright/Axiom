@@ -3419,7 +3419,7 @@
     "src/verification/accounting/run_accounting.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ce839b0146454fac7185177633acbec2adabf202"
+      "sha": "c340a6352ba2d4661aa91743c98bf59c5cee7388"
     },
     "src/verification/admissibility.nim": {
       "mode": "100644",
@@ -3939,7 +3939,7 @@
     "src/verification/obligation/verification_decision_authority.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cfff24245f9a5a5ee8f63b6757a363f092055855"
+      "sha": "c0e4c60a1f4c726b25e087225c1c9bac4b880439"
     },
     "src/verification/obligation/verification_result_interpreter.nim": {
       "mode": "100644",
