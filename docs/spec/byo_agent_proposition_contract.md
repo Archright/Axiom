@@ -463,6 +463,24 @@ replay-unsupported token (`fixture-missing`, `subject-unavailable`,
 `unsupported-call-shape`, `unsupported-type`, `unsupported-toolchain`); it never
 records `no-adapter`, never fabricates a payload, and never turns a failed
 observation into `DISPROVED` or `PROVED`.
+
+On an observed replay-agreed witness the payload also carries the extracted-IR
+evidence of the replay-bound function's body (issue #1783 criterion 2): the
+payload lines `extraction.module`, `extraction.symbol`, `extraction.blobSha256`,
+then either `extraction.status=extracted` with `extraction.irDigest`,
+`extraction.completenessDigest`, `extraction.translationLossFree`,
+`extraction.bindingUniverseComplete`, `extraction.sourceBindingCount`,
+`extraction.irBindingCount` and `extraction.modelBoundary`, or
+`extraction.status=unsupported` with the closed `extraction.unsupportedCode`
+and `extraction.reason`; followed by `extraction.differential` (the Nim/Lean
+reference-extractor verdict `eaAgree`, `eaUnsupported`, `eaReferenceError`,
+`eaMismatch` or `eaInternalError`) with `extraction.nimDigest` and
+`extraction.leanDigest` on agreement or `extraction.differentialReason`
+otherwise. Every line is a measured fact: an unsupported extraction or an
+unavailable reference worker is recorded with its named reason and is never
+presented as agreement, and no constructed model is substituted for the
+extracted body. The lines are additive to the shared payload schema (the strict
+payload validator ignores unknown prefixes) and are bound by `witnessDigest`.
 Non-disproved claim outputs omit `replayWitness`.
 
 Display projection: a schema-valid v2 claim is `CAPABLE` with

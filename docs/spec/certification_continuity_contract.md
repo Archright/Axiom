@@ -656,3 +656,35 @@ pre-scan retains its existing cast/prefix policy. These are integration
 deltas, not permission to substitute a constructed body or to claim a
 Lean-kernel proof. Model-level results retain `proofValidity=UNKNOWN
 [not-lean-kernel]`.
+
+## Wire-set note (2027-01-02, #1783 criterion-2 integration)
+
+Dot calls now serialize under the additive `awDotCall` tag (0x29, same field
+layout as `awCall`: callee name, argument count, receiver first). A method call
+on a receiver is never a direct recursive call, so the independent Lean
+reference extractor decodes it as a plain `irCall` even when the callee name
+equals the enclosing function name (`awCall` keeps the name-based self-name ->
+`irRecCall` rule for DIRECT calls only). This keeps a call such as
+`ticketDomain.toBytes()` inside `toBytes` from being misclassified as recursion
+on both extractors.
+
+The external IR materializer's pre-scan no longer re-declares the expression
+surface: bounded conversions and casts (lowered as named calls), the `@`
+sequence constructor, bracket/index nodes, sequence constructors, dot-call
+receivers, generic callees and childless documentation comments are lowered by
+the translator, and anything it cannot spell is still fail-closed through its
+own loss accounting (`translationLossFree`) and the sentinel-bin-op
+contradiction check. The binding-inventory correspondence treats the
+translator-introduced `__ax_effect@<index>` fresh temps as translator-introduced
+names (no source identifier can spell '@'), and the production CanonNode path
+elides childless documentation comments exactly like the wire codec does (a doc
+comment changes nothing a caller can observe). A non-identifier assignment
+target (`obj.field = x`) now records a translation loss instead of silently
+keeping only the value.
+
+Measured on the pinned subject Archright/nim-libp2p@583f2c2e
+(libp2p/protocols/kademlia/protobuf.nim::toBytes): the extraction carrier
+records status=extracted with translationLossFree=true and
+bindingUniverseComplete=true, and the Nim/Lean reference differential agrees
+byte-for-byte (nimDigest == leanDigest). The fixed upstream checkout still
+fails closed (UNSUPPORTED_AST:ckInfix(shr)).

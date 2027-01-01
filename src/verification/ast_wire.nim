@@ -22,8 +22,11 @@ axiomLayer "infrastructure"
 ##   structure  ckInfix (0x1E), ckPrefix (0x1F), ckCall (0x20),
 ##              ckDotExpr (0x23), ckBracketExpr (0x24), ckBracket (0x25),
 ##              ckConv (0x26), ckCast (0x27); hidden std/sub conversions unwrap
-##              like ckPar. Dot calls retain receivers; generic callees retain
-##              bounded type spelling. The @ prefix is an awCall named "@".
+##              like ckPar. Dot calls retain receivers and serialize as the
+##              additive awDotCall tag (0x29, same field layout as awCall) so a
+##              method call named like the enclosing function is not misread as
+##              a direct recursive call; generic callees retain bounded type
+##              spelling. The @ prefix is an awCall named "@".
 ##   control    ckReturnStmt (0x17); ckIfStmt (0x18) in exactly two shapes the
 ##              canonical extractor handles loss-free:
 ##              (a) early-return (single ckElifBranch whose then-body is
@@ -145,6 +148,16 @@ const
     ## expression node. The expression is preserved as a fresh-temp irLet
     ## binding (src/core/trusted/ast_to_ir.nim canonEffectStmtName) instead of
     ## being dropped; the Lean reference extractor binds the same name.
+  awDotCall* = 0x29'u8
+    ## Dot-call receiver form of awCall: String callee name + UInt64 count +
+    ## node* (the receiver is the FIRST node, followed by the call arguments).
+    ## A dot call is a method call on its receiver, never a direct recursive
+    ## call, so the independent Lean reference extractor decodes it as a plain
+    ## irCall even when the callee name equals the enclosing function name
+    ## (awCall keeps the name-based self-name -> irRecCall rule for DIRECT
+    ## calls only). Without this tag the wire cannot distinguish
+    ## `obj.toBytes()` from a direct `toBytes(...)` and both extractors would
+    ## misclassify the method call as recursion.
 
 func okOutcome(): SerializeOutcome {.inline.} =
   SerializeOutcome(ok: true, error: aweNone, kind: "")
@@ -448,6 +461,10 @@ func serializePrefixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
 func serializeCallWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   ## ckCall: callee-name + count + args. The shared canonical shape adds a
   ## dot-call receiver as the first argument and retains generic type spelling.
+  ## A dot call carries the awDotCall tag so the independent Lean reference
+  ## extractor can tell a method call on a receiver apart from a direct call:
+  ## only a DIRECT call whose callee name equals the enclosing function name is
+  ## a recursive call (awCall keeps the name-based self-name rule).
   if n.children.len < 1:
     return failOutcome(aweMalformed, $n.kind)
   let shape = canonCallShape(n)
@@ -460,7 +477,7 @@ func serializeCallWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     nodes.add(shape.receiver)
   for i in 1 ..< n.children.len:
     nodes.add(n.children[i])
-  writeTagAligned(buf, awCall)
+  writeTagAligned(buf, if shape.hasReceiver: awDotCall else: awCall)
   writeStrAligned(buf, shape.name)
   writeU64Aligned(buf, uint64(nodes.len))
   for node in nodes:
