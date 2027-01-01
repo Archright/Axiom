@@ -2281,3 +2281,25 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A52 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A51 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A53 (2027-01-01)
+
+**Scope**: finite amendment of A2 (i) for the fresh-prove observation projection of the #1750 accounting axes: PASSED_UNSEALED is projected as UNKNOWN (`passed-unsealed`), never PROVED and never a silent unclassified fallthrough, and the exact-inventory lock covers passedUnsealedCount and preSievedNonRoutineCount. This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix edits trusted-closure members src/verification/accounting/run_accounting.nim and src/verification/obligation/verification_decision_authority.nim, edits src/cli/merge_cli.nim (this registration), re-anchors the closure pin config/trusted_checker_closure.json, re-emits data/proof_ratchet_baseline.json from the measured fresh full-scope state (subject 16b9399c, PR #1781), and updates the pinned projector fields in .github/workflows/axiom-operational-slice.yml (both already RotationAllowlistExtra entries). It also edits tools/ci/fresh_prove_verdict.nim, tools/ci/proof_ratchet.nim, tests/unit/test_fresh_prove_verdict.nim, tests/ci/test_proof_ratchet.nim and docs/spec/fresh_prove_contract.md. The paths below are the exact remaining companions outside pin@B and the existing allowlist.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `docs/spec/fresh_prove_contract.md`
+   - `tests/ci/test_proof_ratchet.nim`
+   - `tests/unit/test_fresh_prove_verdict.nim`
+   - `tools/ci/fresh_prove_verdict.nim`
+   - `tools/ci/proof_ratchet.nim`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A53 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1781 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A53 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A52 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

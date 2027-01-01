@@ -1431,7 +1431,25 @@ const
     "docs/spec/upstream_reporting_contract.md",
     "tests/unit/binding_lowering_nest_test.nim",
     "tests/unit/test_bug_attribution_grounds.nim",
-    "tests/unit/test_libp2p_bytesview_binding.nim"]
+    "tests/unit/test_libp2p_bytesview_binding.nim",
+    # Amendment A53 (2027-01-01, fresh-prove observation projection of the
+    # #1750 accounting axes): the rotation subject edits trusted-closure
+    # members run_accounting.nim, verification_decision_authority.nim and this
+    # registration, re-anchors the closure pin, re-emits the exact-inventory
+    # baseline data/proof_ratchet_baseline.json and updates the pinned
+    # projector fields in .github/workflows/axiom-operational-slice.yml
+    # (both already RotationAllowlistExtra entries), and extends the
+    # fresh-prove projector and proof ratchet to classify PASSED_UNSEALED as
+    # UNKNOWN (`passed-unsealed`) and to lock passedUnsealedCount and
+    # preSievedNonRoutineCount. The paths below are the exact remaining
+    # companions. Enumeration only -- no globs (A4 rule); non-member
+    # production src/ stays outside (A2 (i)). Authority: ADR-0025 Amendment
+    # A53.
+    "docs/spec/fresh_prove_contract.md",
+    "tests/ci/test_proof_ratchet.nim",
+    "tests/unit/test_fresh_prove_verdict.nim",
+    "tools/ci/fresh_prove_verdict.nim",
+    "tools/ci/proof_ratchet.nim"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

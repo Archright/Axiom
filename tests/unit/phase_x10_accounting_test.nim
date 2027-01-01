@@ -153,21 +153,27 @@ suite "join-operator algebra":
         for c in dom:
           check joinDecision(joinDecision(a, b), c) == joinDecision(a, joinDecision(b, c))
 
-  test "VerificationOutcome: worse-wins semilattice PENDING<SATISFIED<UNSATISFIED":
+  test "VerificationOutcome: worse-wins semilattice PENDING<PASSED_UNSEALED<SATISFIED<UNSATISFIED":
+    check joinOutcome(voPending, voPassedUnsealed) == voPassedUnsealed
+    check joinOutcome(voPassedUnsealed, voPending) == voPassedUnsealed  # commutative
+    check joinOutcome(voPassedUnsealed, voSatisfied) == voSatisfied
+    check joinOutcome(voSatisfied, voPassedUnsealed) == voSatisfied
     check joinOutcome(voPending, voSatisfied) == voSatisfied
     check joinOutcome(voSatisfied, voUnsatisfied) == voUnsatisfied
     check joinOutcome(voPending, voUnsatisfied) == voUnsatisfied
+    check joinOutcome(voPassedUnsealed, voUnsatisfied) == voUnsatisfied
     check joinOutcome(voSatisfied, voPending) == voSatisfied  # commutative
     # idempotence
-    for x in [voPending, voSatisfied, voUnsatisfied]:
+    for x in [voPending, voPassedUnsealed, voSatisfied, voUnsatisfied]:
       check joinOutcome(x, x) == x
-    # associativity — exhaustive (27 triples)
-    let dom = [voPending, voSatisfied, voUnsatisfied]
+    # associativity — exhaustive (64 triples)
+    let dom = [voPending, voPassedUnsealed, voSatisfied, voUnsatisfied]
     for a in dom:
       for b in dom:
         for c in dom:
           check joinOutcome(joinOutcome(a, b), c) == joinOutcome(a, joinOutcome(b, c))
     # worse wins is monotone toward UNSATISFIED (top)
+    check joinOutcome(joinOutcome(voPassedUnsealed, voUnsatisfied), voPending) == voUnsatisfied
     check joinOutcome(joinOutcome(voSatisfied, voUnsatisfied), voPending) == voUnsatisfied
 
   test "Consistency: OR (CONTESTED absorbing)":
@@ -199,18 +205,20 @@ suite "join-operator algebra":
           check joinEvidence(joinEvidence(a, b), c) ==
                 joinEvidence(a, joinEvidence(b, c))
 
-  test "SatisfactionSource: precedence-absorb FRESH>REUSED>PRE_SIEVED":
+  test "SatisfactionSource: precedence-absorb FRESH>REUSED>PRE_SIEVED_NON_ROUTINE>PRE_SIEVED":
     check joinSource(ssReused, ssFresh) == ssFresh
     check joinSource(ssFresh, ssReused) == ssFresh
     check joinSource(ssPreSieved, ssReused) == ssReused
     check joinSource(ssReused, ssPreSieved) == ssReused
     check joinSource(ssPreSieved, ssFresh) == ssFresh
+    check joinSource(ssPreSieved, ssPreSievedNonRoutine) == ssPreSievedNonRoutine
+    check joinSource(ssPreSievedNonRoutine, ssReused) == ssReused
     # NONE is identity (bottom)
-    for x in [ssNone, ssPreSieved, ssReused, ssFresh]:
+    for x in [ssNone, ssPreSieved, ssPreSievedNonRoutine, ssReused, ssFresh]:
       check joinSource(ssNone, x) == x
       check joinSource(x, ssNone) == x
-    # idempotent + associative + commutative over the 4-element domain
-    let dom = [ssNone, ssPreSieved, ssReused, ssFresh]
+    # idempotent + associative + commutative over the 5-element domain
+    let dom = [ssNone, ssPreSieved, ssPreSievedNonRoutine, ssReused, ssFresh]
     for a in dom:
       check joinSource(a, a) == a
       for b in dom:
@@ -957,9 +965,11 @@ suite "canonical structure":
     let elig = makeEligibility([(UnitA, ProofCandidate)])
     let j = reduceRunAccounting(waves, elig).toJson()
     for key in ["requiredCount", "notRequiredCount", "unresolvedDecisionCount",
-                "satisfiedCount", "unsatisfiedCount", "pendingCount",
-                "contestedCount", "satisfiedByFresh", "satisfiedByReused",
-                "preSievedCount", "attemptedCount", "notAttemptedCount",
+                "satisfiedCount", "passedUnsealedCount", "unsatisfiedCount",
+                "pendingCount", "contestedCount", "satisfiedByFresh",
+                "satisfiedByReused", "preSievedCount", "preSievedNonRoutineCount",
+                "attemptedCount", "notAttemptedCount",
+                "obligationsPassedUnsealedCount",
                 "freshExecutionCount", "executedCount", "proofFailedCount",
                 "timeoutUnsatCount", "reuseEligibleRowCount",
                 "reuseRejectedRowCount", "runOutcome",
@@ -1412,9 +1422,9 @@ suite "DEBT#459 cache-hit evidence attribution (REUSED basis)":
 
 # ── #1750: carrier obligations passed but canonical seal missing ───────────
 
-suite "obligationsPassedUnsealed — attempted-and-passed vs not attempted":
+suite "PASSED_UNSEALED — carrier passed vs not attempted":
 
-  test "fresh REQUIRED solver-unsat row without kernel seal stays PENDING but is distinguished":
+  test "fresh REQUIRED solver-unsat row without kernel seal is PASSED_UNSEALED, not PENDING and not SATISFIED":
     let unsealed = %*{"nodeId": UnitA, "status": "not_verifiable",
       "cacheHit": false, "dependencyDepth": 0,
       "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
@@ -1423,19 +1433,20 @@ suite "obligationsPassedUnsealed — attempted-and-passed vs not attempted":
     let acc = reduceRunAccounting(waves, elig)
     check acc.requiredCount == 1
     check acc.notRequiredCount == 1
-    check acc.pendingCount == 1
+    check acc.passedUnsealedCount == 1
+    check acc.pendingCount == 0
     check acc.preSievedCount == 1
     check acc.attemptedCount == 1
     check acc.notAttemptedCount == 1
-    check acc.obligationsPassedUnsealedCount == 1
     check acc.satisfiedCount == 0
     check acc.unsatisfiedCount == 0
+    check acc.anomalies.len == 0
     var rowA, rowB: UnitAccounting
     for u in acc.units:
       if u.unitId == UnitA: rowA = u
       elif u.unitId == UnitB: rowB = u
     check rowA.requirementDecision == rdRequired
-    check rowA.verificationOutcome == voPending  # no fabricated seal / SATISFIED
+    check rowA.verificationOutcome == voPassedUnsealed  # passed on the result axis, no fabricated seal
     check rowA.executionEvidence == eeAttempted
     check rowA.satisfactionSource == ssNone
     check rowA.obligationsPassedUnsealed
@@ -1443,9 +1454,17 @@ suite "obligationsPassedUnsealed — attempted-and-passed vs not attempted":
     check rowB.satisfactionSource == ssPreSieved
     check rowB.executionEvidence == eeNotAttempted
     check not rowB.obligationsPassedUnsealed
+    # verificationComplete stays false: a carrier pass without the seal is not
+    # a sealed verification.
+    check not acc.runOutcome.verificationComplete
+    check acc.runOutcome.executionComplete
     # JSON round-trip carries the distinction; the VDA still refuses PASS.
-    let restored = runAccountingFromJson(acc.toJson())
-    check restored.obligationsPassedUnsealedCount == 1
+    let j = acc.toJson()
+    check j["passedUnsealedCount"].getInt == 1
+    check j["pendingCount"].getInt == 0
+    check j["obligationsPassedUnsealedCount"].getInt == 1
+    let restored = runAccountingFromJson(j)
+    check restored.passedUnsealedCount == 1
     check restored.units[0].obligationsPassedUnsealed or
       restored.units[1].obligationsPassedUnsealed
     let decided = evaluateRunOutcome(acc,
@@ -1453,22 +1472,156 @@ suite "obligationsPassedUnsealed — attempted-and-passed vs not attempted":
                              source: "canonical_ogr_eligibility"), false)
     check decided.verdict == vrInconclusive
     check decided.basis == rbNone
+    check gateVerdictProjection(decided) == gvFail
+    # The read path re-decides the same way (never PASS without the seal).
+    let restoredDecided = evaluateRunOutcome(restored,
+      NoObligationProvenance(universeEnumerated: true,
+                             source: "canonical_ogr_eligibility"), false)
+    check restoredDecided.verdict == vrInconclusive
+    check restoredDecided.basis == rbNone
 
-  test "a kernel-verified or SAT row never claims obligationsPassedUnsealed":
+  test "a kernel-verified or SAT row never claims PASSED_UNSEALED":
     let verified = %*{"nodeId": UnitA, "status": "verified",
       "cacheHit": false, "dependencyDepth": 0,
       "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":true}"}
     let acc = reduceRunAccounting(@[makeFullWave(@[verified])],
       makeEligibility([(UnitA, ProofCandidate)]))
-    check acc.obligationsPassedUnsealedCount == 0
+    check acc.passedUnsealedCount == 0
+    check acc.satisfiedCount == 1
     check not acc.units[0].obligationsPassedUnsealed
 
-  test "cache-hit rows never claim obligationsPassedUnsealed":
+  test "cache-hit rows never claim PASSED_UNSEALED":
     let cached = %*{"nodeId": UnitA, "status": "not_verifiable",
       "cacheHit": true, "dependencyDepth": 0,
       "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
     let acc = reduceRunAccounting(@[makeFullWave(@[cached])],
       makeEligibility([(UnitA, ProofCandidate)]))
-    check acc.obligationsPassedUnsealedCount == 0
+    check acc.passedUnsealedCount == 0
     check not acc.units[0].obligationsPassedUnsealed
+
+  test "a fresh unsat row never overrides an UNSATISFIED or timeout row (worse wins)":
+    let unsat = %*{"nodeId": UnitA, "status": "failed",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
+    let acc = reduceRunAccounting(@[makeFullWave(@[unsat])],
+      makeEligibility([(UnitA, ProofCandidate)]))
+    check acc.unsatisfiedCount == 1
+    check acc.passedUnsealedCount == 0
+    check acc.units[0].verificationOutcome == voUnsatisfied
+
+# ── #1750: fatal-policy pre-sieve is a terminal NON-ATTEMPT ────────────────
+
+suite "PRE_SIEVED_NON_ROUTINE — terminal non-attempt (never attempted, distinguished from PENDING)":
+  test "REQUIRED pre_sieved row is NOT_ATTEMPTED + PRE_SIEVED_NON_ROUTINE, never PENDING-attempted":
+    let preSieved = %*{"nodeId": UnitA, "status": "pre_sieved",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"status\":\"PRE-SIEVED\"}"}
+    let acc = reduceRunAccounting(@[makeFullWave(@[preSieved])],
+      makeEligibility([(UnitA, ProofCandidate)]))
+    check acc.requiredCount == 1
+    check acc.pendingCount == 1
+    check acc.preSievedNonRoutineCount == 1
+    check acc.preSievedCount == 0
+    check acc.attemptedCount == 0
+    check acc.notAttemptedCount == 1
+    check acc.anomalies.len == 0
+    let row = acc.units[0]
+    check row.requirementDecision == rdRequired
+    check row.verificationOutcome == voPending
+    check row.executionEvidence == eeNotAttempted
+    check row.satisfactionSource == ssPreSievedNonRoutine
+    check not row.obligationsPassedUnsealed
+    check not acc.runOutcome.executionComplete
+    # JSON round-trip preserves the reason token and the NOT_ATTEMPTED evidence.
+    let restored = runAccountingFromJson(acc.toJson())
+    check restored.preSievedNonRoutineCount == 1
+    check restored.attemptedCount == 0
+    check restored.units[0].satisfactionSource == ssPreSievedNonRoutine
+    check restored.units[0].executionEvidence == eeNotAttempted
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    # With the fact-gate active and nothing attempted, the same row is BLOCKED.
+    let blocked = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), true)
+    check blocked.verdict == vrBlocked
+
+  test "a fresh verified row for the same unit supersedes the pre-sieved non-attempt":
+    let preSieved = %*{"nodeId": UnitA, "status": "pre_sieved", "cacheHit": false}
+    let verified = %*{"nodeId": UnitA, "status": "verified", "cacheHit": false}
+    let acc = reduceRunAccounting(@[makeFullWave(@[preSieved, verified])],
+      makeEligibility([(UnitA, ProofCandidate)]))
+    check acc.satisfiedCount == 1
+    check acc.preSievedNonRoutineCount == 0
+    check acc.attemptedCount == 1
+    check acc.units[0].satisfactionSource == ssFresh
+
+  test "targeted control stays REQUIRED: pre_sieved control blocks PASS beside a verified claim":
+    # #1754 negative guard: an explicitly targeted control is REQUIRED (the
+    # proof frontier overrides the control role). A pre-sieved control must
+    # remain PENDING/PRE_SIEVED_NON_ROUTINE and block PASS.
+    let claim = %*{"nodeId": "m.nim::claim", "status": "verified", "cacheHit": false}
+    let ctl = %*{"nodeId": "m.nim::ctl", "status": "pre_sieved", "cacheHit": false}
+    let elig = makeEligibility([("m.nim::claim", ProofCandidate),
+                                ("m.nim::ctl", ProofCandidate)])
+    let acc = reduceRunAccounting(@[makeFullWave(@[claim, ctl])], elig)
+    check acc.requiredCount == 2
+    check acc.satisfiedCount == 1
+    check acc.pendingCount == 1
+    check acc.preSievedNonRoutineCount == 1
+    check acc.attemptedCount == 1
+    var ctlRow: UnitAccounting
+    for u in acc.units:
+      if u.unitId == "m.nim::ctl": ctlRow = u
+    check ctlRow.requirementDecision == rdRequired
+    check ctlRow.verificationOutcome == voPending
+    check ctlRow.executionEvidence == eeNotAttempted
+    check ctlRow.satisfactionSource == ssPreSievedNonRoutine
+    check not acc.runOutcome.executionComplete
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict != vrPass
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    check gateVerdictProjection(decided) == gvFail
+
+  test "mixed SATISFIED fresh + PASSED_UNSEALED never PASS":
+    let verified = %*{"nodeId": UnitA, "status": "verified", "cacheHit": false,
+      "dependencyDepth": 0}
+    let unsealed = %*{"nodeId": UnitB, "status": "not_verifiable",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
+    let acc = reduceRunAccounting(@[makeFullWave(@[verified, unsealed])],
+      makeEligibility([(UnitA, ProofCandidate), (UnitB, ProofCandidate)]))
+    check acc.requiredCount == 2
+    check acc.satisfiedCount == 1
+    check acc.passedUnsealedCount == 1
+    check acc.pendingCount == 0
+    check acc.satisfiedByFresh == 1
+    check not acc.runOutcome.verificationComplete
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"), false)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    check decided.verdict != vrPass
+    check gateVerdictProjection(decided) == gvFail
+
+  test "wave join lifts PASSED_UNSEALED to SATISFIED or UNSATISFIED (worse wins)":
+    let unsealed = %*{"nodeId": UnitA, "status": "not_verifiable",
+      "cacheHit": false, "dependencyDepth": 0,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}
+    let verified = %*{"nodeId": UnitA, "status": "verified", "cacheHit": false}
+    let failed = %*{"nodeId": UnitA, "status": "failed", "cacheHit": false}
+    let elig = makeEligibility([(UnitA, ProofCandidate)])
+    let liftedUp = reduceRunAccounting(
+      @[makeFullWave(@[unsealed]), makeFullWave(@[verified])], elig)
+    check liftedUp.satisfiedCount == 1
+    check liftedUp.passedUnsealedCount == 0
+    check liftedUp.units[0].verificationOutcome == voSatisfied
+    let liftedDown = reduceRunAccounting(
+      @[makeFullWave(@[unsealed]), makeFullWave(@[failed])], elig)
+    check liftedDown.unsatisfiedCount == 1
+    check liftedDown.passedUnsealedCount == 0
+    check liftedDown.units[0].verificationOutcome == voUnsatisfied
 

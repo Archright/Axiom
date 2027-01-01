@@ -64,8 +64,9 @@ type
     rdUnresolved = "UNRESOLVED"    ## no eligibility/OGR basis in the data
 
   VerificationOutcome* = enum
-    voPending = "PENDING"            ## bottom — no terminal result
-    voSatisfied = "SATISFIED"        ##
+    voPending = "PENDING"            ## bottom — no terminal result (attempted awaiting result, or never processed)
+    voPassedUnsealed = "PASSED_UNSEALED" ## carrier obligations ran and passed (solver unsat) but the canonical kernel seal is absent — NOT PENDING and NOT SATISFIED (fail-closed: never PASS without the seal)
+    voSatisfied = "SATISFIED"        ## sealed satisfaction (fresh verified or verified reuse)
     voUnsatisfied = "UNSATISFIED"    ## top — worse-wins semilattice
 
   Consistency* = enum
@@ -79,6 +80,7 @@ type
   SatisfactionSource* = enum
     ssNone = "NONE"                ## not applicable (unit neither SATISFIED nor NOT_REQUIRED)
     ssPreSieved = "PRE_SIEVED"     ## NOT_REQUIRED (no obligation)
+    ssPreSievedNonRoutine = "PRE_SIEVED_NON_ROUTINE" ## REQUIRED unit terminated by the fatal pre-sieve policy before any attempt (terminal non-attempt; never attempted)
     ssReused = "REUSED"            ## SATISFIED via cache reuse
     ssFresh = "FRESH"              ## SATISFIED with execution witness
 
@@ -141,29 +143,29 @@ type
     consistency*: Consistency
     executionEvidence*: ExecutionEvidence
     satisfactionSource*: SatisfactionSource
-    obligationsPassedUnsealed*: bool
-      ## True when a REQUIRED unit's carrier obligations ran and the solver
-      ## reported unsat while the canonical kernel seal is absent (the unit
-      ## stays fail-closed PENDING). Distinct from "never attempted":
-      ## pre-sieved / not-started units carry false. No seal is fabricated.
 
   RunAccounting* = object
     requiredCount*: int
     notRequiredCount*: int
     unresolvedDecisionCount*: int
     satisfiedCount*: int
+    passedUnsealedCount*: int
+      ## Distinct REQUIRED units whose carrier obligations ran and passed
+      ## (solver unsat) while the canonical kernel seal is absent
+      ## (verificationOutcome == PASSED_UNSEALED). Not PENDING, not SATISFIED;
+      ## fail-closed: VDA never decides PASS on it.
     unsatisfiedCount*: int
     pendingCount*: int
     contestedCount*: int
     satisfiedByFresh*: int
     satisfiedByReused*: int
     preSievedCount*: int
+    preSievedNonRoutineCount*: int
+      ## Distinct REQUIRED units terminated as a non-attempt by the fatal
+      ## pre-sieve policy (satisfactionSource == PRE_SIEVED_NON_ROUTINE):
+      ## never dispatched, executionEvidence == NOT_ATTEMPTED.
     attemptedCount*: int
     notAttemptedCount*: int
-    obligationsPassedUnsealedCount*: int
-      ## Distinct REQUIRED units whose carrier obligations passed with no
-      ## canonical seal (obligationsPassedUnsealed). Purely additive evidence
-      ## accounting — VDA verdict/basis decision is unchanged.
     freshExecutionCount*: int     ## |FreshExecutionObservedSet| — distinct units with terminal-verdict-proxy evidence
     executedCount*: int           ## units with a runtime verdict record
     proofFailedCount*: int        ## distinct REQUIRED units merged UNSATISFIED with a genuine proof-attempt failure (status=failed)
@@ -186,7 +188,9 @@ func joinDecision*(a, b: RequirementDecision): RequirementDecision {.raises: [].
   if a == b: a else: rdUnresolved
 
 func joinOutcome*(a, b: VerificationOutcome): VerificationOutcome {.raises: [].} =
-  ## worse-wins semilattice: PENDING < SATISFIED < UNSATISFIED (max by enum order).
+  ## worse-wins semilattice: PENDING < PASSED_UNSEALED < SATISFIED < UNSATISFIED
+  ## (max by enum order). PASSED_UNSEALED is stronger evidence than PENDING and
+  ## weaker than a sealed SATISFIED; UNSATISFIED stays top.
   ## Precedent: request_result.nim:19-36 (rvPass<rvFail<rvTimeout<rvError, sup=worse wins).
   if a >= b: a else: b
 
@@ -199,8 +203,15 @@ func joinEvidence*(a, b: ExecutionEvidence): ExecutionEvidence {.raises: [].} =
   if a >= b: a else: b
 
 func joinSource*(a, b: SatisfactionSource): SatisfactionSource {.raises: [].} =
-  ## precedence-absorb: FRESH > REUSED > PRE_SIEVED (ssNone is identity/bottom).
+  ## precedence-absorb: FRESH > REUSED > PRE_SIEVED_NON_ROUTINE > PRE_SIEVED
+  ## (ssNone is identity/bottom).
   if a >= b: a else: b
+
+func obligationsPassedUnsealed*(u: UnitAccounting): bool {.raises: [].} =
+  ## Derived projection (never stored separately): true iff the unit's result
+  ## axis is PASSED_UNSEALED. No seal is fabricated and the unit is not
+  ## SATISFIED; VDA never decides PASS on it.
+  u.verificationOutcome == voPassedUnsealed
 
 # ---------------------------------------------------------------------------
 # Per-wave JSON extraction (pure)
@@ -578,12 +589,14 @@ func projectRawCompleteness(acc: RunAccounting): RunOutcome {.raises: [].} =
     if u.requirementDecision == rdRequired and u.executionEvidence == eeNotAttempted:
       inc requiredNotAttempted
   result.executionComplete = requiredNotAttempted == 0
-  # Fail-closed — no pending/contested/unsatisfied/unresolved. PENDING is
-  # included because a REQUIRED unit that never reached a terminal state is
-  # unverified (the contract's stated implication is the asserted minimum).
+  # Fail-closed — no pending/passed-unsealed/contested/unsatisfied/unresolved.
+  # PENDING is included because a REQUIRED unit that never reached a terminal
+  # state is unverified; PASSED_UNSEALED is included because a carrier pass
+  # without the canonical kernel seal is not a sealed verification.
   result.verificationComplete =
-    acc.pendingCount == 0 and acc.contestedCount == 0 and
-    acc.unsatisfiedCount == 0 and acc.unresolvedDecisionCount == 0
+    acc.pendingCount == 0 and acc.passedUnsealedCount == 0 and
+    acc.contestedCount == 0 and acc.unsatisfiedCount == 0 and
+    acc.unresolvedDecisionCount == 0
 
 func demoteRestoredReusedUnits*(
   stateJson: JsonNode;
@@ -710,6 +723,7 @@ func outcomeFromStr(s: string): VerificationOutcome {.raises: [].} =
   case s
   of $voSatisfied: voSatisfied
   of $voUnsatisfied: voUnsatisfied
+  of $voPassedUnsealed: voPassedUnsealed
   of $voPending: voPending
   else: voPending
 
@@ -728,6 +742,7 @@ func evidenceFromStr(s: string): ExecutionEvidence {.raises: [].} =
 func sourceFromStr(s: string): SatisfactionSource {.raises: [].} =
   case s
   of $ssPreSieved: ssPreSieved
+  of $ssPreSievedNonRoutine: ssPreSievedNonRoutine
   of $ssReused: ssReused
   of $ssFresh: ssFresh
   of $ssNone: ssNone
@@ -745,15 +760,16 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
   var notRequiredCount = 0
   var unresolvedDecisionCount = 0
   var satisfiedCount = 0
+  var passedUnsealedCount = 0
   var unsatisfiedCount = 0
   var pendingCount = 0
   var contestedCount = 0
   var satisfiedByFresh = 0
   var satisfiedByReused = 0
   var preSievedCount = 0
+  var preSievedNonRoutineCount = 0
   var attemptedCount = 0
   var notAttemptedCount = 0
-  var obligationsPassedUnsealedCount = 0
   for u in acc.units:
     case u.requirementDecision
     of rdRequired: inc requiredCount
@@ -762,6 +778,7 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
     if u.requirementDecision == rdRequired:
       case u.verificationOutcome
       of voSatisfied: inc satisfiedCount
+      of voPassedUnsealed: inc passedUnsealedCount
       of voUnsatisfied: inc unsatisfiedCount
       of voPending: inc pendingCount
     if u.consistency == csContested:
@@ -770,25 +787,25 @@ func rederiveUnitDerivedCounts(acc: var RunAccounting) {.raises: [].} =
     of ssFresh: inc satisfiedByFresh
     of ssReused: inc satisfiedByReused
     of ssPreSieved: inc preSievedCount
+    of ssPreSievedNonRoutine: inc preSievedNonRoutineCount
     of ssNone: discard
     case u.executionEvidence
     of eeAttempted: inc attemptedCount
     of eeNotAttempted: inc notAttemptedCount
-    if u.requirementDecision == rdRequired and u.obligationsPassedUnsealed:
-      inc obligationsPassedUnsealedCount
   acc.requiredCount = requiredCount
   acc.notRequiredCount = notRequiredCount
   acc.unresolvedDecisionCount = unresolvedDecisionCount
   acc.satisfiedCount = satisfiedCount
+  acc.passedUnsealedCount = passedUnsealedCount
   acc.unsatisfiedCount = unsatisfiedCount
   acc.pendingCount = pendingCount
   acc.contestedCount = contestedCount
   acc.satisfiedByFresh = satisfiedByFresh
   acc.satisfiedByReused = satisfiedByReused
   acc.preSievedCount = preSievedCount
+  acc.preSievedNonRoutineCount = preSievedNonRoutineCount
   acc.attemptedCount = attemptedCount
   acc.notAttemptedCount = notAttemptedCount
-  acc.obligationsPassedUnsealedCount = obligationsPassedUnsealedCount
 
 func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
   ## Read-path mirror of `toJson`: re-hydrate a persisted `runAccounting` block
@@ -824,8 +841,7 @@ func runAccountingFromJson*(node: JsonNode): RunAccounting {.raises: [].} =
         verificationOutcome: outcomeFromStr(safeGetStr(row, "verificationOutcome")),
         consistency: consistencyFromStr(safeGetStr(row, "consistency")),
         executionEvidence: evidenceFromStr(safeGetStr(row, "executionEvidence")),
-        satisfactionSource: sourceFromStr(safeGetStr(row, "satisfactionSource")),
-        obligationsPassedUnsealed: safeGetBool(row, "obligationsPassedUnsealed", false)
+        satisfactionSource: sourceFromStr(safeGetStr(row, "satisfactionSource"))
       ))
   rederiveUnitDerivedCounts(result)
   if result.unsatisfiedCount > result.proofFailedCount + result.timeoutUnsatCount:
@@ -860,8 +876,7 @@ func assembleRunAccountingUnits(unitIds: seq[string];
     outcome: Table[string, VerificationOutcome];
     consistency: Table[string, Consistency];
     evidence: Table[string, ExecutionEvidence];
-    source: Table[string, SatisfactionSource];
-    passedUnsealed: Table[string, bool] = initTable[string, bool]()): seq[UnitAccounting] {.raises: [].} =
+    source: Table[string, SatisfactionSource]): seq[UnitAccounting] {.raises: [].} =
   # Assemble per-unit rows (sorted by unitId -> deterministic).
   for uid in unitIds:
     result.add(UnitAccounting(
@@ -870,8 +885,7 @@ func assembleRunAccountingUnits(unitIds: seq[string];
       verificationOutcome: outcome.getOrDefault(uid, voPending),
       consistency: consistency.getOrDefault(uid, csConsistent),
       executionEvidence: evidence.getOrDefault(uid, eeNotAttempted),
-      satisfactionSource: source.getOrDefault(uid, ssNone),
-      obligationsPassedUnsealed: passedUnsealed.getOrDefault(uid, false)
+      satisfactionSource: source.getOrDefault(uid, ssNone)
     ))
 
 func accumulateRunAccountingCounts(result: var RunAccounting;
@@ -889,6 +903,7 @@ func accumulateRunAccountingCounts(result: var RunAccounting;
     if u.requirementDecision == rdRequired:
       case u.verificationOutcome
       of voSatisfied: inc result.satisfiedCount
+      of voPassedUnsealed: inc result.passedUnsealedCount
       of voUnsatisfied: inc result.unsatisfiedCount
       of voPending: inc result.pendingCount
     if u.consistency == csContested: inc result.contestedCount
@@ -896,22 +911,26 @@ func accumulateRunAccountingCounts(result: var RunAccounting;
     of ssFresh: inc result.satisfiedByFresh
     of ssReused: inc result.satisfiedByReused
     of ssPreSieved: inc result.preSievedCount
+    of ssPreSievedNonRoutine: inc result.preSievedNonRoutineCount
     of ssNone: discard
     case u.executionEvidence
     of eeAttempted: inc result.attemptedCount
     of eeNotAttempted: inc result.notAttemptedCount
-    if u.requirementDecision == rdRequired and u.obligationsPassedUnsealed:
-      inc result.obligationsPassedUnsealedCount
     if invocationWitness.getOrDefault(u.unitId, false): inc result.freshExecutionCount
     if hasRuntimeVerdict.getOrDefault(u.unitId, false): inc result.executedCount
 
 func appendRunAccountingInvariantAnomalies(result: var RunAccounting;
     unitCount: int) {.raises: [].} =
   # Invariant checks (fail-closed; violations surface as anomalies).
-  if result.requiredCount != result.satisfiedCount + result.unsatisfiedCount + result.pendingCount:
+  if result.requiredCount != result.satisfiedCount + result.passedUnsealedCount +
+      result.unsatisfiedCount + result.pendingCount:
     result.anomalies.add("invariant violation: VerificationOutcome total != requiredCount")
   if result.satisfiedCount != result.satisfiedByFresh + result.satisfiedByReused:
     result.anomalies.add("invariant violation: satisfiedCount != satisfiedByFresh + satisfiedByReused")
+  if result.preSievedCount != result.notRequiredCount:
+    result.anomalies.add("invariant violation: preSievedCount != notRequiredCount")
+  if result.preSievedNonRoutineCount > result.requiredCount:
+    result.anomalies.add("invariant violation: preSievedNonRoutineCount > requiredCount")
   if result.attemptedCount + result.notAttemptedCount != unitCount:
     result.anomalies.add("invariant violation: ExecutionEvidence total != unit count")
   if result.freshExecutionCount > result.attemptedCount:
@@ -946,7 +965,8 @@ func runAccountingDerivations(): seq[string] {.raises: [].} =
     "units never processed by the runtime are NOT_ATTEMPTED")
   result.add("SatisfactionSource: SATISFIED + invocation witness → FRESH; " &
     "SATISFIED + verified reuse (5-condition basis) → REUSED; NOT_REQUIRED (no obligation) → " &
-    "PRE_SIEVED; else NONE")
+    "PRE_SIEVED; a REQUIRED unit terminated before any attempt by the fatal pre-sieve " &
+    "policy (status pre_sieved, NOT_ATTEMPTED) → PRE_SIEVED_NON_ROUTINE; else NONE")
   result.add("proofFailedCount = distinct REQUIRED units merged UNSATISFIED with a " &
     "genuine proof-attempt failure (status=failed); timeoutUnsatCount = distinct REQUIRED " &
     "units merged UNSATISFIED with only timeout rows — the timeout→UNSATISFIED aggregation " &
@@ -961,10 +981,12 @@ func runAccountingDerivations(): seq[string] {.raises: [].} =
   result.add("executedCount = units with a runtime verdict record; cache-hit rows are " &
     "verdict records with NOT_ATTEMPTED evidence, so executedCount = attemptedCount + " &
     "cache-hit-reused rows (DEBT#459)")
-  result.add("obligationsPassedUnsealed = a REQUIRED unit whose fresh carrier " &
+  result.add("PASSED_UNSEALED = a REQUIRED unit whose fresh carrier " &
     "obligations ran and the solver reported unsat while no canonical kernel " &
-    "seal exists (PENDING stays fail-closed); distinct from pre_sieved / " &
-    "not-attempted, and never fabricates a seal or a verdict")
+    "seal exists: accounted on the result axis as PASSED_UNSEALED " &
+    "(passedUnsealedCount), NOT PENDING and NOT SATISFIED — fail-closed, VDA " &
+    "never decides PASS while passedUnsealedCount >= 1, and no seal or verdict " &
+    "is fabricated")
   result.add("RunVerdict/basis (INV-X1 inversion): run_accounting preserves raw state — " &
     "planComplete/executionComplete/verificationComplete are RAW projections; the run-level " &
     "verdict/basis are decided EXCLUSIVELY by verification_decision_authority.evaluateRunOutcome.")
@@ -987,7 +1009,7 @@ func reduceRunAccounting*(
   var consistency: Table[string, Consistency] = initTable[string, Consistency]()
   var evidence: Table[string, ExecutionEvidence] = initTable[string, ExecutionEvidence]()
   var source: Table[string, SatisfactionSource] = initTable[string, SatisfactionSource]()
-  var passedUnsealed: Table[string, bool] = initTable[string, bool]()
+  var sawPreSieved: Table[string, bool] = initTable[string, bool]()
   var hasRuntimeVerdict: Table[string, bool] = initTable[string, bool]()
   var invocationWitness: Table[string, bool] = initTable[string, bool]()
   var decisionConflicts: Table[string, bool] = initTable[string, bool]()
@@ -1031,7 +1053,15 @@ func reduceRunAccounting*(
       # satisfaction). A genuine (cacheHit=false) failed/timeout still joins
       # UNSATISFIED (worse wins over the cache row's SATISFIED when the same
       # unit has both).
-      let rowOutcome = if cacheHit: voPending else: statusToOutcome(status)
+      var rowOutcome = if cacheHit: voPending else: statusToOutcome(status)
+      # Carrier-passed-unsealed: a fresh row whose base outcome is PENDING
+      # (not_verifiable / pre_sieved / blocked / ...) but whose carrier
+      # obligations ran and passed (solver unsat) without a canonical kernel
+      # seal is accounted PASSED_UNSEALED on the result axis — not PENDING,
+      # not SATISFIED (fail-closed; VDA never decides PASS without the seal).
+      if not cacheHit and rowOutcome == voPending and
+          rowObligationsPassedUnsealed(nr):
+        rowOutcome = voPassedUnsealed
       if cacheHit:
         let reuseVerdict = verifyReuseRecord(nr, reuseContext)
         if reuseVerdict.ok:
@@ -1048,8 +1078,13 @@ func reduceRunAccounting*(
       outcome[uid] = joinOutcome(outcome.getOrDefault(uid, voPending), rowOutcome)
 
       # ExecutionEvidence: ATTEMPTED only for a fresh-invocation verdict row.
-      # Cache-hit rows carry no fresh execution (REUSED — X2 attribution).
-      if not cacheHit:
+      # Cache-hit rows carry no fresh execution (REUSED — X2 attribution);
+      # a fatal-policy pre-sieved terminal (status pre_sieved) was never
+      # dispatched (preSieveAttemptsObligations == false), so it is a terminal
+      # NON-ATTEMPT and stays NOT_ATTEMPTED.
+      if status == "pre_sieved":
+        sawPreSieved[uid] = true
+      elif not cacheHit:
         evidence[uid] = joinEvidence(evidence.getOrDefault(uid, eeNotAttempted), eeAttempted)
 
       # Runtime verdict record → consistency axis is defined (default CONSISTENT).
@@ -1065,13 +1100,6 @@ func reduceRunAccounting*(
       # CONTESTED detection: runtime no_obligation report on the unit.
       if status == "no_obligation":
         runtimeNoObligation[uid] = true
-
-      # Carrier-passed-unsealed accounting fact (additive evidence axis): a
-      # REQUIRED unit whose fresh row's obligations ran and passed (solver
-      # unsat) without a kernel seal stays PENDING, but is distinguished from
-      # "not attempted" for downstream evidence projection.
-      if not cacheHit and rowObligationsPassedUnsealed(nr):
-        passedUnsealed[uid] = true
 
   # Consistency: CONTESTED iff canonical OGR REQUIRED ∧ runtime no_obligation
   # report (the deterministic mapping — fail-closed, never satisfying).
@@ -1091,21 +1119,23 @@ func reduceRunAccounting*(
         outcome[uid] = joinOutcome(outcome.getOrDefault(uid, voPending), voPending)
 
   # SatisfactionSource: SATISFIED → FRESH/REUSED by execution witness;
-  # NOT_REQUIRED (no obligation) → PRE_SIEVED; else NONE.
+  # NOT_REQUIRED (no obligation) → PRE_SIEVED; REQUIRED never attempted because
+  # the fatal pre-sieve policy terminated the unit → PRE_SIEVED_NON_ROUTINE;
+  # else NONE (PASSED_UNSEALED carries the pass on the result axis, never a
+  # satisfaction source).
   for uid in unitIds:
-    if decision.getOrDefault(uid, rdUnresolved) == rdRequired and outcome.getOrDefault(uid, voPending) == voSatisfied:
+    if decision.getOrDefault(uid, rdUnresolved) == rdRequired and
+        outcome.getOrDefault(uid, voPending) == voSatisfied:
       source[uid] = if invocationWitness.getOrDefault(uid, false): ssFresh else: ssReused
     elif decision.getOrDefault(uid, rdUnresolved) == rdNotRequired:
       source[uid] = ssPreSieved
-
-  # A unit counts as obligations-passed-unsealed only when it stays fail-closed
-  # PENDING (never claims SATISFIED without the canonical seal).
-  for uid in unitIds:
-    if decision.getOrDefault(uid, rdUnresolved) != rdRequired or
-        outcome.getOrDefault(uid, voPending) != voPending:
-      passedUnsealed[uid] = false
+    elif decision.getOrDefault(uid, rdUnresolved) == rdRequired and
+        outcome.getOrDefault(uid, voPending) == voPending and
+        evidence.getOrDefault(uid, eeNotAttempted) == eeNotAttempted and
+        sawPreSieved.getOrDefault(uid, false):
+      source[uid] = ssPreSievedNonRoutine
   let units = assembleRunAccountingUnits(
-    unitIds, decision, outcome, consistency, evidence, source, passedUnsealed)
+    unitIds, decision, outcome, consistency, evidence, source)
   accumulateRunAccountingCounts(result, units, invocationWitness, hasRuntimeVerdict)
 
   # Plan 1 — raw FAIL/INCONCLUSIVE split over REQUIRED units: the
@@ -1245,6 +1275,8 @@ func executionAxis(row: JsonNode; accountingRow: JsonNode): string {.raises: [].
   if row.isNil or row.kind != JObject:
     # Fall back to the accounting evidence axis when no node row exists.
     if not accountingRow.isNil and accountingRow.kind == JObject:
+      if safeStr(accountingRow, "verificationOutcome") == "PASSED_UNSEALED":
+        return axExecutionPassed
       if safeStr(accountingRow, "executionEvidence") == "ATTEMPTED":
         return axExecutionRunning
     return axExecutionNotStarted
@@ -1453,15 +1485,17 @@ func toJson*(ra: RunAccounting): JsonNode {.raises: [].} =
     "notRequiredCount": ra.notRequiredCount,
     "unresolvedDecisionCount": ra.unresolvedDecisionCount,
     "satisfiedCount": ra.satisfiedCount,
+    "passedUnsealedCount": ra.passedUnsealedCount,
     "unsatisfiedCount": ra.unsatisfiedCount,
     "pendingCount": ra.pendingCount,
     "contestedCount": ra.contestedCount,
     "satisfiedByFresh": ra.satisfiedByFresh,
     "satisfiedByReused": ra.satisfiedByReused,
     "preSievedCount": ra.preSievedCount,
+    "preSievedNonRoutineCount": ra.preSievedNonRoutineCount,
     "attemptedCount": ra.attemptedCount,
     "notAttemptedCount": ra.notAttemptedCount,
-    "obligationsPassedUnsealedCount": ra.obligationsPassedUnsealedCount,
+    "obligationsPassedUnsealedCount": ra.passedUnsealedCount,
     "freshExecutionCount": ra.freshExecutionCount,
     "executedCount": ra.executedCount,
     "proofFailedCount": ra.proofFailedCount,
@@ -1619,7 +1653,8 @@ func deriveRunOutcome*(
       if uid.len > 0 and not observed.hasKey(uid):
         result.executionComplete = false
   result.verificationComplete =
-    runAccounting.pendingCount == 0 and runAccounting.contestedCount == 0 and
+    runAccounting.pendingCount == 0 and runAccounting.passedUnsealedCount == 0 and
+    runAccounting.contestedCount == 0 and
     runAccounting.unsatisfiedCount == 0 and runAccounting.unresolvedDecisionCount == 0
 
 func buildCanonicalRunResult*(

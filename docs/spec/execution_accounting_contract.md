@@ -14,14 +14,16 @@ Axis 1 — RequirementDecision (planning axis, Phase P type reuse)
          REQUIRED | NOT_REQUIRED | UNRESOLVED
          authority: canonical OGR ("backends do not decide obligation existence")
 Axis 2 — VerificationOutcome (result axis, defined only for REQUIRED units)
-         SATISFIED | UNSATISFIED | PENDING
+         SATISFIED | UNSATISFIED | PASSED_UNSEALED | PENDING
 Axis 3 — Consistency (report-consistency axis)
          CONSISTENT | CONTESTED
 ExecutionEvidence (telemetry): ATTEMPTED | NOT_ATTEMPTED
-SatisfactionSource: FRESH | REUSED | PRE_SIEVED
+SatisfactionSource: FRESH | REUSED | PRE_SIEVED | PRE_SIEVED_NON_ROUTINE
   · SATISFIED + execution witness → FRESH
   · SATISFIED + verified reuse basis (5 conditions, §15.2) → REUSED
   · NOT_REQUIRED (no obligation) → PRE_SIEVED
+  - REQUIRED terminated before any attempt by the fatal pre-sieve policy
+    (status pre_sieved, NOT_ATTEMPTED) -> PRE_SIEVED_NON_ROUTINE
 RunOutcome (Plan 1 — INV-X1 inversion, §9):
   raw completeness projections: planComplete, executionComplete, verificationComplete
   run-level verdict + verbal basis: verdict ∈ {PASS, FAIL, BLOCKED, INCONCLUSIVE}
@@ -54,13 +56,30 @@ RunOutcome (Plan 1 — INV-X1 inversion, §9):
   all-observational eligibility map is not an enumerated obligation universe
   and can never project PASS(NO_OBLIGATION).
 - **Axis 2 (VerificationOutcome)** is defined only for REQUIRED units. PENDING means
-  the unit reached no terminal satisfaction/unsatisfaction disposition.
+  the unit reached no terminal satisfaction/unsatisfaction disposition (attempted
+  and awaiting a result, or never processed). **PASSED_UNSEALED** means the
+  unit's carrier obligations ran and the solver reported unsat while the
+  canonical kernel seal is absent: it is NOT PENDING and NOT SATISFIED (no
+  seal is fabricated). It is a separate result-axis value with its own count
+  (`passedUnsealedCount`, JSON alias `obligationsPassedUnsealedCount`);
+  `verificationComplete` stays false and VDA never decides PASS while
+  `passedUnsealedCount >= 1` (explicit INCONCLUSIVE branch, section 17).
+- **Terminal non-attempt**: a REQUIRED unit terminated by the fatal pre-sieve
+  policy (`status pre_sieved`) was never dispatched (its obligations were never
+  attempted). It carries `ExecutionEvidence = NOT_ATTEMPTED` and
+  `SatisfactionSource = PRE_SIEVED_NON_ROUTINE` (run count
+  `preSievedNonRoutineCount`), so "never attempted due to fatal policy" cannot read
+  as "attempted awaiting a result". Its result-axis value stays PENDING (no
+  terminal disposition) and `executionComplete` is false; with the fact-gate active
+  and nothing attempted the run is BLOCKED.
 - **Axis 3 (Consistency)** is a report-consistency property, **not** an outcome.
   CONTESTED is fail-closed and never satisfying.
 - **ExecutionEvidence** is telemetry: whether the runtime processed the unit at all.
-  Units never processed by the runtime are NOT_ATTEMPTED.
+  Units never processed by the runtime are NOT_ATTEMPTED; a pre-sieved
+  non-attempt is NOT_ATTEMPTED.
 - **SatisfactionSource** classifies satisfied units (FRESH vs REUSED) and
-  not-required units (PRE_SIEVED). **REUSED is a provenance/basis, never a
+  not-required units (PRE_SIEVED); it also carries PRE_SIEVED_NON_ROUTINE for
+  fatal-policy non-attempts. **REUSED is a provenance/basis, never a
   decision-maker**: a cache-hit row is REUSED-satisfied only when its reuse
   record passes the 5-condition re-verification (§15.2); the final run-level
   PASS is decided by VDA (§17), never by the cache-hit flag alone.
@@ -87,11 +106,23 @@ failure — never FAIL, never PASS: **FAIL 축소** = proof-level failures only)
 
 ```
 requiredCount, notRequiredCount, unresolvedDecisionCount,
-satisfiedCount, unsatisfiedCount, pendingCount, contestedCount,
-satisfiedByFresh, satisfiedByReused, preSievedCount,
+satisfiedCount, passedUnsealedCount, unsatisfiedCount, pendingCount, contestedCount,
+satisfiedByFresh, satisfiedByReused, preSievedCount, preSievedNonRoutineCount,
 attemptedCount, notAttemptedCount,
 freshExecutionCount (= |FreshExecutionObservedSet|), executedCount
 ```
+
+- `passedUnsealedCount` = distinct REQUIRED units whose result axis is
+  PASSED_UNSEALED (carrier obligations ran and passed with the solver unsat while
+  the canonical kernel seal is absent). The JSON run document carries the same
+  value under both `passedUnsealedCount` and the compatibility alias
+  `obligationsPassedUnsealedCount`; the read path re-derives it from the unit rows
+  and never trusts the stored scalar. A per-unit derived projection
+  `obligationsPassedUnsealed(u)` is true iff `u.verificationOutcome ==
+  PASSED_UNSEALED` (not stored separately).
+- `preSievedNonRoutineCount` = distinct REQUIRED units with
+  `satisfactionSource == PRE_SIEVED_NON_ROUTINE` (fatal-policy terminal
+  non-attempts).
 
 - `freshCount = |FreshExecutionObservedSet|` = distinct units with an invocation
   witness (a runtime verdict that requires a genuine solver/proof invocation; cache hits are
@@ -108,7 +139,7 @@ freshExecutionCount (= |FreshExecutionObservedSet|), executedCount
 
 - RequirementDecision total over the unit universe (every unit has exactly one).
 - VerificationOutcome total over REQUIRED units:
-  `requiredCount == satisfiedCount + unsatisfiedCount + pendingCount`.
+  `requiredCount == satisfiedCount + passedUnsealedCount + unsatisfiedCount + pendingCount`.
 - Consistency total over units with a runtime verdict (default CONSISTENT).
 - Raw completeness projections (computed at construction only):
   `planComplete = unresolvedDecisionCount == 0`;
@@ -117,6 +148,8 @@ freshExecutionCount (= |FreshExecutionObservedSet|), executedCount
   ∨ unresolvedDecisionCount > 0 ∨ pendingCount > 0` (fail-closed — a REQUIRED
   unit that never reached a terminal state is unverified). These are RAW
   facts — they are NOT verdicts (INV-X1 inversion, §9).
+- `verificationComplete = false` also when `passedUnsealedCount > 0` (a carrier
+  pass without the canonical kernel seal is not a sealed verification).
 - REUSED rows are SATISFIED only when their reuse record passes the five
   conditions (§15.2); every rejected cache-hit row is PENDING + anomaly.
 - `unsatisfiedCount == proofFailedCount + timeoutUnsatCount` — the raw
@@ -133,10 +166,10 @@ freshExecutionCount (= |FreshExecutionObservedSet|), executedCount
 | Component | Join | Notes |
 |---|---|---|
 | RequirementDecision | assert-equal; conflict → UNRESOLVED + anomaly | run-wide decision |
-| VerificationOutcome | worse-wins semilattice PENDING < SATISFIED < UNSATISFIED | precedent request_result.nim:19-36 (rvPass<rvFail<rvTimeout<rvError, sup=worse wins) |
+| VerificationOutcome | worse-wins semilattice: PENDING < PASSED_UNSEALED < SATISFIED < UNSATISFIED | the worse outcome wins, following request_result.nim lines 19 to 36 (rvPass, rvFail, rvTimeout, rvError order; the supremum is worse wins) |
 | Consistency | OR (CONTESTED absorbing) | |
 | ExecutionEvidence | OR (ATTEMPTED absorbing) | |
-| SatisfactionSource | precedence-absorb FRESH > REUSED > PRE_SIEVED | |
+| SatisfactionSource | precedence-absorb FRESH > REUSED > PRE_SIEVED_NON_ROUTINE > PRE_SIEVED | |
 
 All joins are **associative · commutative · idempotent** ⇒ wave ordering cannot affect
 RunAccounting (permutation-invariant, byte-identical JSON). Conflict anomalies are
@@ -658,6 +691,10 @@ raw state (RunAccounting + universe/REUSED evidence)
 │ 2. timeoutUnsatCount ≥ 1          → INCONCLUSIVE (raw timeout —     │
 │    the accounting's timeout→UNSATISFIED aggregation is never       │
 │    rewritten; VDA interprets it — never mixed into FAIL)           │
+| 2b. passedUnsealedCount >= 1      -> INCONCLUSIVE (carrier          |
+|    obligations ran and passed with the solver unsat, canonical     |
+|    kernel seal absent: accounted PASSED_UNSEALED on the result     |
+|    axis, never PENDING and never PASS - no seal is fabricated)     |
 │ 3. pendingCount ≥ 1 ∧ attempted==0 ∧ fact-gate → BLOCKED           │
 │ 4. pendingCount ≥ 1               → INCONCLUSIVE                   │
 │    (attempted-but-unresolved: not_verifiable/vacuous/skipped, or   │
@@ -680,6 +717,14 @@ raw state (RunAccounting + universe/REUSED evidence)
 └────────────────────────────────────────────────────────────────────┘
 ```
 
+- **PASSED_UNSEALED is fail-closed**: a REQUIRED unit whose fresh carrier
+  obligations passed (solver unsat) without the canonical kernel seal is
+  accounted on the result axis as PASSED_UNSEALED (`passedUnsealedCount`), not
+  PENDING and not SATISFIED. VDA rule 2b returns INCONCLUSIVE with basis NONE
+  and `verificationComplete` is false; `decideSatisfiedPass` carries a
+  defensive guard that returns the fail-closed default when
+  `passedUnsealedCount >= 1`. Soundness is unchanged: no PASS without the
+  canonical seal.
 - **Basis vocabulary**: PASS outcomes carry PROVEN, REUSED, or NO_OBLIGATION;
   a FAIL outcome carries DISPROVED when the replay-confirmed evidence
   conjunction holds and NONE otherwise; BLOCKED and INCONCLUSIVE outcomes

@@ -125,3 +125,110 @@ suite "differential control — claim map ownership":
       funcName: "toBytes", modulePath: "m.nim", success: false,
       verification: vrt.makeInconclusive(vrt.rkNone))
     check not isControlCarrierResult(claimIr)
+
+  test "scoped-IR requirement: control-UNSAT carves out only with a scoped IR result":
+    let fatalSieve = SieveVerdict(blocked: true, probabilityScore: 0.5,
+      appliedRules: @[RuleResult(verdict: "blocked_non_routine")])
+    # An unscoped control-UNSAT observation cannot carve out the fatal block.
+    let unscoped = decidePreSieveNode(fatalSieve, 0.5,
+      hasScopedIrResult = false, irDisproved = false, irControlUnsat = true)
+    check unscoped == psndPreSieved
+    check not preSieveAttemptsObligations(unscoped)
+    # A scoped control-UNSAT observation is terminal and proceeds to attempt.
+    let scoped = decidePreSieveNode(fatalSieve, 0.5,
+      hasScopedIrResult = true, irDisproved = false, irControlUnsat = true)
+    check scoped == psndControlTerminal
+    check preSieveAttemptsObligations(scoped)
+
+suite "differential control — negative guards (#1754)":
+  proc satisfiedAccounting(): RunAccounting =
+    var acc = emptyAccounting()
+    acc.requiredCount = 1
+    acc.satisfiedCount = 1
+    acc.satisfiedByFresh = 1
+    acc.attemptedCount = 1
+    acc.runOutcome.verificationComplete = true
+    acc
+
+  test "control-SAT ranks ahead of a satisfied PASS candidate":
+    let decided = evaluateRunOutcome(satisfiedAccounting(),
+      NoObligationProvenance(universeEnumerated: true, source: "test"),
+      factGateActive = false, subjectBound = true, evidenceEstablished = false,
+      differential = doControlSat)
+    check decided.verdict == vrFail
+    check decided.basis == rbSpecInjection
+    check decided.verdict != vrPass
+    check gateVerdictProjection(decided) == gvFail
+    let j = runOutcomeToJson(decided)
+    check j{"verdict"}.getStr() == "FAIL"
+    check j{"basis"}.getStr() == "SPEC_INJECTION"
+
+  test "control-SAT ranks ahead of PASSED_UNSEALED INCONCLUSIVE":
+    var acc = emptyAccounting()
+    acc.requiredCount = 1
+    acc.passedUnsealedCount = 1
+    acc.attemptedCount = 1
+    let decided = evaluateRunOutcome(acc, NoObligationProvenance(
+      universeEnumerated: true, source: "test"), factGateActive = false,
+      subjectBound = true, differential = doControlSat)
+    check decided.verdict == vrFail
+    check decided.basis == rbSpecInjection
+
+  test "PASSED_UNSEALED never PASS even with a satisfied sibling unit":
+    var acc = satisfiedAccounting()
+    acc.requiredCount = 2
+    acc.passedUnsealedCount = 1
+    acc.runOutcome.verificationComplete = false
+    let decided = evaluateRunOutcome(acc,
+      NoObligationProvenance(universeEnumerated: true, source: "test"),
+      factGateActive = false, subjectBound = true)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    check decided.verdict != vrPass
+
+  test "control-UNSAT observation alone never indicts (no FAIL, no DISPROVED)":
+    let decided = evaluateRunOutcome(emptyAccounting(),
+      NoObligationProvenance(universeEnumerated: true, source: "test"),
+      factGateActive = false, subjectBound = true, evidenceEstablished = false,
+      differential = doControlUnsat)
+    check decided.verdict == vrInconclusive
+    check decided.basis == rbNone
+    check decided.basis != rbSpecInjection
+    check decided.basis != rbDisproved
+    check decided.verdict != vrFail
+
+  test "control-UNSAT beside a satisfied run does not mask PASS":
+    let decided = evaluateRunOutcome(satisfiedAccounting(),
+      NoObligationProvenance(universeEnumerated: true, source: "test"),
+      factGateActive = false, subjectBound = true, evidenceEstablished = false,
+      differential = doControlUnsat)
+    check decided.verdict == vrPass
+    check decided.basis == rbProven
+
+  test "control-UNSAT beside a replay-confirmed disproof keeps FAIL/DISPROVED":
+    var acc = emptyAccounting()
+    acc.proofFailedCount = 1
+    let decided = evaluateRunOutcome(acc, NoObligationProvenance(),
+      factGateActive = false, subjectBound = true, evidenceEstablished = true,
+      differential = doDefectSatControlUnsat)
+    check decided.verdict == vrFail
+    check decided.basis == rbDisproved
+    check decided.basis != rbSpecInjection
+    check decided.differential == doDefectSatControlUnsat
+
+  test "an unestablished disproof beside control-UNSAT stays FAIL/NONE":
+    var acc = emptyAccounting()
+    acc.proofFailedCount = 1
+    let decided = evaluateRunOutcome(acc, NoObligationProvenance(),
+      factGateActive = false, subjectBound = true, evidenceEstablished = false,
+      differential = doDefectSatControlUnsat)
+    check decided.verdict == vrFail
+    check decided.basis == rbNone
+
+  test "differential is never inferred from proof failure alone":
+    var acc = emptyAccounting()
+    acc.proofFailedCount = 1
+    let decided = evaluateRunOutcome(acc, NoObligationProvenance(),
+      factGateActive = false, subjectBound = true, evidenceEstablished = true)
+    check decided.differential == doNone
+    check decided.basis == rbDisproved

@@ -1,13 +1,13 @@
 {
   "contract": "axiom.proof-ratchet-baseline.v1",
   "semantics": "exact-inventory-lock",
-  "inventoryDigest": "fa70ea3ae5f30905d224ad02bd01cb8c982f55493897047aea74c94e55c5a946",
+  "inventoryDigest": "c42cac77e3e955fc3abca7306ec6caf0bacdfc2ebdb5ac6f3cece7f1e406c5da",
   "inventory": {
     "contract": "axiom.proof-ratchet-baseline.v1",
     "semantics": "exact-inventory-lock",
     "subject": {
-      "sha": "cfa231d0fca47619de6f4e51a6b1bf1488441494",
-      "tree": "33cd45ee9f272f48cb7e68f4d3a8c37d05c89623"
+      "sha": "16b9399c595ae79880675da25a724432d1dedf73",
+      "tree": "05ac43f9d8d336a942688c0d86091994e686ffde"
     },
     "scope": {
       "lockDigest": "9afe385145e2b0997fe4b0b366dd058df32851250b47351969858700d4e98fb1",
@@ -40,12 +40,14 @@
       "notRequiredCount": 8,
       "unresolvedDecisionCount": 0,
       "satisfiedCount": 4,
+      "passedUnsealedCount": 1,
       "unsatisfiedCount": 0,
-      "pendingCount": 1,
+      "pendingCount": 0,
       "contestedCount": 0,
       "satisfiedByFresh": 4,
       "satisfiedByReused": 0,
       "preSievedCount": 8,
+      "preSievedNonRoutineCount": 0,
       "attemptedCount": 5,
       "notAttemptedCount": 8,
       "freshExecutionCount": 4,
@@ -73,7 +75,7 @@
       {
         "unitId": "src/core/orchestrator/orchestrator_topology_worker.nim::calcDynamicTimeoutCore",
         "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING",
+        "verificationOutcome": "PASSED_UNSEALED",
         "consistency": "CONSISTENT",
         "executionEvidence": "ATTEMPTED",
         "satisfactionSource": "NONE"
@@ -170,8 +172,8 @@
   },
   "provenance": {
     "workflow": "fresh-prove-observation",
-    "runId": "",
-    "runUrl": ""
+    "runId": "53072277067",
+    "runUrl": "https://github.com/Archright/Axiom/actions/runs/53072277067"
   },
   "normalization": {
     "unitFields": [

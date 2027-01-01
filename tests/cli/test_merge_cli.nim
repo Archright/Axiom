@@ -6047,3 +6047,72 @@ suite "adjudicateRotation -- Amendment A52 rotation companions (#1750/#1753/#174
       check adj.qualification == rqNone
       check not adj.check.allowlistOk
       check adj.reasonCode == "ROT_ALLOWLIST"
+
+suite "adjudicateRotation -- Amendment A53 rotation companions (#1750 fresh-prove projection axes)":
+  let b = lineSet(
+    "100644 blob b31\tsrc/cli/merge_cli.nim",
+    "100644 blob b32\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob b33\tsrc/verification/obligation/verification_decision_authority.nim")
+  let h = lineSet(
+    "100644 blob a31\tsrc/cli/merge_cli.nim",
+    "100644 blob a32\tsrc/verification/accounting/run_accounting.nim",
+    "100644 blob a33\tsrc/verification/obligation/verification_decision_authority.nim")
+  let a53Companions = @[
+    "docs/spec/fresh_prove_contract.md",
+    "tests/ci/test_proof_ratchet.nim",
+    "tests/unit/test_fresh_prove_verdict.nim",
+    "tools/ci/fresh_prove_verdict.nim",
+    "tools/ci/proof_ratchet.nim"]
+  let a53Delta = @[
+    ".github/workflows/axiom-operational-slice.yml",
+    "config/trusted_checker_closure.json",
+    "data/proof_ratchet_baseline.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/evidence/bytesview_current_release_reproduction_2027-01-01.md",
+    "docs/spec/execution_accounting_contract.md",
+    "docs/spec/nim_libp2p_bytesview_slice_contract.md",
+    "src/cli/merge_cli.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/accounting/run_accounting.nim",
+    "src/verification/obligation/verification_decision_authority.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/differential_control_observation_test.nim",
+    "tests/unit/phase_x10_accounting_test.nim",
+    "tests/unit/test_bug_attribution_display.nim",
+    "tests/unit/test_external_subject_registry.nim"] & a53Companions
+
+  test "the measured A53 fresh-prove projection delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a53Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A53 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/fresh_prove_contract.md.bak",
+      "docs/spec/fresh_prove_contract_v2.md",
+      "tests/ci/test_proof_ratchet.nim.bak",
+      "tests/ci/test_proof_ratchet_v2.nim",
+      "tests/unit/test_fresh_prove_verdict.nim.bak",
+      "tests/unit/test_fresh_prove_verdict_v2.nim",
+      "tools/ci/fresh_prove_verdict.nim.bak",
+      "tools/ci/fresh_prove_verdict_v2.nim",
+      "tools/ci/proof_ratchet.nim.bak",
+      "tools/ci/proof_ratchet_v2.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a53Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A53 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a53Companions & @["tools/ci/proof_ratchet_v2.nim"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0

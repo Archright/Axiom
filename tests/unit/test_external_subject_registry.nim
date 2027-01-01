@@ -2007,7 +2007,7 @@ suite "evidenceAxes — six-axis evidence projection (#1750/#1753/#1745)":
         "cacheHit": false,
         "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"}],
       "runAccounting": {"units": [{"unitId": u, "requirementDecision": "REQUIRED",
-        "verificationOutcome": "PENDING", "executionEvidence": "ATTEMPTED",
+        "verificationOutcome": "PASSED_UNSEALED", "executionEvidence": "ATTEMPTED",
         "obligationsPassedUnsealed": true}]},
       "unitEvidenceRefs": {u: {"claimOutcome": "clProved"}},
       "display": {"units": [{"targetSymbol": u, "bugAttribution": "Unknown",

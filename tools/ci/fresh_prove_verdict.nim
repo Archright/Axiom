@@ -21,6 +21,10 @@ axiomLayer "tools"
 ##                NOT_REQUIRED alone is not an exclusion — it is UNKNOWN.
 ##   UNKNOWN      everything else (unsupported syntax, timeout, pending,
 ##                reuse-satisfied, missing marker, incomplete closure/scope).
+##                A REQUIRED row accounted PASSED_UNSEALED (carrier obligations
+##                ran and the solver reported unsat while the canonical kernel
+##                seal is absent) is UNKNOWN with reason `passed-unsealed`:
+##                never PROVED and never a silent unclassified fallthrough.
 ##
 ## Canonical binding: `canonicalEvidence` is the deterministic payload
 ## (subject, scope lock digest, verifier identity, freshness declaration,
@@ -183,6 +187,12 @@ func classifyUnit*(unit: JsonNode; freshDeclared: bool;
       return ("REFUTED", "machine-readable-refutation-witness")
     return ("UNKNOWN", "unsatisfied-without-refutation-witness")
 
+  if outcome == "PASSED_UNSEALED":
+    ## Carrier obligations ran and the solver reported unsat, but the
+    ## canonical kernel seal is absent: never SATISFIED/PROVED, and never
+    ## collapsed into the unclassified-unit fallthrough.
+    return ("UNKNOWN", "passed-unsealed")
+
   if outcome == "PENDING":
     if consistency == "CONTESTED":
       return ("UNKNOWN", "pending-contested")
@@ -308,10 +318,11 @@ func buildCanonicalEvidence*(state: JsonNode; scope: JsonNode;
   freshnessBinding["reuseBypass"] = bypass
 
   var accountingProjection = newJObject()
-  for key in ["requiredCount", "satisfiedCount", "unsatisfiedCount",
-              "pendingCount", "contestedCount", "notAttemptedCount",
-              "notRequiredCount", "proofFailedCount", "freshExecutionCount",
-              "satisfiedByFresh", "satisfiedByReused", "unresolvedDecisionCount"]:
+  for key in ["requiredCount", "satisfiedCount", "passedUnsealedCount",
+              "unsatisfiedCount", "pendingCount", "contestedCount",
+              "notAttemptedCount", "notRequiredCount", "preSievedNonRoutineCount",
+              "proofFailedCount", "freshExecutionCount", "satisfiedByFresh",
+              "satisfiedByReused", "unresolvedDecisionCount"]:
     accountingProjection[key] = %jInt(accounting, key)
 
   var closureProjection = newJObject()
@@ -415,6 +426,7 @@ func projectVerdict*(state: JsonNode; scope: JsonNode;
   if requiredCount > 0 and provedCount == requiredCount and
       refutedCount == 0 and unknownCount == 0 and outOfScopeCount == 0 and
       jInt(accounting, "satisfiedCount") == requiredCount and
+      jInt(accounting, "passedUnsealedCount") == 0 and
       jInt(accounting, "unsatisfiedCount") == 0 and
       jInt(accounting, "pendingCount") == 0 and
       jInt(accounting, "contestedCount") == 0 and
@@ -432,6 +444,8 @@ func projectVerdict*(state: JsonNode; scope: JsonNode;
       addReason("closure-incomplete")
     if not verificationComplete or runVerdict != "PASS":
       addReason("vda-not-pass")
+    if jInt(accounting, "passedUnsealedCount") > 0:
+      addReason("passed-unsealed")
     if not jBool(coverage, "complete"):
       addReason("scope-coverage-incomplete")
     if anomalyCount > 0:
