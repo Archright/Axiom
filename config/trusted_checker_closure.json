@@ -74,7 +74,7 @@
     "src/cli/capability_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f8f2c3d60ff360ab03af2bc0055329e4f5348040"
+      "sha": "f4c84d3be695c494e3fbe69400c7aff8555aebde"
     },
     "src/cli/cert_cli.nim": {
       "mode": "100644",
@@ -159,7 +159,7 @@
     "src/cli/external_subject_registry.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "adfd9d248ce436467bca61e7468268b2841862d0"
+      "sha": "30ce31f147f51421b06b0097c61f63cedeb8aa92"
     },
     "src/cli/frontier_selection.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ff53f8d5bb6d8a0238707af3d52da0e69b751078"
+      "sha": "cda6e143c72f7980e33666859d465081a92debff"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -1314,7 +1314,7 @@
     "src/core/parser_utils.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e455399e19672ec7d9b2e5dffd1f68777719e17a"
+      "sha": "b64a35b22e3f24e4de31c041b494b1f9ee84f609"
     },
     "src/core/parsers/expression_parser.nim": {
       "mode": "100644",
@@ -3379,7 +3379,7 @@
     "src/sieve/sieve_rules.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "23f70f5561818a9f5543be35c238ae34cca6d217"
+      "sha": "0eb6060308f8c6c8296bd75da33d769d2fb2fd0f"
     },
     "src/sieve/sieve_types.nim": {
       "mode": "100644",
