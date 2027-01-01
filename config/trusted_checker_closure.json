@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9f3710e69d32f8c5f66e0c244f07c1d785180944"
+      "sha": "f7859ef2c32d2101e4943f07eb2ddab465b7fe7f"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -3444,7 +3444,7 @@
     "src/verification/ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a492daf65a6ad034a15a1e8c74317f7af90a3357"
+      "sha": "01fcd6abdefedbd3f02255ec4066c763befccd19"
     },
     "src/verification/attestation_orchestrator.nim": {
       "mode": "100644",
