@@ -371,7 +371,7 @@ type
 
 # --- small pure string/PNode helpers ---------------------------------------
 
-func isNimIdentifier*(s: string): bool =
+func isNimIdentifier(s: string): bool =
   if s.len == 0: return false
   if not (s[0] in {'a'..'z', 'A'..'Z', '_'}): return false
   for i in 1 ..< s.len:

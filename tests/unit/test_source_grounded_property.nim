@@ -14,7 +14,7 @@
 import std/[unittest, os, osproc, strutils]
 import core/results
 import verification/symbolic_test_synth
-import verification/counterexample_replay
+import verification/counterexample_validator
 import verification/extraction_agreement
 
 const
