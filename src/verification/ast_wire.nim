@@ -42,6 +42,14 @@ axiomLayer "infrastructure"
 ##              convertBodyFromCanon reads); ckAsgn (0x16) with a plain ckIdent
 ##              target ("result" → body expression on the Lean side, matching
 ##              the canonical extractor)
+##   effects    awEffectStmt (0x28): an intermediate expression statement whose
+##              expression serializes in the certified subset and at least one
+##              non-elided statement follows it. Lowered as a fresh-temp irLet
+##              binding - the temp name derives from the absolute list index on
+##              both sides (same format as ast_to_ir.effectTempName, verified
+##              byte-for-byte by the differential) - so the call and all of its
+##              arguments remain in the trusted IR instead of being overwritten
+##              by the next statement.
 ##   functions  ckProcDef/ckFuncDef (0x11) + ckFormalParams (param names =
 ##              children[0 .. len-3], type child = len-2, default value
 ##              ignored — mirroring convertFuncDefCanon). The param TYPE
@@ -71,11 +79,14 @@ axiomLayer "infrastructure"
 ##   floats (ckFloat*Lit), strings (ckStrLit family), ckSym, ckCaseStmt,
 ##   ckForStmt/ckWhileStmt, ckIfExpr in ANY shape, ckIfStmt outside the two
 ##   shapes above, ckStmtListExpr/ckBlockExpr, multi-name identdefs (len > 3),
-##   and every remaining CanonKind. Intermediate expression statements are
-##   rejected with a `(statement)` kind suffix because their effects would be
-##   overwritten; layout intrinsics are rejected by name. The Nim extractor's
-##   lossy paths must NEVER be silently wired: an unsupported node aborts the
-##   differential with EA_UNSUPPORTED.
+##   and every remaining CanonKind. An intermediate expression statement is
+##   certified only through the effect lowering (awEffectStmt): its expression
+##   must serialize in the certified subset and at least one non-elided
+##   statement must follow it, otherwise it is rejected with a `(statement)`
+##   kind suffix (a nested failing node is named precisely instead). Layout
+##   intrinsics are rejected by name. The Nim extractor's lossy paths must
+##   NEVER be silently wired: an unsupported node aborts the differential with
+##   EA_UNSUPPORTED.
 ##
 ## WIRE LAYOUT (8-byte aligned, ir_binary_codec tag style):
 ##   magic 0xA0 (8-byte slot) · uint64 version (=1) · root node
@@ -129,6 +140,11 @@ const
   awBracket* = 0x25'u8
   awConv* = 0x26'u8
   awCast* = 0x27'u8
+  awEffectStmt* = 0x28'u8
+    ## Certified intermediate effect statement: String temp binding name +
+    ## expression node. The expression is preserved as a fresh-temp irLet
+    ## binding (src/core/trusted/ast_to_ir.nim canonEffectStmtName) instead of
+    ## being dropped; the Lean reference extractor binds the same name.
 
 func okOutcome(): SerializeOutcome {.inline.} =
   SerializeOutcome(ok: true, error: aweNone, kind: "")
@@ -223,6 +239,18 @@ func isElidedWireStmt(n: CanonNode): bool {.inline.} =
   n.kind == ckDiscardStmt or
     (n.kind == ckCommentStmt and n.children.len == 0)
 
+func hasNonElidedFollowerWire(stmts: CanonNode; i: int): bool {.inline.} =
+  ## True when at least one non-elided statement follows index `i` in the
+  ## list. An expression before only trailing elided statements keeps the
+  ## previous conservative `(statement)` refusal instead of being certified
+  ## after an elision.
+  let count = getChildCount(stmts)
+  var k = count - 1
+  while k > i:
+    if not isElidedWireStmt(getChild(stmts, k)): return true
+    dec k
+  false
+
 func isWireStatementPositionKind(k: CanonKind): bool {.inline.} =
   ## Statement forms understood by convertBodyFromCanon. Any other node in a
   ## non-final statement position is an expression whose effect would be
@@ -294,40 +322,72 @@ func serializeTailValueIfWire(buf: var seq[byte]; n: CanonNode): SerializeOutcom
     return failOutcome(aweUnsupportedKind, $last.kind)
   serializeNodeWire(buf, value)
 
-func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): SerializeOutcome =
-  ## Serialize a statement list. Early-return ifs are encoded with their
-  ## REMAINING statements folded into the else branch as an inner stmt list
-  ## (mirrors convertBodyFromCanon(stmts, i + 1)); discards are elided.
-  ## The count covers every non-discard statement (the early-return if
-  ## counts as ONE), so the decoder walks exactly the emitted nodes.
+func serializeStmtListWire(buf: var seq[byte]; stmts: CanonNode;
+    startIdx: int): SerializeOutcome =
+  ## Serialize the statement list `stmts` from absolute index `startIdx`.
+  ## Early-return ifs are encoded with their REMAINING statements folded into
+  ## the else branch as an inner stmt list (mirrors
+  ## convertBodyFromCanon(stmts, i + 1), which recurses over the SAME list with
+  ## an absolute start index - so statement indices, and the effect-statement
+  ## temp names derived from them, agree on both sides); discards and childless
+  ## comments are elided. The count covers every non-elided statement (the
+  ## early-return if counts as ONE), so the decoder walks exactly the emitted
+  ## nodes.
+  let count = getChildCount(stmts)
   writeTagAligned(buf, awStmtList)
-  # Use the raw final index: an expression before a trailing discard/comment is
-  # conservatively rejected instead of being certified after an elision.
-  var lastStatement = stmts.len - 1
   ## Outer membership rule: an early-return if is always the LAST outer
   ## statement (convertBodyFromCanon returns at the FIRST early-if and folds
   ## the remainder into the if's else) — so the count covers the prefix
   ## statements plus that one if, and post-if statements live inside rest.
   var total = 0
-  for child in stmts:
+  var j = startIdx
+  while j < count:
+    let child = getChild(stmts, j)
     if isElidedWireStmt(child):
+      inc j
       continue
     inc total
     if child.kind == ckIfStmt and isEarlyReturnIfWire(child):
       break
+    inc j
   writeU64Aligned(buf, uint64(total))
-  var i = 0
-  while i < stmts.len:
-    let child = stmts[i]
+  var i = startIdx
+  while i < count:
+    let child = getChild(stmts, i)
     if isElidedWireStmt(child):
       inc i
       continue
-    if i != lastStatement and not isWireStatementPositionKind(child.kind):
-      return failOutcome(aweUnsupportedKind, $child.kind & "(statement)")
+    if not isWireStatementPositionKind(child.kind):
+      # A non-statement-position node is an expression. As the raw final
+      # statement it is the body value (serialized below); otherwise it is an
+      # intermediate statement, certified only through the effect lowering:
+      # the expression must serialize in the certified subset (probed into a
+      # throwaway buffer, so a refusal names the precise failing node) and at
+      # least one non-elided statement must follow it.
+      if i != count - 1 and hasNonElidedFollowerWire(stmts, i):
+        var probeBuf: seq[byte] = @[]
+        let probe = serializeNodeWire(probeBuf, child)
+        if probe.ok:
+          # Certified effect statement: preserve the effect as a fresh-temp
+          # binding. The temp name format must stay identical to
+          # ast_to_ir.effectTempName (the differential compares the two IRs
+          # byte-for-byte, so any drift fails as eaMismatch).
+          writeTagAligned(buf, awEffectStmt)
+          writeStrAligned(buf, "__ax_effect@" & $i)
+          let r = serializeNodeWire(buf, child)
+          if not r.ok: return r
+          inc i
+          continue
+        if probe.kind == $child.kind:
+          return failOutcome(aweUnsupportedKind, $child.kind & "(statement)")
+        # A nested node is outside the surface: name it precisely.
+        return failOutcome(aweUnsupportedKind, probe.kind)
+      if i != count - 1:
+        return failOutcome(aweUnsupportedKind, $child.kind & "(statement)")
     if child.kind == ckIfStmt and isTailValueIfWire(child):
-      for j in i + 1 ..< stmts.len:
-        if not isElidedWireStmt(stmts[j]):
-          return failOutcome(aweUnsupportedKind, $stmts[j].kind)
+      for j in i + 1 ..< count:
+        if not isElidedWireStmt(getChild(stmts, j)):
+          return failOutcome(aweUnsupportedKind, $getChild(stmts, j).kind)
       return serializeTailValueIfWire(buf, child)
     if child.kind == ckIfStmt and isEarlyReturnIfWire(child):
       let branch = child.children[0]
@@ -342,8 +402,8 @@ func serializeStmtListWire(buf: var seq[byte]; stmts: openArray[CanonNode]): Ser
       else:
         writeTagAligned(buf, awIntLit)
         writeI64Aligned(buf, 0)
-      if i + 1 < stmts.len:
-        return serializeStmtListWire(buf, stmts.toOpenArray(i + 1, stmts.len - 1))
+      if i + 1 < count:
+        return serializeStmtListWire(buf, stmts, i + 1)
       writeTagAligned(buf, awStmtList)
       writeU64Aligned(buf, 0)
       return okOutcome()
@@ -359,8 +419,7 @@ func serializeInfixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   let op = wireSimpleName(n.children[0])
   # Keep the wire subset equal to the independent Lean operator table. In
   # particular, %% and shifts are not silently assigned a different meaning.
-  if op notin ["+", "-", "*", "/", "div", "mod", "<", "<=", ">", ">=",
-               "==", "and", "or"]:
+  if op notin canonWireInfixOps:
     return failOutcome(aweUnsupportedKind, "ckInfix(" & op & ")")
   writeTagAligned(buf, awInfix)
   writeStrAligned(buf, op)
@@ -374,13 +433,14 @@ func serializePrefixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   if n.children.len != 2:
     return failOutcome(aweMalformed, $n.kind)
   let op = wireSimpleName(n.children[0])
+  if op notin canonWirePrefixOps:
+    return failOutcome(aweUnsupportedKind, "ckPrefix(" & op & ")")
   if op == "@":
+    # `@` is a sequence constructor call.
     writeTagAligned(buf, awCall)
     writeStrAligned(buf, op)
     writeU64Aligned(buf, 1'u64)
     return serializeNodeWire(buf, n.children[1])
-  if op notin ["-", "not"]:
-    return failOutcome(aweUnsupportedKind, "ckPrefix(" & op & ")")
   writeTagAligned(buf, awPrefix)
   writeStrAligned(buf, op)
   serializeNodeWire(buf, n.children[1])
@@ -548,10 +608,7 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   of ckCall:
     serializeCallWire(buf, n)
   of ckStmtList:
-    if n.children.len == 0:
-      serializeStmtListWire(buf, [])
-    else:
-      serializeStmtListWire(buf, toOpenArray(n.children, 0, n.children.len - 1))
+    serializeStmtListWire(buf, n, 0)
   of ckLetSection, ckVarSection, ckConstSection:
     serializeBindSectionWire(buf, n)
   of ckAsgn:
@@ -653,7 +710,7 @@ func serializeFuncDefWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   let body = n.children[6]
   if body.kind != ckStmtList:
     return failOutcome(aweUnsupportedKind, $body.kind)
-  serializeStmtListWire(buf, toOpenArray(body.children, 0, body.children.len - 1))
+  serializeStmtListWire(buf, body, 0)
 
 func serializeAstWire*(root: CanonNode): AstWireResult =
   ## Entry point: serialize a certified-subset function def to the wire form.

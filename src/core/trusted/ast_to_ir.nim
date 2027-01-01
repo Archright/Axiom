@@ -455,6 +455,137 @@ func isLayoutIntrinsic*(name: string): bool {.inline.} =
   name in ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
 
 # ---------------------------------------------------------------------------
+# Certified effect-statement surface (external CanonNode path, #1783)
+# ---------------------------------------------------------------------------
+## An intermediate expression statement (e.g. `buf.add(x)`) has no IR statement
+## node: its value would be overwritten by the next statement. The certified
+## lowering preserves the effect as a fresh-temp `irLet` binding, so the call
+## and all of its arguments remain in the trusted IR instead of being dropped.
+## The AST wire (src/verification/ast_wire.nim) carries the same lowering as an
+## awEffectStmt node and the independent Lean reference extractor binds the
+## same name, so the per-run differential compares byte-equal IR on both
+## sides. The wire codec applies the same rules through its own
+## serializeNodeWire ground truth; the private predicate below mirrors it for
+## the Nim-side lowering decision. A statement whose expression subtree is
+## outside the certified surface keeps the previous fail-closed accounting
+## (named loss / region drop); no constructed replacement body is substituted.
+
+const canonWireInfixOps* = ["+", "-", "*", "/", "div", "mod", "<", "<=", ">",
+                            ">=", "==", "and", "or"]
+  ## Infix operator spellings the AST wire and the Lean reference operator
+  ## table both accept (src/verification/ast_wire.nim serializeInfixWire).
+
+const canonWirePrefixOps* = ["-", "not", "@"]
+  ## Prefix operator spellings the AST wire and the Lean reference extractor
+  ## both accept ("@" is the sequence-constructor call).
+
+func effectTempName(stmtIndex: int): string {.raises: [].} =
+  ## Deterministic fresh-temp binding name for the certified effect lowering of
+  ## statement `stmtIndex`. The name contains '@', which no Nim source
+  ## identifier can contain, so it can never collide with a source-level
+  ## binding; both extractors derive it from the same absolute list index.
+  "__ax_effect@" & $stmtIndex
+
+func canonElidedStmt(n: CanonNode): bool {.raises: [].} =
+  ## Statements both the wire codec and the CanonNode body converter treat as
+  ## no-ops: discards and childless documentation comments.
+  n.kind == ckDiscardStmt or (n.kind == ckCommentStmt and n.children.len == 0)
+
+func canonExprSurfaceFailure(n: CanonNode): string {.raises: [].} =
+  ## "" iff the whole expression subtree `n` is inside the certified surface
+  ## that BOTH the AST wire and the independent Lean reference extractor
+  ## accept loss-free; otherwise the kind name of the first node outside it
+  ## (fail-closed and precise). Mirrors ast_wire.serializeNodeWire's expression
+  ## arms exactly, so a refusal reason is identical on both sides.
+  case n.kind
+  of ckIntLit, ckInt8Lit, ckInt16Lit, ckInt32Lit, ckInt64Lit,
+     ckUIntLit, ckUInt8Lit, ckUInt16Lit, ckUInt32Lit, ckUInt64Lit,
+     ckCharLit, ckNilLit, ckIdent:
+    ""
+  of ckDotExpr:
+    if n.children.len != 2: $n.kind
+    elif canonSimpleName(n.children[1]).len == 0: $n.children[1].kind
+    else: canonExprSurfaceFailure(n.children[0])
+  of ckBracket:
+    var failure = ""
+    for child in n.children:
+      failure = canonExprSurfaceFailure(child)
+      if failure.len > 0: break
+    failure
+  of ckBracketExpr:
+    if n.children.len < 2: $n.kind
+    else:
+      var failure = ""
+      for child in n.children:
+        failure = canonExprSurfaceFailure(child)
+        if failure.len > 0: break
+      failure
+  of ckConv, ckCast:
+    if n.children.len != 2: $n.kind
+    elif canonCallTypeName(n.children[0]).len == 0: $n.children[0].kind
+    else: canonExprSurfaceFailure(n.children[1])
+  of ckHiddenStdConv, ckHiddenSubConv:
+    if n.children.len != 2: $n.kind
+    else: canonExprSurfaceFailure(n.children[1])
+  of ckInfix:
+    if n.children.len != 3: $n.kind
+    else:
+      let op = canonSimpleName(n.children[0])
+      if op notin canonWireInfixOps: "ckInfix(" & op & ")"
+      else:
+        var failure = canonExprSurfaceFailure(n.children[1])
+        if failure.len == 0: failure = canonExprSurfaceFailure(n.children[2])
+        failure
+  of ckPrefix:
+    if n.children.len != 2: $n.kind
+    else:
+      let op = canonSimpleName(n.children[0])
+      if op notin canonWirePrefixOps: "ckPrefix(" & op & ")"
+      else: canonExprSurfaceFailure(n.children[1])
+  of ckCall:
+    if n.children.len < 1: $n.kind
+    else:
+      let shape = canonCallShape(n)
+      if not shape.ok: $n.children[0].kind
+      elif isLayoutIntrinsic(shape.name): "ckCall(" & shape.name & ")"
+      else:
+        var failure = ""
+        if shape.hasReceiver: failure = canonExprSurfaceFailure(shape.receiver)
+        if failure.len == 0:
+          for i in 1 ..< n.children.len:
+            failure = canonExprSurfaceFailure(n.children[i])
+            if failure.len > 0: break
+        failure
+  of ckPar:
+    if n.children.len == 1: canonExprSurfaceFailure(n.children[0])
+    else: $n.kind
+  else:
+    $n.kind
+
+func canonEffectStmtName(stmts: CanonNode; i: int): string {.raises: [].} =
+  ## Binding name for a certified intermediate effect statement, or "" when
+  ## statement `i` of statement list `stmts` is not one. Statement `i`
+  ## qualifies when at least one non-elided statement follows it (a raw-final
+  ## expression is the body value, and an expression before only trailing
+  ## elided statements keeps the previous conservative refusal) and its whole
+  ## expression subtree is inside the certified surface. The name derives from
+  ## the ABSOLUTE list index, so the wire codec's early-return rest recursion
+  ## and the Nim extractor's convertBodyFromCanon(stmts, i + 1) recursion
+  ## derive the identical name from the same CanonNode.
+  let count = getChildCount(stmts)
+  if i < 0 or i >= count: return ""
+  var follows = false
+  var k = count - 1
+  while k > i:
+    if not canonElidedStmt(getChild(stmts, k)):
+      follows = true
+      break
+    dec k
+  if not follows: return ""
+  if canonExprSurfaceFailure(getChild(stmts, i)).len > 0: return ""
+  effectTempName(i)
+
+# ---------------------------------------------------------------------------
 # Forward declarations (mutual recursion: convertExpr ↔ helpers)
 # ---------------------------------------------------------------------------
 func convertExpr*(n: NimNode, ctx: var IrContext): IRExpr
@@ -1500,14 +1631,26 @@ func convertBodyFromCanon(stmts: CanonNode, idx: int, ctx: var IrContext): IRExp
       # to be childless keeps that reading from extending to a kind this table
       # has never seen and which does carry statements. A supported final
       # expression is the result, not an overwritten intermediate statement.
+      #
+      # Certified intermediate effect statements (e.g. `buf.add(x)`) are the
+      # exception: their effect is preserved as a fresh-temp binding instead of
+      # being dropped with a loss mark, matching the AST wire's awEffectStmt
+      # lowering and the Lean reference extractor byte-for-byte.
       let isFinalStatement = i == getChildCount(stmts) - 1
-      if child.kind in {ckUnknown, ckCommentStmt} and child.children.len == 0:
-        markLoss(ctx)
-      elif not isFinalStatement and traversesSubtreeAsExpression(child.kind):
-        markLoss(ctx)
-      elif not traversesSubtreeAsExpression(child.kind):
-        markRegionDrop(ctx)
-      bodyExpr = child
+      let effectName = canonEffectStmtName(stmts, i)
+      if effectName.len > 0:
+        let mark = ctx.exprLoss
+        let value = convertExprCanon(child, ctx)
+        ctx.recordBinding(effectName, "stmt[" & $i & "]/effect", value, mark, false)
+        letBindings.add((effectName, value, false))
+      else:
+        if child.kind in {ckUnknown, ckCommentStmt} and child.children.len == 0:
+          markLoss(ctx)
+        elif not isFinalStatement and traversesSubtreeAsExpression(child.kind):
+          markLoss(ctx)
+        elif not traversesSubtreeAsExpression(child.kind):
+          markRegionDrop(ctx)
+        bodyExpr = child
     inc i
   var body = if bodyExpr.kind != ckUnknown: convertExprCanon(bodyExpr, ctx)
              else: irLit(0)
