@@ -95,8 +95,12 @@ enforced; U3 has no rust-decimal target declaration. Fixed-subject Kani
 
 ## Documentation links
 
-- https://model-checking.github.io/kani/verification-results.html
-- https://model-checking.github.io/kani/reference/experimental/concrete-playback.html
-- https://model-checking.github.io/kani/rust-feature-support.html
-- https://model-checking.github.io/kani/rfc/rfcs/0015-export-json.html
-- https://doc.rust-lang.org/cargo/commands/cargo-run.html
+The following upstream references document the verification results and
+counterexample behavior, concrete playback, supported Rust features, JSON
+export, and Cargo execution used by this lane:
+
+- [Kani verification results](https://model-checking.github.io/kani/verification-results.html)
+- [Kani concrete playback reference](https://model-checking.github.io/kani/reference/experimental/concrete-playback.html)
+- [Kani Rust feature support](https://model-checking.github.io/kani/rust-feature-support.html)
+- [Kani RFC 0015 JSON export](https://model-checking.github.io/kani/rfc/rfcs/0015-export-json.html)
+- [Cargo run command reference](https://doc.rust-lang.org/cargo/commands/cargo-run.html)
