@@ -6229,3 +6229,87 @@ suite "adjudicateRotation -- Amendment A55 rotation companions (#1761 cert ident
     check verdict.result == mergeAborted
     check verdict.reasonCode == "ROT_NEW_PIN"
     check dryRunExit(verdict) == 1
+
+suite "adjudicateRotation -- Amendment A56 rotation companions (#1784 fixed-array signature)":
+  let b = lineSet(
+    "100644 blob b01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob b02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob b03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob b04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob b05\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob b06\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob b07\tsrc/cli/merge_cli.nim")
+  let h = lineSet(
+    "100644 blob a01\tsrc/core/trusted/rust_canonical.nim",
+    "100644 blob a02\tsrc/verification/llbc_to_canonical.nim",
+    "100644 blob a03\tsrc/verification/rust_ast_wire.nim",
+    "100644 blob a04\tsrc/verification/rust_extraction_agreement.nim",
+    "100644 blob a05\tsrc/verification/rust_obligation_render.nim",
+    "100644 blob a06\tsrc/cli/rust_lane_cli.nim",
+    "100644 blob a07\tsrc/cli/merge_cli.nim")
+  let a56Companions = @[
+    "docs/spec/llbc_quirks.md"]
+  let a56Delta = @[
+    "config/trusted_checker_closure.json",
+    "docs/adr/0025-gateway-landing-authority.md",
+    "docs/spec/rust_certified_subset.md",
+    "docs/spec/rust_toolchain_quirks.md",
+    "proofs/IR/RustReferenceExtractor.lean",
+    "src/cli/merge_cli.nim",
+    "src/cli/rust_lane_cli.nim",
+    "src/core/trusted/rust_canonical.nim",
+    "src/generated/type_registry_metadata.json",
+    "src/verification/llbc_to_canonical.nim",
+    "src/verification/rust_ast_wire.nim",
+    "src/verification/rust_extraction_agreement.nim",
+    "src/verification/rust_obligation_render.nim",
+    "tests/cli/test_merge_cli.nim",
+    "tests/unit/test_llbc_to_canonical.nim"] & a56Companions
+
+  test "the measured A56 fixed-array delta qualifies for ROTATION":
+    let adj = adjudicateRotation(h, b, h, some(b), some(h), a56Delta)
+    check adj.qualification == rqRotation
+    check adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.check.oldAnchorOk
+    check adj.check.newAnchorOk
+    check adj.reasonCode.len == 0
+
+  test "A56 leaves same-directory, exact-prefix, and sibling neighbors outside ROTATION":
+    for neighbor in @[
+      "docs/spec/llbc_quirks.md.bak",
+      "docs/spec/llbc_quirks_v2.md",
+      "docs/spec/llbc_quirks_extra.md",
+      "src/verification/rust_ast_wire.nim.bak",
+      "tests/unit/test_llbc_to_canonical_v2.nim"]:
+      checkpoint neighbor
+      let adj = adjudicateRotation(h, b, h, some(b), some(h),
+        a56Delta & @[neighbor])
+      check adj.qualification == rqNone
+      check not adj.check.allowlistOk
+      check adj.reasonCode == "ROT_ALLOWLIST"
+
+  test "registered A56 companions and an unregistered neighbor leave NORMAL unchanged":
+    let adj = adjudicateRotation(b, b, b, some(b), some(b),
+      a56Companions & @["docs/spec/llbc_quirks_v2.md"])
+    check adj.qualification == rqNormal
+    check not adj.check.closureChange
+    check adj.check.allowlistOk
+    check adj.reasonCode.len == 0
+
+  test "a stale pin still denies the full A56 delta before trust-surface routing":
+    let stale = adjudicateRotation(h, b, h, some(b), some(b), a56Delta)
+    check stale.qualification == rqRotation
+    check stale.check.allowlistOk
+    check stale.check.oldAnchorOk
+    check not stale.check.newAnchorOk
+    check stale.reasonCode == "ROT_NEW_PIN"
+    var f = factsWith("h", goValidations)
+    f.rotation = some(stale)
+    f.trustSurfaceHits = @[TrustSurfaceHit(path: "src/cli/merge_cli.nim", renamedFrom: "")]
+    let rec = VerificationRecord(headSha: "h", baseSha: "b",
+      requiredChecks: @[okCheck], admission: some(f))
+    let verdict = MergeAdmissible(rec, "b")
+    check verdict.result == mergeAborted
+    check verdict.reasonCode == "ROT_NEW_PIN"
+    check dryRunExit(verdict) == 1

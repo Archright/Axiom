@@ -2337,3 +2337,21 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A55 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A54 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A56 (2027-01-03)
+
+**Scope**: finite amendment of A2 (i) for the fixed-size array parameter type admission slice (issue #1784, `rust_certified_subset.md` v2.24). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the slice edits the trusted-closure members `src/core/trusted/rust_canonical.nim`, `src/verification/llbc_to_canonical.nim`, `src/verification/rust_ast_wire.nim`, `src/verification/rust_extraction_agreement.nim`, `src/verification/rust_obligation_render.nim` and `src/cli/rust_lane_cli.nim`, edits `proofs/IR/RustReferenceExtractor.lean`, `tests/unit/test_llbc_to_canonical.nim`, `src/generated/type_registry_metadata.json`, `docs/spec/rust_certified_subset.md`, `docs/spec/rust_toolchain_quirks.md` and `src/cli/merge_cli.nim` (this registration), and re-anchors the closure pin `config/trusted_checker_closure.json` (all already admitted). The path below is the exact remaining companion measured by the PR #1794 merge_group ROT_ALLOWLIST verdict (run 53340632646, candidate 001458c973a29f977b175ff39291480873921ede): the measured LLBC quirk record.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following path:
+
+   - `docs/spec/llbc_quirks.md`
+
+2. **Scope bound**: this authorizes the listed exact string in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A56 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1784 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_llbc_to_canonical.nim` pins the array signature admission and refusal matrix.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A56 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A55 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-03. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.

@@ -70,15 +70,16 @@ axiomLayer "infrastructure"
 ##               0 = signed int64 payload, 1 = unsigned u64 payload (≥ 2^63
 ##               enforced — the u64 domain never travels as a negative
 ##               reinterpretation))
-##   types       0x41 + kind(0=int,1=bool,2=ref,3=adt,4=float) + widthBits +
-##               signedness(0/1) [+ str typeTag for kind 2/3];
+##   types       0x41 + kind(0=int,1=bool,2=ref,3=adt,4=float,5=array) +
+##               widthBits + signedness(0/1) [+ str typeTag for kind 2/3/5];
 ##               the closed set accepts int/8|32|64/unsigned,
 ##               bool/1/unsigned, ref/64/unsigned, adt/64/unsigned with a
-##               non-empty typeTag, and float/64/unsigned (the v1.8 f64
-##               bit-pattern token, isSupportedRustType). The kind 2/3/4
-##               payloads are additive v3 extensions: kind 0/1 encodings and
-##               the wire version stay byte-identical, and older readers fail
-##               closed on the unknown kind codes.
+##               non-empty typeTag, float/64/unsigned (the v1.8 f64
+##               bit-pattern token), and array/64/unsigned with the closed
+##               v2.24 array tag. The kind 2/3/4/5 payloads are additive v3
+##               extensions: kind 0/1 encodings and the wire version stay
+##               byte-identical, and older readers fail closed on unknown
+##               kind codes.
 ##   failureMode uint64: 0 = noneObserved, 1 = panicOnOverflowObserved —
 ##               a TOOL-LAYER observation record (rustc/Charon, this build
 ##               profile), NOT a program-meaning claim (ADR-0030 D2:
@@ -106,7 +107,7 @@ axiomLayer "infrastructure"
 ##   · type retType · body
 ##   body := 0x10 · uint64 count · stmt*
 ##   type := 0x41 · uint64 kind · uint64 widthBits · uint64 signedness
-##           [+ str typeTag when kind is 2 (ref) or 3 (adt)]
+##           [+ str typeTag when kind is 2 (ref), 3 (adt), or 5 (array)]
 ##           [kind 4 (float) carries no typeTag]
 ##   constant := 0x33 · uint64 value-bits · uint64 domain (0=signed int64,
 ##               1=unsigned u64) · type
@@ -503,6 +504,12 @@ const
   rwcTypeRef* = 2'u64
   rwcTypeAdt* = 3'u64
   rwcTypeFloat* = 4'u64
+  rwcTypeArray* = 5'u64
+    ## v2.24 (issue #1784): fixed-size array value handle; the kind payload
+    ## carries the standard width/signedness triple plus the str typeTag
+    ## (the closed `[<elem>;<len>]` grammar), exactly like the rtyRef/rtyAdt
+    ## kind payloads. Additive on wire version 3: older readers fail closed
+    ## on the unknown kind code.
   rwcSignednessUnsigned* = 0'u64
   rwcSignednessSigned* = 1'u64
   rwcBinOpEq* = 1'u64
@@ -640,13 +647,14 @@ func serializeTypeWire(buf: var seq[byte]; t: RustType): RustWireOutcome =
                  of rtyRef: rwcTypeRef
                  of rtyAdt: rwcTypeAdt
                  of rtyFloat: rwcTypeFloat
+                 of rtyArray: rwcTypeArray
   writeU64Aligned(buf, kindCode)
   writeU64Aligned(buf, uint64(t.widthBits))
   let sgCode = case t.signedness
                of rsgUnsigned: rwcSignednessUnsigned
                of rsgSigned: rwcSignednessSigned
   writeU64Aligned(buf, sgCode)
-  if t.kind in {rtyRef, rtyAdt}:
+  if t.kind in {rtyRef, rtyAdt, rtyArray}:
     writeStrAligned(buf, t.typeTag)
   okOutcome()
 
@@ -1017,6 +1025,7 @@ func deserializeTypeWire*(r: var WireReader; outTy: out RustType;
   of rwcTypeRef: k = rtyRef
   of rwcTypeAdt: k = rtyAdt
   of rwcTypeFloat: k = rtyFloat
+  of rwcTypeArray: k = rtyArray
   else:
     err = rweUnsupportedKind
     outKind = "type-kind/" & $kindCode
@@ -1033,7 +1042,7 @@ func deserializeTypeWire*(r: var WireReader; outTy: out RustType;
     outKind = "width/" & $width
     return false
   var typeTag = ""
-  if k in {rtyRef, rtyAdt}:
+  if k in {rtyRef, rtyAdt, rtyArray}:
     if not r.tryReadStr(typeTag):
       outKind = "type-tag"
       return false

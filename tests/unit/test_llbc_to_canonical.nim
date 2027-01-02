@@ -4362,3 +4362,453 @@ suite "issue #1731 - typed read-only field projection (v2.21)":
       var badPath = r0.canonical
       badPath.body[1].rvalue.fieldReadIdentity.fieldPath = @[1, 0]
       check validateRustCanonical(badPath) == rceUnsupportedGrammar
+
+# --- Suite: v2.24 fixed-array parameter type admission (issue #1784) ---
+#
+# Inline LLBC fixture: one function whose single parameter is a fixed-size
+# array [u8; 16] (the measured charon 0.1.281 TyKind::Array(elem, len,
+# sized) payload shape) and whose body is a trivial constant return, so the
+# slice tests the SIGNATURE-GATE admission without needing body element
+# semantics (those land in the element-reads slice of issue #1784).
+
+const ArrayParamFixture = """{"charon_version":"0.1.281","has_errors":false,"translated":{"crate_name":"synth","files":[{"id":0,"name":{"Local":"src/synth.rs"},"crate_name":"synth","contents":"fn synth_array_type_source() -> [u8; 16] { [7] }\nfn synth_array_param(bytes: [u8; 16]) -> u8 { 7 }\n"}],"fun_decls":[{"item_meta":{"name":[{"Ident":["synth",0]},{"Ident":["synth_array_type_source",0]}],"span":{"Untagged":{"data":{"file_id":0,"beg":{"line":1,"col":0},"end":{"line":1,"col":40},"generated_from_span":null}}},"has_errors":false},"signature":{"is_unsafe":false,"abi":"Rust","is_variadic":false,"inputs":[{"Deduplicated":21}],"output":{"Value":[5,{"Array":[{"Deduplicated":21},{"Deduplicated":16},{"Deduplicated":8}]}]},"generics":{"regions":[],"types":[],"const_generics":[],"trait_clauses":[],"regions_outlive":[],"types_outlive":[],"trait_type_constraints":[]}},"body":{"Structured":{"locals":{"arg_count":1,"locals":[{"index":0,"name":null,"ty":{"Deduplicated":21}},{"index":1,"name":"x","ty":{"Deduplicated":21}}]},"body":{"statements":[{"kind":"Return"}]},"comments":[]}}},{"item_meta":{"name":[{"Ident":["synth",0]},{"Ident":["synth_array_param",0]}],"span":{"Untagged":{"data":{"file_id":0,"beg":{"line":1,"col":0},"end":{"line":1,"col":40},"generated_from_span":null}}},"has_errors":false},"signature":{"is_unsafe":false,"abi":"Rust","is_variadic":false,"inputs":[{"Deduplicated":5}],"output":{"Deduplicated":21},"generics":{"regions":[],"types":[],"const_generics":[],"trait_clauses":[],"regions_outlive":[],"types_outlive":[],"trait_type_constraints":[]}},"body":{"Structured":{"locals":{"arg_count":1,"locals":[{"index":0,"name":null,"ty":{"Deduplicated":21}},{"index":1,"name":"bytes","ty":{"Deduplicated":5}}]},"body":{"statements":[{"kind":{"StorageLive":0}},{"kind":{"Assign":[{"kind":{"Local":0},"ty":{"Deduplicated":21}},{"Use":[{"Const":{"Value":[40,[{"Integer":{"Unsigned":["U8","7"]}},{"Deduplicated":21}]]}},"Yes"]}]}},{"kind":"Return"}]},"comments":[]}}}],"type_decls":[{"def_id":0,"layout":[{"value":{"size":{"chosen":{"Value":[27,{"Constant":{"Value":[16,[{"Integer":{"Unsigned":["Usize","16"]}},{"Deduplicated":7}]]}}]}}}}]},{"def_id":1,"kind":{"Alias":{"Value":[21,{"Scalar":{"Integer":{"Unsigned":"U8"}}}]}}},{"def_id":2,"kind":{"Alias":{"Value":[7,{"Scalar":{"Integer":{"Unsigned":"Usize"}}}]}}},{"def_id":3,"kind":{"Struct":[{"ty":{"Value":[8,{"kind":{"BuiltinOrAuto":{"builtin_data":"Sized","parent_trait_refs":[{"Value":[9,{"kind":{"BuiltinOrAuto":{"builtin_data":"MetaSized","parent_trait_refs":[],"types":[],"vtable":{"id":35,"generics":{"regions":[],"types":[{"Deduplicated":21}],"const_generics":[],"trait_refs":[]}}}},"trait_decl_ref":{"regions":[],"skip_binder":{"id":1,"generics":{"regions":[],"types":[{"Deduplicated":21}],"const_generics":[],"trait_refs":[]}}}}]}],"types":[],"vtable":null}},"trait_decl_ref":{"regions":[],"skip_binder":{"id":0,"generics":{"regions":[],"types":[{"Deduplicated":21}],"const_generics":[],"trait_refs":[]}}}}]}}]}}],"trait_decls":[{"def_id":0,"item_meta":{"name":[{"Ident":["core",0]},{"Ident":["marker",0]},{"Ident":["Sized",0]}],"has_errors":false}},{"def_id":1,"item_meta":{"name":[{"Ident":["core",0]},{"Ident":["marker",0]},{"Ident":["MetaSized",0]}],"has_errors":false}}]}}"""
+
+func replaceOnceAscii(data: var seq[byte]; oldText, newText: string): bool =
+  ## Replace one equal-length ASCII needle in a wire buffer. The negative
+  ## control changes only a parameter name and preserves all wire offsets.
+  if oldText.len == 0 or newText.len != oldText.len or
+      data.len < oldText.len:
+    return false
+  for i in 0 .. data.len - oldText.len:
+    var matches = true
+    for j in 0 ..< oldText.len:
+      if data[i + j] != byte(oldText[j]):
+        matches = false
+        break
+    if matches:
+      for j in 0 ..< newText.len:
+        data[i + j] = byte(newText[j])
+      return true
+  false
+
+suite "llbc_to_canonical - v2.24 fixed-array parameter type admission":
+
+  test "inline [u8; 16] parameter admits with the SSOT tag spelling":
+    let doc = parseJson(ArrayParamFixture)
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check r.ok
+    check r.error == rceNone
+    check validateRustCanonical(r.canonical) == rceNone
+    check r.canonical.modulePath == "synth"
+    check r.canonical.funcName == "synth_array_param"
+    check r.canonical.params.len == 1
+    check r.canonical.params[0].name == "bytes"
+    let ty = r.canonical.params[0].ty
+    check ty.kind == rtyArray
+    check ty.typeTag == "[u8;16]"
+    check ty.widthBits == 64
+    check ty.signedness == rsgUnsigned
+    check isSupportedRustType(ty)
+    check r.canonical.retType.kind == rtyInt
+    check r.canonical.retType.widthBits == 8
+    check r.canonical.body[r.canonical.body.len - 1].kind == rskReturn
+
+  test "rtyArray parameter flows into the wire codec round-trip":
+    let doc = parseJson(ArrayParamFixture)
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check r.ok
+    let wire = serializeCanonicalWire(r.canonical)
+    check wire.ok
+    let decoded = deserializeCanonicalWire(wire.bytes)
+    check decoded.ok
+    check validateRustCanonical(decoded.canonical) == rceNone
+    check decoded.canonical.params[0].ty.kind == rtyArray
+    check decoded.canonical.params[0].ty.typeTag == "[u8;16]"
+
+  test "rtyArray tag grammar: SSOT parse accepts and rejects closed shapes":
+    check rustArrayTagSupported("[u8;16]")
+    check rustArrayTagSupported("[u32;4]")
+    check rustArrayTagSupported("[bool;1]")
+    check rustArrayTagSupported("[u64;1024]")
+    check not rustArrayTagSupported("[u8;0]")
+    check not rustArrayTagSupported("[u8;016]")
+    check not rustArrayTagSupported("[i8;16]")
+    check not rustArrayTagSupported("[f64;16]")
+    check not rustArrayTagSupported("[u8;1025]")
+    check not rustArrayTagSupported("u8;16")
+    check not rustArrayTagSupported("[u8;16]x")
+
+  test "hand-built rtyArray with a malformed tag fails validation":
+    let badTy = RustType(kind: rtyArray, widthBits: 64,
+      signedness: rsgUnsigned, typeTag: "not-an-array-tag")
+    check not isSupportedRustType(badTy)
+    let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+      "synth_array_param")
+    check r.ok
+    var bad = r.canonical
+    bad.params[0].ty = badTy
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+
+  test "rtyArray parameter agrees on BOTH INV-4 differential legs":
+    check lakePresent
+    check leanExtractorBuilt
+    if lakePresent and leanExtractorBuilt:
+      let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+        "synth_array_param")
+      check r.ok
+      let verdict = runRustExtractionAgreement(r.canonical,
+        projectRoot = RepoRoot)
+      check verdict.verdict == eaAgree
+      check verdict.nimDigest.len == 64
+      check verdict.nimDigest == verdict.leanDigest
+
+  test "duplicate parameter names are refused by both raw-wire decoders":
+    let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+      "synth_array_param")
+    check r.ok
+    var twoParams = r.canonical
+    twoParams.params.add(RustParam(name: "other", ty: rustU8Type()))
+    check validateRustCanonical(twoParams) == rceNone
+    let wire = serializeCanonicalWire(twoParams)
+    check wire.ok
+    var duplicate = wire.bytes
+    check replaceOnceAscii(duplicate, "other", "bytes")
+    let decoded = deserializeCanonicalWire(duplicate)
+    check not decoded.ok
+    check decoded.error == rweMalformed
+    check lakePresent
+    check leanExtractorBuilt
+    if lakePresent and leanExtractorBuilt:
+      let lean = runRustReferenceExtractorOnWire(duplicate,
+        projectRoot = RepoRoot)
+      check lean.exitCode == 1
+      check lean.output.contains("RustReferenceExtractor: FAIL")
+
+  test "array element f64 is refused (closed element set)":
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"Scalar":{"Integer":{"Unsigned":"U8"}}}""",
+      """{"Scalar":{"Float":"F64"}}"""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array element type outside the closed v2.24 set")
+
+  test "array length 0 is refused (closed 1..cap range)":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"Usize\",\"16\"", "\"Usize\",\"0\""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array length 0 outside the closed v2.24 cap")
+
+  test "array length above the closed cap is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"Usize\",\"16\"", "\"Usize\",\"1025\""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array length 1025 outside the closed v2.24 cap")
+
+  test "non-integer array length constant is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"Integer":{"Unsigned":["Usize","16"]}}""",
+      """{"Bool":true}"""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array length constant kind")
+
+  test "non-Sized array trait bound is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"builtin_data\":\"Sized\"", "\"builtin_data\":\"Copy\""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("builtin trait 'Copy' outside the closed v2.24 set")
+
+  test "nested array element type is refused (scalar elements only)":
+    let nested = """{"Value":[21,{"Array":[
+      {"Deduplicated":21},{"Deduplicated":16},{"Deduplicated":8}
+    ]}]}"""
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"Value":[21,{"Scalar":{"Integer":{"Unsigned":"U8"}}}]}""",
+      nested))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array type outside the closed signature-parameter set")
+
+  test "array return type is refused outside the signature-parameter slice":
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"Deduplicated":21},"generics""",
+      """{"Value":[5,{"Array":[{"Deduplicated":21},{"Deduplicated":16},{"Deduplicated":8}]}]},"generics"""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array type outside the closed signature-parameter set")
+
+  test "array parameter body use is refused before either body pipeline":
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"kind":{"Local":0},"ty":{"Deduplicated":21}}""",
+      """{"kind":{"Local":1},"ty":{"Deduplicated":5}}"""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.sigAdmitted
+    check r.reason.contains("array parameter body use outside")
+
+  test "malformed Array payload with an extra element is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      """{"Array":[{"Deduplicated":21}""",
+      "{\"Array\":[{\"Deduplicated\":21},\"extra\""))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("expected [elem, len, sized]")
+
+  test "non-integer inline Value id is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"inputs\":[{\"Deduplicated\":5}]",
+      "\"inputs\":[{\"Value\":[\"5\",{\"Scalar\":{\"Integer\":{\"Unsigned\":\"U8\"}}}]}]"))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("malformed inline type reference")
+
+  test "single-key trait payload is refused during intern resolution":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"trait_decl_ref\":", "\"trait_decl_ref_extra\":"))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("unresolved interned trait id 8")
+
+  test "malformed trait_decl_ref shape is refused":
+    let doc = parseJson(ArrayParamFixture.replace(
+      "\"trait_decl_ref\":{\"regions\":",
+      "\"trait_decl_ref\":{\"regions_extra\":"))
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("malformed trait_decl_ref")
+
+  test "array operand use is refused by the Nim INV-4 leg":
+    let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+      "synth_array_param")
+    check r.ok
+    var bad = r.canonical
+    bad.body[1].rvalue = RustRvalue(kind: rrvUse,
+      operand: RustOperand(kind: ropCopy, place: "bytes"))
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    check not serializeCanonicalWire(bad).ok
+    let irBad = rustCanonicalToIr(bad)
+    check not irBad.ok
+    check irBad.error.contains("canonical failed validation")
+
+  test "hand-built canonical array parameter storage and destination are refused":
+    let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+      "synth_array_param")
+    check r.ok
+    var storage = r.canonical
+    storage.body[0] = RustStmt(kind: rskStorageLive, place: "bytes")
+    check validateRustCanonical(storage) == rceUnsupportedGrammar
+    check not serializeCanonicalWire(storage).ok
+    var destination = r.canonical
+    destination.body[1].dest = "bytes"
+    check validateRustCanonical(destination) == rceUnsupportedGrammar
+    check not serializeCanonicalWire(destination).ok
+
+  test "loop state cannot shadow an array parameter":
+    let r = llbcFunctionToCanonical(parseJson(ArrayParamFixture),
+      "synth_array_param")
+    check r.ok
+    let boolTrue = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropConstant, value: 1, ty: rustBoolType()))
+    let u8Zero = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropConstant, value: 0, ty: rustU8Type()))
+    let u8One = RustExpr(kind: rexOperand,
+      operand: RustOperand(kind: ropConstant, value: 1, ty: rustU8Type()))
+    var bad = r.canonical
+    bad.body = @[
+      RustStmt(kind: rskAssign, dest: bad.returnPlace,
+        rvalue: RustRvalue(kind: rrvExpr,
+          expr: RustExpr(kind: rexLoop, loopGuard: boolTrue,
+            loopVars: @["bytes"], loopVarTys: @[rustU8Type()],
+            loopInits: @[u8Zero], loopNext: @[u8One], loopResultIdx: 0))),
+      RustStmt(kind: rskReturn)]
+    check validateRustCanonical(bad) == rceUnsupportedGrammar
+    check not serializeCanonicalWire(bad).ok
+    check not rustCanonicalToIr(bad).ok
+
+  test "malformed collapse tag sibling keys are refused before extraction":
+    let placeDoc = parseJson(ArrayParamFixture)
+    placeDoc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"].elems[0]["kind"] =
+      %*{"PlaceMention": {"kind": {"Local": 1, "extra": 0},
+        "ty": {"Deduplicated": 5}}}
+    let pr = llbcFunctionToCanonical(placeDoc, "synth_array_param")
+    check not pr.ok
+    check pr.error == rceMalformed
+    check pr.reason.contains("multiple keys")
+    let storageDoc = parseJson(ArrayParamFixture)
+    storageDoc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"].elems[0]["kind"] =
+      %*{"StorageLive": 1, "extra": 0}
+    let sr = llbcFunctionToCanonical(storageDoc, "synth_array_param")
+    check not sr.ok
+    check sr.error == rceMalformed
+    check sr.reason.contains("multiple keys")
+    let payloadDoc = parseJson(ArrayParamFixture)
+    payloadDoc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"].elems[0]["kind"] =
+      %*{"PlaceMention": {"kind": {"Local": 1},
+        "ty": {"Deduplicated": 5}, "extra": 0}}
+    let pr2 = llbcFunctionToCanonical(payloadDoc, "synth_array_param")
+    check not pr2.ok
+    check pr2.error == rceMalformed
+    check pr2.reason.contains("unknown key")
+    let wrapperDoc = parseJson(ArrayParamFixture)
+    wrapperDoc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"].elems[0]["extra"] = %*0
+    let wr = llbcFunctionToCanonical(wrapperDoc, "synth_array_param")
+    check not wr.ok
+    check wr.error == rceMalformed
+    check wr.reason.contains("unknown key")
+
+  test "storage index on an array parameter is refused":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"][0]["kind"] = %*{"StorageLive": 1}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.sigAdmitted
+    check r.reason.contains("StorageLive on array local index 1")
+
+  test "non-parameter array local declaration is refused":
+    let doc = parseJson(ArrayParamFixture)
+    let fd = doc["translated"]["fun_decls"][1]
+    fd["signature"]["inputs"].elems[0] = %*{"Deduplicated": 21}
+    let locals = fd["body"]["Structured"]["locals"]["locals"]
+    locals.elems[1]["ty"] = %*{"Deduplicated": 21}
+    locals.elems.add(%*{"index": 2, "name": "tmp",
+      "ty": %*{"Deduplicated": 5}})
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("array local 2 outside")
+
+  test "unresolved scalar local declaration is refused":
+    let doc = parseJson(ArrayParamFixture)
+    let fd = doc["translated"]["fun_decls"][1]
+    fd["signature"]["inputs"].elems[0] = %*{"Deduplicated": 21}
+    fd["body"]["Structured"]["locals"]["locals"].elems[1]["ty"] =
+      %*{"Deduplicated": 999999}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("unresolved interned type id 999999")
+
+  test "nested unresolved local type reference is refused":
+    let doc = parseJson(ArrayParamFixture)
+    let fd = doc["translated"]["fun_decls"][1]
+    fd["signature"]["inputs"].elems[0] = %*{"Deduplicated": 21}
+    fd["body"]["Structured"]["locals"]["locals"].elems[1]["ty"] = %*{
+      "Value": [10000, {"Ref": [newJNull(), {"Deduplicated": 999999}, "Mut"]}]}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("unresolved interned type id 999999")
+
+  test "place type annotation must match the local declaration":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["fun_decls"][1]["body"]["Structured"]["body"]["statements"][1]["kind"]["Assign"][0]["ty"] = %*{"Deduplicated": 5}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("place type annotation does not match")
+
+  test "negative inline type id is refused":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["fun_decls"][1]["signature"]["inputs"].elems[0] =
+      %*{"Value": [-1, {"Scalar": {"Integer": {"Unsigned": "U8"}}}]}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("malformed inline type reference")
+
+  test "negative inline length constant id is refused":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["type_decls"][0]["layout"][0]["value"]["size"]["chosen"]["Value"].elems[1]["Constant"]["Value"].elems[0] = %*(-2)
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("unresolved interned constant id 16")
+
+  test "trait declaration id must resolve to Sized":
+    let doc = parseJson(ArrayParamFixture)
+    let traitPayload = doc["translated"]["type_decls"][3]["kind"]["Struct"][0]["ty"]["Value"].elems[1]
+    traitPayload["trait_decl_ref"]["skip_binder"]["id"] = %*999
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("does not resolve to builtin Sized")
+
+  test "parent trait kind must be MetaSized":
+    let doc = parseJson(ArrayParamFixture)
+    let parent = doc["translated"]["type_decls"][3]["kind"]["Struct"][0]["ty"]["Value"].elems[1]["kind"]["BuiltinOrAuto"]["parent_trait_refs"][0]["Value"].elems[1]
+    parent["kind"]["BuiltinOrAuto"]["builtin_data"] = %*"Copy"
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("MetaSized only")
+
+  test "negative inline length constant id is refused at the reference":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["fun_decls"][0]["signature"]["output"]["Value"].elems[1]["Array"].elems[1] = parseJson("""{"Value":[-2,[{"Integer":{"Unsigned":["Usize","16"]}},{"Deduplicated":7}]]}""")
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("malformed constant payload")
+
+  test "trait declaration path must be the builtin Sized path":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["trait_decls"][0]["item_meta"]["name"].elems[^1]["Ident"].elems[0] = %*"Other"
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("does not resolve to builtin Sized")
+
+  test "trait binder regions and element generics are closed":
+    let doc = parseJson(ArrayParamFixture)
+    let payload = doc["translated"]["type_decls"][3]["kind"]["Struct"][0]["ty"]["Value"].elems[1]
+    payload["trait_decl_ref"]["regions"] = %*[{"Body": 0}]
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    payload["trait_decl_ref"]["regions"] = %*[]
+    payload["trait_decl_ref"]["skip_binder"]["generics"]["types"] = %*[]
+    let r2 = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r2.ok
+    check r2.error == rceMalformed
+
+  test "parent vtable must have the measured closed shape":
+    let doc = parseJson(ArrayParamFixture)
+    let parent = doc["translated"]["type_decls"][3]["kind"]["Struct"][0]["ty"]["Value"].elems[1]["kind"]["BuiltinOrAuto"]["parent_trait_refs"][0]["Value"].elems[1]
+    parent["kind"]["BuiltinOrAuto"]["vtable"] = %*{}
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("parent MetaSized trait payload")
+
+  test "parent trait kind must have exactly one tag":
+    let doc = parseJson(ArrayParamFixture)
+    let parent = doc["translated"]["type_decls"][3]["kind"]["Struct"][0]["ty"]["Value"].elems[1]["kind"]["BuiltinOrAuto"]["parent_trait_refs"][0]["Value"].elems[1]
+    parent["kind"]["extra"] = %*0
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceUnsupportedGrammar
+    check r.reason.contains("parent trait kind")
+
+  test "trait declaration with errors is refused":
+    let doc = parseJson(ArrayParamFixture)
+    doc["translated"]["trait_decls"][0]["item_meta"]["has_errors"] = %*true
+    let r = llbcFunctionToCanonical(doc, "synth_array_param")
+    check not r.ok
+    check r.error == rceMalformed
+    check r.reason.contains("does not resolve to builtin Sized")

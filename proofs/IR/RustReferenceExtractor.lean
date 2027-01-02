@@ -60,12 +60,13 @@
                 uint64 value-bits + uint64 domain code [0 = signed int64
                 reading, 1 = unsigned u64, admitted only for bits ≥ 2^63] +
                 type)
-    types       0x41 + kind + width + signedness [+ str tag for kind 2/3];
+    types       0x41 + kind + width + signedness [+ str tag for kind 2/3/5];
                 the closed set accepts ONLY int/8/unsigned, int/32/unsigned,
                 int/64/unsigned, bool/1/unsigned, (v1.7, issue #977) the
                 opaque ref/adt handles Ref/Adt 64/unsigned with non-empty tag,
-                and (v1.8, issue #984) the f64 bit-pattern token kind 4
-                (64/unsigned, no tag)
+                (v1.8, issue #984) the f64 bit-pattern token kind 4
+                (64/unsigned, no tag), and (v2.24, issue #1784) the fixed-array
+                handle kind 5 (64/unsigned with the closed array tag)
     document    magic 0xA1, version 3, modulePath, sourceIdentity, funcName,
                 returnPlace, failureMode (0 = noneObserved, 1 =
                 panicOnOverflowObserved), params, retType, body
@@ -118,6 +119,10 @@ inductive RType where
   | refT (tag : String)
   | adtT (tag : String)
   | f64T
+  | arrayT (tag : String)  -- v2.24 (issue #1784): signature-only fixed-array
+                           -- handle; tag is the closed `[<elem>;<count>]`
+                           -- grammar (independent Lean-side reading). Body
+                           -- operand use and array equality/ite are refused.
   deriving BEq, Repr, Inhabited
 
 inductive ROperand where
@@ -252,6 +257,56 @@ structure RFunc where
   body : List RStmt
   deriving BEq, Repr, Inhabited
 
+/-- v2.24 (issue #1784): independent Lean-side reading of the closed
+    rtyArray typeTag grammar `[<elem>;<count>]`: elem in {u8,u32,u64,bool},
+    count a canonical decimal (first digit 1-9, every character a digit) in
+    1..1024. The Nim leg reads the same grammar from
+    rust_canonical.rustArrayTagParseImpl; this reading is written
+    independently here (INV-4 mutual-independence clause). -/
+def arrayTagMaxCount : Nat := 1024
+
+private def arrayElemTagOk (s : List Char) : Bool :=
+  s == ['u','8'] || s == ['u','3','2'] || s == ['u','6','4'] ||
+  s == ['b','o','o','l']
+
+private def splitSemi (cs : List Char) : Option (Prod (List Char) (List Char)) :=
+  match cs with
+  | [] => none
+  | ';' :: rest => some ([], rest)
+  | c :: rest =>
+    match splitSemi rest with
+    | some (l, r) => some (c :: l, r)
+    | none => none
+
+private def arrayDigitsToNat (ds : List Char) : Option Nat :=
+  ds.foldl (fun acc c =>
+    match acc with
+    | none => none
+    | some n =>
+      if c.toNat >= '0'.toNat && c.toNat <= '9'.toNat then
+        some (n * 10 + (c.toNat - '0'.toNat))
+      else none
+  ) (some 0)
+
+def arrayTagSupported (tag : String) : Bool :=
+  match tag.toList with
+  | '[' :: rest =>
+    match rest.reverse with
+    | ']' :: bodyRev =>
+      let body := bodyRev.reverse
+      match splitSemi body with
+      | some (elem, countDigits) =>
+        arrayElemTagOk elem &&
+        (match countDigits with
+         | d :: _ => d.toNat >= '1'.toNat && d.toNat <= '9'.toNat
+         | _ => false) &&
+        (match arrayDigitsToNat countDigits with
+         | some n => n >= 1 && n <= arrayTagMaxCount
+         | none => false)
+      | none => false
+    | _ => false
+  | _ => false
+
 /-- Closed type set: int/8/unsigned, int/32/unsigned, bool/1/unsigned,
     plus the full-domain row int/64/unsigned (usize on x86_64 — v1.2
     retired the width-64 admission wall: the two-part IR literal form
@@ -264,6 +319,7 @@ def rtypeSupported : RType → Bool
   | .refT tag => !tag.isEmpty
   | .adtT tag => !tag.isEmpty
   | .f64T => true
+  | .arrayT tag => arrayTagSupported tag
 
 /-- The referent of a SHARED reference handle tag `&<referent>` ("" for a
     mutable `&mut <referent>` handle or a non-reference spelling). -/
@@ -470,6 +526,17 @@ private def readRType (data : ByteArray) (offset : Nat) : Option (RType × Nat) 
                 if width == 64 then
                   let ty := RType.f64T
                   if rtypeSupported ty then some (ty, off3) else none
+                else none
+            | 5, 0 =>
+                -- v2.24 (issue #1784): fixed-size array value handle; the
+                -- kind payload carries the str typeTag (the closed
+                -- `[<elem>;<count>]` grammar), exactly like ref/adt.
+                if width == 64 then
+                  match readString data off3 with
+                  | some (tag, off4) =>
+                      let ty := RType.arrayT tag
+                      if rtypeSupported ty then some (ty, off4) else none
+                  | none => none
                 else none
             | _, _ => none
 
@@ -1074,6 +1141,10 @@ private def readRStmt (data : ByteArray) (offset : Nat) : Option (RStmt × Nat) 
     | 0x15 => some (RStmt.panic, off0)
     | _ => none
 
+private def isArrayRType : RType -> Bool
+  | .arrayT _ => true
+  | _ => false
+
 /-- Decode the full wire document: magic 0xA1, uint64 version (=3),
     modulePath, sourceIdentity, funcName, returnPlace, failureMode,
     paramCount × (name + type), retType, body (count + stmts).
@@ -1100,7 +1171,9 @@ private def readRFuncDoc (data : ByteArray) : Option RFunc := do
   let failureObserved ← failureObserved
   let (paramCount, off8) ← readU64 data off7
   let (params, off9) ← readParams data paramCount.toNat off8 []
+  if params.any (fun entry => entry.1 == returnPlace) then none
   let (retType, off10) ← readRType data off9
+  if isArrayRType retType then none
   let (bodyTag, off11) ← readTag data off10
   if bodyTag != 0x10 then none
   let (stmtCount, off12) ← readU64 data off11
@@ -1119,7 +1192,8 @@ where
         match readString data offset with
         | none => none
         | some (name, off1) =>
-          if name.isEmpty then none
+          let duplicate := acc.any (fun entry => entry.1 == name)
+          if name.isEmpty || duplicate then none
           else
             match readRType data off1 with
             | some (ty, off2) => readParams data n off2 ((name, ty) :: acc)
@@ -1142,6 +1216,11 @@ private def envLookup : REnv → String → Option RType
   | [], _ => none
   | (n, t) :: rest, name => if n == name then some t else envLookup rest name
 
+private def envBinds (env : REnv) (name : String) : Bool :=
+  match envLookup env name with
+  | some _ => true
+  | none => false
+
 /-- Width-uniform lifting: Axiom IR has only irtBitVec64 for machine
     integers; the u8/u32 width stays in the canonical and re-enters
     verification as range preconditions in specs. Bool is the Int 0/1
@@ -1152,6 +1231,7 @@ private def irTypeOf : RType → IRType
   | .refT _ => IRType.bitVec64
   | .adtT _ => IRType.bitVec64
   | .f64T => IRType.bitVec64
+  | .arrayT _ => IRType.bitVec64
 
 private def isScalarRType : RType -> Bool
   | .int _ _ => true
@@ -1186,10 +1266,12 @@ private def scalarIntCmp (op : BinOp) (lt rt : RType) (le re : IRExpr) :
 private def operandExpr (env : REnv) : ROperand → Option (IRExpr × RType)
   | .copy p =>
       match envLookup env p with
+      | some (.arrayT _) => none
       | some t => some (IRExpr.var_ p (irTypeOf t), t)
       | none => none
   | .move p =>
       match envLookup env p with
+      | some (.arrayT _) => none
       | some t => some (IRExpr.var_ p (irTypeOf t), t)
       | none => none
   | .constant v t =>
@@ -1210,6 +1292,7 @@ private def sameRTypeKind (a b : RType) : Bool :=
   | .refT ta, .refT tb => ta == tb
   | .adtT ta, .adtT tb => ta == tb
   | .f64T, .f64T => true
+  | .arrayT _, .arrayT _ => false
   | _, _ => false
 
 /-- issue #977 (typed shared ref): identity equality between a typed reference handle
@@ -1863,6 +1946,8 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
       -- as an irLet chain ending in the LAST next expression, mirroring the
       -- Nim leg's collapsedLoopArm byte-for-byte.
       if vars.isEmpty || vars.length != varTys.length ||
+          varTys.any (fun ty => isArrayRType ty) ||
+          vars.any (fun name => envBinds env name) ||
           vars.length != inits.length || vars.length != nexts.length ||
           resultIdx >= vars.length then none
       else
@@ -1937,7 +2022,7 @@ private def exprToIR (env : REnv) : RExpr → Option (IRExpr × RType × Bool)
     AddChecked → binOp add on the value path, result = lhs type; the
     overflow→Panic edge is the tool-layer failureMode fact, not program
     semantics (overflow-reachable inputs are outside the certified domain). -/
-private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
+private def rvalueExprUnchecked (env : REnv) : RRvalue -> Option (Prod IRExpr RType)
   | .use op => operandExpr env op
   | .binaryOp form l r =>
       match operandExpr env l with
@@ -2175,7 +2260,8 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
       -- every argument a place operand (constants stay fail-closed). The
       -- IR image is the uninterpreted application `callee(args)` typed by
       -- the carried return sort, mirroring the Nim leg's irCall.
-      if !rustCallCalleeSupported callee || args.length > 8 then none
+      if !rustCallCalleeSupported callee || args.length > 8 ||
+          isArrayRType retTy then none
       else
         let rec go (xs : List ROperand) (acc : List IRExpr) :
             Option (List IRExpr) :=
@@ -2219,6 +2305,14 @@ private def rvalueExpr (env : REnv) : RRvalue → Option (IRExpr × RType)
                                 retTy)
                 | _, _ => none
           | _ => none
+
+/-- No array-typed value may cross an rvalue boundary. The unchecked arm above
+    handles the existing scalar/opaque grammar; this wrapper is the final
+    fail-closed guard for hand-built wires with array call or field results. -/
+private def rvalueExpr (env : REnv) (rv : RRvalue) : Option (Prod IRExpr RType) :=
+  match rvalueExprUnchecked env rv with
+  | some (e, ty) => if isArrayRType ty then none else some (e, ty)
+  | none => none
 
 /-- Bindings fold outermost-first in statement order (first binding = the
     outermost let), matching the wire codec's documented fold discipline. -/
@@ -2279,6 +2373,25 @@ private partial def convertStmts (returnPlace : String) (env : REnv)
                   else ve
                 convertStmts returnPlace (env ++ [(dest, vt)]) (bindings ++ [(dest, vv)]) bodyO rest
 
+private def isArrayParamPlace (params : List (Prod String RType))
+    (place : String) : Bool :=
+  match params with
+  | [] => false
+  | (name, ty) :: rest =>
+      (name == place && isArrayRType ty) || isArrayParamPlace rest place
+
+private def bodyUsesArrayParamPlace (params : List (Prod String RType)) :
+    List RStmt -> Bool
+  | [] => false
+  | s :: rest =>
+      let here :=
+        match s with
+        | .storageLive place => isArrayParamPlace params place
+        | .storageDead place => isArrayParamPlace params place
+        | .assign dest _ => isArrayParamPlace params dest
+        | _ => false
+      here || bodyUsesArrayParamPlace params rest
+
 /-- Func extraction: params seed the type env; the return place MUST have
     been assigned (no lit-0 default — fail-closed). A bool return whose body
     is a Prop is embedded as the Int 0/1 value `ite(prop, 1, 0)` — the SAME
@@ -2286,14 +2399,16 @@ private partial def convertStmts (returnPlace : String) (env : REnv)
     A bool return already in value form is not re-wrapped. -/
 private def extractFunc : RFunc → Option (String × IRExpr)
   | f =>
-      match convertStmts f.returnPlace f.params [] none f.body with
-      | some (bindings, some body) =>
-          let bodyValue :=
-            if f.retType == RType.boolT && isPropValue body then
-              IRExpr.ifThenElse body (IRExpr.lit 1) (IRExpr.lit 0)
-            else body
-          some (f.funcName, wrapBindings bindings bodyValue)
-      | _ => none
+      if isArrayRType f.retType || bodyUsesArrayParamPlace f.params f.body then none
+      else
+        match convertStmts f.returnPlace f.params [] none f.body with
+        | some (bindings, some body) =>
+            let bodyValue :=
+              if f.retType == RType.boolT && isPropValue body then
+                IRExpr.ifThenElse body (IRExpr.lit 1) (IRExpr.lit 0)
+              else body
+            some (f.funcName, wrapBindings bindings bodyValue)
+        | _ => none
 
 -- ══════════════════════════════════════════════════════════════════════════
 -- Independent IR binary encoder (own 8-byte-aligned IR wire, matching
