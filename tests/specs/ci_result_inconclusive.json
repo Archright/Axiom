@@ -65,5 +65,5 @@
     "reasons": ["current run subject unmeasurable"],
     "current": null
   },
-  "exit": {"axis": "BLOCK", "exitCode": 1}
+  "exit": {"axis": "UNRESOLVED", "exitCode": 1}
 }

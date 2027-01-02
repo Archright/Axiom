@@ -140,7 +140,7 @@
       "properties": {
         "verdict": {
           "enum": ["PASS", "FAIL", "BLOCKED", "INCONCLUSIVE"],
-          "description": "Sole machine verdict, decided by verification_decision_authority."
+          "description": "Sole machine verdict, decided by verification_decision_authority. Closed vocabulary. A state with passedUnsealedCount >= 1 (a REQUIRED unit whose carrier obligations ran and the solver reported unsat while the canonical kernel seal is absent, verificationOutcome PASSED_UNSEALED) projects to INCONCLUSIVE (VDA rule 2b), never PASS; proofFailedCount >= 1 still decides FAIL first. The scalar passedUnsealedCount itself is a persisted state field and is not copied into axiom.ci-result.v1 (docs/spec/ci_result_contract.md section 3.10)."
         },
         "basis": {
           "enum": ["PROVEN", "REUSED", "NO_OBLIGATION", "DISPROVED", "SPEC_INJECTION", "NONE"],
@@ -160,7 +160,10 @@
         },
         "planComplete": {"type": "boolean"},
         "executionComplete": {"type": "boolean"},
-        "verificationComplete": {"type": "boolean"},
+        "verificationComplete": {
+          "type": "boolean",
+          "description": "Raw accounting completeness projection copied verbatim from the VDA-decided state block (never a verdict). False whenever the underlying runAccounting has pendingCount > 0, passedUnsealedCount > 0, contestedCount > 0, unsatisfiedCount > 0 or unresolvedDecisionCount > 0. A PASSED_UNSEALED unit (passedUnsealedCount >= 1; JSON alias obligationsPassedUnsealedCount) keeps this false and VDA rule 2b decides verdict INCONCLUSIVE with basis NONE and never PASS; see docs/spec/ci_result_contract.md section 3.10 and docs/spec/execution_accounting_contract.md section 4."
+        },
         "reuseConditions": {
           "type": "array",
           "items": {"type": "string"}

@@ -961,3 +961,18 @@ unit (unique match; absent/duplicate/misaligned output → fail-closed):
   `none`. The legacy `evidenceEstablished=true` caller without claim outputs
   keeps replay-confirmed semantics; basis=DISPROVED never appears without its
   matching established evidence class.
+
+## 18. Related projection contracts
+
+- Six-axis evidence projection (`evidenceAxes`): the normative contract is
+  [evidence_axes_contract.md](./evidence_axes_contract.md). The block is written
+  into the persisted proof state only by `renderPersist` and is not a verdict
+  authority.
+- CI result projection of `PASSED_UNSEALED`: see
+  [ci_result_contract.md](./ci_result_contract.md) section 3.10. The CI result
+  carries the decided `runOutcome` and `verificationComplete=false`, not the
+  `runAccounting.passedUnsealedCount` scalar.
+- Run-level frozen binding chain: see
+  [canonical_run_binding_contract.md](./canonical_run_binding_contract.md).
+  `canonicalRunDigest` stays the accounting result digest and excludes subject,
+  proposals and identity by construction.

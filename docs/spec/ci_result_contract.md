@@ -16,6 +16,9 @@
 > (proposals schema v2), [execution_accounting_contract.md](./execution_accounting_contract.md)
 > (§15.3/§17), [subject_binding_contract.md](./subject_binding_contract.md)
 > (declared `axiom.subject-binding.v1` — a different, declared-only record),
+> [evidence_axes_contract.md](./evidence_axes_contract.md) (state-only
+> `evidence-axes-v1` projection), [canonical_run_binding_contract.md](./canonical_run_binding_contract.md)
+> (run-level frozen binding chain, contract-only),
 > [r7_cli_outcome_contract.md](../design/r7_cli_outcome_contract.md).
 
 ---
@@ -244,7 +247,7 @@ Top-level keys (all required unless marked optional):
 | `runOutcome.evidenceClass` | enum `none\|fresh-verification\|replay-confirmed\|solver-model\|solver-proof\|mixed` | VDA | sole verdict authority | evidence class establishing the basis: `none` for FAIL-NONE/SPEC_INJECTION/REUSED/NO_OBLIGATION/BLOCKED/INCONCLUSIVE; `fresh-verification` lane PASS PROVEN; `replay-confirmed` lane FAIL DISPROVED; `solver-model` claim PATH FAIL DISPROVED (solver-only, no replay pretense); `solver-proof` claim PASS PROVEN; `mixed` only when every contributing unit is established across classes |
 | `runOutcome.differential` | optional enum `control-unsat\|control-sat\|defect-sat/control-unsat\|defect-sat/control-unobserved` | VDA (recorded by the engine) | absent when no differential lane ran; `control-sat` pairs with verdict `FAIL` and basis `SPEC_INJECTION`; `defect-sat/control-unsat` vs `defect-sat/control-unobserved` distinguishes a replay-confirmed disproof with the control observed UNSAT from one where the control was not observed |
 | `runOutcome.gateVerdict` | enum `PASS\|FAIL` | `gateVerdictProjection` | VDA projection | PASS iff verdict PASS |
-| `runOutcome.planComplete` / `executionComplete` / `verificationComplete` | boolean | `runAccounting` raw completeness | accounting projection | execution completion status |
+| `runOutcome.planComplete` / `executionComplete` / `verificationComplete` | boolean | `runAccounting` raw completeness | accounting projection | raw completeness projections re-derived from the persisted unit rows; `verificationComplete` is `false` whenever `pendingCount > 0`, `passedUnsealedCount > 0`, `contestedCount > 0`, `unsatisfiedCount > 0` or `unresolvedDecisionCount > 0` (`execution_accounting_contract.md` section 4; `PASSED_UNSEALED` rules in section 3.10) |
 | `runOutcome.reuseConditions` | array<string> | VDA | verdict authority | |
 | `runOutcome.readTimeRevalidation` | object (optional) | VDA read path | verdict authority | present when the read path demoted/re-decided; `{established, demotedReusedUnits, demotedCandidateUnits, demotedClaimUnits?, reasons}` |
 | `executionIdentity` | object | `executionIdentityToJson(reuseContext)` | execution context measurement | `{executionBundleFingerprint, executionConfigDigest, toolchainIdentity, executionEpoch, verifierBuildId, platform}`; persisted record, read-time comparison appears in `runOutcome.readTimeRevalidation` |
@@ -311,7 +314,8 @@ Persisted at the proof-state root as `proposals` for every accepted
 
 - `tests/cli/test_ci_result_contract.nim` validates the public fixture set
   (`tests/specs/ci_result_pass.json`, `ci_result_fail.json`,
-  `ci_result_blocked.json`, `ci_result_inconclusive.json`) against the
+  `ci_result_blocked.json`, `ci_result_inconclusive.json`,
+  `ci_result_passed_unsealed.json`) against the
   published schema constraints (required keys, schema id constants, verdict
   vocabulary, verdict/gateVerdict/exit consistency, 64-hex digests) and pins:
   - valid documents per verdict (`PASS`, `FAIL`, `BLOCKED`, `INCONCLUSIVE`)
@@ -327,7 +331,14 @@ Persisted at the proof-state root as `proposals` for every accepted
     code/severity vocabularies with their fixed pairing, deterministic sorted
     unique items, the item cap, safe relative location paths and line ranges,
     and never alters the verdict/exit checks,
-  - exit 3 (lookup failure) is never representable in a document.
+  - exit 3 (lookup failure) is never representable in a document,
+  - `PASSED_UNSEALED` fail-closed rules (section 3.10): the schema descriptions name
+    `passedUnsealedCount` and the `PASSED_UNSEALED` value, the public
+    `ci_result_passed_unsealed.json` fixture validates the projection shape,
+    and the synthetic PASSED_UNSEALED state test in
+    `tests/cli/test_ci_contract.nim` pins verdict INCONCLUSIVE, basis NONE,
+    verificationComplete false and exit UNRESOLVED/1 through the real
+    projection.
 - The schema file itself is additionally checked with a draft 2020-12 JSON
   Schema validator (`Draft202012Validator.check_schema` + `iter_errors` over
   every fixture and over a document emitted by the real binary).
@@ -528,6 +539,74 @@ non-authority.
 and `[AXIOM][rust-lane] done: verified=N/M failed=... unknown=... error=...`
 keep their existing format; the state persist adds one
 `[AXIOM][rust-lane] canonical proof state persisted: <path>` line.
+
+---
+
+### 3.10 `PASSED_UNSEALED` in the canonical CI result
+
+`PASSED_UNSEALED` is a canonical `VerificationOutcome` value of the persisted
+proof state, defined in `docs/spec/execution_accounting_contract.md` sections
+1, 3, 4 and 5 and section 17 rule 2b. A REQUIRED unit is `PASSED_UNSEALED` when
+its carrier obligations ran and the solver reported `unsat` while the canonical
+kernel seal is absent (`rowObligationsPassedUnsealed` in
+`src/verification/accounting/run_accounting.nim` line 317; the reducer
+classifies a fresh row whose base outcome is PENDING and whose
+`evidenceLogJson` parses to an object with `solverStatus == "unsat"` and
+`leanKernelVerified != true` into `voPassedUnsealed`). It is neither `PENDING`
+nor `SATISFIED`, and no seal is fabricated.
+
+**Accounting fields (persisted state).** The state `runAccounting` block
+carries `passedUnsealedCount` and the compatibility alias
+`obligationsPassedUnsealedCount` (same value, `toJson` lines 1666 and 1676 in
+`src/verification/accounting/run_accounting.nim`). Each unit row carries
+`verificationOutcome = "PASSED_UNSEALED"` and the derived boolean
+`obligationsPassedUnsealed` (`obligationsPassedUnsealed(u)` is true iff the
+unit's result axis is `PASSED_UNSEALED`; line 1655). The read path re-derives
+the count from the unit rows (`runAccountingFromJson` ->
+`rederiveUnitDerivedCounts`) and never trusts the stored scalar. The
+result-axis join order is `PENDING < PASSED_UNSEALED < SATISFIED <
+UNSATISFIED`, and the invariant `requiredCount == satisfiedCount +
+passedUnsealedCount + unsatisfiedCount + pendingCount` holds.
+
+**Projection into `axiom.ci-result.v1`.** `buildCiResultDocument` copies the
+VDA-decided `runOutcome` block verbatim and does not copy `runAccounting` into
+the CI result, so the scalar `passedUnsealedCount` is not a field of the v1
+document. A state with `passedUnsealedCount >= 1` projects to:
+`runOutcome.verdict = "INCONCLUSIVE"`, `runOutcome.basis = "NONE"`,
+`runOutcome.evidenceClass = "none"`, `runOutcome.gateVerdict = "FAIL"`,
+`runOutcome.verificationComplete = false`, `exit.axis = "UNRESOLVED"` and
+`exit.exitCode = 1`.
+
+**Precedence.** VDA rule 2b (`verification_decision_authority.nim` line 421)
+runs after rule 1 (`proofFailedCount >= 1` yields FAIL) and rule 2
+(`timeoutUnsatCount >= 1` yields INCONCLUSIVE), and before the pending,
+contested and unresolved rules and every PASS rule. A proof-level failure
+therefore still decides FAIL when a PASSED_UNSEALED unit is also present, and
+a timeout still decides INCONCLUSIVE ahead of rule 2b. The PASS branch also
+carries a defensive guard (`decideSatisfiedPass`, line 236) that refuses PASS
+while `passedUnsealedCount >= 1`, so a PASSED_UNSEALED unit can never yield a
+PASS verdict.
+
+**Related projections.** The fresh-prove verdict projects a PASSED_UNSEALED
+unit as `UNKNOWN` with reason `passed-unsealed`
+(`docs/spec/fresh_prove_contract.md` section 5; `tools/ci/fresh_prove_verdict.nim`
+line 190). The state-only `evidenceAxes` projection
+(`docs/spec/evidence_axes_contract.md`) reports `execution = "passed"` for
+such a unit through the no-node-row accounting fallback, or through a node row
+with `status = "not_verifiable"` and a JSON `evidenceLogJson` carrying
+`solverStatus = "unsat"`.
+
+**Version discipline.** This section changes no `schemaVersion` constant, no
+required field, no field type, no verdict/basis/evidenceClass vocabulary and
+no exit-code meaning of `axiom.ci-result.v1`. `PASSED_UNSEALED` is already a
+closed-vocabulary value of the persisted state (`axiom.report.v1`), and the v1
+CI result expresses it through existing fields (`verdict`, `basis`,
+`evidenceClass`, `verificationComplete`, `gateVerdict`, `exit`). The schema
+descriptions for `runOutcome.verdict` and `runOutcome.verificationComplete`
+pin the rule. If a future producer exposes the raw scalar in the CI result, it
+must be an optional additive field under section 3.6 rule 2 (producer, contract text,
+fixture coverage); a required field or a shape change requires a new schema id
+(`axiom.ci-result.v2`).
 
 ---
 
