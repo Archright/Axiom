@@ -386,6 +386,32 @@ definition".
 
 ---
 
+## Q15 - `TyKind::Array` carries `[elemTy, constLen, Option<TraitRef>]`; constant_expr, size_expr and TraitRef dedup tables stay distinct [measured]
+
+Observed 2027-01-02 (charon 0.1.281, pinned rust-decimal `Decimal::deserialize`,
+`src/decimal.rs:1081-1118`): the `bytes: [u8; 16]` type is an `Array` payload
+with three elements. Its length reference resolves to an inner `Constant`
+`constant_expr` definition below `type_decls[3].layout[0].value.size.chosen`;
+the enclosing `size_expr` has a different id and dedup table. The sized trait
+is a `Value` pair whose payload has exactly the keys `kind` and
+`trait_decl_ref`. These ids reuse the Value/Deduplicated spelling described by
+Q14, but they are not Ty definitions.
+
+Resolution: `collectLayoutConstantExprs` collects only the inner `Constant`
+`constant_expr` definitions and never registers the outer `size_expr` ids.
+`LlbcInternTables.traitRefs` collects only exact two-key `kind` +
+`trait_decl_ref` payloads. `decodeArrayTypePayload` resolves the element and
+length through the existing type/constant tables and the sized trait only
+through `traitRefs`; it never treats a trait ref as a type. Both main and
+parent TraitRef `kind` objects are single-tag objects; statement wrappers and
+PlaceMention payloads use their measured closed key sets. The v2.24
+admission accepts only a closed scalar element, an integer length in
+1..1024, and `null` or builtin `Sized`. The Sized/MetaSized declaration path,
+`has_errors == false`, empty regions and the single element-type generic are
+validated, including the parent vtable shape; every other shape fails closed.
+
+---
+
 ## Registry linkage
 
 No DEBT id is assigned: these quirks are documented-only. The parser that
@@ -431,7 +457,6 @@ gains a marker, register a `Quirk/Llbc` entry and bind it at that point.
 
 ---
 
-| **Last update**: 2026-11-12 (Q2 superseded by the v1.4 `Switch` collapse;
-Q13 measured `Switch` JSON shape; Q14 Ty/TraitRef shared id space — measured on
-the serde_json `is_escape` slice)
+| **Last update**: 2027-01-02 (Q15 measured the fixed-array payload and
+trait-ref resolution; earlier entries unchanged)
 | **Registry**: none (doc-only; see Registry linkage above)

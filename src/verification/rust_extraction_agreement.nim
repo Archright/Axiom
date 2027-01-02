@@ -87,7 +87,7 @@ func rustIrType*(t: RustType): IRType {.raises: [].} =
   case t.kind
   of rtyInt: irTypeBitVec64()
   of rtyBool: irTypeBitVec64()
-  of rtyRef, rtyAdt, rtyFloat: irTypeBitVec64()
+  of rtyRef, rtyAdt, rtyFloat, rtyArray: irTypeBitVec64()
 
 func isScalarRustType(t: RustType): bool {.inline.} =
   t.kind in {rtyInt, rtyBool}
@@ -96,11 +96,13 @@ func sameRustSort(a, b: RustType): bool {.raises: [].} =
   ## Type-sort compatibility for value nodes: scalars and the v1.8 f64
   ## bit-pattern token compare by kind (the existing rule), opaque v1.7
   ## handles require the same kind AND typeTag so two distinct ADT/reference
-  ## types never silently collapse.
+  ## types never silently collapse. v2.24 array handles are signature-only
+  ## and never form a value-node sort.
   if a.kind != b.kind:
     return false
   case a.kind
   of rtyRef, rtyAdt: a.typeTag == b.typeTag
+  of rtyArray: false
   else: true
 
 func sameRustScalarSort(a, b: RustType): bool {.raises: [].} =
@@ -116,6 +118,7 @@ func rustComparisonTypeLabel(t: RustType): string {.raises: [].} =
   of rtyFloat: "f64"
   of rtyRef: "ref " & t.typeTag
   of rtyAdt: "adt " & t.typeTag
+  of rtyArray: "array " & t.typeTag
 
 func scalarComparisonSortError(form: RustBinOpForm; l, r: RustType):
     string {.raises: [].} =
@@ -785,6 +788,9 @@ func operandExpr(env: RustTypeEnv; op: RustOperand): tuple[ok: bool, expr: IRExp
     let (found, ty) = envLookup(env, op.place)
     if not found:
       return (false, nil, ty, "reference to unbound place '" & op.place & "'")
+    if ty.kind == rtyArray:
+      return (false, nil, ty, "array operand use is outside the closed " &
+        "v2.24 signature-only slice")
     (true, irVarRust(op.place, rustIrType(ty)), ty, "")
   of ropConstant:
     ## The disjoint two-part literal split (rust_canonical u64DomainLow): the
@@ -1980,7 +1986,7 @@ func rustCanonicalToIrFuncDef*(canonical: RustCanonical; post: IRExpr;
       pres.add(rustTypeRangePred(p.name, p.ty))
     elif p.ty.kind == rtyBool:
       pres.add(rustBoolRangePred(p.name))
-    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
+    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat, rtyArray}:
       pres.add(rustTypeRangePred(p.name, p.ty))
   for pre in preExtra:
     if pre != nil:

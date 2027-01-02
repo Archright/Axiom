@@ -1200,6 +1200,7 @@ func signatureTypeLabel*(ty: RustType): string {.raises: [].} =
   of rtyFloat: "f64"
   of rtyRef: "ref " & ty.typeTag
   of rtyAdt: "adt " & ty.typeTag
+  of rtyArray: "array " & ty.typeTag
 
 proc signatureStageDecode*(postText: string; params: seq[RustParam];
     retType: RustType): SignatureStageDecode {.raises: [].} =
