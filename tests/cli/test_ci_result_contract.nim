@@ -139,9 +139,17 @@ proc consumerVerdictErrors(doc: JsonNode): seq[string] =
     result.add("missing exit")
   elif verdictOk:
     let exitCode = field(exit, "exitCode").getInt(-1)
-    if verdict.getStr == "PASS" and
-        (exitCode != 0 or field(exit, "axis").getStr != "CONTINUE"):
+    let axis = field(exit, "axis").getStr()
+    # projectRunOutcome is the single run-exit rule: PASS -> CONTINUE/0,
+    # FAIL -> BLOCK/1, BLOCKED/INCONCLUSIVE -> UNRESOLVED/1. A document whose
+    # exit block contradicts its verdict is rejected fail-closed.
+    if verdict.getStr == "PASS" and (exitCode != 0 or axis != "CONTINUE"):
       result.add("PASS verdict must project CONTINUE/0")
+    if verdict.getStr == "FAIL" and (exitCode != 1 or axis != "BLOCK"):
+      result.add("FAIL verdict must project BLOCK/1")
+    if verdict.getStr in ["BLOCKED", "INCONCLUSIVE"] and
+        (exitCode != 1 or axis != "UNRESOLVED"):
+      result.add("BLOCKED/INCONCLUSIVE verdict must project UNRESOLVED/1")
     if verdict.getStr != "PASS" and exitCode != 1:
       result.add("non-PASS verdict must project exitCode 1")
   let state = field(doc, "state")
@@ -370,3 +378,82 @@ suite "P5 CI result schema contract fixtures":
       if c.getInt == 0: found0 = true
       if c.getInt == 1: found1 = true
     check found0 and found1
+
+  test "PASSED_UNSEALED fixture projects INCONCLUSIVE with verificationComplete false":
+    # Public fixture for the PASSED_UNSEALED projection shape (section 3.10):
+    # a REQUIRED unit whose carrier obligations ran and the solver reported
+    # unsat without the canonical kernel seal. The document carries no
+    # runAccounting block; the fact is expressed by the decided runOutcome and
+    # exit fields only.
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
+    let doc = loadJson("tests/specs/ci_result_passed_unsealed.json")
+    var errors = checkKeys(doc, schema, "", "ci_result_passed_unsealed.json")
+    for key in ["producer", "state", "subject", "runOutcome",
+                "executionIdentity", "subjectStatus", "exit"]:
+      let child = doc{key}
+      if not child.isNil and child.kind == JObject:
+        errors.add checkKeys(child, schema["properties"][key], "",
+          "ci_result_passed_unsealed.json." & key)
+    errors.add consumerVerdictErrors(doc)
+    check errors.len == 0
+    check doc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check doc["runOutcome"]["basis"].getStr == "NONE"
+    check doc["runOutcome"]["evidenceClass"].getStr == "none"
+    check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check doc["runOutcome"]["planComplete"].getBool
+    check not doc["runOutcome"]["verificationComplete"].getBool
+    check doc["exit"]["axis"].getStr == "UNRESOLVED"
+    check doc["exit"]["exitCode"].getInt == 1
+    check not doc.hasKey("runAccounting")
+    check not doc["runOutcome"].hasKey("passedUnsealedCount")
+
+  test "PASSED_UNSEALED rules are pinned in the contract and the schema":
+    # Version discipline: the v1 shape keeps its required keys, its verdict
+    # vocabulary and its exit-code enum; PASSED_UNSEALED is expressed through
+    # the existing runOutcome fields only (see ci_result_contract.md 3.10).
+    let schema = loadJson("docs/spec/schemas/axiom.ci-result.v1.schema.json")
+    var requiredRunOutcome: seq[string] = @[]
+    for r in schema["properties"]["runOutcome"]["required"]:
+      requiredRunOutcome.add(r.getStr)
+    for key in ["verdict", "basis", "evidenceClass", "gateVerdict",
+                "planComplete", "executionComplete", "verificationComplete",
+                "reuseConditions"]:
+      check key in requiredRunOutcome
+    check requiredRunOutcome.len == 8
+    let roProps = schema["properties"]["runOutcome"]["properties"]
+    check not roProps.hasKey("passedUnsealedCount")
+    let verdictDesc = roProps["verdict"]["description"].getStr
+    check "passedUnsealedCount" in verdictDesc
+    check "PASSED_UNSEALED" in verdictDesc
+    check "INCONCLUSIVE" in verdictDesc
+    check "rule 2b" in verdictDesc
+    let completeDesc = roProps["verificationComplete"]["description"].getStr
+    check "passedUnsealedCount" in completeDesc
+    check "obligationsPassedUnsealedCount" in completeDesc
+    check "PASSED_UNSEALED" in completeDesc
+    check "INCONCLUSIVE" in completeDesc
+    # The normative contract text names the same rule and the same fields.
+    let contract = readFile(repoRootConst() / "docs" / "spec" /
+      "ci_result_contract.md")
+    check "### 3.10 `PASSED_UNSEALED` in the canonical CI result" in contract
+    check "passedUnsealedCount" in contract
+    check "obligationsPassedUnsealedCount" in contract
+    check "PENDING < PASSED_UNSEALED < SATISFIED <" in contract
+    check "exit.axis = \"UNRESOLVED\"" in contract
+    # Every fixture projects verificationComplete=false except the PASS
+    # fixture; the PASSED_UNSEALED projection shape (INCONCLUSIVE, basis NONE,
+    # evidenceClass none, verificationComplete false, exit 1) passes the
+    # consumer validator, and a non-PASS verdict that claims the PASS exit
+    # projection is rejected fail-closed.
+    for name in ["ci_result_fail.json", "ci_result_blocked.json",
+                 "ci_result_inconclusive.json"]:
+      let doc = loadJson("tests/specs/" & name)
+      check not doc["runOutcome"]["verificationComplete"].getBool
+      check consumerVerdictErrors(doc).len == 0
+    var inconclusiveDoc = loadJson("tests/specs/ci_result_inconclusive.json")
+    inconclusiveDoc["runOutcome"]["verificationComplete"] = %false
+    inconclusiveDoc["runOutcome"]["planComplete"] = %true
+    check consumerVerdictErrors(inconclusiveDoc).len == 0
+    var badExit = loadJson("tests/specs/ci_result_inconclusive.json")
+    badExit["exit"] = %*{"axis": "CONTINUE", "exitCode": 0}
+    check consumerVerdictErrors(badExit).len > 0

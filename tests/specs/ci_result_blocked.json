@@ -41,5 +41,5 @@
     "reasons": ["state carries no run subject"],
     "current": null
   },
-  "exit": {"axis": "BLOCK", "exitCode": 1}
+  "exit": {"axis": "UNRESOLVED", "exitCode": 1}
 }
