@@ -1750,7 +1750,13 @@ func decodeArrayTypePayload(arrPayload: JsonNode; interns: LlbcInternTables;
   if not sizedOk:
     return (unsupported("array sized trait outside the closed v2.24 set " &
       "(null or builtin Sized only)"), rustU8Type())
-  (okErr(), rustArrayType(elemTy, int(lenValue)))
+  ## The fixed-size array value handle: width-64 unsigned token slot
+  ## (mirrors rtyRef/rtyAdt) whose typeTag is the SSOT spelling from
+  ## rust_canonical.rustArrayTypeTag; the producer never re-spells
+  ## the grammar and isSupportedRustType re-checks it consumer-side.
+  (okErr(), RustType(kind: rtyArray, widthBits: 64,
+                     signedness: rsgUnsigned,
+                     typeTag: rustArrayTypeTag(elemTy, int(lenValue))))
 
 func matchMoveProjField(op: JsonNode; tupleLocal, fieldIdx: int): bool =
   ## Structural matcher for the collapse pattern's operands:

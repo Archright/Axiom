@@ -1011,17 +1011,6 @@ func rustF64Type*(): RustType {.inline.} =
   ## Every other float predicate and operation stays fail-closed.
   RustType(kind: rtyFloat, widthBits: 64, signedness: rsgUnsigned)
 
-func rustArrayType*(elem: RustType; len: int): RustType {.inline.} =
-  ## v2.24 (issue #1784): a fixed-size array value handle over one closed
-  ## scalar element type (u8/u32/u64/bool) and 1..rustArrayMaxLen elements.
-  ## The structural identity rides the typeTag (the SSOT spelling
-  ## rustArrayTypeTag); the width-64 unsigned token slot mirrors the
-  ## rtyRef/rtyAdt handle kinds. The producer rejects any other element
-  ## kind or length before construction; isSupportedRustType re-checks the
-  ## tag grammar on every consumer side.
-  RustType(kind: rtyArray, widthBits: 64, signedness: rsgUnsigned,
-           typeTag: rustArrayTypeTag(elem, len))
-
 const u64DomainLow*: uint64 = 0x8000000000000000'u64
   ## The u64-domain literal floor 2^63 — values below it belong to the signed
   ## domain (the two-part split is disjoint by construction).
