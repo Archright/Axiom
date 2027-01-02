@@ -673,6 +673,25 @@ proc buildBatchVerificationReport(
         if canonicalProposition.len > 0:
           canonicalEvidence["canonicalProposition"] = %canonicalProposition
         node["canonicalEvidence"] = canonicalEvidence
+      elif r.verifiedClaim.isSome and r.counterExample.len > 0 and
+          r.verifiedClaim.get().outcome == clDisproved:
+        # Negative canonical-body lane: persistDisprovedCertificate writes the
+        # claim-bound certRed body from exactly this claim + replay witness.
+        # Expose the same claim/certificate identity in canonicalEvidence so
+        # the CI target filter (and any downstream body selector) can name the
+        # unit that actually produced a canonical body. The body/claim target
+        # is the carrier identity when one is bound, else the examined name.
+        let c = r.verifiedClaim.get()
+        let bodyTarget = if r.carrierName.isSome and r.carrierName.get().len > 0:
+                           r.carrierName.get() else: r.funcName
+        node["canonicalEvidence"] = %*{
+          "claimId": c.claimId,
+          "claimOutcome": $c.outcome,
+          "evidenceId": c.evidenceId,
+          "obligationId": c.obligationId,
+          "specificationId": c.specificationId,
+          "policyId": c.policyId,
+          "certificateTarget": modulePath & "::" & bodyTarget}
       if r.counterExample.len > 0:
         node["counterExample"] = %r.counterExample
       if node.len > 0:

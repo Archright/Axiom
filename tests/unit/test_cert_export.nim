@@ -36,14 +36,81 @@ proc uapCert(irHash, modulePath, functionName, status, leanName: string;
     result["axiomsUsed"] = axioms
 
 proc manifestEntry(modulePath, functionName, status: string;
-                   irHash: string): JsonNode =
-  %*{
+                   irHash: string; carrierName: string = ""): JsonNode =
+  result = %*{
     "modulePath": modulePath,
     "functionName": functionName,
     "status": status,
     "solverMethod": "z3+lean",
     "lastVerifiedAt": "2026-11-20T00:00:00Z",
     "irHash": irHash
+  }
+  if carrierName.len > 0:
+    result["carrierName"] = %carrierName
+
+proc replayPayload(modulePath, functionName: string): seq[string] =
+  let replayCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  let replayTree = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  let replayOut = "AXIOM_REPLAY_BEGIN\n4\nAXIOM_REPLAY_END"
+  let replayCommand = "sh -c \"printf 'AXIOM_REPLAY_BEGIN\\n4\\nAXIOM_REPLAY_END'\""
+  let moduleSha = sha256Hex("module")
+  let inputsSha = sha256Hex("subject-inputs")
+  let footSha = sha256Hex("repo-footprint")
+  let commandDigest = sha256Hex(replayCommand)
+  let outputDigest = sha256Hex(replayOut)
+  let nimVersion = "Nim Compiler Version 2.2.10 [Linux: amd64]"
+  let nimHash = repeat('d', 64)
+  let stdlibHash = repeat('e', 64)
+  let host = "linux-amd64"
+  let envDigest = sha256Hex(join(["nimVersion", nimVersion,
+    "nimHash", nimHash, "stdlibHash", stdlibHash, "hostPlatform", host,
+    "commandDigest", commandDigest], "\n"))
+  @[
+    "witness.schema=axiom.proposition-disproved.v1",
+    "witness.adapter=nim-replay-v1",
+    "witness.target=" & modulePath & "::" & functionName,
+    "witness.call=" & functionName & "(x=3)",
+    "witness.fixture=none",
+    "input.x=3",
+    "propertyViolated=(>= result 4)",
+    "replay.verdict=rvAgree",
+    "replay.exitCode=0",
+    "replay.subjectGitRef=" & replayCommit,
+    "replay.treeMerkle=" & replayTree,
+    "replay.moduleSha256=" & moduleSha,
+    "replay.moduleSha256AfterRun=" & moduleSha,
+    "replay.worktreeStable=true",
+    "replay.subjectInputsPre=" & inputsSha,
+    "replay.subjectInputsPost=" & inputsSha,
+    "replay.repoFootprintPre=" & footSha,
+    "replay.repoFootprintPost=" & footSha,
+    "replay.nimVersion=" & nimVersion,
+    "replay.nimHash=" & nimHash,
+    "replay.stdlibHash=" & stdlibHash,
+    "replay.hostPlatform=" & host,
+    "replay.commandDigest=" & commandDigest,
+    "replay.outputDigest=" & outputDigest,
+    "replay.envDigest=" & envDigest,
+    "replay.stubStatus=none",
+    "replay.assumptionStatus=none"
+  ]
+
+proc disproofCert(irHash, modulePath, functionName: string): JsonNode =
+  result = %*{
+    "modulePath": modulePath,
+    "functionName": functionName,
+    "status": "certRed",
+    "solverStatus": "sat",
+    "kernel": false,
+    "solverMeta": {"leanCompilerVerified": false},
+    "irHash": irHash,
+    "claim": {
+      "type": "verification",
+      "status": "certRed",
+      "modulePath": modulePath,
+      "functionName": functionName
+    },
+    "counterExample": replayPayload(modulePath, functionName)
   }
 
 proc bodyCasKey(body: JsonNode): string =
@@ -89,6 +156,8 @@ proc recomputeSetDigest(man: JsonNode): string =
     d["sha256"] = e["certificateSha256"]
     d["modulePath"] = e["modulePath"]
     d["functionName"] = e["functionName"]
+    if e.hasKey("carrierName") and e["carrierName"].kind == JString:
+      d["carrierName"] = e["carrierName"]
     d["status"] = e["status"]
     d["recomputedStatus"] = e["recomputedStatus"]
     d["theoremIdentity"] = e["theoremIdentity"]
@@ -101,6 +170,8 @@ proc recomputeSetDigest(man: JsonNode): string =
     arr.add nodes[n]
   var input = newJObject()
   input["schema"] = %ExportSetSchema
+  if man.hasKey("scope") and man["scope"].kind == JObject:
+    input["scope"] = man["scope"]
   input["certificates"] = arr
   sha256Hex(canonicalJsonString(input))
 
@@ -484,11 +555,150 @@ suite "admission evidence export — ax cert export / verify-export":
     check ver.reasonCode == "CERT_SCOPE_MISMATCH"
 
   test "scoped verify: declared target not a verified claim → CERT_STATUS_MISMATCH":
-    let src = makeGoldenVault(tmpRoot)
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    var z3Body = %*{
+      "modulePath": "src/x.nim",
+      "functionName": "g",
+      "status": "certZ3Candidate",
+      "solverStatus": "unsat",
+      "kernel": false,
+      "solverMeta": {"leanCompilerVerified": false},
+      "irHash": KeyA,
+      "smtlib2": "(assert true)"
+    }
+    discard writeBody(src, z3Body)
+    writeRuntimeManifest(src, @[manifestEntry("src/x.nim", "g", "certZ3Candidate", KeyB)])
     let exp = exportToDir(src, tmpRoot / "out", @["src/x.nim::g"])
     check exp.ok
     let ver = verifyBundle(tmpRoot / "out" / "vault",
       declaredTargets = @["src/x.nim::g"])
+    check not ver.ok
+    check ver.reasonCode == "CERT_STATUS_MISMATCH"
+
+  test "scoped export: declared target with zero bodies → CERT_NO_BODY_FOR_TARGET":
+    let src = makeGoldenVault(tmpRoot)
+    let exp = exportToDir(src, tmpRoot / "out", @["src/x.nim::g"])
+    check not exp.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp.codes
+    check not dirExists(tmpRoot / "out" / "vault")
+    let src2 = tmpRoot / "vault-src2"
+    createDir(src2)
+    writeRuntimeManifest(src2, @[manifestEntry("src/x.nim", "f", "certGreen", KeyB)])
+    let exp2 = exportToDir(src2, tmpRoot / "out2", @["src/x.nim::f"])
+    check not exp2.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp2.codes
+
+  test "unscoped export: zero certificate bodies -> CERT_NO_BODY_FOR_TARGET (fail-closed)":
+    # The measured #1761 residual: a vault whose manifest entry names the
+    # examined symbol while the body names the carrier; with the carrierName
+    # mapping cleared the identity lookup ends with zero bodies. Without a
+    # restated scope this used to return PASS / certificateCount=0.
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    discard writeBody(src, disproofCert(KeyA, "src/x.nim", "carrier_fn"))
+    writeRuntimeManifest(src, @[
+      manifestEntry("src/x.nim", "examined_fn", "certRed", KeyB)
+    ])
+    let exp = exportToDir(src, tmpRoot / "out")
+    check not exp.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp.codes
+    check not dirExists(tmpRoot / "out" / "vault")
+    # Same input with the target restated is also fail-closed (unchanged).
+    let expScoped = exportToDir(src, tmpRoot / "out2", @["src/x.nim::examined_fn"])
+    check not expScoped.ok
+    check "CERT_NO_BODY_FOR_TARGET" in expScoped.codes
+
+  test "unscoped export: empty manifest -> CERT_NO_BODY_FOR_TARGET (fail-closed)":
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    writeRuntimeManifest(src, @[])
+    let exp = exportToDir(src, tmpRoot / "out")
+    check not exp.ok
+    check "CERT_NO_BODY_FOR_TARGET" in exp.codes
+    check not dirExists(tmpRoot / "out" / "vault")
+
+  test "verify-export: a bundle carrying zero certificate bodies fails closed":
+    # A structurally consistent bundle whose manifest has zero entries
+    # (certificateSetDigest over the empty certificate array) is not a claim.
+    let bundle = tmpRoot / "empty-bundle"
+    createDir(bundle)
+    var digestInput = newJObject()
+    digestInput["schema"] = %ExportSetSchema
+    digestInput["certificates"] = newJArray()
+    let emptyDigest = sha256Hex(canonicalJsonString(digestInput))
+    let man = %*{
+      "schema": ExportSchema,
+      "version": 3,
+      "certificateSetDigest": emptyDigest,
+      "entries": []
+    }
+    writeFile(bundle / ExportManifestName, canonicalJsonString(man) & "\n")
+    var names = @[ExportManifestName, ExportInventoryName]
+    names.sort(proc(a, b: string): int = cmp(a, b))
+    writeFile(bundle / ExportInventoryName, names.join("\n") & "\n")
+    let ver = verifyBundle(bundle)
+    check not ver.ok
+    check ver.reasonCode == "CERT_NO_BODY_FOR_TARGET"
+    check not ver.bodiesPresent
+
+  test "carrier identity (examined target + carrierName) resolves body and verifies PASS":
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    discard writeBody(src, disproofCert(KeyA, "src/x.nim", "carrier_fn"))
+    writeRuntimeManifest(src, @[
+      manifestEntry("src/x.nim", "examined_fn", "certRed", KeyB, "carrier_fn")
+    ])
+    let exp = exportToDir(src, tmpRoot / "out", @["src/x.nim::examined_fn"])
+    check exp.ok
+    check exp.certCount == 1
+    let bundle = tmpRoot / "out" / "vault"
+    check fileExists(bundle / (KeyA & ".json"))
+    let man = loadManifest(bundle)
+    check man["scope"]["targets"][0].getStr == "src/x.nim::examined_fn"
+    check man["entries"][0]["functionName"].getStr == "examined_fn"
+    check man["entries"][0]["carrierName"].getStr == "carrier_fn"
+    check man["entries"][0]["certificateFile"].getStr == KeyA & ".json"
+    let ver = verifyBundle(bundle,
+      declaredTargets = @["src/x.nim::examined_fn"])
+    check ver.ok
+    check ver.entryCount == 1
+    check ver.bodiesPresent
+
+  test "carrier identity: claim identity mismatch fails closed":
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    var body = disproofCert(KeyA, "src/x.nim", "carrier_fn")
+    body["claim"]["functionName"] = %"unmapped_fn"
+    discard writeBody(src, body)
+    writeRuntimeManifest(src, @[
+      manifestEntry("src/x.nim", "examined_fn", "certRed", KeyB, "carrier_fn")
+    ])
+    let exp = exportToDir(src, tmpRoot / "out", @["src/x.nim::examined_fn"])
+    check not exp.ok
+    check "CERT_INVENTORY_MISMATCH" in exp.codes
+
+  test "scoped verify: certRed body with invalid witness → CERT_STATUS_MISMATCH":
+    let src = tmpRoot / "vault-src"
+    createDir(src)
+    discard writeBody(src, disproofCert(KeyA, "src/x.nim", "carrier_fn"))
+    writeRuntimeManifest(src, @[
+      manifestEntry("src/x.nim", "examined_fn", "certRed", KeyB, "carrier_fn")
+    ])
+    let exp = exportToDir(src, tmpRoot / "out", @["src/x.nim::examined_fn"])
+    check exp.ok
+    let bundle = tmpRoot / "out" / "vault"
+    let bodyPath = bundle / (KeyA & ".json")
+    var body = parseJson(readFile(bodyPath))
+    body["status"] = %"certZ3Candidate"
+    writeFile(bodyPath, $body)
+    var man = loadManifest(bundle)
+    let e = man["entries"][0]
+    e["certificateSha256"] = %sha256Hex(readFile(bodyPath))
+    man["certificateSetDigest"] = %recomputeSetDigest(man)
+    saveManifest(bundle, man)
+    let ver = verifyBundle(bundle,
+      declaredTargets = @["src/x.nim::examined_fn"])
     check not ver.ok
     check ver.reasonCode == "CERT_STATUS_MISMATCH"
 
