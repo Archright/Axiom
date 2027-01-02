@@ -5460,3 +5460,16 @@ classifies the failed-on-confirmed-counterexample projection as SEMANTIC (`Clean
   (three-question separation; G1 conditions + attribution rule + marker-as-signal rule;
   G2 wording rule; `pinnedChannel` decision; INV-10 determinism-vs-validity separation;
   no-new-surface) (§4)
+
+---
+
+## Separate negative source-witness lane (ADR-0127, #1784)
+
+The explicit `source-witness` lane in `docs/spec/source_witness_contract.md` is
+not an addition to the certified subset above. It uses Kani only to generate a
+candidate and independently replays the exact input with Cargo; it does not
+admit new LLBC grammar, change `DECISION-0830`, require Aeneas, or produce a
+positive Rust proof/certificate. Its only terminal outcomes are a bounded
+replay-confirmed DISPROVED or INCONCLUSIVE/UNKNOWN. ADR-0030 U1–U4 remain open
+as stated there; in particular this lane does not close the Rust TCB/readiness
+rows or declare a rust-decimal `vks_rust` target.
