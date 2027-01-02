@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "c723c3a3806a935893717a46f32b7bac2ec2699e"
+      "sha": "257aef9511f9284a86368c9e65be80217e61fb98"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -269,7 +269,7 @@
     "src/cli/rust_lane_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "14f7b9e50b9daab50698e82968fdd7b4c55a0546"
+      "sha": "d55bea5b27dd744b1cb1f109a9c4ceb416d47420"
     },
     "src/cli/scaffold_cli.nim": {
       "mode": "100644",
@@ -2249,7 +2249,7 @@
     "src/core/trusted/rust_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "726dbe47009c856a666cba956ec1d6aa62c6d44b"
+      "sha": "f9e2f0fbe26d8950fec7bb682fb712a875980123"
     },
     "src/core/trusted/scope_identity.nim": {
       "mode": "100644",
@@ -3829,7 +3829,7 @@
     "src/verification/llbc_to_canonical.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a8f57a4bddc3e268f4ff5938f47f045b6e5c0006"
+      "sha": "47471dbf090543f42bcabf9c7c936e76922a47ba"
     },
     "src/verification/llm_backend.nim": {
       "mode": "100644",
@@ -4149,12 +4149,12 @@
     "src/verification/rust_ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f221741d90a6add3d90c7ef33fb2b355aa0364c6"
+      "sha": "410e4d7ebf3a44aad84ed845f7efe3e8f04e6f4e"
     },
     "src/verification/rust_extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "4a93fe7b86ee8b27040dfd833a89a92dd78a3fb4"
+      "sha": "27db78cbbaf6eab84d6fa38551603276e1666bde"
     },
     "src/verification/rust_input_contract.nim": {
       "mode": "100644",
@@ -4164,7 +4164,7 @@
     "src/verification/rust_obligation_render.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "f1c875f620d95821b177d2e0b9e462b4725d6d7e"
+      "sha": "aa79a818e496670b16a6b217ff4e940490ac1d93"
     },
     "src/verification/rust_replay_adapter.nim": {
       "mode": "100644",

@@ -266,6 +266,18 @@ type
       ## table always wins, and an unresolved id with no layout scalar hint
       ## still fails closed ("unresolved interned type id").
     consts: Table[int, tuple[kind: JsonNode, ty: JsonNode]]
+    traitRefs: Table[int, JsonNode]
+    traitDecls: JsonNode
+      ## translated.trait_decls registry used to validate the declaration
+      ## identity of an admitted builtin Sized/MetaSized trait ref (Q15).
+      ## v2.24 (issue #1784): trait-ref intern space. charon 0.1.281
+      ## TraitRef contents serialize as exactly {kind, trait_decl_ref};
+      ## they share the Value/Deduplicated id space with types and constants,
+      ## so the Array type payload's Option<TraitRef> third element resolves
+      ## through this table (never through the type table - the measured
+      ## ArrayString shadow at the same id shows why the spaces must stay
+      ## separate). Layout constant_expr definitions are collected separately
+      ## from outer size_expr ids (Q15).
     globals: Table[int, JsonNode]
       ## v1.24: translated.global_decls indexed by def_id (named constant
       ## decls); resolved lazily when a Global operand is decoded.
@@ -546,7 +558,8 @@ func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =
   of JObject:
     if n.fields.len == 1 and n.fields.hasKey("Value"):
       let v = jField(n, "Value")
-      if v.kind == JArray and v.elems.len == 2 and v.elems[0].kind == JInt:
+      if v.kind == JArray and v.elems.len == 2 and
+          v.elems[0].kind == JInt and v.elems[0].num >= 0:
         let id = v.elems[0].num.int
         let payload = v.elems[1]
         if payload.kind == JObject and payload.fields.len == 1 and
@@ -561,30 +574,73 @@ func collectLayoutScalars(n: JsonNode; t: var LlbcInternTables) =
   else:
     discard
 
+func collectConstantExprDefinitions(n: JsonNode; t: var LlbcInternTables) =
+  ## Collect the root constant_expr definition below one layout Constant
+  ## wrapper. Nested Value pairs are expression/type references, not new
+  ## definitions in this dedup table. The enclosing size_expr Value id belongs
+  ## to a different table and is never registered here (Charon 0.1.281).
+  if n.isNil or n.kind != JObject or n.fields.len != 1 or
+      not n.fields.hasKey("Value"):
+    return
+  let v = jField(n, "Value")
+  if v.kind == JArray and v.elems.len == 2 and
+      v.elems[0].kind == JInt and v.elems[0].num >= 0 and
+      v.elems[1].kind == JArray and v.elems[1].elems.len == 2:
+    let id = v.elems[0].num.int
+    t.consts[id] = (v.elems[1].elems[0], v.elems[1].elems[1])
+
+func collectLayoutConstantExprs(n: JsonNode; t: var LlbcInternTables) =
+  ## Walk a layout subtree and collect only its inner Constant constant_expr
+  ## definitions. Outer size_expr nodes are deliberately not collected.
+  if n.isNil: return
+  case n.kind
+  of JObject:
+    if n.fields.len == 1 and n.fields.hasKey("Constant"):
+      collectConstantExprDefinitions(jField(n, "Constant"), t)
+    for k, v in n.fields:
+      collectLayoutConstantExprs(v, t)
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      collectLayoutConstantExprs(n.elems[i], t)
+  else:
+    discard
+
 func collectInterns(n: JsonNode; t: var LlbcInternTables) =
   ## Register every {"Value": [id, payload]} definition in document order:
   ##   payload JArray               → constant intern  ([kindExpr, tyRef])
   ##   payload JObject with "data"  → span intern (ignored)
   ##   other payload JObject        → type intern
-  ## Latest definition wins. The "layout" key is NEVER descended into (Q12):
-  ## layout expressions are a SEPARATE id space serialized in the same
-  ## Value/Deduplicated form, and conflating them shadows real type and
-  ## constant definitions (measured: the impl-probe's u8 — type id 0 — is
-  ## shadowed by a Dog layout "Constant" at the same id).
+  ## Latest definition wins. The "layout" key is not traversed as ordinary
+  ## type/constant payloads (Q12): its outer size_expr ids are a SEPARATE
+  ## dedup table serialized in the same Value/Deduplicated form. Only the
+  ## inner constant_expr definitions below a Constant wrapper are collected
+  ## by the dedicated helper below (Q15).
   if n.isNil: return
   case n.kind
   of JObject:
     if n.fields.len == 1 and n.fields.hasKey("Value"):
       let v = jField(n, "Value")
-      if v.kind == JArray and v.elems.len == 2 and v.elems[0].kind == JInt:
+      if v.kind == JArray and v.elems.len == 2 and
+          v.elems[0].kind == JInt and v.elems[0].num >= 0:
         let id = v.elems[0].num.int
         let payload = v.elems[1]
         if payload.kind == JArray and payload.elems.len == 2:
           t.consts[id] = (payload.elems[0], payload.elems[1])
         elif payload.kind == JObject and looksLikeTyPayload(payload):
           t.types[id] = payload
+        elif payload.kind == JObject and payload.fields.len == 2 and
+            payload.fields.hasKey("kind") and
+            payload.fields.hasKey("trait_decl_ref"):
+          ## v2.24 (issue #1784): the pinned TraitRef contents shape is
+          ## exactly {kind, trait_decl_ref}. A single-key kind object is not
+          ## a TraitRef and is never admitted as one.
+          t.traitRefs[id] = payload
     for k, _ in n.fields:
       if k == "layout":
+        ## Q12/Q15: do not collect the outer size_expr definitions. Only the
+        ## inner constant_expr definitions below a Constant wrapper belong to
+        ## the constant_expr dedup table used by Array lengths.
+        collectLayoutConstantExprs(jField(n, k), t)
         continue
       collectInterns(jField(n, k), t)
   of JArray:
@@ -602,6 +658,7 @@ func collectGlobalDecls(translated: JsonNode; t: var LlbcInternTables) =
   ## without threading extra walker fields through every decoder.
   t.funDecls = jField(translated, "fun_decls")
   t.typeDecls = jField(translated, "type_decls")
+  t.traitDecls = jField(translated, "trait_decls")
   let gds = jField(translated, "global_decls")
   if gds.isNil or gds.kind != JArray: return
   for i in 0 ..< gds.elems.len:
@@ -759,7 +816,8 @@ func resolveTypePayload(tref: JsonNode; interns: LlbcInternTables):
   if tref.kind == JObject and tref.fields.len == 1 and
       tref.fields.hasKey("Value"):
     let v = jField(tref, "Value")
-    if v.kind == JArray and v.elems.len == 2:
+    if v.kind == JArray and v.elems.len == 2 and
+        v.elems[0].kind == JInt and v.elems[0].num >= 0:
       return (okErr(), v.elems[1])
     return (malformed("malformed inline type reference " & shapeName(v)), nil)
   (okErr(), tref)
@@ -903,8 +961,13 @@ func decodeTypeTagRef(tref: JsonNode; interns: LlbcInternTables;
   if re.err != rceNone: return (re, "")
   decodeTypeTagPayload(payload, interns, typeDecls, depth)
 
+func decodeArrayTypePayload(arrPayload: JsonNode; interns: LlbcInternTables;
+                            typeDecls: JsonNode): tuple[e: Err, ty: RustType]
+  ## v2.24 (issue #1784) forward declaration: the fixed-size array type
+  ## payload decoder (defined after the constant machinery it reuses).
+
 func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
-                       typeDecls: JsonNode): tuple[e: Err, ty: RustType] =
+                       typeDecls: JsonNode; allowArray: bool = false): tuple[e: Err, ty: RustType] =
   ## Closed scalar set plus the v1.7 opaque handle kinds (issue #977), the
   ## v1.8 f64 bit-pattern token (issue #984) and the typed shared reference
   ## handle (issue #977):
@@ -924,6 +987,9 @@ func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
     return (unsupported("type shape " & shapeName(payload) &
       " outside the closed v1 set (scalars and opaque ref/adt only)"),
       rustU8Type())
+  if payload.fields.len != 1:
+    return (malformed("type payload " & shapeName(payload) &
+      " (expected one tagged-union key)"), rustU8Type())
   let refPayload = jField(payload, "Ref")
   if not refPayload.isNil:
     if refPayload.kind != JArray or refPayload.elems.len != 3:
@@ -958,15 +1024,28 @@ func decodeTypePayload(payload: JsonNode; interns: LlbcInternTables;
     let (ae, tag) = decodeTypeTagPayload(payload, interns, typeDecls, 0)
     if ae.err != rceNone: return (ae, rustU8Type())
     return (okErr(), rustAdtType(tag))
+  let arrPayload = jField(payload, "Array")
+  if not arrPayload.isNil:
+    ## v2.24 (issue #1784): a fixed-size array value handle [T; N] is
+    ## admitted ONLY as a signature parameter type. The measured charon
+    ## 0.1.281 TyKind::Array(elem, len, sized) payload is a THREE-element
+    ## array [elemTy, constLen, sizedTrait]; every other shape fails closed
+    ## with a named reason. Arrays nested as Ref referents or ADT type
+    ## arguments stay fail-closed in the type-tag grammar
+    ## (decodeTypeTagPayload admits Scalar/Adt/Ref only).
+    if not allowArray:
+      return (unsupported("array type outside the closed signature-parameter set"),
+              rustU8Type())
+    return decodeArrayTypePayload(arrPayload, interns, typeDecls)
   (unsupported("type shape " & shapeName(payload) &
     " outside the closed v1 set (scalars and opaque ref/adt only)"),
     rustU8Type())
 
 func decodeTypeRef(tref: JsonNode; interns: LlbcInternTables;
-                   typeDecls: JsonNode = nil): tuple[e: Err, ty: RustType] =
+                   typeDecls: JsonNode = nil; allowArray: bool = false): tuple[e: Err, ty: RustType] =
   let (re, payload) = resolveTypePayload(tref, interns)
   if re.err != rceNone: return (re, rustU8Type())
-  decodeTypePayload(payload, interns, typeDecls)
+  decodeTypePayload(payload, interns, typeDecls, allowArray)
 
 # ---------------------------------------------------------------------------
 # operand decoding — Copy / Move / Const ONLY. The collapse pattern's
@@ -1006,6 +1085,8 @@ func constIntWidth(tyTag: string): int =
 func constKindAndTyRef(payload: JsonNode; interns: LlbcInternTables):
     tuple[e: Err, kindExpr: JsonNode, tyRef: JsonNode] =
   ## Resolve the constant payload shape to its kind expression and type ref.
+  if payload.isNil:
+    return (malformed("missing constant payload"), nil, nil)
   if payload.kind == JObject and payload.fields.len == 1 and
       payload.fields.hasKey("Deduplicated"):
     let id = jIdx(jField(payload, "Deduplicated"))
@@ -1019,6 +1100,7 @@ func constKindAndTyRef(payload: JsonNode; interns: LlbcInternTables):
       payload.fields.hasKey("Value"):
     let v = jField(payload, "Value")
     if v.kind != JArray or v.elems.len != 2 or
+        v.elems[0].kind != JInt or v.elems[0].num < 0 or
         v.elems[1].kind != JArray or v.elems[1].elems.len != 2:
       return (malformed("malformed constant payload " & shapeName(v)), nil, nil)
     return (okErr(), v.elems[1].elems[0], v.elems[1].elems[1])
@@ -1400,6 +1482,281 @@ func decodeConstOperand(payload: JsonNode; interns: LlbcInternTables):
     return decodeFloatConst(fl, ty, bad)
   (unsupported("constant kind " & shapeName(kindExpr) &
     " outside the closed v1 set (integer/bool/float literals only)"), bad)
+
+func decodeArrayLengthConst(payload: JsonNode; interns: LlbcInternTables): tuple[e: Err, len: uint64] =
+  ## v2.24 (issue #1784): resolve one Array length constant ref to its exact
+  ## element count. The const-space entry must be an integer literal of a
+  ## closed unsigned type (u32/u64/usize); the value must be in
+  ## 1..rustArrayMaxLen. Every other constant kind or value fails closed.
+  let (ce, kindExpr, tyRef) = constKindAndTyRef(payload, interns)
+  if ce.err != rceNone: return (ce, 0)
+  if kindExpr.isNil or kindExpr.kind != JObject or kindExpr.fields.len != 1:
+    return (malformed("array length constant kind payload " &
+      shapeName(kindExpr) & " (expected one tagged-union key)"), 0)
+  let (te, ty) = decodeTypeRef(tyRef, interns)
+  if te.err != rceNone: return (te, 0)
+  if ty.kind != rtyInt or ty.signedness != rsgUnsigned or
+      ty.widthBits notin {32, 64} or ty.typeTag.len != 0:
+    return (unsupported("array length constant type outside the closed " &
+      "v2.24 set (u32/u64/usize only)"), 0)
+  let integer = jField(kindExpr, "Integer")
+  if integer.isNil:
+    return (unsupported("array length constant kind " & shapeName(kindExpr) &
+      " outside the closed v2.24 set (integer literal only)"), 0)
+  let bad = RustOperand(kind: ropConstant, value: 0, ty: rustU8Type())
+  let (ie, op) = decodeIntegerConst(integer, ty, bad)
+  if ie.err != rceNone: return (ie, 0)
+  let v = if op.valueU64 != 0'u64: op.valueU64 else: uint64(op.value)
+  if v < 1 or v > uint64(rustArrayMaxLen):
+    return (unsupported("array length " & $v & " outside the closed v2.24 " &
+      "cap 1.." & $rustArrayMaxLen), 0)
+  (okErr(), v)
+
+func sameRustTypeIdentity(a, b: RustType): bool {.raises: [].} =
+  a.kind == b.kind and a.widthBits == b.widthBits and
+    a.signedness == b.signedness and a.typeTag == b.typeTag
+
+func traitGenericsMatch(generics: JsonNode; elemTy: RustType;
+                        interns: LlbcInternTables; typeDecls: JsonNode): bool =
+  ## The Array/Slice marker proof is for the element type. Charon 0.1.281
+  ## serializes exactly four generic arrays; only the single element type is
+  ## non-empty. Everything else must be empty and the type must be identical
+  ## to the already validated array element.
+  if generics.isNil or generics.kind != JObject or generics.fields.len != 4 or
+      not generics.fields.hasKey("regions") or
+      not generics.fields.hasKey("types") or
+      not generics.fields.hasKey("const_generics") or
+      not generics.fields.hasKey("trait_refs"):
+    return false
+  for key in ["regions", "const_generics", "trait_refs"]:
+    let values = jField(generics, key)
+    if values.isNil or values.kind != JArray or values.elems.len != 0:
+      return false
+  let types = jField(generics, "types")
+  if types.isNil or types.kind != JArray or types.elems.len != 1:
+    return false
+  let (te, actualTy) = decodeTypeRef(types.elems[0], interns, typeDecls)
+  te.err == rceNone and sameRustTypeIdentity(actualTy, elemTy)
+
+func traitDeclRefShapeOk(declRef: JsonNode; elemTy: RustType;
+                         interns: LlbcInternTables; typeDecls: JsonNode): bool =
+  if declRef.isNil or declRef.kind != JObject or declRef.fields.len != 2 or
+      not declRef.fields.hasKey("regions") or
+      not declRef.fields.hasKey("skip_binder"):
+    return false
+  let regions = jField(declRef, "regions")
+  if regions.isNil or regions.kind != JArray or regions.elems.len != 0:
+    return false
+  let binder = jField(declRef, "skip_binder")
+  if binder.isNil or binder.kind != JObject or binder.fields.len != 2 or
+      not binder.fields.hasKey("id") or not binder.fields.hasKey("generics"):
+    return false
+  if jIdx(jField(binder, "id")) < 0: return false
+  traitGenericsMatch(jField(binder, "generics"), elemTy, interns, typeDecls)
+
+func traitVtableShapeOk(vtable: JsonNode; elemTy: RustType;
+                        interns: LlbcInternTables; typeDecls: JsonNode): bool =
+  if vtable.isNil: return false
+  if vtable.kind == JNull: return true
+  if vtable.kind != JObject or vtable.fields.len != 2 or
+      not vtable.fields.hasKey("id") or not vtable.fields.hasKey("generics"):
+    return false
+  if jIdx(jField(vtable, "id")) < 0: return false
+  traitGenericsMatch(jField(vtable, "generics"), elemTy, interns, typeDecls)
+
+func traitDeclNameMatches(interns: LlbcInternTables; id: int;
+                          expected: string): bool =
+  ## Validate the declaration index, def_id and final Ident segment against
+  ## the translated trait_decls registry. This is what binds a builtin trait
+  ## witness to the measured Sized or MetaSized declaration, not just to a
+  ## payload with a plausible-looking key.
+  let decls = interns.traitDecls
+  if decls.isNil or decls.kind != JArray or id < 0 or
+      id >= decls.elems.len:
+    return false
+  let decl = decls.elems[id]
+  if decl.isNil or decl.kind != JObject: return false
+  if jIdx(jField(decl, "def_id")) != id: return false
+  let meta = jField(decl, "item_meta")
+  if not isBool(jField(meta, "has_errors"), false): return false
+  let name = jField(meta, "name")
+  if name.isNil or name.kind != JArray or name.elems.len == 0: return false
+  var actualPath = ""
+  for element in name.elems:
+    if element.isNil or element.kind != JObject or soleKey(element) != "Ident":
+      return false
+    let ident = jField(element, "Ident")
+    if ident.isNil or ident.kind != JArray or ident.elems.len != 2 or
+        ident.elems[0].kind != JString:
+      return false
+    if actualPath.len > 0: actualPath.add("::")
+    actualPath.add(ident.elems[0].str)
+  actualPath == expected
+
+func decodeSizedTraitRef(payload: JsonNode; interns: LlbcInternTables;
+                         typeDecls: JsonNode; elemTy: RustType): tuple[e: Err, ok: bool] =
+  ## v2.24 (issue #1784): the Array payload's Option<TraitRef> third
+  ## element. null (None) is accepted; a trait ref (Deduplicated id resolved
+  ## through the traitRefs intern space, or an inline Value payload) must
+  ## have the pinned two-key contents shape and resolve to builtin Sized.
+  ## Every other trait or shape fails closed.
+  if payload.isNil:
+    return (malformed("missing array sized-trait payload"), false)
+  if payload.kind == JNull: return (okErr(), true)
+  var traitPayload = payload
+  if payload.kind == JObject and payload.fields.len == 1 and
+      payload.fields.hasKey("Deduplicated"):
+    let id = jIdx(jField(payload, "Deduplicated"))
+    if id < 0:
+      return (malformed("malformed Deduplicated trait id"), false)
+    let entry = interns.traitRefs.getOrDefault(id)
+    if entry.isNil:
+      return (malformed("unresolved interned trait id " & $id), false)
+    traitPayload = entry
+  elif payload.kind == JObject and payload.fields.len == 1 and
+      payload.fields.hasKey("Value"):
+    let v = jField(payload, "Value")
+    if v.kind != JArray or v.elems.len != 2 or
+        v.elems[0].kind != JInt or v.elems[0].num < 0:
+      return (malformed("malformed trait payload " & shapeName(v)), false)
+    traitPayload = v.elems[1]
+  if traitPayload.isNil or traitPayload.kind != JObject or
+      traitPayload.fields.len != 2 or
+      not traitPayload.fields.hasKey("kind") or
+      not traitPayload.fields.hasKey("trait_decl_ref"):
+    return (unsupported("trait ref shape " & shapeName(traitPayload) &
+      " outside the closed v2.24 set (expected kind and trait_decl_ref)"),
+      false)
+  let declRef = jField(traitPayload, "trait_decl_ref")
+  if not traitDeclRefShapeOk(declRef, elemTy, interns, typeDecls):
+    return (malformed("malformed trait_decl_ref (shape or non-monomorphic " &
+      "generics) " & shapeName(declRef)), false)
+  let binder = jField(declRef, "skip_binder")
+  let declId = jIdx(jField(binder, "id"))
+  if not traitDeclNameMatches(interns, declId, "core::marker::Sized"):
+    return (malformed("trait_decl_ref does not resolve to builtin Sized " &
+      "declaration"), false)
+  let kindNode = jField(traitPayload, "kind")
+  if kindNode.isNil or kindNode.kind != JObject or kindNode.fields.len != 1:
+    return (unsupported("trait ref kind " & shapeName(kindNode) &
+      " outside the closed v2.24 set (builtin Sized only)"), false)
+  let ba = jField(kindNode, "BuiltinOrAuto")
+  if ba.isNil or ba.kind != JObject or ba.fields.len != 4 or
+      not ba.fields.hasKey("builtin_data") or
+      not ba.fields.hasKey("parent_trait_refs") or
+      not ba.fields.hasKey("types") or not ba.fields.hasKey("vtable"):
+    return (unsupported("trait ref kind " & shapeName(kindNode) &
+      " outside the closed v2.24 set (builtin Sized only)"), false)
+  let bd = jField(ba, "builtin_data")
+  if bd.isNil or bd.kind != JString or bd.str != "Sized":
+    return (unsupported("builtin trait " & shapeName(bd) &
+      " outside the closed v2.24 set (Sized only)"), false)
+  let parents = jField(ba, "parent_trait_refs")
+  let types = jField(ba, "types")
+  let vtable = jField(ba, "vtable")
+  if parents.isNil or parents.kind != JArray or types.isNil or
+      types.kind != JArray or types.elems.len != 0 or vtable.isNil or
+      vtable.kind != JNull:
+    return (unsupported("builtin Sized trait payload outside the closed " &
+      "v2.24 set"), false)
+  for parent in parents.elems:
+    var parentPayload = parent
+    if parent.kind == JObject and parent.fields.len == 1 and
+        parent.fields.hasKey("Deduplicated"):
+      let id = jIdx(jField(parent, "Deduplicated"))
+      if id < 0:
+        return (malformed("malformed parent trait id"), false)
+      parentPayload = interns.traitRefs.getOrDefault(id)
+    elif parent.kind == JObject and parent.fields.len == 1 and
+        parent.fields.hasKey("Value"):
+      let pv = jField(parent, "Value")
+      if pv.kind != JArray or pv.elems.len != 2 or
+          pv.elems[0].kind != JInt or pv.elems[0].num < 0:
+        return (malformed("malformed inline parent trait payload"), false)
+      parentPayload = pv.elems[1]
+    if parentPayload.isNil or parentPayload.kind != JObject or
+        parentPayload.fields.len != 2 or
+        not parentPayload.fields.hasKey("kind") or
+        not parentPayload.fields.hasKey("trait_decl_ref"):
+      return (malformed("malformed parent trait ref"), false)
+    let parentKindNode = jField(parentPayload, "kind")
+    if parentKindNode.isNil or parentKindNode.kind != JObject or
+        parentKindNode.fields.len != 1:
+      return (unsupported("parent trait kind " & shapeName(parentKindNode) &
+        " outside the closed v2.24 set (MetaSized only)"), false)
+    let parentBa = jField(parentKindNode, "BuiltinOrAuto")
+    if parentBa.isNil or parentBa.kind != JObject or
+        parentBa.fields.len != 4 or
+        not parentBa.fields.hasKey("builtin_data") or
+        not parentBa.fields.hasKey("parent_trait_refs") or
+        not parentBa.fields.hasKey("types") or
+        not parentBa.fields.hasKey("vtable"):
+      return (unsupported("parent trait kind " & shapeName(parentKindNode) &
+        " outside the closed v2.24 set (MetaSized only)"), false)
+    let parentBd = jField(parentBa, "builtin_data")
+    if parentBd.isNil or parentBd.kind != JString or
+        parentBd.str != "MetaSized":
+      return (unsupported("builtin trait " & shapeName(parentBd) &
+        " outside the closed v2.24 set (MetaSized only)"), false)
+    let parentDeclRef = jField(parentPayload, "trait_decl_ref")
+    if not traitDeclRefShapeOk(parentDeclRef, elemTy, interns, typeDecls):
+      return (malformed("malformed parent trait_decl_ref (shape or " &
+        "non-monomorphic generics)"), false)
+    let parentBinder = jField(parentDeclRef, "skip_binder")
+    let parentDeclId = jIdx(jField(parentBinder, "id"))
+    if not traitDeclNameMatches(interns, parentDeclId, "core::marker::MetaSized"):
+      return (malformed("parent trait_decl_ref does not resolve to " &
+        "MetaSized declaration"), false)
+    let parentParents = jField(parentBa, "parent_trait_refs")
+    let parentTypes = jField(parentBa, "types")
+    let parentVtable = jField(parentBa, "vtable")
+    if parentParents.isNil or parentParents.kind != JArray or
+        parentParents.elems.len != 0 or parentTypes.isNil or
+        parentTypes.kind != JArray or parentTypes.elems.len != 0 or
+        not traitVtableShapeOk(parentVtable, elemTy, interns, typeDecls):
+      return (unsupported("parent MetaSized trait payload outside the " &
+        "closed v2.24 set"), false)
+  (okErr(), true)
+
+func decodeArrayTypePayload(arrPayload: JsonNode; interns: LlbcInternTables;
+                            typeDecls: JsonNode): tuple[e: Err, ty: RustType] =
+  ## v2.24 (issue #1784): the fixed-size array type payload decoder. The
+  ## measured charon 0.1.281 TyKind::Array(elem, len, sized) payload is a
+  ## THREE-element array [elemTy, constLen, sizedTrait]:
+  ##   elemTy     - a type ref decoding to one closed scalar element
+  ##                (u8/u32/u64/bool; every other element kind fails closed)
+  ##   constLen   - a constant ref whose const-space entry decodes to an
+  ##                exact element count in 1..rustArrayMaxLen
+  ##   sizedTrait - null or the builtin Sized trait (see
+  ##                decodeSizedTraitRef)
+  ## The structural identity rides the rtyArray typeTag (the SSOT spelling
+  ## rustArrayTypeTag in core/trusted/rust_canonical.nim); the producer
+  ## never re-spells the tag grammar.
+  if arrPayload.kind != JArray or arrPayload.elems.len != 3:
+    return (malformed("array type payload " & shapeName(arrPayload) &
+      " (expected [elem, len, sized])"), rustU8Type())
+  let (ee, elemTy) = decodeTypeRef(arrPayload.elems[0], interns, typeDecls)
+  if ee.err != rceNone: return (ee, rustU8Type())
+  if elemTy.kind notin {rtyInt, rtyBool} or elemTy.typeTag.len != 0 or
+      elemTy.signedness != rsgUnsigned or
+      (elemTy.kind == rtyInt and elemTy.widthBits notin {8, 32, 64}):
+    return (unsupported("array element type outside the closed v2.24 set " &
+      "(u8/u32/u64/bool only)"), rustU8Type())
+  let (le, lenValue) = decodeArrayLengthConst(arrPayload.elems[1], interns)
+  if le.err != rceNone: return (le, rustU8Type())
+  let (se, sizedOk) = decodeSizedTraitRef(arrPayload.elems[2], interns,
+    typeDecls, elemTy)
+  if se.err != rceNone: return (se, rustU8Type())
+  if not sizedOk:
+    return (unsupported("array sized trait outside the closed v2.24 set " &
+      "(null or builtin Sized only)"), rustU8Type())
+  ## The fixed-size array value handle: width-64 unsigned token slot
+  ## (mirrors rtyRef/rtyAdt) whose typeTag is the SSOT spelling from
+  ## rust_canonical.rustArrayTypeTag; the producer never re-spells
+  ## the grammar and isSupportedRustType re-checks it consumer-side.
+  (okErr(), RustType(kind: rtyArray, widthBits: 64,
+                     signedness: rsgUnsigned,
+                     typeTag: rustArrayTypeTag(elemTy, int(lenValue))))
 
 func matchMoveProjField(op: JsonNode; tupleLocal, fieldIdx: int): bool =
   ## Structural matcher for the collapse pattern's operands:
@@ -2328,14 +2685,16 @@ func rustTypeSpelling(t: RustType): string {.raises: [].} =
   ## v1.95 (issue #983): the documented spelling of a closed canonical type
   ## used inside a monomorphized callee key (`<module>::<fn>::<T1, T2>`):
   ## `u8`/`u32`/`u64`, `bool`, `f64`, and the opaque handle tag verbatim
-  ## (`&T` / `&mut T` / nominal ADT tag). "" for an unsupported type.
+  ## (`&T` / `&mut T` / nominal ADT tag). Array tags are diagnostic spellings
+  ## only; v2.24 rejects array type arguments before call-key construction.
+  ## "" for an unsupported type.
   if not isSupportedRustType(t):
     return ""
   case t.kind
   of rtyInt: "u" & $t.widthBits
   of rtyBool: "bool"
   of rtyFloat: "f64"
-  of rtyRef, rtyAdt: t.typeTag
+  of rtyRef, rtyAdt, rtyArray: t.typeTag
 
 func instantiatedArgumentsKey(args: seq[RustType]): string =
   var parts: seq[string] = @[]
@@ -3279,12 +3638,14 @@ func rustComparisonTypeLabel(t: RustType): string {.raises: [].} =
   of rtyFloat: "f64"
   of rtyRef: "ref " & t.typeTag
   of rtyAdt: "adt " & t.typeTag
+  of rtyArray: "array " & t.typeTag
 
 func sameRustComparisonSort(a, b: RustType): bool {.raises: [].} =
   if a.kind != b.kind:
     return false
   case a.kind
   of rtyRef, rtyAdt: a.typeTag == b.typeTag
+  of rtyArray: false
   else:
     a.widthBits == b.widthBits and a.signedness == b.signedness
 
@@ -4642,7 +5003,9 @@ func oneArgConstSortOk(argKey, intrinsic: string; argOp: RustOperand):
 func sameRustCallSort(a, b: RustType): bool {.raises: [].} =
   ## v1.95 (issue #983): exact closed-sort equality for interprocedural calls
   ## (kind, width, signedness and opaque tag must agree: a u8 callee parameter
-  ## only accepts a u8 operand; handles compare by kind + tag).
+  ## only accepts a u8 operand; handles compare by kind + tag). Array parameters
+  ## are signature-only in v2.24 and never form a call sort.
+  if a.kind == rtyArray or b.kind == rtyArray: return false
   a.kind == b.kind and a.widthBits == b.widthBits and
     a.signedness == b.signedness and a.typeTag == b.typeTag
 
@@ -5782,14 +6145,23 @@ func evalCollapseTerminal(kindNode: JsonNode; ret: RustExpr; retSeen: bool):
 
 func evalCollapseTagStmt(ctx: CollapseCtx; kindNode: JsonNode; key: string;
                          err: var Err): bool =
+  if kindNode.isNil or kindNode.kind != JObject or kindNode.fields.len != 1:
+    err = malformed("malformed statement kind " & shapeName(kindNode))
+    return true
   case key
   of "StorageLive", "StorageDead":
+    let idx = jIdx(jField(kindNode, key))
+    if idx < 0 or ctx.localNames.getOrDefault(idx, "").len == 0:
+      err = malformed(key & " on unknown local index " & $idx)
     true
   of "PlaceMention":
     let mention = jField(kindNode, "PlaceMention")
     let mkind = jField(mention, "kind")
     if not mkind.isNil and mkind.kind == JObject and
         mkind.fields.hasKey("Local"):
+      if mkind.fields.len != 1:
+        err = malformed("PlaceMention place kind with multiple keys")
+        return true
       ## v1.91 (issue #985): the measured reborrow/loop placeholder read of a
       ## plain local (charon 0.1.281) validates the local and has no image.
       let idx = jIdx(jField(mkind, "Local"))
@@ -5812,6 +6184,9 @@ func evalCollapseTagStmt(ctx: CollapseCtx; kindNode: JsonNode; key: string;
       let rkind = jField(fakeRead, "kind")
       if not rkind.isNil and rkind.kind == JObject and
           rkind.fields.hasKey("Local"):
+        if rkind.fields.len != 1:
+          err = malformed("Borrowck FakeRead place kind with multiple keys")
+          return true
         ## v1.91 (issue #985): the measured plain-local FakeRead placeholder
         ## inside a collapsed body (the checked add/sub value temp, the
         ## recursive call result temp): validate the local and its type,
@@ -7394,11 +7769,13 @@ func decodeSignatureTypes(sig: JsonNode; paramNames: seq[string];
     tuple[e: Err, params: seq[RustParam], retTy: RustType] =
   ## Signature inputs/output -> closed-set param types + return type
   ## (scalars, the legacy shared-reference tag erasure, and the v1.7 opaque
-  ## ref/adt handles). The caller has already matched input arity to
-  ## locals.arg_count.
+  ## ref/adt handles). v2.24 additionally admits a fixed-array type only on
+  ## an input parameter; array return types remain fail-closed. The caller
+  ## has already matched input arity to locals.arg_count.
   let inputs = jField(sig, "inputs")
   for i in 0 ..< paramNames.len:
-    let (te, ty) = decodeTypeRef(inputs.elems[i], ctx.interns, ctx.typeDecls)
+    let (te, ty) = decodeTypeRef(inputs.elems[i], ctx.interns, ctx.typeDecls,
+                                 allowArray = true)
     if te.err != rceNone:
       return ((err: te.err, reason: "parameter " & paramNames[i] & ": " &
                te.reason), @[], rustU8Type())
@@ -7483,6 +7860,217 @@ func decodeDeclPreamble(ctx: LlbcDeclCtx; fd: JsonNode):
   let bodyStmts = jField(jField(structured, "body"), "statements")
   (okErr(), params, retTy, returnPlaceName, localNames, bodyStmts)
 
+func containsArrayTypePayload(n: JsonNode): bool =
+  if n.isNil: return false
+  case n.kind
+  of JObject:
+    if n.fields.hasKey("Array"): return true
+    for k, v in n.fields:
+      if containsArrayTypePayload(v): return true
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      if containsArrayTypePayload(n.elems[i]): return true
+  else:
+    discard
+  false
+
+func validateClosedBodyShapes(n: JsonNode; statementList: bool): Err =
+  ## Closed LLBC wrapper shapes shared by straight-line and collapse paths.
+  ## statementList is true only for arrays of statements; nested statement
+  ## lists are recognized by their `statements` field. Unknown sibling keys
+  ## are malformed rather than being ignored by a tag handler.
+  if n.isNil: return okErr()
+  case n.kind
+  of JObject:
+    if statementList:
+      if not n.fields.hasKey("kind"):
+        return malformed("statement wrapper without kind")
+      for key in n.fields.keys:
+        if key notin ["span", "id", "kind", "comments_before"]:
+          return malformed("statement wrapper with unknown key '" & key & "'")
+    if n.fields.hasKey("statements"):
+      for key in n.fields.keys:
+        if key notin ["statements", "span", "id", "comments_before"]:
+          return malformed("statement block with unknown key '" & key & "'")
+    if n.fields.hasKey("kind") and n.fields.hasKey("ty"):
+      for key in n.fields.keys:
+        if key notin ["kind", "ty"]:
+          return malformed("place payload with unknown key '" & key & "'")
+    for key in ["StorageLive", "StorageDead", "Local"]:
+      if n.fields.hasKey(key) and n.fields.len != 1:
+        return malformed("tagged place/statement '" & key &
+          "' with multiple keys")
+    for k, v in n.fields:
+      let nestedStatements = k == "statements" and v.kind == JArray
+      let e = validateClosedBodyShapes(v, nestedStatements)
+      if e.err != rceNone: return e
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      let e = validateClosedBodyShapes(n.elems[i], statementList)
+      if e.err != rceNone: return e
+  else:
+    discard
+  okErr()
+
+func bodyUsesArrayParameter(n: JsonNode; params: seq[RustParam]): bool =
+  ## Conservative signature-only guard: no body statement may mention an
+  ## array parameter local. Local index 0 is the return place; parameter
+  ## locals are indices 1..params.len in buildLocalNames order. Storage
+  ## markers carry a direct local index rather than a Local place object.
+  if n.isNil: return false
+  case n.kind
+  of JObject:
+    for key in ["Local", "StorageLive", "StorageDead"]:
+      if n.fields.hasKey(key):
+        let idx = jIdx(jField(n, key))
+        if idx >= 1 and idx <= params.len and
+            params[idx - 1].ty.kind == rtyArray:
+          return true
+    for k, v in n.fields:
+      if bodyUsesArrayParameter(v, params): return true
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      if bodyUsesArrayParameter(n.elems[i], params): return true
+  else:
+    discard
+  false
+
+func arrayStorageUseReason(n: JsonNode; params: seq[RustParam]): string =
+  if n.isNil: return ""
+  case n.kind
+  of JObject:
+    for key in ["StorageLive", "StorageDead"]:
+      if n.fields.hasKey(key):
+        let idx = jIdx(jField(n, key))
+        if idx >= 1 and idx <= params.len and
+            params[idx - 1].ty.kind == rtyArray:
+          return key & " on array local index " & $idx
+    for k, v in n.fields:
+      let reason = arrayStorageUseReason(v, params)
+      if reason.len > 0: return reason
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      let reason = arrayStorageUseReason(n.elems[i], params)
+      if reason.len > 0: return reason
+  else:
+    discard
+  ""
+
+func validateArrayBodyTypes(n: JsonNode; ctx: LlbcDeclCtx;
+                            localTys: Table[int, RustType]): Err =
+  ## In an array-parameter context, every storage index and every typed Local
+  ## place must agree with the validated local declaration. This pre-pass
+  ## covers direct StorageLive/StorageDead indices as well as ordinary Local
+  ## objects before either body pipeline starts.
+  if n.isNil: return okErr()
+  case n.kind
+  of JObject:
+    if n.fields.hasKey("StorageLive") or n.fields.hasKey("StorageDead"):
+      if n.fields.len != 1:
+        return malformed("storage statement with multiple keys")
+      let key = soleKey(n)
+      let idx = jIdx(jField(n, key))
+      if idx < 0 or not localTys.hasKey(idx):
+        return malformed(key & " on unknown local index " & $idx)
+      if localTys.getOrDefault(idx).kind == rtyArray:
+        return unsupported(key & " on array local index " & $idx &
+          " outside the closed v2.24 signature-only slice")
+    if n.fields.hasKey("kind") and n.fields.hasKey("ty"):
+      let kindNode = jField(n, "kind")
+      if kindNode.kind == JObject and kindNode.fields.hasKey("Local"):
+        if kindNode.fields.len != 1:
+          return malformed("typed Local place kind with multiple keys")
+        let idx = jIdx(jField(kindNode, "Local"))
+        if idx < 0 or not localTys.hasKey(idx):
+          return malformed("typed Local on unknown local index " & $idx)
+        let (ae, annotationTy) = decodeTypeRef(jField(n, "ty"), ctx.interns,
+          ctx.typeDecls, allowArray = true)
+        if ae.err != rceNone: return ae
+        if not sameRustTypeIdentity(annotationTy, localTys.getOrDefault(idx)):
+          return malformed("place type annotation does not match local " &
+            "declaration at index " & $idx)
+    for k, v in n.fields:
+      let e = validateArrayBodyTypes(v, ctx, localTys)
+      if e.err != rceNone: return e
+  of JArray:
+    for i in 0 ..< n.elems.len:
+      let e = validateArrayBodyTypes(n.elems[i], ctx, localTys)
+      if e.err != rceNone: return e
+  else:
+    discard
+  okErr()
+
+func validateArrayLocalContext(ctx: LlbcDeclCtx; fd: JsonNode;
+                               params: seq[RustParam]; retTy: RustType;
+                               bodyStmts: JsonNode): Err =
+  ## Reject array values in bodies and non-parameter array locals. Full local
+  ## declaration/place validation is needed only for an admitted array
+  ## parameter; scalar-only functions retain their existing lazy behavior.
+  var hasArrayParam = false
+  for p in params:
+    if p.ty.kind == rtyArray: hasArrayParam = true
+  let structured = jField(jField(fd, "body"), "Structured")
+  let localsNode = jField(structured, "locals")
+  let locals = jField(localsNode, "locals")
+  if locals.isNil or locals.kind != JArray:
+    return malformed("array context without a locals array")
+  let closedTagsErr = validateClosedBodyShapes(bodyStmts, true)
+  if closedTagsErr.err != rceNone: return closedTagsErr
+  if containsArrayTypePayload(bodyStmts):
+    if hasArrayParam:
+      return unsupported("array parameter body use outside the closed v2.24 " &
+        "signature-only slice")
+    return unsupported("array body use outside the closed v2.24 " &
+      "signature-only slice")
+  let storageReason = arrayStorageUseReason(bodyStmts, params)
+  if storageReason.len > 0:
+    return unsupported(storageReason & " outside the closed v2.24 " &
+      "signature-only slice")
+  if bodyUsesArrayParameter(bodyStmts, params):
+    return unsupported("array parameter body use outside the closed v2.24 " &
+      "signature-only slice")
+  if not hasArrayParam:
+    # An array local is never admitted in this slice, even when the function
+    # signature itself is scalar. Resolve deduplicated declarations before
+    # deciding that an unused local is irrelevant.
+    for local in locals.elems:
+      let tyRef = jField(local, "ty")
+      let (re, payload) = resolveTypePayload(tyRef, ctx.interns)
+      if re.err != rceNone:
+        return (re.err, "local " & $jIdx(jField(local, "index")) &
+          " type: " & re.reason)
+      if containsArrayTypePayload(tyRef) or containsArrayTypePayload(payload):
+        return unsupported("array local " & $jIdx(jField(local, "index")) &
+          " outside the closed signature-parameter set")
+      let (de, _) = decodeTypeRef(tyRef, ctx.interns, ctx.typeDecls,
+        allowArray = true)
+      if de.err != rceNone:
+        return (de.err, "local " & $jIdx(jField(local, "index")) &
+          " type: " & de.reason)
+    return okErr()
+  var localTys = initTable[int, RustType]()
+  for local in locals.elems:
+    let idx = jIdx(jField(local, "index"))
+    if idx < 0 or localTys.hasKey(idx):
+      return malformed("invalid or duplicate local index " & $idx)
+    let (de, localTy) = decodeTypeRef(jField(local, "ty"), ctx.interns,
+      ctx.typeDecls, allowArray = true)
+    if de.err != rceNone:
+      return (de.err, "local " & $idx & " type: " & de.reason)
+    localTys[idx] = localTy
+    if localTy.kind == rtyArray and (idx == 0 or idx > params.len):
+      return unsupported("array local " & $idx &
+        " outside the closed signature-parameter set")
+    if idx >= 1 and idx <= params.len and
+        not sameRustTypeIdentity(localTy, params[idx - 1].ty):
+      return malformed("parameter local type mismatch at index " & $idx)
+    if idx == 0 and not sameRustTypeIdentity(localTy, retTy):
+      return malformed("return-place local type mismatch")
+  for idx in 0 .. params.len:
+    if not localTys.hasKey(idx):
+      return malformed("missing local declaration at index " & $idx)
+  validateArrayBodyTypes(bodyStmts, ctx, localTys)
+
 func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode;
                     selfFunIdx: int = -1): LlbcToCanonicalResult =
   ## ONE fun_decl -> RustCanonical (or an explicit fail-closed rejection).
@@ -7511,6 +8099,17 @@ func extractFunDecl(ctx: LlbcDeclCtx; fd: JsonNode;
   result.sigAdmitted = true
   result.sigParams = params
   result.sigRetType = retTy
+  let arrayContextErr = validateArrayLocalContext(ctx, fd, params, retTy,
+    bodyStmts)
+  if arrayContextErr.err != rceNone:
+    result.error = arrayContextErr.err
+    result.reason = arrayContextErr.reason
+    return
+  if bodyUsesArrayParameter(bodyStmts, params):
+    result.error = rceUnsupportedGrammar
+    result.reason = "array parameter body use outside the closed v2.24 " &
+      "signature-only slice"
+    return
   var c = RustCanonical(
     modulePath: modulePath,
     sourceIdentity: sourceIdentity,

@@ -385,8 +385,10 @@ func buildWidthPreconditions*(canonical: RustCanonical; body: IRExpr):
         origin: aoTypeDerived,
         pred: irAnd(irLe(irLit(0), irVar(p.name, bv)),
                     irLt(irVar(p.name, bv), irLit(2)))))
-    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
-      # v1.7/v1.8 opaque token domains (issues #977/#984): width-64 range.
+    elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat, rtyArray}:
+      # v1.7/v1.8 opaque token domains (issues #977/#984); v2.24 (issue
+      # #1784) adds the rtyArray opaque token domain: width-64 range, identity
+      # only, NO element semantics until the element-reads slice.
       result.add(rustTypeRangePrecondition(p.name, p.ty))
   var adds: seq[IRExpr] = @[]
   collectAddNodes(body, adds)
@@ -1681,6 +1683,9 @@ func loopRecTheorem(canonical: RustCanonical; sh: LoopRecShape;
       pres.add(RustWidthPrecondition(origin: aoTypeDerived,
         pred: irAnd(irLe(irLit(0), irVar(p.name, bv)),
                     irLt(irVar(p.name, bv), irLit(2)))))
+    elif p.ty.kind == rtyArray:
+      return (false, "array parameters are outside the loop/recursion " &
+        "rendering family", "", "", @[])
     elif p.ty.kind in {rtyRef, rtyAdt, rtyFloat}:
       pres.add(rustTypeRangePrecondition(p.name, p.ty))
   var loweredPres: seq[string] = @[]
@@ -1925,6 +1930,9 @@ proc renderRustGuardObligationLean*(canonical: RustCanonical;
   let body = inlineLets(derivation.body)
   var paramNames = initHashSet[string]()
   for p in canonical.params:
+    if p.ty.kind == rtyArray:
+      return RustObligationRender(ok: false,
+        reason: "array parameters are outside the guard-obligation family")
     if p.name.len == 0:
       return RustObligationRender(ok: false, reason: "unnamed parameter")
     if p.name == "result":

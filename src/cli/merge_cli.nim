@@ -1483,7 +1483,22 @@ const
     # outside (A2 (i)). Authority: ADR-0025 Amendment A55.
     ".github/workflows/fresh-prove-observation.yml",
     "docs/spec/admission_evidence_export_contract.md",
-    "docs/spec/evidence_bundle_v2.md"]
+    "docs/spec/evidence_bundle_v2.md",
+    # Amendment A56 (2027-01-03, #1784 v2.24 fixed-array parameter type
+    # admission): the rotation subject edits trusted-closure members
+    # rust_canonical.nim, llbc_to_canonical.nim, rust_ast_wire.nim,
+    # rust_extraction_agreement.nim, rust_obligation_render.nim and
+    # rust_lane_cli.nim, edits proofs/IR/RustReferenceExtractor.lean,
+    # tests/unit/test_llbc_to_canonical.nim,
+    # src/generated/type_registry_metadata.json,
+    # docs/spec/rust_certified_subset.md, docs/spec/rust_toolchain_quirks.md
+    # and src/cli/merge_cli.nim (this registration), and re-anchors the
+    # closure pin (all already admitted). The path below is the exact
+    # remaining companion measured by the PR #1794 merge_group ROT_ALLOWLIST
+    # verdict (run 53340632646, candidate 001458c973a2): the Q15 LLBC quirk
+    # record. Enumeration only -- no globs (A4 rule); non-member production
+    # src/ stays outside (A2 (i)). Authority: ADR-0025 Amendment A56.
+    "docs/spec/llbc_quirks.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

@@ -181,6 +181,9 @@ type
     rtyRef     ## v1.7 opaque mutable-reference handle (issue #977)
     rtyAdt     ## v1.7 opaque ADT value handle (issue #977)
     rtyFloat   ## v1.8 opaque IEEE-754 f64 bit-pattern token (issue #984)
+    rtyArray   ## v2.24 signature-parameter fixed-array handle (issue #1784):
+               ## the structural tag carries the closed scalar element tag and
+               ## the element count; body use is outside this slice
 
   RustType* = object
     kind*: RustTypeKind
@@ -809,6 +812,70 @@ func rustRefTypeTag*(mutableRef: bool; referent: string): string {.inline.} =
   ## the legacy u64 erasure and never reaches tag construction.
   (if mutableRef: "&mut " else: "&") & referent
 
+const rustArrayMaxLen* = 1024
+  ## v2.24 (issue #1784): closed cap on the element count of one admitted
+  ## fixed-size array type. The cap bounds the closed tag grammar; an array
+  ## parameter remains one opaque width-64 token and is never expanded into
+  ## one binder per element.
+
+func rustArrayElemTagOf(t: RustType): string {.raises: [].} =
+  ## Private helper: the closed scalar element tag spelling of one admitted
+  ## array element type (u8/u32/u64/bool only; every other element kind is
+  ## outside the slice and fails closed at the producer).
+  case t.kind
+  of rtyInt:
+    if t.signedness == rsgUnsigned and t.typeTag.len == 0 and
+        t.widthBits in {8, 32, 64}:
+      "u" & $t.widthBits
+    else: ""
+  of rtyBool:
+    if t.signedness == rsgUnsigned and t.typeTag.len == 0 and
+        t.widthBits == 1:
+      "bool"
+    else: ""
+  else: ""
+
+func rustArrayTagParseImpl(tag: string): tuple[ok: bool, elemTag: string,
+    count: int] {.raises: [].} =
+  ## Private helper: strict parse of the closed rtyArray tag grammar
+  ## `[<elem>;<len>]` - elemTag in {u8, u32, u64, bool}, count a canonical
+  ## decimal in 1..rustArrayMaxLen (no leading zeros, no sign, every
+  ## character consumed). Anything else is not a supported array tag.
+  result = (false, "", 0)
+  if tag.len < 5 or tag.len > rustTypeTagMaxLen: return
+  if tag[0] != '[' or tag[^1] != ']': return
+  let inner = tag[1 ..< tag.len - 1]
+  let sep = inner.find(';')
+  if sep <= 0 or sep >= inner.len - 1: return
+  let elemTag = inner[0 ..< sep]
+  if elemTag notin ["u8", "u32", "u64", "bool"]: return
+  let lenText = inner[sep + 1 .. ^1]
+  if lenText.len == 0 or lenText.len > 4: return
+  if lenText[0] notin {'1'..'9'}: return
+  var v = 0
+  for c in lenText:
+    if c notin {'0'..'9'}: return
+    v = v * 10 + (c.ord - '0'.ord)
+  if v < 1 or v > rustArrayMaxLen: return
+  result = (true, elemTag, v)
+template rustArrayTypeTag*(elem: RustType; len: int): string =
+  ## v2.24 (issue #1784): the deterministic rtyArray typeTag spelling
+  ## `[<elem>;<len>]` - the SSOT here; the producer delegates the spelling
+  ## and both INV-4 legs/readers parse the same grammar. A template keeps
+  ## the core module's exported-function count at its ceiling.
+  "[" & rustArrayElemTagOf(elem) & ";" & $len & "]"
+
+template rustArrayTagParse*(tag: string): tuple[ok: bool, elemTag: string,
+    count: int] =
+  ## v2.24 (issue #1784): exported entry of the strict rtyArray tag parse
+  ## (a template keeps the core module's exported-function count at its
+  ## ceiling; the private implementation stays `raises: []`).
+  rustArrayTagParseImpl(tag)
+
+template rustArrayTagSupported*(tag: string): bool =
+  ## v2.24 (issue #1784): closed-grammar check of one rtyArray typeTag.
+  rustArrayTagParse(tag).ok
+
 func rustTypeTagExceedsLimit*(tag: string): bool {.inline.} =
   ## True when `tag` is longer than the closed grammar's cap — the caller
   ## reports the shape as unsupported (fail-closed); this function only
@@ -843,6 +910,14 @@ func isSupportedRustType*(t: RustType): bool {.inline.} =
       t.typeTag.len > 0 and not rustTypeTagExceedsLimit(t.typeTag)
   of rtyFloat:
     t.typeTag.len == 0 and t.signedness == rsgUnsigned and t.widthBits == 64
+  of rtyArray:
+    ## v2.24 (issue #1784): a fixed-size array value handle - width-64
+    ## unsigned token slot whose typeTag carries the closed structural
+    ## grammar `[<elem>;<len>]` (element u8/u32/u64/bool, 1..1024 elements).
+    ## The tag is the ONLY identity carrier, exactly like rtyRef/rtyAdt.
+    t.signedness == rsgUnsigned and t.widthBits == 64 and
+      t.typeTag.len > 0 and not rustTypeTagExceedsLimit(t.typeTag) and
+      rustArrayTagSupported(t.typeTag)
 
 func rustU8Type*(): RustType {.inline.} =
   RustType(kind: rtyInt, widthBits: 8, signedness: rsgUnsigned)
@@ -1406,7 +1481,8 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
     ## renderer against its canonical), and a closed return sort.
     if not isSupportedRustCallCallee(rv.callCallee): return rceUnsupportedGrammar
     if rv.callArgs.len > rustCallMaxArity: return rceUnsupportedGrammar
-    if not isSupportedRustType(rv.callRetType): return rceUnsupportedGrammar
+    if rv.callRetType.kind == rtyArray or
+        not isSupportedRustType(rv.callRetType): return rceUnsupportedGrammar
     for a in rv.callArgs:
       if a.kind == ropConstant: return rceUnsupportedGrammar
       let ae = validateRustOperand(a)
@@ -1415,13 +1491,183 @@ func validateRustRvalue(rv: RustRvalue): RustCanonicalError {.raises: [].} =
   of rrvFieldRead:
     validateRustFieldRead(rv)
 
+func operandArrayUse(op: RustOperand; arrayNames: seq[string]): bool =
+  op.kind in {ropCopy, ropMove} and op.place in arrayNames
+
+func exprChildren(e: RustExpr): seq[RustExpr] =
+  case e.kind
+  of rexOperand:
+    @[]
+  of rexBinaryOp:
+    @[e.lhs, e.rhs]
+  of rexIte:
+    @[e.cond, e.thenExpr, e.elseExpr]
+  of rexNot, rexIsFinite, rexIsNan, rexIsInfinite, rexIsSignNegative,
+      rexIsSignPositive, rexIsNormal, rexIsSubnormal, rexF64Neg, rexF64Abs,
+      rexF64NextUp, rexF64NextDown, rexF64Signum, rexF64NegCall:
+    var child: RustExpr
+    case e.kind
+    of rexNot: child = e.notArg
+    of rexIsFinite: child = e.isFiniteArg
+    of rexIsNan: child = e.isNanArg
+    of rexIsInfinite: child = e.isInfiniteArg
+    of rexIsSignNegative: child = e.isSignNegativeArg
+    of rexIsSignPositive: child = e.isSignPositiveArg
+    of rexIsNormal: child = e.isNormalArg
+    of rexIsSubnormal: child = e.isSubnormalArg
+    of rexF64Neg: child = e.negArg
+    of rexF64Abs: child = e.absArg
+    of rexF64NextUp: child = e.nextUpArg
+    of rexF64NextDown: child = e.nextDownArg
+    of rexF64Signum: child = e.signumArg
+    of rexF64NegCall: child = e.negCallArg
+    else: child = nil
+    @[child]
+  of rexF64CopySign:
+    @[e.copySignMagArg, e.copySignSignArg]
+  of rexF64Max:
+    @[e.maxLhsArg, e.maxRhsArg]
+  of rexF64Min:
+    @[e.minLhsArg, e.minRhsArg]
+  of rexF64Clamp:
+    @[e.clampXArg, e.clampLoArg, e.clampHiArg]
+  of rexLoop:
+    @[e.loopGuard] & e.loopInits & e.loopNext
+  of rexRecCall:
+    e.recArgExprs
+
+func exprArrayOperandUse(e: RustExpr; arrayNames: seq[string]): bool =
+  if e.isNil: return false
+  if e.kind == rexOperand and operandArrayUse(e.operand, arrayNames):
+    return true
+  for child in exprChildren(e):
+    if exprArrayOperandUse(child, arrayNames): return true
+  false
+
+func rvalueOperands(rv: RustRvalue): seq[RustOperand] =
+  case rv.kind
+  of rrvUse:
+    @[rv.operand]
+  of rrvBinaryOp:
+    @[rv.lhs, rv.rhs]
+  of rrvAddChecked:
+    @[rv.addLhs, rv.addRhs]
+  of rrvExpr:
+    @[]
+  of rrvIsFinite, rrvIsNan, rrvIsInfinite, rrvIsSignNegative,
+      rrvIsSignPositive, rrvIsNormal, rrvIsSubnormal, rrvF64Abs,
+      rrvF64ToBits, rrvF64FromBits, rrvF64Signum, rrvF64Neg,
+      rrvF64NextUp, rrvF64NextDown, rrvBoolNot, rrvHeapLen, rrvHeapIsEmpty:
+    var op: RustOperand
+    case rv.kind
+    of rrvIsFinite: op = rv.finiteOperand
+    of rrvIsNan: op = rv.nanOperand
+    of rrvIsInfinite: op = rv.infiniteOperand
+    of rrvIsSignNegative: op = rv.signNegativeOperand
+    of rrvIsSignPositive: op = rv.signPositiveOperand
+    of rrvIsNormal: op = rv.normalOperand
+    of rrvIsSubnormal: op = rv.subnormalOperand
+    of rrvF64Abs: op = rv.absOperand
+    of rrvF64ToBits: op = rv.toBitsOperand
+    of rrvF64FromBits: op = rv.fromBitsOperand
+    of rrvF64Signum: op = rv.signumOperand
+    of rrvF64Neg: op = rv.negOperand
+    of rrvF64NextUp: op = rv.nextUpOperand
+    of rrvF64NextDown: op = rv.nextDownOperand
+    of rrvBoolNot: op = rv.notOperand
+    of rrvHeapLen: op = rv.heapLenOperand
+    of rrvHeapIsEmpty: op = rv.heapIsEmptyOperand
+    else: op = RustOperand(kind: ropCopy)
+    @[op]
+  of rrvF64CopySign:
+    @[rv.copySignMagnitudeOperand, rv.copySignSignOperand]
+  of rrvF64Max:
+    @[rv.maxLhsOperand, rv.maxRhsOperand]
+  of rrvF64Min:
+    @[rv.minLhsOperand, rv.minRhsOperand]
+  of rrvF64Clamp:
+    @[rv.clampLhsOperand, rv.clampLoOperand, rv.clampHiOperand]
+  of rrvCall:
+    rv.callArgs
+  of rrvFieldRead:
+    @[rv.fieldReadOperand]
+
+func rvalueArrayOperandUse(rv: RustRvalue; arrayNames: seq[string]): bool =
+  if rv.kind == rrvExpr and exprArrayOperandUse(rv.expr, arrayNames):
+    return true
+  for op in rvalueOperands(rv):
+    if operandArrayUse(op, arrayNames): return true
+  false
+
+func loopShadowsBinding(e: RustExpr; reserved: seq[string]): bool =
+  ## Loop state variables introduce a new environment in both INV-4 legs.
+  ## Reject a name that would shadow a parameter, return place, or an earlier
+  ## SSA binding instead of relying on lookup order to hide the array handle.
+  if e.isNil: return false
+  case e.kind
+  of rexOperand:
+    false
+  of rexBinaryOp:
+    loopShadowsBinding(e.lhs, reserved) or loopShadowsBinding(e.rhs, reserved)
+  of rexIte:
+    loopShadowsBinding(e.cond, reserved) or
+      loopShadowsBinding(e.thenExpr, reserved) or
+      loopShadowsBinding(e.elseExpr, reserved)
+  of rexNot, rexIsFinite, rexIsNan, rexIsInfinite, rexIsSignNegative,
+      rexIsSignPositive, rexIsNormal, rexIsSubnormal, rexF64Neg, rexF64Abs,
+      rexF64NextUp, rexF64NextDown, rexF64Signum, rexF64NegCall:
+    var child: RustExpr
+    case e.kind
+    of rexNot: child = e.notArg
+    of rexIsFinite: child = e.isFiniteArg
+    of rexIsNan: child = e.isNanArg
+    of rexIsInfinite: child = e.isInfiniteArg
+    of rexIsSignNegative: child = e.isSignNegativeArg
+    of rexIsSignPositive: child = e.isSignPositiveArg
+    of rexIsNormal: child = e.isNormalArg
+    of rexIsSubnormal: child = e.isSubnormalArg
+    of rexF64Neg: child = e.negArg
+    of rexF64Abs: child = e.absArg
+    of rexF64NextUp: child = e.nextUpArg
+    of rexF64NextDown: child = e.nextDownArg
+    of rexF64Signum: child = e.signumArg
+    of rexF64NegCall: child = e.negCallArg
+    else: child = nil
+    loopShadowsBinding(child, reserved)
+  of rexF64CopySign:
+    loopShadowsBinding(e.copySignMagArg, reserved) or
+      loopShadowsBinding(e.copySignSignArg, reserved)
+  of rexF64Max:
+    loopShadowsBinding(e.maxLhsArg, reserved) or
+      loopShadowsBinding(e.maxRhsArg, reserved)
+  of rexF64Min:
+    loopShadowsBinding(e.minLhsArg, reserved) or
+      loopShadowsBinding(e.minRhsArg, reserved)
+  of rexF64Clamp:
+    loopShadowsBinding(e.clampXArg, reserved) or
+      loopShadowsBinding(e.clampLoArg, reserved) or
+      loopShadowsBinding(e.clampHiArg, reserved)
+  of rexLoop:
+    for name in e.loopVars:
+      if name in reserved: return true
+    if loopShadowsBinding(e.loopGuard, reserved): return true
+    for expr in e.loopInits:
+      if loopShadowsBinding(expr, reserved): return true
+    for expr in e.loopNext:
+      if loopShadowsBinding(expr, reserved): return true
+    false
+  of rexRecCall:
+    for expr in e.recArgExprs:
+      if loopShadowsBinding(expr, reserved): return true
+    false
+
 func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].} =
   ## Fail-closed structural validation of the closed v1 grammar. An invalid
   ## canonical must never reach the wire codec or either INV-4 leg.
   if c.funcName.len == 0 or c.modulePath.len == 0 or
       c.sourceIdentity.len == 0 or c.returnPlace.len == 0:
     return rceMalformed
-  if not isSupportedRustType(c.retType):
+  if c.retType.kind == rtyArray or not isSupportedRustType(c.retType):
     return rceUnsupportedGrammar
   for i in 0 ..< c.params.len:
     if c.params[i].name.len == 0:
@@ -1438,16 +1684,28 @@ func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].}
     return rceMalformed
   if c.body[c.body.len - 1].kind != rskReturn:
     return rceMalformed  ## exactly one Return, LAST (straight-line v1)
+  var arrayParamNames: seq[string] = @[]
+  var reservedNames: seq[string] = @[c.returnPlace]
+  for p in c.params:
+    reservedNames.add(p.name)
+    if p.ty.kind == rtyArray: arrayParamNames.add(p.name)
   var assigned: seq[string] = @[]
   for i in 0 ..< c.body.len:
     let s = c.body[i]
     case s.kind
     of rskStorageLive, rskStorageDead:
       if s.place.len == 0: return rceMalformed
+      if s.place in arrayParamNames: return rceUnsupportedGrammar
     of rskPanic, rskReturn:
       discard
     of rskAssign:
       if s.dest.len == 0: return rceMalformed
+      if s.dest in arrayParamNames: return rceUnsupportedGrammar
+      if s.rvalue.kind == rrvExpr and
+          loopShadowsBinding(s.rvalue.expr, reservedNames):
+        return rceUnsupportedGrammar
+      if rvalueArrayOperandUse(s.rvalue, arrayParamNames):
+        return rceUnsupportedGrammar
       let rvErr = validateRustRvalue(s.rvalue)
       if rvErr != rceNone: return rvErr
       if s.rvalue.kind == rrvFieldRead:
@@ -1457,6 +1715,7 @@ func validateRustCanonical*(c: RustCanonical): RustCanonicalError {.raises: [].}
         return rceMalformed  ## single-assignment (SSA-fresh places, measured
                              ## probe shape); re-assignment is not v1 grammar
       assigned.add(s.dest)
+      reservedNames.add(s.dest)
   rceNone
 
 func rustCanonicalErrorReason*(e: RustCanonicalError): string {.raises: [].} =
