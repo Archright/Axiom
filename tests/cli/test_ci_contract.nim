@@ -396,6 +396,7 @@ proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: R
     "notRequiredCount": 0,
     "unresolvedDecisionCount": 0,
     "satisfiedCount": 0,
+    "passedUnsealedCount": 0,
     "unsatisfiedCount": 0,
     "pendingCount": 0,
     "contestedCount": 0,
@@ -459,6 +460,21 @@ proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: R
       "executionEvidence": "ATTEMPTED",
       "satisfactionSource": "NONE"
     })
+  elif unitStatus == "passedunsealed":
+    # A REQUIRED unit whose carrier obligations ran and the solver reported
+    # unsat while the canonical kernel seal is absent: accounted
+    # PASSED_UNSEALED on the result axis, never PENDING and never SATISFIED.
+    ra["passedUnsealedCount"] = %1
+    ra["obligationsPassedUnsealedCount"] = %1
+    units.add(%*{
+      "unitId": "u1",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "PASSED_UNSEALED",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "ATTEMPTED",
+      "satisfactionSource": "NONE",
+      "obligationsPassedUnsealed": true
+    })
   ra["units"] = units
   let persistedBasis = if unitStatus == "failed": "DISPROVED" else: "NONE"
   var state = %*{
@@ -482,6 +498,19 @@ proc makeSyntheticState(repo, unitStatus: string): tuple[state: JsonNode; ctx: R
   }
   if unitStatus == "blocked":
     state["blockedNodes"] = %*[{"nodeId": "u1"}]
+  if unitStatus == "passedunsealed":
+    # The carrier obligations ran and the solver reported unsat without a
+    # kernel seal: the persisted node row is not_verifiable and carries the
+    # evidence log the reducer classified PASSED_UNSEALED from.
+    state["nodeReports"] = %*[{
+      "nodeId": "u1", "status": "not_verifiable", "cacheHit": false,
+      "evidenceLogJson": "{\"solverStatus\":\"unsat\",\"leanKernelVerified\":false}"
+    }]
+    state["display"] = %*{
+      "schemaVersion": "bug-verdict-display-v3",
+      "units": [{"targetSymbol": "u1", "bugAttribution": "Unknown",
+        "propositionVerdict": "UNKNOWN"}]
+    }
   (state, ctx)
 
 proc writeState(base, name: string; state: JsonNode): string =
@@ -551,6 +580,87 @@ suite "P2 canonical CI result projection":
     check docRes.isOk
     check docRes.get["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
     check docRes.get["exit"]["exitCode"].getInt == 1
+
+  test "PASSED_UNSEALED unit projects INCONCLUSIVE, verificationComplete false, exit 1":
+    # A REQUIRED unit whose carrier obligations ran and the solver reported
+    # unsat while the canonical kernel seal is absent. The state records
+    # PASSED_UNSEALED (not PENDING, not SATISFIED); the read-path authority
+    # decides INCONCLUSIVE (VDA rule 2b) and never PASS.
+    let base = freshTempDir("cipassedunsealed")
+    let repo = subjectRepo(base)
+    let built = makeSyntheticState(repo, "passedunsealed")
+    check built.state["runAccounting"]["passedUnsealedCount"].getInt == 1
+    check built.state["runAccounting"]["obligationsPassedUnsealedCount"].getInt == 1
+    check built.state["runAccounting"]["units"][0]["verificationOutcome"].getStr ==
+      "PASSED_UNSEALED"
+    check built.state["runAccounting"]["units"][0]["obligationsPassedUnsealed"].getBool
+    let statePath = writeState(base, "passedunsealed", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check doc["runOutcome"]["basis"].getStr == "NONE"
+    check doc["runOutcome"]["evidenceClass"].getStr == "none"
+    check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check doc["runOutcome"]["planComplete"].getBool
+    check not doc["runOutcome"]["verificationComplete"].getBool
+    check doc["exit"]["axis"].getStr == OutcomeUnresolved
+    check doc["exit"]["exitCode"].getInt == 1
+    # The CI result does not carry the scalar: the PASSED_UNSEALED fact is
+    # expressed through the existing runOutcome fields only.
+    check not doc.hasKey("runAccounting")
+    check not doc["runOutcome"].hasKey("passedUnsealedCount")
+    check not doc.hasKey("evidenceAxes")
+    # The state file keeps the accounting row and its derived projection.
+    let state = parseFile(statePath)
+    check state["runAccounting"]["units"][0]["verificationOutcome"].getStr ==
+      "PASSED_UNSEALED"
+    # The read path re-derives the count from the unit rows; a stale stored
+    # scalar cannot turn the unit back into a satisfaction.
+    var stale = built.state.copy()
+    stale["runAccounting"]["passedUnsealedCount"] = %0
+    stale["runAccounting"]["obligationsPassedUnsealedCount"] = %0
+    let stalePath = writeState(base, "passedunsealed_stale", stale)
+    let staleRes = buildCiResultDocument(stalePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check staleRes.isOk
+    check staleRes.get["runOutcome"]["verdict"].getStr == "INCONCLUSIVE"
+    check not staleRes.get["runOutcome"]["verificationComplete"].getBool
+    check staleRes.get["exit"]["axis"].getStr == OutcomeUnresolved
+
+  test "proof-level failure outranks PASSED_UNSEALED (VDA rule 1 before 2b)":
+    # Rule 2b is ranked after rule 1 (proofFailedCount >= 1 -> FAIL) and rule 2
+    # (timeout). A run carrying both a PASSED_UNSEALED unit and a proven
+    # failure still decides FAIL; the PASSED_UNSEALED branch never masks it.
+    let base = freshTempDir("cipassedunsealedfail")
+    let repo = subjectRepo(base)
+    var built = makeSyntheticState(repo, "passedunsealed")
+    var ra = built.state["runAccounting"]
+    ra["requiredCount"] = %2
+    ra["unsatisfiedCount"] = %1
+    ra["proofFailedCount"] = %1
+    ra["units"].add(%*{
+      "unitId": "u2",
+      "requirementDecision": "REQUIRED",
+      "verificationOutcome": "UNSATISFIED",
+      "consistency": "CONSISTENT",
+      "executionEvidence": "ATTEMPTED",
+      "satisfactionSource": "NONE"
+    })
+    ra["attemptedCount"] = %2
+    built.state["runAccounting"] = ra
+    let statePath = writeState(base, "passedunsealedfail", built.state)
+    let docRes = buildCiResultDocument(statePath, CiResultFacts(
+      axiomVersion: "0.7.1", binarySha256: "aa".repeat(32), subjectRoot: repo))
+    check docRes.isOk
+    let doc = docRes.get
+    check doc["runOutcome"]["verdict"].getStr == "FAIL"
+    check doc["runOutcome"]["basis"].getStr == "NONE"
+    check doc["runOutcome"]["gateVerdict"].getStr == "FAIL"
+    check not doc["runOutcome"]["verificationComplete"].getBool
+    check doc["exit"]["axis"].getStr == OutcomeBlock
+    check doc["exit"]["exitCode"].getInt == 1
 
   test "current identity mismatch demotes a recorded PASS to INCONCLUSIVE (fail-closed)":
     let base = freshTempDir("cistale")
