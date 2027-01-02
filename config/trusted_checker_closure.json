@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "e22a487313695798a1cc9e6405a33d777f67b6e1"
+      "sha": "fece948b3926aaf9c87724541ed462673a36c2dd"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0ce79c51c2f7d052f3b57645cf15e4d85383d516"
+      "sha": "b0fe2ae6c43e194cca3cf0b51d9759fd60dc96a5"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "9f3710e69d32f8c5f66e0c244f07c1d785180944"
+      "sha": "ebc847208e8313e093a6746d100156dbb441f03d"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -2034,7 +2034,7 @@
     "src/core/trusted/claim_projection.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "697ed56a4ff04813fc4d467338290e024347d37d"
+      "sha": "ae8b30cc8b4da6f449d62f7061962faf9f04de1f"
     },
     "src/core/trusted/claim_store.nim": {
       "mode": "100644",
@@ -3194,7 +3194,7 @@
     "src/infrastructure/external_ir_materializer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "557aa4d37d5ccb40900aee530cf8c6398c4c9c64"
+      "sha": "81a285147a621de5a25799c82122cfd5b7e9bb83"
     },
     "src/infrastructure/git_config.nim": {
       "mode": "100644",
@@ -3444,7 +3444,7 @@
     "src/verification/ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a492daf65a6ad034a15a1e8c74317f7af90a3357"
+      "sha": "55c0677443c465c34912c669b4ffdad434f1e5e7"
     },
     "src/verification/attestation_orchestrator.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "09296a5075834c41a11044f06c3224f6e182b0ba"
+      "sha": "22415dc2cf137802a33440d0e384b5e10c766326"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "d541475f69efab31eea7c916823142c9b0d54daa"
+      "sha": "821b018ed11ad5e051ac63162fce4e8f4792ed05"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -3694,7 +3694,7 @@
     "src/verification/extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7baa71c31554d37f5b1898727fc53f727f9205f7"
+      "sha": "ff6488ad771aba2ff81856bccaf6f9b0ede4b3f4"
     },
     "src/verification/extraction_provenance.nim": {
       "mode": "100644",
@@ -4299,7 +4299,7 @@
     "src/verification/symbolic_test_synth.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "55a71e011bf7c42fbe710ce7dcbc6d92db584aa1"
+      "sha": "7f59cd8aac0bc045017b5acee146fb66e35d381d"
     },
     "src/verification/tactic_backtrack.nim": {
       "mode": "100644",
