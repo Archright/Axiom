@@ -251,3 +251,15 @@ required — nothing outside `docs/` was touched.
 *Written 2026-10-12. PROPOSED — a verdict record; no code, token, gate, or contract-key
 change. The Residual Limits U1–U4 must close before any clause here is described as machine-
 enforced.*
+
+---
+
+## Amendment note — ADR-0127 source-witness negative lane (2027-01-02)
+
+ADR-0127 adds a separate, explicit Kani-candidate plus independent-Cargo-replay
+negative lane. It does not amend D1–D3, close U1–U4, or make the Charon/rust
+certified lane a prerequisite for that lane. U1/U4 remain blockers for positive
+Rust certification/readiness GO; U2 is not fully landing-gate enforced; U3 has
+no rust-decimal target declaration. The source-witness lane remains negative-only
+and carries a Qualified, conditional assurance ceiling; it makes no rustc→LLBC
+preservation or positive proof claim. See `docs/adr/0127-source-witness-negative-lane.md`.

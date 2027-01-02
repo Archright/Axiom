@@ -859,3 +859,31 @@ stripping, and a resumed run differs only in `reused` flags and timing fields.
 - **경계**: 유일한 외부 쓰기 표면이며 `gh` 서브프로세스로만 수행된다 — 자격 증명은 `gh auth` 네이티브 클라이언트 전용(AGENTS.md §2.4). `ax prove`는 외부 쓰기가 없다(§0.3 신뢰 경계 불변). 게이트·CI required check·기계 판정 enum은 이 표면과 그 상태(`reportStatus`)를 소비하지 않는다.
 - **R5/§7 관계**: §7 "Report flag surface"(2026-10-21 관측)는 이 섹션으로 폐기되지 않는다 — 구현 착지 시 §7의 플래그 열거가 개정되고, R1/R5 관측(`commandExists`·`helpSurface`·exit 계약)은 착지된 구현에 대해 수행된다. 구현 전까지 본 표면은 **문서화된 계약**이지 관측된 동작이 아니다 (fail-closed — 관측 없는 PASS 주장 금지).
 - **입력단 확장 — BYO Agent intake (2026-11-02)**: 제품 체인 **발견→재현→판정→보고**의 입력단에 고객 AI 에이전트 명제 intake 표면 `ax prove --proposals`를 추가한다 — 고객 에이전트가 카탈로그 명제(config/spec specId 참조·파라미터화)를 제출하면 기존 검증 레인과 보고 체인(본 섹션의 표면)이 소비한다. 판정 어휘·귀속 규칙·exit 계약·receipt SSOT는 **무변경**이며, Agent Adoption(에이전트 선택)과 Proposition Adoption(인간 `soExplicit` 채택)은 분리된다. 계약 정본: [byo_agent_proposition_contract.md](./byo_agent_proposition_contract.md) (구현 — 병렬 workstream `work/byoa-phase1-intake`). **non-goal 보존 (HARD RULE)**: 이 확장은 §1 non-goal "broad AI-code verification guarantee"의 광역화가 **아니다** — 검증 주장을 생성하는 주체·범위는 기존 레인과 동일하게 유지되는 입력 채널 추가다.
+
+---
+
+## §1h. Explicit Source-Witness Negative Lane (Architect #1784 amendment)
+
+> Status: proposed with ADR-0127. Normative interface: [source_witness_contract.md](./source_witness_contract.md).
+
+The v1 product contract adds one bounded, explicit negative lane:
+`ax prove --project <subject> --backend kani --source-witness <profile.json>`.
+It is separate from the Charon/rust certified subset and does not expand that
+subset or make Aeneas a prerequisite. A profile must adopt the universal
+predicate/domain and requirement grounds before execution and bind the exact
+subject, harness, input mapping, toolchain, and independent Cargo replay.
+
+The only terminal verification claims are `FAIL/DISPROVED` for a complete,
+replay-agreeing counterexample and `INCONCLUSIVE`/`UNKNOWN` for every other
+outcome. `verificationComplete=false` is mandatory for DISPROVED. No PASS,
+positive certificate, universal proof, `BUG_FOUND`, or rustc→LLBC preservation
+claim is permitted. Kani is candidate generation only; Cargo is the independent
+execution observation; claim authority and VDA remain the sole verdict
+authorities. The runtime lane value is `source-witness`; Core owns the verified
+Kani bundle, while the runtime contract exposes only the required Cargo/rustup
+prerequisites and does not select Charon/Lean extraction for this lane.
+
+This amendment does not close ADR-0030 U1–U4. U1/U4 continue to block positive
+Rust certification/readiness GO; U2 is not fully landing-gate enforced; U3 has
+no rust-decimal target declaration. Fixed-subject Kani success is only a bounded
+no-counterexample observation and remains INCONCLUSIVE/UNKNOWN.
