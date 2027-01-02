@@ -172,6 +172,57 @@ func collectCanonInequalityTypes(n: CanonNode;
   for child in n.children:
     collectCanonInequalityTypes(child, scalarNames)
 
+func canonScalarSequenceElementType(n: CanonNode): bool {.raises: [].} =
+  if n.kind != ckBracketExpr or n.children.len != 2: return false
+  let head = inequalitySimpleName(n.children[0])
+  let element = inequalityTypeName(n.children[1])
+  head == "seq" and canonScalarInequalityTypeName(element)
+
+func recordCanonSequenceDecl(idn: CanonNode;
+    sequenceNames: var Table[string, bool]) {.raises: [].} =
+  if idn.kind != ckIdentDefs or idn.children.len < 3: return
+  let typeNode = idn.children[idn.children.len - 2]
+  let scalarSequence = canonScalarSequenceElementType(typeNode)
+  for j in 0 ..< idn.children.len - 2:
+    let nameNode = idn.children[j]
+    if nameNode.kind notin {ckIdent, ckSym}: continue
+    let name = inequalityNormalizedName(inequalityStripGensym(nameNode.name))
+    if scalarSequence:
+      if not sequenceNames.hasKey(name): sequenceNames[name] = true
+    else:
+      sequenceNames[name] = false
+
+func collectCanonSequenceTypes(n: CanonNode;
+    sequenceNames: var Table[string, bool]) {.raises: [].} =
+  if n.kind == ckIdentDefs:
+    recordCanonSequenceDecl(n, sequenceNames)
+  for child in n.children:
+    collectCanonSequenceTypes(child, sequenceNames)
+
+func recordCanonLoopDecl(nameNode, collectionNode: CanonNode;
+    scalarNames: var Table[string, bool];
+    sequenceNames: Table[string, bool]) {.raises: [].} =
+  if nameNode.kind notin {ckIdent, ckSym}: return
+  var collectionName = ""
+  if collectionNode.kind in {ckIdent, ckSym}:
+    collectionName = inequalityNormalizedName(
+      inequalityStripGensym(collectionNode.name))
+  let isScalar = collectionName.len > 0 and
+    sequenceNames.getOrDefault(collectionName, false)
+  let name = inequalityNormalizedName(inequalityStripGensym(nameNode.name))
+  if isScalar:
+    if not scalarNames.hasKey(name): scalarNames[name] = true
+  else:
+    scalarNames[name] = false
+
+func collectCanonLoopTypes(n: CanonNode;
+    scalarNames: var Table[string, bool];
+    sequenceNames: Table[string, bool]) {.raises: [].} =
+  if n.kind in {ckForStmt, ckParForStmt} and n.children.len >= 2:
+    recordCanonLoopDecl(n.children[0], n.children[1], scalarNames, sequenceNames)
+  for child in n.children:
+    collectCanonLoopTypes(child, scalarNames, sequenceNames)
+
 func recordCanonDeclarationName(name: string;
     declaredNames: var Table[string, bool]; overwrite: bool) {.raises: [].} =
   let normalized = inequalityNormalizedName(inequalityStripGensym(name))
@@ -184,7 +235,7 @@ func recordCanonDeclarationNode(n: CanonNode;
   case n.kind
   of ckIdent, ckSym:
     recordCanonDeclarationName(n.name, declaredNames, overwrite)
-  of ckPostfix, ckPragmaExpr, ckPar, ckUnknown:
+  of ckPostfix, ckPragmaExpr, ckPar, ckUnknown, ckVarTuple:
     # AccQuoted declaration heads and other transparent wrappers can contain
     # the actual identifier. Unknown wrappers are not treated as evidence of
     # a missing declaration; every contained name is considered.
@@ -213,6 +264,9 @@ func collectCanonDeclarationNames(n: CanonNode;
       recordCanonDeclarationName(n.name, declaredNames, true)
     if n.children.len > 0:
       recordCanonDeclarationNode(n.children[0], declaredNames, true)
+  of ckForStmt, ckParForStmt:
+    if n.children.len > 0:
+      recordCanonDeclarationNode(n.children[0], declaredNames, false)
   of ckVarTuple:
     for child in n.children:
       recordCanonDeclarationNode(child, declaredNames, true)
@@ -243,7 +297,10 @@ func canonInequalityProblem*(n: CanonNode): string {.raises: [].} =
   ## scalar subset. Non-scalar and unknown operands are named for fail-closed
   ## extraction and differential admission.
   var scalarNames = initTable[string, bool]()
+  var sequenceNames = initTable[string, bool]()
   collectCanonInequalityTypes(n, scalarNames)
+  collectCanonSequenceTypes(n, sequenceNames)
+  collectCanonLoopTypes(n, scalarNames, sequenceNames)
   collectCanonDeclarationNames(n, scalarNames)
   findCanonInequalityProblem(n, scalarNames)
 

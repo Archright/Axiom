@@ -485,11 +485,11 @@ proc synthesizeExternalEntry*(symRef: SubjectSymbolRef; funcDef: IRFuncDef;
 
 type
   MaterializationCore = object
-    ## Pure pipeline result — everything the I/O shell needs in order to
-    ## persist artifacts and return.  `evidence`, `irDigest` and `witnesses`
-    ## are meaningful only on `moMaterialized`; `entry` carries the
-    ## `unsupportedReason` on `moUnsupportedDeclKind` and is otherwise the
-    ## default value on non-materialized outcomes.
+    ## Pure pipeline result - everything the I/O shell needs in order to
+    ## persist artifacts and return. `evidence`, `irDigest` and `witnesses`
+    ## are meaningful only on `moMaterialized`. On an admission refusal,
+    ## `entry` may carry diagnostic IR for census classification; it is never
+    ## eligible for proof. Other non-materialized outcomes use the default.
     outcome: MaterializationOutcome
     entry: ExternalIrEntry
     evidence: CompletenessEvidence
@@ -566,6 +566,15 @@ func lossFreeTranslationContradictsBody*(funcDef: IRFuncDef): bool =
     if containsUnsupportedBinOp(p): return true
   false
 
+func unsupportedExternalEntryWithDiagnostic(symRef: SubjectSymbolRef;
+    source: string; funcDef: IRFuncDef; reason: string): ExternalIrEntry =
+  ## Keep a diagnostic IR classification for the census without making the
+  ## rejected declaration materializable or eligible for proof.
+  result.unsupportedReason = reason
+  if funcDef.name.len > 0:
+    result.entry = synthesizeExternalEntry(symRef, funcDef, source)
+    result.funcDef = funcDef
+
 func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: string;
     extractors: Table[TNodeKind, DefHeadNameExtract];
     handlers: Table[string, AxiomSpecTagApply]): MaterializationCore {.raises: [].} =
@@ -624,25 +633,26 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
   let funcDefNode = matches[0]
   let canonNode = pnodeToCanon(funcDefNode)
   let moduleCanon = pnodeToCanon(ast)
+  var irFuncDef = axiomBodyCanon(canonNode)
   let inequalityProblem = canonInequalityProblem(canonNode)
   if inequalityProblem.len > 0:
     result.outcome = moUnsupportedDeclKind
-    result.entry = ExternalIrEntry(unsupportedReason:
-      "non-scalar inequality: " & inequalityProblem)
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, "non-scalar inequality: " & inequalityProblem)
     return
   let divisionProblem = canonFloatDivisionProblem(canonNode)
   if divisionProblem.len > 0:
     result.outcome = moUnsupportedDeclKind
-    result.entry = ExternalIrEntry(unsupportedReason:
-      "float-returning division is outside the external BV64/BOOL subset: " &
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, "float-returning division is outside the external BV64/BOOL subset: " &
       divisionProblem)
     return
   let booleanScopeProblem = canonBooleanScopeProblem(moduleCanon, canonNode, true)
   if booleanScopeProblem.len > 0:
     result.outcome = moUnsupportedDeclKind
-    result.entry = ExternalIrEntry(unsupportedReason: booleanScopeProblem)
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, booleanScopeProblem)
     return
-  var irFuncDef = axiomBodyCanon(canonNode)
   if irFuncDef.name.len == 0:
     result.outcome = moParseFailure
     return
@@ -660,23 +670,23 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
     let specInequalityProblem = canonInequalityProblem(specRoot)
     if specInequalityProblem.len > 0:
       result.outcome = moUnsupportedDeclKind
-      result.entry = ExternalIrEntry(unsupportedReason:
-        "axiom spec expression has non-scalar inequality: " &
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has non-scalar inequality: " &
         specInequalityProblem)
       return
     let specDivisionProblem = canonFloatDivisionProblem(specRoot)
     if specDivisionProblem.len > 0:
       result.outcome = moUnsupportedDeclKind
-      result.entry = ExternalIrEntry(unsupportedReason:
-        "axiom spec expression has float-returning division: " &
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has float-returning division: " &
         specDivisionProblem)
       return
     let specBooleanScopeProblem = canonBooleanScopeProblem(
       moduleCanon, specRoot, true)
     if specBooleanScopeProblem.len > 0:
       result.outcome = moUnsupportedDeclKind
-      result.entry = ExternalIrEntry(unsupportedReason:
-        "axiom spec expression has Boolean scope problem: " &
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has Boolean scope problem: " &
         specBooleanScopeProblem)
       return
     if ingestExplicitSpec(irFuncDef, spec):

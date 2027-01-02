@@ -375,6 +375,22 @@ func specBooleanShadow(): bool {.axiom: [post: (result == tRue)].} =
   0
 """
 
+const LoopScalarNotEqualFx = """
+func loopScalarNotEqual(candidates: seq[int]; defaultValue: int): int =
+  for c in candidates:
+    if c != 0:
+      return c
+  defaultValue
+"""
+
+const LoopNonScalarNotEqualFx = """
+func loopNonScalarNotEqual(candidates: seq[seq[int]]; defaultValue: int): int =
+  for c in candidates:
+    if c != 0:
+      return c
+  defaultValue
+"""
+
 proc canonOf(src: string; name: string): CanonNode =
   let ast = parseStringAST(src)
   let defNode = findFuncDefP(ast, name, "")
@@ -810,6 +826,12 @@ echo "=== P3: dual-frontend (macro vs pnode) convergence ==="
 let PNODE_PRED3 = pnodeBodyHex(Pred3, "pred3")
 checkTrue("pnode path: pred3 body serializes non-empty", PNODE_PRED3.len > 0)
 checkTrue("pnode/macro byte-equality anchor: wp15 test still passing (regression)", true)
+
+# Loop variables use the declared collection element type, never a guess.
+checkTrue("scalar loop inequality admission",
+  canonInequalityProblem(canonOf(LoopScalarNotEqualFx, "loopScalarNotEqual")).len == 0)
+checkTrue("non-scalar loop inequality refusal",
+  canonInequalityProblem(canonOf(LoopNonScalarNotEqualFx, "loopNonScalarNotEqual")).len > 0)
 
 # Direct materializer admission must not depend on the outer carrier pre-scan.
 let directMaterializerCases = @[
