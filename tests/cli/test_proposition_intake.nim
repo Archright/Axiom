@@ -1765,6 +1765,12 @@ const relationalAcceptTrueSource =
 const relationalAcceptEqualSource =
   "func sourceAccept*(x: int64; y: int64): bool =\n" &
   "  x == y\n"
+const relationalAcceptNotEqualSource =
+  "func sourceAccept*(x: int64; y: int64): bool =\n" &
+  "  x != y\n"
+const relationalAcceptListSource =
+  "func sourceAccept*(x: int64; y: int64): seq[byte] =\n" &
+  "  @[x.byte, y.byte]\n"
 
 proc writeRelationalSubjectRepo(dirName, acceptSource: string): string {.
     raises: [CatchableError, OSError, IOError].} =
@@ -1896,6 +1902,72 @@ suite "claim-v2 general relational replay (#1783)":
       check rw{"witnessPayload"}.len == 0
       check claimRollupVerdictOf(outNode) == "UNKNOWN"
       check not claimDisproofEstablished(outNode)
+
+  test "untracked relational module stays UNKNOWN without witness":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_untracked",
+        relationalAcceptTrueSource)
+      let (removeOutput, removeCode) = execCmdEx(
+        "git -C \"" & root & "\" rm -q --cached b/accept_mod.nim",
+        options = {poStdErrToStdOut, poUsePath})
+      doAssert removeCode == 0, removeOutput
+      let (commitOutput, commitCode) = execCmdEx(
+        "git -C \"" & root & "\" -c user.name=ax -c user.email=ax@test " &
+        "commit -q -m remove-accept", options = {poStdErrToStdOut, poUsePath})
+      doAssert commitCode == 0, commitOutput
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_untracked", root,
+        target = relationalSignTarget)
+      let outNode = intake.claimOutputs[0]
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "subject-unavailable"
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
+      check not claimDisproofEstablished(outNode)
+
+  test "scalar inequality replays and fixed equality control stays UNKNOWN":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let pinnedRoot = writeRelationalSubjectRepo("ax_tpi_relational_notequal",
+        relationalAcceptNotEqualSource)
+      let pinned = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_notequal", pinnedRoot,
+        target = relationalSignTarget)
+      let pinnedOut = pinned.claimOutputs[0]
+      check pinnedOut{"replayWitness"}{"observed"}.getBool(false) == true
+      check pinnedOut{"replayWitness"}{"replayResult"}.getStr("") == "agreed"
+      check claimDisproofEstablished(pinnedOut)
+      let fixedRoot = writeRelationalSubjectRepo("ax_tpi_relational_notequal_fixed",
+        relationalAcceptEqualSource)
+      let fixed = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_notequal_fixed", fixedRoot,
+        target = relationalSignTarget)
+      let fixedOut = fixed.claimOutputs[0]
+      check fixedOut{"replayWitness"}{"observed"}.getBool(true) == false
+      check fixedOut{"replayWitness"}{"replayResult"}.getStr("") == "unavailable"
+      check claimRollupVerdictOf(fixedOut) == "UNKNOWN"
+
+  test "sequence return stays outside the scalar relational subset":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_list",
+        relationalAcceptListSource)
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_list", root,
+        target = relationalSignTarget)
+      let outNode = intake.claimOutputs[0]
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "unsupported-type"
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
 
   test "checkout commit mismatch fails closed before replay":
     if findExe("z3").len == 0:

@@ -115,6 +115,15 @@ func toCanonKind(nk: TNodeKind): CanonKind =
   elif nk == nkEnumFieldDef:     ckEnumFieldDef
   elif nk == nkFormalParams:     ckFormalParams
   elif nk == nkGenericParams:    ckGenericParams
+  elif nk == nkImportStmt:       ckImportStmt
+  elif nk == nkImportExceptStmt: ckImportExceptStmt
+  elif nk == nkExportStmt:       ckExportStmt
+  elif nk == nkExportExceptStmt: ckExportExceptStmt
+  elif nk == nkFromStmt:         ckFromStmt
+  elif nk == nkIncludeStmt:      ckIncludeStmt
+  elif nk == nkBindStmt:         ckBindStmt
+  elif nk == nkMixinStmt:        ckMixinStmt
+  elif nk == nkUsingStmt:        ckUsingStmt
   elif nk == nkAsgn:             ckAsgn
   elif nk == nkRecCase:          ckRecCase
   elif nk == nkDistinctTy:       ckDistinctTy

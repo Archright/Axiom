@@ -922,6 +922,11 @@ proc relationalUnitSteps(): seq[CallSequenceStep] =
       modulePath: "b/accept_mod.nim")
   ]
 
+proc gitFixture(root, args: string) =
+  let (output, code) = execCmdEx("git -C \"" & root & "\" " & args,
+    options = {poStdErrToStdOut, poUsePath})
+  doAssert code == 0, output
+
 proc writeRelationalUnitSubject(dirName, acceptSource: string): string =
   let root = getTempDir() / dirName
   removeDir(root)
@@ -1023,6 +1028,50 @@ suite "General relational replay and witness validation":
     check malformed.payload.len == 0
     check malformed.diagnostics ==
       "rvUnavailable:relational call sequence is not replayable"
+
+  test "HEAD binding rejects every unbound relational module":
+    let violatedSource =
+      "func ticketAccept*(sigA: int64; sigB: int64): int64 =\n" &
+      "  if sigA == sigB: 1 else: 0\n"
+    let fixedSource =
+      "func ticketAccept*(sigA: int64; sigB: int64): int64 =\n" &
+      "  if sigA == sigB: 0 else: 1\n"
+    let post = irEq(irVar("result", bv64), irLit(0))
+    proc rejected(root, expected: string) =
+      let replay = replayConfirmedRelationalCallSequence(root,
+        relationalUnitSteps(), @[post])
+      check not replay.agreed
+      check replay.payload.len == 0
+      check replay.diagnostics.contains(expected)
+
+    let modified = writeRelationalUnitSubject(
+      "ax_ce_relational_modified_head", violatedSource)
+    writeFile(modified / "b" / "accept_mod.nim", fixedSource)
+    rejected(modified, "bytes differ")
+
+    let untracked = writeRelationalUnitSubject(
+      "ax_ce_relational_untracked_head", violatedSource)
+    gitFixture(untracked, "rm -q --cached b/accept_mod.nim")
+    gitFixture(untracked, "commit -q -m remove-accept")
+    rejected(untracked, "not tracked")
+
+    let ignored = writeRelationalUnitSubject(
+      "ax_ce_relational_ignored_head", violatedSource)
+    gitFixture(ignored, "rm -q --cached b/accept_mod.nim")
+    writeFile(ignored / ".gitignore", "b/accept_mod.nim\n")
+    gitFixture(ignored, "add .gitignore")
+    gitFixture(ignored, "commit -q -m ignore-accept")
+    rejected(ignored, "not tracked")
+
+    let linked = writeRelationalUnitSubject(
+      "ax_ce_relational_symlink_head", violatedSource)
+    let target = linked / "b" / "target.nim"
+    writeFile(target, violatedSource)
+    removeFile(linked / "b" / "accept_mod.nim")
+    createSymlink(target, linked / "b" / "accept_mod.nim")
+    gitFixture(linked, "add -A")
+    gitFixture(linked, "-c user.name=ax -c user.email=ax@test commit -q -m symlink")
+    rejected(linked, "regular non-symlink")
 
 # ---------------------------------------------------------------------------
 # nim-libp2p Kademlia ticket-wait signing-input truncation lane

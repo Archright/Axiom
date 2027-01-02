@@ -19,6 +19,7 @@ import core/parser_utils
 import compiler/[ast, idents]
 import core/trusted/pnode_to_canon
 import core/trusted/ast_to_ir
+import shared/canonical_ast
 import core/trusted/axiom_ir
 import core/trusted/axiom_pragmas
 import core/trusted/binding_inventory
@@ -484,11 +485,11 @@ proc synthesizeExternalEntry*(symRef: SubjectSymbolRef; funcDef: IRFuncDef;
 
 type
   MaterializationCore = object
-    ## Pure pipeline result — everything the I/O shell needs in order to
-    ## persist artifacts and return.  `evidence`, `irDigest` and `witnesses`
-    ## are meaningful only on `moMaterialized`; `entry` carries the
-    ## `unsupportedReason` on `moUnsupportedDeclKind` and is otherwise the
-    ## default value on non-materialized outcomes.
+    ## Pure pipeline result - everything the I/O shell needs in order to
+    ## persist artifacts and return. `evidence`, `irDigest` and `witnesses`
+    ## are meaningful only on `moMaterialized`. On an admission refusal,
+    ## `entry` may carry diagnostic IR for census classification; it is never
+    ## eligible for proof. Other non-materialized outcomes use the default.
     outcome: MaterializationOutcome
     entry: ExternalIrEntry
     evidence: CompletenessEvidence
@@ -565,6 +566,15 @@ func lossFreeTranslationContradictsBody*(funcDef: IRFuncDef): bool =
     if containsUnsupportedBinOp(p): return true
   false
 
+func unsupportedExternalEntryWithDiagnostic(symRef: SubjectSymbolRef;
+    source: string; funcDef: IRFuncDef; reason: string): ExternalIrEntry =
+  ## Keep a diagnostic IR classification for the census without making the
+  ## rejected declaration materializable or eligible for proof.
+  result.unsupportedReason = reason
+  if funcDef.name.len > 0:
+    result.entry = synthesizeExternalEntry(symRef, funcDef, source)
+    result.funcDef = funcDef
+
 func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: string;
     extractors: Table[TNodeKind, DefHeadNameExtract];
     handlers: Table[string, AxiomSpecTagApply]): MaterializationCore {.raises: [].} =
@@ -622,7 +632,27 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
   # --- canonical IR production ---
   let funcDefNode = matches[0]
   let canonNode = pnodeToCanon(funcDefNode)
+  let moduleCanon = pnodeToCanon(ast)
   var irFuncDef = axiomBodyCanon(canonNode)
+  let inequalityProblem = canonInequalityProblem(canonNode)
+  if inequalityProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, "non-scalar inequality: " & inequalityProblem)
+    return
+  let divisionProblem = canonFloatDivisionProblem(canonNode)
+  if divisionProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, "float-returning division is outside the external BV64/BOOL subset: " &
+      divisionProblem)
+    return
+  let booleanScopeProblem = canonBooleanScopeProblem(moduleCanon, canonNode, true)
+  if booleanScopeProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+      irFuncDef, booleanScopeProblem)
+    return
   if irFuncDef.name.len == 0:
     result.outcome = moParseFailure
     return
@@ -630,6 +660,35 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
   # --- explicit axiom-spec ingestion (pragma channel) ---
   let spec = extractAxiomSpecP(funcDefNode, handlers)
   if spec.pre.len > 0 or spec.post.len > 0:
+    # Specs are separate PNodes, so include them in the same admission checks
+    # as the body. The function root supplies parameter/local declarations;
+    # the module root supplies module declarations and import visibility.
+    var specRoots = @[canonNode]
+    for p in spec.pre: specRoots.add(pnodeToCanon(p))
+    for p in spec.post: specRoots.add(pnodeToCanon(p))
+    let specRoot = CanonNode(kind: ckStmtList, children: specRoots)
+    let specInequalityProblem = canonInequalityProblem(specRoot)
+    if specInequalityProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has non-scalar inequality: " &
+        specInequalityProblem)
+      return
+    let specDivisionProblem = canonFloatDivisionProblem(specRoot)
+    if specDivisionProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has float-returning division: " &
+        specDivisionProblem)
+      return
+    let specBooleanScopeProblem = canonBooleanScopeProblem(
+      moduleCanon, specRoot, true)
+    if specBooleanScopeProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = unsupportedExternalEntryWithDiagnostic(symRef, source,
+        irFuncDef, "axiom spec expression has Boolean scope problem: " &
+        specBooleanScopeProblem)
+      return
     if ingestExplicitSpec(irFuncDef, spec):
       result.outcome = moUnsupportedDeclKind
       result.entry = ExternalIrEntry(unsupportedReason:
@@ -889,13 +948,11 @@ type
     hasFuncDef*: bool
 
 const
-  ## Infix operator spellings the CanonNode translator lowers without a sentinel
-  ## (ast_to_ir.convertBinOp maps every other spelling to boUnsupported/boShl/
-  ## boShr, which checkedBinOp records as a translation loss). Keep this table
-  ## in lockstep with convertBinOp: an operator missing here is refused precisely
-  ## instead of being recorded as a generic translation loss.
-  SupportedExtractionInfix = ["+", "-", "*", "/", "div", "mod", "%%",
-    "<", "<=", ">", ">=", "==", "and", "or"]
+  ## Infix operator spellings the external CanonNode translator lowers without
+  ## a sentinel. Scalar `!=` is desugared to `not(eq)` before checkedBinOp;
+  ## other unsupported spellings remain precise translation-loss refusals.
+  SupportedExtractionInfix = ["+", "-", "*", "div", "mod", "%%",
+    "<", "<=", ">", ">=", "==", "!=", "and", "or"]
   LayoutIntrinsicNames = ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
 
 # -- small JSON / digest helpers --------------------------------------------
@@ -1155,6 +1212,9 @@ func preScanUnsupported(root: PNode; symbolName: string):
           "infix operator " & (if op.len > 0: op else: "<unknown>"))
     if n.kind == nkCall and n.len > 0:
       let callee = pnodeCalleeName(n)
+      if callee in ["!=", "/"]:
+        return (eucUnsupportedOperator,
+          "explicit operator call " & callee & " is outside the certified subset")
       if callee in LayoutIntrinsicNames:
         return (eucUnsupportedLayoutIntrinsic,
           "layout intrinsic " & callee & " is not extracted")
@@ -1359,6 +1419,18 @@ proc extractNimCarrierImpl(modulePath, symbolName, source, claimSpecDigest: stri
       $matches.len & " declarations named " & symbolName,
       symbolName, sourceMap, bindingDigest)
   let defNode = matches[0]
+  let defCanon = pnodeToCanon(defNode)
+  let inequalityProblem = canonInequalityProblem(defCanon)
+  if inequalityProblem.len > 0:
+    return unsupportedOutcome(eucUnsupportedOperator,
+      "non-scalar inequality: " & inequalityProblem, symbolName, sourceMap,
+      bindingDigest)
+  let moduleCanon = pnodeToCanon(ast)
+  let booleanScopeProblem = canonBooleanScopeProblem(moduleCanon, defCanon, true)
+  if booleanScopeProblem.len > 0:
+    return unsupportedOutcome(eucUnsupportedOperator,
+      "boolean scope: " & booleanScopeProblem, symbolName, sourceMap,
+      bindingDigest)
   let span = measureSymbolSpanP(defNode)
   sourceMap.measuredStartLine = span.startLine
   sourceMap.measuredEndLine = span.endLine

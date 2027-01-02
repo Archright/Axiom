@@ -470,10 +470,11 @@ func isLayoutIntrinsic*(name: string): bool {.inline.} =
 ## outside the certified surface keeps the previous fail-closed accounting
 ## (named loss / region drop); no constructed replacement body is substituted.
 
-const canonWireInfixOps* = ["+", "-", "*", "/", "div", "mod", "<", "<=", ">",
-                            ">=", "==", "and", "or"]
-  ## Infix operator spellings the AST wire and the Lean reference operator
-  ## table both accept (src/verification/ast_wire.nim serializeInfixWire).
+const canonWireInfixOps* = ["+", "-", "*", "div", "mod", "<", "<=", ">",
+                            ">=", "==", "!=", "and", "or"]
+  ## Infix operator spellings accepted by the external AST wire. Scalar `!=`
+  ## is normalized to `not(eq)`; float-returning `/` is refused because the
+  ## external BV64/BOOL IR cannot represent its result.
 
 const canonWirePrefixOps* = ["-", "not", "@"]
   ## Prefix operator spellings the AST wire and the Lean reference extractor
@@ -1365,6 +1366,10 @@ func convertCallCanon(n: CanonNode, ctx: var IrContext): IRExpr =
     markLoss(ctx)
     return irLit(0)
   let calleeName = shape.name
+  if calleeName in ["!=", "/"]:
+    # Explicit operator calls are not the certified infix normalization.
+    # `/` returns float; both forms stay lossy even without a pre-scan.
+    markLoss(ctx)
   var args: seq[IRExpr]
   if shape.hasReceiver:
     args.add(convertExprCanon(shape.receiver, ctx))
@@ -1395,6 +1400,11 @@ func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
     # A compiler-resolved symbol names what its identifier names: the bare
     # name, with no type and no value claimed for it.
     let name = stripGensym(n.name)
+    let booleanName = canonBooleanLiteralName(n.name)
+    if booleanName == "true":
+      return irEq(irLit(1), irLit(1))
+    if booleanName == "false":
+      return irEq(irLit(1), irLit(0))
     irVar(name, ctx.typeEnv.getOrDefault(name, irTypeBitVec64()))
   of ckDotExpr:
     convertDotExprCanon(n, ctx)
@@ -1411,6 +1421,12 @@ func convertExprCanon*(n: CanonNode, ctx: var IrContext): IRExpr =
     let op = canonSimpleName(n.children[0])
     let lhs = convertExprCanon(n.children[1], ctx)
     let rhs = convertExprCanon(n.children[2], ctx)
+    if op == "/":
+      # Nim `/` returns float. Preserve the diagnostic IR but never call the
+      # external BV64/BOOL translation loss-free; the wire refuses it as well.
+      markLoss(ctx)
+    if op == "!=":
+      return irNot(irBinOp(boEq, lhs, rhs))
     irBinOp(checkedBinOp(ctx,
       convertBinOpCanonUnsigned(op, n.children[1], n.children[2], ctx)), lhs, rhs)
   of ckPrefix:
@@ -1982,6 +1998,11 @@ func convertFuncDefCanon*(n: CanonNode): IRFuncDef =
   let bodyNode = n.children[6]
   var ctx = initIrContext(name, params)
   for u in unsignedNames: ctx.unsignedParams.incl(u)
+  if canonInequalityProblem(n).len > 0:
+    # The external parser has no semantic type environment. Keep the normalized
+    # IR for diagnostics, but never call this body loss-free when a `!=` operand
+    # is outside the conservative scalar subset.
+    markLoss(ctx)
   let body = convertBodyCanon(bodyNode, ctx)
   let isRec = containsRecCallCanon(bodyNode, name)
   let (regionClean, outsideLoss) = scopedLossEvidence(ctx)

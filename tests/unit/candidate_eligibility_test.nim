@@ -472,6 +472,38 @@ suite "Candidate Eligibility — Phase F Step 5":
     check rec.rejection == some(crrConstantDivisor)
     check rec.censusEligible == false
 
+  test "unsupported diagnostic cannot remain census eligible":
+    let rec = classifyUnsupportedCandidateForCensus(
+      censusEntry("rejected_div"),
+      resolvedDivDef("rejected_div", irVar("x", irTypeBitVec64())))
+    check rec.eligibility == elUnsupported
+    check rec.rejection == some(crrStaticAdmissibility)
+    check rec.censusEligible == false
+    let census = buildCandidacyCensus(@[rec])
+    check census.proofCandidateCount == 0
+    check census.proofCandidates.len == 0
+
+  test "unsupported diagnostic keeps rule-S rejection visible":
+    let secret = irVar("secretBits", irTypeBitVec64())
+    let rec = classifyUnsupportedCandidateForCensus(
+      censusEntry("rejected_unresolved"),
+      resolvedDivDef("rejected_unresolved", secret))
+    check rec.eligibility == elProofCandidate
+    check rec.rejection == some(crrSemanticUnresolvedFact)
+    check rec.censusEligible == false
+    let m = censusEligibilityMap(@[rec], @[])
+    check not m.hasKey("subject/rejected_unresolved.nim::rejected_unresolved")
+
+  test "unsupported diagnostic retains its non-proof inventory class":
+    let x = irVar("x", irTypeBitVec64())
+    let fd = irFuncDef("rejected_double",
+      @[("x", irTypeBitVec64())], irTypeBitVec64(), irMul(x, x), false)
+    let rec = classifyUnsupportedCandidateForCensus(
+      censusEntry("rejected_double"), fd)
+    check rec.eligibility == elNoObligation
+    check rec.rejection == some(crrNoApplicableObligation)
+    check rec.censusEligible == false
+
 suite "censusEligibilityMap — wave-facing unit identity (#P0-A)":
   # A synthesized carrier (`roundtrip_dec_enc`) runs under the EXAMINED symbol's
   # name (`encodedLength`); the carrier name is claim identity only. The run

@@ -3071,10 +3071,12 @@ proc classifyExternalCandidate(fnName, modulePath: string; resolver: ModuleConte
   elif outcome == moParseFailure:
     logInfo("axiom_engine", "external candidate parse failure: " & fnName & " in " & modulePath)
   elif outcome == moUnsupportedDeclKind:
-    # An existing symbol must never be reported as absent, so a declaration
-    # that was found but has no IR translation gets a reason on the same
-    # footing as the sibling outcomes above — silent here would make the
-    # census undercount without any trace.
+    # An existing symbol must never be reported as absent. When admission
+    # supplied diagnostic IR, retain its census row without making it eligible;
+    # declarations without a diagnostic IR keep the existing log-only outcome.
+    if entry.funcDef.name.len > 0 and entry.entry.name.len > 0:
+      census.records.add(classifyUnsupportedCandidateForCensus(
+        entry.entry, entry.funcDef))
     logInfo("axiom_engine", "external candidate unsupported decl kind: " & fnName &
       " in " & modulePath & " reason=" & entry.unsupportedReason)
   false

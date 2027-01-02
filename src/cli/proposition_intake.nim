@@ -2064,7 +2064,7 @@ func payloadLineValue(s: string): string {.raises: [].} =
 proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
     subjectRepository, subjectCommit, claimSpecDigest: string;
     sourceBound: var bool; carrierOut: var ExtractionCarrierOutcome;
-    prefix: string = "extraction"): seq[string] {.
+    prefix: string = "extraction"; differentialBlocked: ptr bool = nil): seq[string] {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extracted-IR evidence for a replay-bound claim-v2 witness (issue #1783
@@ -2074,9 +2074,12 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
   ## binding-universe correspondence) and run the Nim/Lean reference-extractor
   ## differential, then render both as deterministic witness payload lines.
   ## `sourceBound` is true only for a loss-free, binding-complete extraction;
-  ## the differential is always recorded, including named unavailability.
+  ## the differential is always recorded, including named unavailability. The
+  ## optional `differentialBlocked` output is set for outcomes that block
+  ## relational replay; grounded width-law callers leave it nil.
   result = @[]
   sourceBound = false
+  if differentialBlocked != nil: differentialBlocked[] = false
   let blob = sha256Hex(source)
   var binding = newJObject()
   binding["schemaVersion"] = %"axiom.subject-binding.v1"
@@ -2128,6 +2131,12 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
       payloadLineValue(carrier.record.unsupportedDetail))
   try:
     let agree = runExtractionAgreement(source, symbol)
+    if differentialBlocked != nil:
+      # Only a missing worker binary is clean named unavailability. Worker IO
+      # failures, missing output, and every other non-agreement verdict block.
+      differentialBlocked[] = agree.verdict != eaAgree and
+        not (agree.verdict == eaReferenceError and
+          agree.reason.startsWith("reference extractor binary unavailable:"))
     result.add(prefix & ".differential=" & $agree.verdict)
     if agree.verdict == eaAgree:
       result.add(prefix & ".nimDigest=" & agree.nimDigest)
@@ -2136,26 +2145,43 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
       result.add(prefix & ".differentialReason=" &
         payloadLineValue(agree.reason))
   except CatchableError:
+    if differentialBlocked != nil: differentialBlocked[] = true
     result.add(prefix & ".differential=eaInternalError")
     result.add(prefix & ".differentialReason=" &
       "reference extractor invocation failed")
 
-proc claimV2ProjectCommitProblem(projectRoot, subjectCommit: string): string {.
+proc claimV2ProjectCommitProblem(projectRoot, subjectCommit: string;
+    binding: ClaimV2ReplayBinding): string {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Replay admission requires the measured checkout HEAD to equal the claim's
-  ## subject commit. The declared value is never used as a substitute for the
-  ## checkout measurement.
+  ## subject commit and every explicit replay module to equal its HEAD blob.
+  ## The declared value is never used as a substitute for either measurement.
   if projectRoot.strip().len == 0:
     return "fixture-missing"
   try:
-    let measured = captureRunSubject(projectRoot)
-    if measured.isErr:
+    let subjectMeasurement = captureRunSubject(projectRoot)
+    if subjectMeasurement.isErr:
       return "subject-unavailable"
-    let actual = measured.get{"commit"}.getStr("")
+    let actual = subjectMeasurement.get{"commit"}.getStr("")
     if actual.len != 40 or
         actual.toLowerAscii() != subjectCommit.toLowerAscii():
       return "subject-unavailable"
+    var modulePaths: seq[string] = @[]
+    if binding.kind == "relational":
+      for step in binding.steps:
+        var modulePath, symbol: string
+        if claimV2ReplayTargetParts(step.target, modulePath, symbol) and
+            modulePath notin modulePaths:
+          modulePaths.add(modulePath)
+    else:
+      modulePaths.add(binding.file)
+    if modulePaths.len > 0:
+      let cfg = ReplayConfig(subjectRepoRoot: projectRoot,
+        subjectModulePath: modulePaths[0], subjectModulePaths: modulePaths)
+      let moduleMeasurement = measureRelationalModuleDigest(cfg, projectRoot)
+      if moduleMeasurement.error.len > 0:
+        return "subject-unavailable"
   except Exception:
     return "subject-unavailable"
   ""
@@ -2228,16 +2254,17 @@ proc claimV2RelationalSourceSteps(root: string;
       return claimV2RelationalStepsFailure("subject-unavailable",
         "relational module unreadable: " & modulePath)
     var sourceBound = false
+    var differentialBlocked = false
     var carrier = ExtractionCarrierOutcome()
     let prefix = "replay.extraction." & $i
     let lines = claimV2ExtractionEvidence(modulePath, symbol, source,
       subjectRepository, subjectCommit, claimSpecDigest, sourceBound, carrier,
-      prefix)
+      prefix, addr(differentialBlocked))
     result.extractionLines.add(lines)
-    if not sourceBound or not carrier.hasFuncDef:
+    if differentialBlocked or not sourceBound or not carrier.hasFuncDef:
       return claimV2RelationalStepsFailure("unsupported-type",
-        "relational source body is not loss-free and binding-complete: " &
-        step.target)
+        "relational source extraction is not replayable: " & step.target &
+        " (evidence: " & lines.join("; ") & ")")
     let function = carrier.funcDef
     if not function.translationLossFree or function.name != symbol or
         function.params.len != step.paramNames.len:
@@ -2247,7 +2274,8 @@ proc claimV2RelationalSourceSteps(root: string;
     let returnSort = claimV2SortFromIrType(function.retType)
     if returnSort.isNone:
       return claimV2RelationalStepsFailure("unsupported-type",
-        "relational source return type is outside BV64/BOOL: " & step.target)
+        "relational source return type is outside BV64/BOOL: " & step.target &
+        " (actual=" & serializeIRType(function.retType) & ")")
     var argValues: seq[string] = @[]
     var sourceParamSorts: seq[ClaimV2Sort] = @[]
     for j, arg in step.argValues:
@@ -2328,7 +2356,13 @@ proc claimV2RelationalReplay(projectRoot: string;
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
   let root = projectRoot.strip()
-  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  for step in binding.steps:
+    var modulePath, symbol: string
+    if not claimV2ReplayTargetParts(step.target, modulePath, symbol) or
+        step.target notin draft.targets:
+      return claimV2ReplayRefusal("unsupported-call-shape",
+        "relational step target is not a declared claim target")
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit, binding)
   if commitProblem.len > 0:
     return claimV2ReplayRefusal(commitProblem,
       "checkout HEAD does not equal claim subjectCommit")
@@ -2436,7 +2470,7 @@ proc claimV2GroundedReplay(projectRoot: string;
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
   let root = projectRoot.strip()
-  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit, binding)
   if commitProblem.len > 0:
     return claimV2ReplayRefusal(commitProblem,
       "checkout HEAD does not equal claim subjectCommit")

@@ -514,6 +514,18 @@ func classifyCandidateForCensus*(entry: RuntimeAxiomEntry;
   else:
     result.rejection = some(crrConstantDivisor)
 
+func classifyUnsupportedCandidateForCensus*(entry: RuntimeAxiomEntry;
+    funcDef: IRFuncDef): CandidateCensusRecord {.raises: [].} =
+  ## Classify the diagnostic IR of a declaration that admission refused.
+  ## The record preserves inventory visibility. An actually census-eligible
+  ## diagnostic is downgraded; an already rejected row keeps its honest verdict.
+  result = classifyCandidateForCensus(entry, funcDef)
+  let diagnosticEligible = result.censusEligible
+  result.censusEligible = false
+  if diagnosticEligible:
+    result.eligibility = elUnsupported
+    result.rejection = some(crrStaticAdmissibility)
+
 # ---------------------------------------------------------------------------
 # buildCandidacyCensus — deterministic aggregation
 # ---------------------------------------------------------------------------

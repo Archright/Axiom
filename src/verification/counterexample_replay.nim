@@ -72,6 +72,8 @@ import core/utils/repo_root  # findRepoRoot — self-kernel module-path candidat
 import verification/obligation/identity
 import verification/obligation/canonical_verification  # SubjectParseBoundComponents (S6 composite replay shape)
 import verification/symbolic_test_synth  # bindingToNimLiteral / z3BvHexToI64 / modelToTestInputs
+import verification/semantic_set_derivation
+import verification/tested_tree_closure
 import core/trusted/claim_projection
 export claim_projection.PropositionDisprovedSchema, claim_projection.WitnessAdapterNim, claim_projection.WitnessAdapterRust, claim_projection.isWitnessIdentifier, claim_projection.isWitnessLiteral, claim_projection.propositionDisprovedPayloadProblem
 
@@ -1305,28 +1307,83 @@ func composeReplayDepPaths*(cfgDepSearchPaths, subjectRepoRoots: seq[string]): s
 # I/O boundary — the adapter execution (staged)
 # ---------------------------------------------------------------------------
 
-proc measureRelationalModuleDigest(cfg: ReplayConfig; repoRoot: string):
+proc measureRelationalModuleDigest*(cfg: ReplayConfig; repoRoot: string):
     tuple[hash: string; error: string] {.raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
-  ## Hash every relational module in deterministic step order using repo-relative
-  ## identities. A missing or unreadable module fails closed.
-  var moduleDigestInput = ""
-  for path in cfg.subjectModulePaths:
-    if not fileExists(path):
-      return ("", "subject module not found: " & path)
-    let hash = measuredFileSha256(path)
-    if hash.len == 0:
-      return ("", "subject module unreadable: " & path)
-    var rel = ""
-    try:
-      rel = relativePath(path, repoRoot).replace('\\', '/')
-    except CatchableError:
-      return ("", "relational module path is unmeasurable: " & path)
-    if rel.len == 0 or isAbsolute(rel) or rel == ".." or
-        rel.startsWith("../"):
-      return ("", "relational module is outside the subject repository: " & path)
-    moduleDigestInput.add(rel & ":" & hash & "\n")
-  (sha256Hex(moduleDigestInput), "")
+  ## Verify every executed module against the replay repo's HEAD and hash the
+  ## exact source bytes in deterministic order. The primary module is included
+  ## even when a relational caller supplies only a subset of module paths.
+  try:
+    var modules = cfg.subjectModulePaths
+    if modules.len == 0 or cfg.subjectModulePath notin modules:
+      modules.insert(cfg.subjectModulePath, 0)
+    if modules.len == 0 or modules[0].len == 0:
+      return ("", "subject module not found: " & cfg.subjectModulePath)
+    let root = absolutePath(repoRoot).normalizedPath
+    if getFileInfo(root, followSymlink = false).kind != pcDir:
+      return ("", "subject repository root is not a real directory: " & root)
+    let treeResult = runGitOrErr(repoRoot, "rev-parse HEAD^{tree}")
+    if treeResult.isErr:
+      return ("", "cannot measure replay HEAD tree: " & treeResult.error)
+    let treeOid = treeResult.get.strip()
+    if treeOid.len != 40:
+      return ("", "replay HEAD tree is not a 40-hex OID")
+    let elementsResult = listTreeUniverse(repoRoot, treeOid)
+    if elementsResult.isErr:
+      return ("", "cannot list replay HEAD tree: " & elementsResult.error)
+    var moduleDigestInput = ""
+    for path in modules:
+      let absoluteModule = if isAbsolute(path): path else: joinPath(root, path)
+      if not fileExists(absoluteModule):
+        return ("", "subject module not found: " & path)
+      var rel = ""
+      try:
+        rel = relativePath(absoluteModule, root).replace('\\', '/')
+      except CatchableError:
+        return ("", "relational module path is unmeasurable: " & path)
+      if rel.len == 0 or isAbsolute(rel) or rel == ".." or
+          rel.startsWith("../") or rel.contains("/../") or rel.endsWith("/.."):
+        return ("", "relational module is outside the subject repository: " & path)
+      let segments = rel.split('/')
+      for segment in segments:
+        if segment.len == 0 or segment == "." or segment == "..":
+          return ("", "relational module has an unsafe relative path: " & rel)
+      var current = root
+      for i in 0 ..< segments.len:
+        current = current / segments[i]
+        let info = getFileInfo(current, followSymlink = false)
+        if i + 1 < segments.len:
+          if info.kind != pcDir:
+            return ("", "subject module has a non-directory or symlink component: " & rel)
+        elif info.kind != pcFile:
+          return ("", "subject module is not a regular non-symlink file: " & rel)
+      var source = ""
+      try:
+        source = readFile(current)
+      except CatchableError:
+        return ("", "subject module unreadable: " & path)
+      let after = getFileInfo(current, followSymlink = false)
+      if after.kind != pcFile or after.size != int64(source.len):
+        return ("", "subject module changed while being measured: " & rel)
+      var found: Option[TreeElement] = none(TreeElement)
+      for element in elementsResult.get:
+        if element.path == rel:
+          found = some(element)
+          break
+      if found.isNone:
+        return ("", "subject module is not tracked at replay HEAD: " & rel)
+      let element = found.get
+      if element.kind != "blob" or element.mode notin ["100644", "100755"]:
+        return ("", "subject module HEAD entry is not a regular blob: " & rel)
+      let blobResult = readBlob(repoRoot, element.oid)
+      if blobResult.isErr:
+        return ("", "cannot read subject module blob at replay HEAD: " & blobResult.error)
+      if blobResult.get != source:
+        return ("", "subject module bytes differ from replay HEAD: " & rel)
+      moduleDigestInput.add(rel & ":" & sha256Hex(source) & "\n")
+    return (sha256Hex(moduleDigestInput), "")
+  except Exception as e:
+    return ("", "subject module verification failed: " & e.msg)
 
 proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[repoRoot: string; error: string] {.raises: [], axiomEffect: IOEffect, tags: [AxiomIOEffect, IOEffect, RootEffect, TimeEffect].} =
   ## ① Subject integrity binding — measured before anything runs. Folds the
@@ -1344,10 +1401,6 @@ proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[re
   if not fileExists(cfg.subjectModulePath):
     return ("", "subject module not found: " & cfg.subjectModulePath)
   let relationalModules = cfg.subjectModulePaths.len > 0
-  if not relationalModules:
-    record.moduleSha256 = measuredFileSha256(cfg.subjectModulePath)
-    if record.moduleSha256.len == 0:
-      return ("", "subject module unreadable")
   let repoRoot = block:
     var discovered = subjectRepoRootFor(cfg.subjectModulePath)
     if discovered.len == 0:
@@ -1355,11 +1408,17 @@ proc bindSubjectIntegrity(cfg: ReplayConfig; record: var ReplayRecord): tuple[re
     discovered
   if repoRoot.len == 0:
     return ("", "subject repo root not discoverable (exact-commit binding required)")
+  let measured = measureRelationalModuleDigest(cfg, repoRoot)
+  if measured.error.len > 0:
+    return ("", measured.error)
   if relationalModules:
-    let measured = measureRelationalModuleDigest(cfg, repoRoot)
-    if measured.error.len > 0:
-      return ("", measured.error)
     record.moduleSha256 = measured.hash
+  else:
+    let primaryPath = if isAbsolute(cfg.subjectModulePath): cfg.subjectModulePath
+                      else: joinPath(repoRoot, cfg.subjectModulePath)
+    record.moduleSha256 = measuredFileSha256(primaryPath)
+    if record.moduleSha256.len == 0:
+      return ("", "subject module unreadable")
   record.subjectGitRef = gitCapture("-C \"" & repoRoot & "\" rev-parse HEAD")
   record.subjectTreeMerkle = gitCapture("-C \"" & repoRoot & "\" rev-parse HEAD^{tree}")
   if record.subjectGitRef.len == 0 or record.subjectTreeMerkle.len == 0:
@@ -1503,15 +1562,17 @@ proc confirmPostRunIntegrity(cfg: ReplayConfig; record: var ReplayRecord; repoRo
   ## observation is admissible; the failure diagnostic otherwise (verdict
   ## stays rvUnavailable).
   let relationalModules = cfg.subjectModulePaths.len > 0
+  let measured = measureRelationalModuleDigest(cfg, repoRoot)
+  if measured.error.len > 0:
+    record.diagnostics = measured.error
+    record.verdict = rvUnavailable
+    return record.diagnostics
   if relationalModules:
-    let measured = measureRelationalModuleDigest(cfg, repoRoot)
-    if measured.error.len > 0:
-      record.diagnostics = measured.error
-      record.verdict = rvUnavailable
-      return record.diagnostics
     record.moduleSha256AfterRun = measured.hash
   else:
-    record.moduleSha256AfterRun = measuredFileSha256(cfg.subjectModulePath)
+    let primaryPath = if isAbsolute(cfg.subjectModulePath): cfg.subjectModulePath
+                      else: joinPath(repoRoot, cfg.subjectModulePath)
+    record.moduleSha256AfterRun = measuredFileSha256(primaryPath)
   let inputRoot = if relationalModules: repoRoot
                   else: cfg.subjectModulePath.parentDir()
   record.subjectInputsPost = measureSubjectInputsDigest(repoRoot, inputRoot)
