@@ -549,6 +549,60 @@ suite "U1 — trust-boundary register as observation key (lane readiness)":
     else:
       skip()
 
+  test "Rust TCB row declaration agrees with register and policy (U4)":
+    when EVALUATOR_AVAILABLE:
+      check RustTcbComponent == "rustc to LLBC lowering"
+      check RustTcbGrade == "Qualified (bounded, conditional)"
+      check RustTcbCharonVersion == "0.1.281"
+      check RustTcbCharonCommit == "798016509139eb51f0d764645f76d068d34ba5f6"
+      check RustTcbToolchain == "nightly-2026-09-17"
+      check RustTcbComponent in policyLaneComponents("rust")
+      let reasons = readiness_evaluator.trustLaneViolations(
+        @[laneClaimObs("rust")], POLICY, AxiomTrustBoundary)
+      let expected = registerMissingOf(policyLaneComponents("rust"))
+      check reasons.len == expected.len
+      check not reasons.anyIt(it.contains("unconditional TCB"))
+      echo "  [u4] Rust TCB row declaration agrees with register and policy"
+    else:
+      skip()
+
+  test "Rust TCB row drift fails closed in every direction":
+    when EVALUATOR_AVAILABLE:
+      # (1) policy mapping drops the Rust TCB row -> fail-closed
+      var noRowPolicy = copy(POLICY)
+      var kept = newJArray()
+      for e in noRowPolicy["r1"]["trustBoundaryLanes"]["rust"].items:
+        if e.getStr() != RustTcbComponent:
+          kept.add(e)
+      noRowPolicy["r1"]["trustBoundaryLanes"]["rust"] = kept
+      let missing = readiness_evaluator.trustLaneViolations(
+        @[laneClaimObs("rust")], noRowPolicy, AxiomTrustBoundary)
+      check missing.anyIt(it.contains("missing from policy"))
+      check missing.anyIt(it.contains(RustTcbComponent))
+      # (2) register marks the Qualified channel tcTrusted -> fail-closed
+      var trusted = @AxiomTrustBoundary
+      for i in 0 ..< trusted.len:
+        if trusted[i].component == RustTcbComponent:
+          trusted[i].category = tcTrusted
+      let trustedReasons = readiness_evaluator.trustLaneViolations(
+        @[laneClaimObs("rust")], POLICY, trusted)
+      check trustedReasons.anyIt(it.contains("unconditional TCB"))
+      # (3) exists is the register's own SSOT axis: flipping it alone is NOT a
+      # TCB-row violation (the existing exists:true gate still applies).
+      var existsFlip = @AxiomTrustBoundary
+      for i in 0 ..< existsFlip.len:
+        if existsFlip[i].component == RustTcbComponent:
+          existsFlip[i].exists = true
+      let existsReasons = readiness_evaluator.trustLaneViolations(
+        @[laneClaimObs("rust")], POLICY, existsFlip)
+      check not existsReasons.anyIt(it.contains("unconditional TCB"))
+      # (4) a nim lane claim is not affected by Rust TCB row register drift
+      check readiness_evaluator.trustLaneViolations(
+        @[laneClaimObs("nim")], POLICY, trusted).len == 0
+      echo "  [u4] Rust TCB row drift fails closed in all directions"
+    else:
+      skip()
+
 # ══════════════════════════════════════════════════════════════════════════════
 # Suite 10 — DEBT#559 observation-key closure (false-GO regression)
 # ══════════════════════════════════════════════════════════════════════════════

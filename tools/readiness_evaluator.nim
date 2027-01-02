@@ -28,7 +28,7 @@ export decision_algebra
 # U1 (ADR-0030): the trust-boundary register is consumed directly — the frozen
 # hubMapping allows tools/ to import core/trusted/, and the register's
 # `exists` facts must be read from their SSOT, never restated in policy data.
-from ../src/core/trusted/trust_boundary import TrustBoundary, AxiomTrustBoundary
+from ../src/core/trusted/trust_boundary import TrustBoundary, AxiomTrustBoundary, RustTcbComponent, tcTrusted
 
 # ---------------------------------------------------------------------------
 # Lightweight Result (stdlib has no Result in Nim 2.2; standalone tools must
@@ -816,12 +816,34 @@ proc policyLaneBoundaries(policy: JsonNode, lane: string): seq[string] =
       return stringListValue(lanes[lane])
   result = @[]
 
+proc rustTcbRowViolationsForLane(lane: string; required: seq[string];
+                                 register: openArray[TrustBoundary]): seq[string] =
+  ## U4 (ADR-0030): RustTcbComponent names the rustc->LLBC TCB row declared in
+  ## src/core/trusted/trust_boundary.nim. The rust subject lane must keep the
+  ## row in its policy mapping, and the register row for the Qualified channel
+  ## must never be marked tcTrusted (a Qualified/bounded channel is never an
+  ## unconditional TCB). The register stays the SSOT for category/exists; this
+  ## check only enforces the row's presence and grade ceiling. Unrelated lanes
+  ## are unchanged.
+  if lane == "rust" and RustTcbComponent notin required:
+    result.add("subjectLane 'rust': Rust TCB row '" & RustTcbComponent &
+               "' missing from policy r1.trustBoundaryLanes (no GO)")
+  if RustTcbComponent in required:
+    for b in register:
+      if b.component == RustTcbComponent:
+        if b.category == tcTrusted:
+          result.add("subjectLane '" & lane & "': Rust TCB row '" &
+                     RustTcbComponent & "' is tcTrusted in the register; a " &
+                     "Qualified/bounded channel is never an unconditional TCB (no GO)")
+        break
+
 proc trustLaneViolations*(obs: seq[JsonNode], policy: JsonNode,
                           register: openArray[TrustBoundary]): seq[string] =
   ## Violation reasons for the claimed lanes, derived only from
-  ## (policy lane mapping x register `exists`). Empty = no claimed lane is
-  ## blocked. Takes the register as a parameter so tests can mutate it and
-  ## prove the gate reads the register instead of a restated copy.
+  ## (policy lane mapping x register `exists`) plus the Rust TCB row
+  ## agreement check (U4). Empty = no claimed lane is blocked. Takes the
+  ## register as a parameter so tests can mutate it and prove the gate reads
+  ## the register instead of a restated copy.
   for lane in trustLaneClaimsOf(obs):
     let required = policyLaneBoundaries(policy, lane)
     if required.len == 0:
@@ -840,6 +862,8 @@ proc trustLaneViolations*(obs: seq[JsonNode], policy: JsonNode,
       if not declared:
         result.add("subjectLane '" & lane & "': trust boundary '" & comp &
                    "' is not declared in the trust register (no GO)")
+    for v in rustTcbRowViolationsForLane(lane, required, register):
+      result.add(v)
 
 proc ruleR1(obs: seq[JsonNode], policy: JsonNode): InvState =
   ## documented + contract commands must exist on the CLI surface; and a

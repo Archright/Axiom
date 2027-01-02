@@ -73,6 +73,10 @@ Certificate가 증명하는 문장(스냅샷 계약 — INV-9가 과잉 주장�
 
 ## 3. TCB 5층 선언
 
+> Rust subject TCB row (2027-01-03, #1797): the table keeps its five Nim-subject layers and
+> adds one explicit Rust-subject row for the `rustc->LLBC` channel (ADR-0030 D3/U4). The row
+> records the honest grade; it does not upgrade any Rust assurance grade.
+
 | 층 | 지위 | 관리 기제 | 선례 |
 |---|---|---|---|
 | Nim lexer/parser/macro runtime | **Qualified**(verified 아님) | Nim 2.2.10 6계층 버전 고정(설치·CI·RunnerPoolSpecDigest·buildEnvHash·AST 해시 계약·toolchain fingerprint) + AST identity 계약 | CompCert CACM §5 항목 2(미검증 parser); DO-330 도구 자격 |
@@ -80,8 +84,39 @@ Certificate가 증명하는 문장(스냅샷 계약 — INV-9가 과잉 주장�
 | AST→IR 이중 extractor 합의 | **TCB 감축 메커니즘**(폐쇄 아님) | per-run differential fail-closed(INV-4); 구조적 독립성 불변식 | Lean FAQ TCB 문구; Pnueli translation validation |
 | IR→denotation→kernel 증명 | **Kernel-verified** | Lean kernel이 증명 term을 검사; `#print axioms` allowlist(INV-6) | Lean Reference Tactic-Proofs |
 | Lean toolchain 연쇄(kernel+컴파일러) | Declared TCB | lean-toolchain 4.33.0 고정 | CompCert §5 항목 3 |
+| Rust subject: `rustc->LLBC` extraction (Charon 0.1.281, commit 798016509139eb51f0d764645f76d068d34ba5f6, rustc nightly-2026-09-17) | **Qualified** (bounded, conditional -- not verified) | Charon pin + rustc toolchain pin; identity records version+commit+options+toolchain+sysroot+target+features+lockfile; determinism only for a given Charon version and options (translation may change without a version bump); Lean 4.33.0 kernel does not remove this TCB (translation assumptions, imported libraries, custom axioms, `sorryAx`, native evaluation remain) | CompCert unverified parser; Lean FAQ translation assumptions |
 
-> **Rust subject boundary note**: The 5 layers above cover the Nim-subject certification path only. The trust-boundary register (`src/core/trusted/trust_boundary.nim`, `AxiomTrustBoundary`) additionally declares 3 Rust subject boundaries (ADR-0029 D3) — `rustc to LLBC lowering`, `LLBC to shared canonical translation`, `dual IR derivation from shared canonical` — all `tcRecorded` with `exists: false` (declared, not yet implemented; no trust over-claim). They are not an additional layer here and are not covered by the table.
+> **Rust subject boundary note (updated 2027-01-03, #1797).** The trust-boundary register
+> (`src/core/trusted/trust_boundary.nim`, `AxiomTrustBoundary`) declares 3 Rust subject
+> boundaries (ADR-0030 D2/D3) -- `rustc to LLBC lowering`,
+> `LLBC to shared canonical translation`, `dual IR derivation from shared canonical` -- all
+> `tcRecorded` with `exists: false` (declared, not yet implemented; no trust over-claim).
+> The table row above names the `rustc->LLBC` channel grade (Qualified, bounded/conditional)
+> so the Rust boundary is explicit rather than implied; the three register rows remain
+> `exists: false` and readiness refuses a `rust` `subjectLane` claim while they do (U1).
+> Honest scope of the TCB boundary:
+> - Charon is pinned at 0.1.281 (`798016509139eb51f0d764645f76d068d34ba5f6`, Apache-2.0) on
+>   rustc nightly-2026-09-17. Charon determinism is only "for a given Charon version and
+>   options"; Charon `versioning.md` allows translation changes without a version bump, so
+>   identity records version+commit+options+toolchain+sysroot+target+features+lockfile.
+> - The Lean 4.33.0 kernel does not remove the TCB: translation assumptions, imported
+>   libraries, custom axioms, `sorryAx`, and native evaluation remain. Recording an identity
+>   does not make the Qualified channel verified.
+> - Kani (MIT OR Apache-2.0) is bounded model checking: sound only if all unwinding
+>   assertions pass; the CBMC backend is itself a trust boundary; Kani is NOT a main or
+>   positive proof path (ADR-0127 defines a separate negative-only source-witness lane;
+>   it is not the positive Rust certification lane).
+> - Aeneas is not adopted: it shares the Charon frontend, adds translation assumptions to
+>   the TCB, has nested-loop and generic-mutable-ref limits, and `--preset=aeneas` is not
+>   passed by the Axiom runner.
+> - `ExactSizeIterator::len` is a safe trait and its documented length is not a correctness
+>   guarantee; it is never an unconditional TCB contract.
+> - Licenses: Charon Apache-2.0; Kani MIT OR Apache-2.0; Aeneas Apache-2.0; Lean 4.33.0
+>   Apache-2.0 (plus bundled third-party LICENSES including LGPL 2.1 files); Z3 MIT; rustls
+>   Apache-2.0 OR ISC OR MIT; Axiom itself is `LicenseRef-Axiom-SAL-1.0` plus
+>   `THIRD-PARTY-NOTICES`. Apache-2.0 section 4 notice/NOTICE obligations apply to any
+>   redistribution, and any bundled external binary (Kani/CBMC) carries its own license
+>   notices. No "no copyright problem" claim is made.
 
 ## 4. 아키텍처 (확정 요약)
 
