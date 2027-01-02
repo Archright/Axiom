@@ -538,6 +538,13 @@ The closed admission and replay rules are:
   function bodies are not replay observations. Extraction and Nim/Lean
   differential outcomes, including named unavailability, are recorded as
   digest-bound evidence rather than silently presented as agreement.
+  Scalar `!=` is normalized to the existing `not(eq)` IR shape and Boolean
+  literals use the existing equality encoding; no new claim operator is
+  introduced. Only the conservative scalar operand subset is admitted;
+  sequence, string, object, and unknown-call `!=` shapes are refused as
+  `ckInfix(!= non-scalar)`. Unsupported, mismatched, or internal differential
+  outcomes block relational replay. A named reference-worker unavailability
+  remains explicit evidence and is never presented as `eaAgree`.
 - Replay admission measures the `--project` checkout with `captureRunSubject`
   and requires its HEAD to equal `doc.subjectCommit`; a missing project is
   `fixture-missing`, and an unavailable or mismatched checkout is
@@ -552,11 +559,14 @@ additive to `axiom.proposition-disproved.v1` and are covered by
 
 Current boundaries are explicit: this adapter is Nim-only and supports the
 concrete BV64/BOOL replay subset, not the general claim-IR cast/builtin surface
-or Rust subjects. It does not run the width-law fixed/mutated sensitivity
-machinery and therefore emits no relational `sensitivity` object. Full ordinary
-Nim extraction and automatic relational sensitivity remain follow-up work.
-Model-level replay remains `proofValidity=UNKNOWN [not-lean-kernel]`; only a
-Lean-kernel proof can produce `PROVED`.
+or Rust subjects. Scalar `!=` and Boolean literals use the existing normalized
+encodings above, but sequence/list values such as `seq[byte]` remain outside the
+subset and are reported as `LIST(...)` rather than coerced to BV64. It does not
+run the width-law fixed/mutated sensitivity machinery and therefore emits no
+relational `sensitivity` object. Full ordinary Nim extraction and automatic
+relational sensitivity remain follow-up work. Model-level replay remains
+`proofValidity=UNKNOWN [not-lean-kernel]`; only a Lean-kernel proof can produce
+`PROVED`.
 
 Non-disproved claim outputs omit `replayWitness`.
 

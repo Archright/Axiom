@@ -19,6 +19,7 @@ import core/parser_utils
 import compiler/[ast, idents]
 import core/trusted/pnode_to_canon
 import core/trusted/ast_to_ir
+import shared/canonical_ast
 import core/trusted/axiom_ir
 import core/trusted/axiom_pragmas
 import core/trusted/binding_inventory
@@ -889,13 +890,11 @@ type
     hasFuncDef*: bool
 
 const
-  ## Infix operator spellings the CanonNode translator lowers without a sentinel
-  ## (ast_to_ir.convertBinOp maps every other spelling to boUnsupported/boShl/
-  ## boShr, which checkedBinOp records as a translation loss). Keep this table
-  ## in lockstep with convertBinOp: an operator missing here is refused precisely
-  ## instead of being recorded as a generic translation loss.
+  ## Infix operator spellings the external CanonNode translator lowers without
+  ## a sentinel. Scalar `!=` is desugared to `not(eq)` before checkedBinOp;
+  ## other unsupported spellings remain precise translation-loss refusals.
   SupportedExtractionInfix = ["+", "-", "*", "/", "div", "mod", "%%",
-    "<", "<=", ">", ">=", "==", "and", "or"]
+    "<", "<=", ">", ">=", "==", "!=", "and", "or"]
   LayoutIntrinsicNames = ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
 
 # -- small JSON / digest helpers --------------------------------------------
@@ -1359,6 +1358,11 @@ proc extractNimCarrierImpl(modulePath, symbolName, source, claimSpecDigest: stri
       $matches.len & " declarations named " & symbolName,
       symbolName, sourceMap, bindingDigest)
   let defNode = matches[0]
+  let inequalityProblem = canonInequalityProblem(pnodeToCanon(defNode))
+  if inequalityProblem.len > 0:
+    return unsupportedOutcome(eucUnsupportedOperator,
+      "non-scalar inequality: " & inequalityProblem, symbolName, sourceMap,
+      bindingDigest)
   let span = measureSymbolSpanP(defNode)
   sourceMap.measuredStartLine = span.startLine
   sourceMap.measuredEndLine = span.endLine

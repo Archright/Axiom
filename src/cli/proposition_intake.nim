@@ -2064,7 +2064,7 @@ func payloadLineValue(s: string): string {.raises: [].} =
 proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
     subjectRepository, subjectCommit, claimSpecDigest: string;
     sourceBound: var bool; carrierOut: var ExtractionCarrierOutcome;
-    prefix: string = "extraction"): seq[string] {.
+    prefix: string = "extraction"; differentialBlocked: ptr bool = nil): seq[string] {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Extracted-IR evidence for a replay-bound claim-v2 witness (issue #1783
@@ -2074,9 +2074,12 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
   ## binding-universe correspondence) and run the Nim/Lean reference-extractor
   ## differential, then render both as deterministic witness payload lines.
   ## `sourceBound` is true only for a loss-free, binding-complete extraction;
-  ## the differential is always recorded, including named unavailability.
+  ## the differential is always recorded, including named unavailability. The
+  ## optional `differentialBlocked` output is set for outcomes that block
+  ## relational replay; grounded width-law callers leave it nil.
   result = @[]
   sourceBound = false
+  if differentialBlocked != nil: differentialBlocked[] = false
   let blob = sha256Hex(source)
   var binding = newJObject()
   binding["schemaVersion"] = %"axiom.subject-binding.v1"
@@ -2128,6 +2131,8 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
       payloadLineValue(carrier.record.unsupportedDetail))
   try:
     let agree = runExtractionAgreement(source, symbol)
+    if differentialBlocked != nil:
+      differentialBlocked[] = agree.verdict in {eaUnsupported, eaMismatch, eaInternalError}
     result.add(prefix & ".differential=" & $agree.verdict)
     if agree.verdict == eaAgree:
       result.add(prefix & ".nimDigest=" & agree.nimDigest)
@@ -2136,6 +2141,7 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
       result.add(prefix & ".differentialReason=" &
         payloadLineValue(agree.reason))
   except CatchableError:
+    if differentialBlocked != nil: differentialBlocked[] = true
     result.add(prefix & ".differential=eaInternalError")
     result.add(prefix & ".differentialReason=" &
       "reference extractor invocation failed")
@@ -2228,16 +2234,17 @@ proc claimV2RelationalSourceSteps(root: string;
       return claimV2RelationalStepsFailure("subject-unavailable",
         "relational module unreadable: " & modulePath)
     var sourceBound = false
+    var differentialBlocked = false
     var carrier = ExtractionCarrierOutcome()
     let prefix = "replay.extraction." & $i
     let lines = claimV2ExtractionEvidence(modulePath, symbol, source,
       subjectRepository, subjectCommit, claimSpecDigest, sourceBound, carrier,
-      prefix)
+      prefix, addr(differentialBlocked))
     result.extractionLines.add(lines)
-    if not sourceBound or not carrier.hasFuncDef:
+    if differentialBlocked or not sourceBound or not carrier.hasFuncDef:
       return claimV2RelationalStepsFailure("unsupported-type",
-        "relational source body is not loss-free and binding-complete: " &
-        step.target)
+        "relational source extraction is not replayable: " & step.target &
+        " (evidence: " & lines.join("; ") & ")")
     let function = carrier.funcDef
     if not function.translationLossFree or function.name != symbol or
         function.params.len != step.paramNames.len:
@@ -2247,7 +2254,8 @@ proc claimV2RelationalSourceSteps(root: string;
     let returnSort = claimV2SortFromIrType(function.retType)
     if returnSort.isNone:
       return claimV2RelationalStepsFailure("unsupported-type",
-        "relational source return type is outside BV64/BOOL: " & step.target)
+        "relational source return type is outside BV64/BOOL: " & step.target &
+        " (actual=" & serializeIRType(function.retType) & ")")
     var argValues: seq[string] = @[]
     var sourceParamSorts: seq[ClaimV2Sort] = @[]
     for j, arg in step.argValues:

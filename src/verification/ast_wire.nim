@@ -430,10 +430,20 @@ func serializeInfixWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
   if n.children.len != 3:
     return failOutcome(aweMalformed, $n.kind)
   let op = wireSimpleName(n.children[0])
-  # Keep the wire subset equal to the independent Lean operator table. In
-  # particular, %% and shifts are not silently assigned a different meaning.
+  # Keep the wire subset aligned with the independent Lean decoder. Scalar
+  # != is normalized below; %% and shifts keep their named refusals.
   if op notin canonWireInfixOps:
     return failOutcome(aweUnsupportedKind, "ckInfix(" & op & ")")
+  if op == "!=":
+    # Normalize inequality to the existing not(eq) wire shape. The independent
+    # Lean decoder therefore derives the same IR without a new operator tag.
+    writeTagAligned(buf, awPrefix)
+    writeStrAligned(buf, "not")
+    writeTagAligned(buf, awInfix)
+    writeStrAligned(buf, "==")
+    let l = serializeNodeWire(buf, n.children[1])
+    if not l.ok: return l
+    return serializeNodeWire(buf, n.children[2])
   writeTagAligned(buf, awInfix)
   writeStrAligned(buf, op)
   let l = serializeNodeWire(buf, n.children[1])
@@ -601,8 +611,19 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     writeTagAligned(buf, awNilLit)
     okOutcome()
   of ckIdent:
+    let name = stripGensymWire(n.name)
+    if name == "true" or name == "false":
+      # Reuse the existing BV64 equality encoding for Boolean literals so the
+      # Nim and Lean extractors produce the same typed IR without a new tag.
+      writeTagAligned(buf, awInfix)
+      writeStrAligned(buf, "==")
+      writeTagAligned(buf, awIntLit)
+      writeI64Aligned(buf, 1)
+      writeTagAligned(buf, awIntLit)
+      writeI64Aligned(buf, if name == "true": 1 else: 0)
+      return okOutcome()
     writeTagAligned(buf, awIdent)
-    writeStrAligned(buf, stripGensymWire(n.name))
+    writeStrAligned(buf, name)
     okOutcome()
   of ckDotExpr:
     serializeDotExprWire(buf, n)
@@ -734,6 +755,11 @@ func serializeAstWire*(root: CanonNode): AstWireResult =
   ## Unsupported/malformed AST → ok=false with the failing kind recorded
   ## (fail-closed — the caller must not proceed with partial evidence).
   result = AstWireResult(ok: false, bytes: @[], error: aweNone, kindName: "")
+  let inequalityProblem = canonInequalityProblem(root)
+  if inequalityProblem.len > 0:
+    result.error = aweUnsupportedKind
+    result.kindName = inequalityProblem
+    return
   var buf: seq[byte] = @[]
   writeTagAligned(buf, awMagic)
   writeU64Aligned(buf, awVersion)

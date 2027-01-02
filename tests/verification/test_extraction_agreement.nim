@@ -251,6 +251,40 @@ func ticketChain(ticket: Ticket): seq[byte] =
   buf
 """
 
+const NotEqualFx = """
+func notEqual(a, b: int): bool =
+  a != b
+"""
+
+const NotEqualIfFx = """
+func notEqualIf(a, b: int): int =
+  if a != b: 1
+  else: 0
+"""
+
+const NotEqualEarlyFx = """
+func notEqualEarly(a, b: int): int =
+  if a != b:
+    return 1
+  0
+"""
+
+const BoolLiteralIfFx = """
+func boolLiteralIf(a: int): bool =
+  if a != 0: true
+  else: false
+"""
+
+const SequenceNotEqualFx = """
+func sequenceNotEqual(xs, ys: seq[int]): bool =
+  xs != ys
+"""
+
+const SequenceCallNotEqualFx = """
+func sequenceCallNotEqual(x: seq[int]): bool =
+  x.get(@[]) != x.get(@[])
+"""
+
 proc canonOf(src: string; name: string): CanonNode =
   let ast = parseStringAST(src)
   let defNode = findFuncDefP(ast, name, "")
@@ -410,6 +444,30 @@ let rTicketChain = runExtractionAgreement(TicketChainFx, "ticketChain",
 checkVerdict("ticket chain without worker -> eaReferenceError",
   rTicketChain.verdict, eaReferenceError)
 
+let wireNotEqual = serializeAstWire(canonOf(NotEqualFx, "notEqual"))
+checkTrue("wire: scalar inequality serializes", wireNotEqual.ok)
+let notEqualIr = serializeIRFuncDef(axiomBodyCanon(canonOf(NotEqualFx, "notEqual")))
+checkTrue("IR: scalar inequality keeps not(eq)",
+  notEqualIr.contains("UN(uoNot,BIN(boEq"))
+let wireBoolLiteral = serializeAstWire(canonOf(BoolLiteralIfFx, "boolLiteralIf"))
+checkTrue("wire: Boolean literals use the existing equality encoding", wireBoolLiteral.ok)
+let boolLiteralIr = serializeIRFuncDef(axiomBodyCanon(canonOf(BoolLiteralIfFx, "boolLiteralIf")))
+checkTrue("IR: Boolean literals keep both equality forms",
+  boolLiteralIr.contains("BIN(boEq,L(1),L(1))") and
+  boolLiteralIr.contains("BIN(boEq,L(1),L(0))"))
+let wireSequenceNotEqual = serializeAstWire(canonOf(SequenceNotEqualFx, "sequenceNotEqual"))
+checkTrue("wire: sequence inequality stays outside the scalar subset",
+  not wireSequenceNotEqual.ok and
+  wireSequenceNotEqual.kindName == "ckInfix(!= non-scalar)")
+let sequenceNotEqualIr = axiomBodyCanon(canonOf(SequenceNotEqualFx, "sequenceNotEqual"))
+checkTrue("IR: non-scalar inequality is marked as a translation loss",
+  not sequenceNotEqualIr.translationLossFree)
+let wireSequenceCallNotEqual = serializeAstWire(
+  canonOf(SequenceCallNotEqualFx, "sequenceCallNotEqual"))
+checkTrue("wire: unknown-call inequality stays fail-closed",
+  not wireSequenceCallNotEqual.ok and
+  wireSequenceCallNotEqual.kindName == "ckInfix(!= non-scalar)")
+
 # input validation (no Lean needed)
 let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
 checkVerdict("empty source → eaInternalError", rEmpty.verdict, eaInternalError)
@@ -460,6 +518,18 @@ if workerAvailable:
   checkVerdict("matching extraction (early-return rest effect statement) -> eaAgree", rEarly2.verdict, eaAgree)
   let rTicket2 = runExtractionAgreement(TicketChainFx, "ticketChain", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (full ticket chain with effect statements) -> eaAgree", rTicket2.verdict, eaAgree)
+  let rNotEqual = runExtractionAgreement(NotEqualFx, "notEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (scalar inequality) -> eaAgree", rNotEqual.verdict, eaAgree)
+  let rNotEqualIf = runExtractionAgreement(NotEqualIfFx, "notEqualIf", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (inequality in tail if) -> eaAgree", rNotEqualIf.verdict, eaAgree)
+  let rNotEqualEarly = runExtractionAgreement(NotEqualEarlyFx, "notEqualEarly", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (inequality in early-return if) -> eaAgree", rNotEqualEarly.verdict, eaAgree)
+  let rBoolLiteralIf = runExtractionAgreement(BoolLiteralIfFx, "boolLiteralIf", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (Boolean literal branches) -> eaAgree", rBoolLiteralIf.verdict, eaAgree)
+  let rSequenceNotEqual = runExtractionAgreement(SequenceNotEqualFx, "sequenceNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("sequence inequality -> eaUnsupported", rSequenceNotEqual.verdict, eaUnsupported)
+  let rSequenceCallNotEqual = runExtractionAgreement(SequenceCallNotEqualFx, "sequenceCallNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("unknown-call inequality -> eaUnsupported", rSequenceCallNotEqual.verdict, eaUnsupported)
 
   # (2) unsupported node through the full checker → EA_UNSUPPORTED (fail-closed)
   let rFloat = runExtractionAgreement(FloatFx, "flt", ircheckBin, repoRoot, 60_000)
