@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "98ccfba9ae5756232ade323b6dfd945d4837cbf0"
+      "sha": "fece948b3926aaf9c87724541ed462673a36c2dd"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -219,7 +219,7 @@
     "src/cli/merge_cli.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "cda6e143c72f7980e33666859d465081a92debff"
+      "sha": "c723c3a3806a935893717a46f32b7bac2ec2699e"
     },
     "src/cli/payload_bridge.nim": {
       "mode": "100644",
@@ -3564,7 +3564,7 @@
     "src/verification/cert_export.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "24820d1febd75e07a3217e0df843135e3e403453"
+      "sha": "cf522f2642137d52e8ff1428862f099785624aac"
     },
     "src/verification/cert_promotion.nim": {
       "mode": "100644",
@@ -3609,7 +3609,7 @@
     "src/verification/certificate_verifier.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "595b8573c7ee500ec8987bd83f7d629359214532"
+      "sha": "22415dc2cf137802a33440d0e384b5e10c766326"
     },
     "src/verification/charon_runner.nim": {
       "mode": "100644",

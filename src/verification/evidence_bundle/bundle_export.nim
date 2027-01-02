@@ -452,19 +452,19 @@ func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
     let evidence = objOf(unitEvidence, key)
     if evidence.isNil:
       return err("unitEvidenceRefs entry is not an object: " & key)
+    let claimRow = unitRows.getOrDefault(key)
+    if claimRow.isNil:
+      return err("runAccounting has no unit row for " & key)
+    if strOf(claimRow, "verificationOutcome") != "SATISFIED":
+      # Only SATISFIED units are positive evidence claims. Non-SATISFIED rows
+      # (PENDING, UNSATISFIED, including disproof rows whose canonicalEvidence
+      # names the negative body) are not claims and are skipped.
+      continue
     let ce = objOf(evidence, "canonicalEvidence")
     if ce.isNil:
-      # The engine records one unitEvidenceRefs row per IR unit; only rows
-      # carrying sealed canonicalEvidence are evidence claims of this run.
-      # A non-SATISFIED unit (for example PENDING without a certificate) is
-      # not a claim and is skipped. A SATISFIED unit without sealed evidence
-      # is a contradiction and fails closed.
-      let claimRow = unitRows.getOrDefault(key)
-      if claimRow.isNil:
-        return err("runAccounting has no unit row for " & key)
-      if strOf(claimRow, "verificationOutcome") == "SATISFIED":
-        return err("run unit is SATISFIED but has no canonicalEvidence: " & key)
-      continue
+      # A SATISFIED unit without sealed canonicalEvidence is a contradiction
+      # and fails closed.
+      return err("run unit is SATISFIED but has no canonicalEvidence: " & key)
     let propositionHash = strOf(ce, "propositionHash")
     let evidenceId = strOf(ce, "evidenceId")
     let leanSourceHash = strOf(ce, "leanSourceHash")
@@ -477,11 +477,7 @@ func selectRunCertificates(opts: BundleExportOptions; unitEvidence: JsonNode;
                           ("toolchainFingerprint", toolchainFingerprint)]:
       if not isSha256Hex(value):
         return err("canonicalEvidence." & name & " is malformed for " & key)
-    let row = unitRows.getOrDefault(key)
-    if row.isNil:
-      return err("runAccounting has no unit row for " & key)
-    if strOf(row, "verificationOutcome") != "SATISFIED":
-      return err("run unit is not SATISFIED: " & key)
+    let row = claimRow
     let source = strOf(row, "satisfactionSource")
     if source == "REUSED" and not opts.allowReused:
       return err("run unit is REUSED, not FRESH (explicit --allow-reused required): " & key)

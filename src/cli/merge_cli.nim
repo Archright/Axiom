@@ -1466,7 +1466,24 @@ const
     # record whose reproduction status is stated. Enumeration only -- no
     # globs (A4 rule); non-member production src/ stays outside (A2 (i)).
     # Authority: ADR-0025 Amendment A54.
-    "docs/evidence/external_verification_campaign_live_agent_2026-11-13.md"]
+    "docs/evidence/external_verification_campaign_live_agent_2026-11-13.md",
+    # Amendment A55 (2027-01-01, #1761 cert examined-symbol/carrier identity):
+    # the rotation subject edits the trusted-closure members axiom_engine.nim
+    # (disproof-lane canonicalEvidence projection), cert_export.nim (identity
+    # rule, CERT_NO_BODY_FOR_TARGET, claim/body binding) and
+    # certificate_verifier.nim (exported negativeCertificateProblem), edits
+    # src/verification/evidence_bundle/bundle_export.nim and
+    # src/cli/merge_cli.nim (this registration), re-anchors the closure pin,
+    # regenerates the A6 type registry, and updates
+    # tests/unit/test_cert_export.nim (already admitted). The paths below are
+    # the exact remaining companions measured by the PR #1775 merge_group
+    # ROT_ALLOWLIST verdict (run 53078990179, candidate 5098532cb7) -- the
+    # workflow comment, the export contract and the bundle-v2 contract text.
+    # Enumeration only -- no globs (A4 rule); non-member production src/ stays
+    # outside (A2 (i)). Authority: ADR-0025 Amendment A55.
+    ".github/workflows/fresh-prove-observation.yml",
+    "docs/spec/admission_evidence_export_contract.md",
+    "docs/spec/evidence_bundle_v2.md"]
   ## VS-1 회전핀 프리플라이트 (2026-10-20): H2(④) 판정을 리프 모듈
   ## core/policy/rotation_closure_facts로 추출해 착지 predicate와 PR-head
   ## 오라클(tools/ci/rotation_pin_anchor_check.nim)이 **하나의 컴파일 구현**을

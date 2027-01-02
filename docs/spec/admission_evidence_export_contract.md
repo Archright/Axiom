@@ -98,14 +98,15 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
 ### 2.2a E1a — Identity 기반 lookup (manifest `irHash` ≠ file CAS key)
 
 - **사실(코드 근거)**: staging vault의 `vault-manifest.json` entry `irHash`는 IR pipeline digest(`IrPipelineResult.irDigest`, `src/verification/batch_uap/ir_pipeline_runner.nim:1956` → `src/cli/axiom_engine.nim:752-776`)이고, UAP certificate 파일의 basename은 `sha256(modulePath & functionName & sourceCode)`(`src/verification/batch_uap/loop_driver.nim:1273`; `src/verification/cert_writer.nim:663`)다. **두 값은 서로 다른 해시 공간이며, manifest `irHash`로 본문 파일명을 유도해서는 안 된다.**
-- **lookup 규칙(규범적)**: exporter는 각 manifest entry를 `(modulePath, functionName)` **정확 일치**로 본문에 결속한다:
-  1. source vault의 body JSON을 읽어 `modulePath`·`functionName`이 entry와 정확히 같은 후보를 수집한다. body에 해당 필드가 없으면 후보가 아니다.
-  2. 후보가 정확히 1개면 `certificateFile`에 그 basename을 기록한다.
-  3. 후보가 0개면 `certificateFile: null` — verified entry면 `CERT_BODY_MISSING`.
-  4. 후보가 2개 이상이면 `CERT_INVENTORY_MISMATCH`(모호한 신원 — 추측 금지).
+- **Identity rule (normative, option C)**: the manifest entry's `functionName` is the **examined/wave-facing symbol** — the same name used by the `unitEvidenceRefs` key and the declared scope target. The optional `carrierName` field is the claim/carrier symbol (for example a constructed carrier); the certificate body's `functionName` and `claim.functionName` name this carrier. When the two names differ, the manifest `carrierName` is the only explicit mapping, and the export projection preserves `carrierName`. Two unmapped names are not allowed.
+- **Lookup rule (normative)**: the exporter looks up each manifest entry by exact match in this order:
+  1. direct: collect body JSON candidates whose `(modulePath, functionName)` is exactly the entry's `(modulePath, functionName)`; if any exist, use that candidate set.
+  2. fallback: when the direct candidate set is empty and the entry's `carrierName` is non-empty and differs from `functionName`, collect candidates by `(modulePath, carrierName)`.
+  3. exactly one candidate records its basename in `certificateFile`;
+  4. zero candidates leaves `certificateFile: null` (legacy unscoped non-verified entries keep the existing shape; verified entries yield `CERT_BODY_MISSING`). For a **declared target** the result is fail-closed `CERT_NO_BODY_FOR_TARGET`; an unscoped export that resolves zero certificate bodies fails closed with the same code (an empty-set PASS is forbidden in every mode, 2.2b);
+  5. two or more candidates yield `CERT_INVENTORY_MISMATCH` (ambiguous identity — never guess).
 - **CAS self-consistency**: export되는 본문의 CAS key(`irHash` 또는 subject-continuity의 `subjectId`)는 basename에서 `.json`을 뗀 값과 일치해야 한다. 불일치 → `CERT_INVENTORY_MISMATCH`.
-  - Marker-aware key (#1731): if the body carries `certificateVaultContract == "certvault-v1"`, its CAS key is the composite vault key `sha256Hex(irHash & modulePath & functionName)` (never the bare `irHash`); otherwise (legacy body) it is `irHash`; subject-continuity bodies keep `subjectId`. A marker body under `<irHash>.json` or under any other 64-hex stem fails closed (`CERT_INVENTORY_MISMATCH`).
-- **identity binding**: export된 본문의 `(modulePath, functionName)`은 entry와 일치해야 한다. 불일치 → `CERT_INVENTORY_MISMATCH`.
+- **identity binding**: the exported body's `modulePath` must equal the entry's, and its `functionName` must equal the entry's `functionName` or (when present) `carrierName`. If the body carries a `claim` object, `claim.modulePath` and `claim.functionName` must also equal the body's. A mismatch yields `CERT_INVENTORY_MISMATCH`. The verifier re-checks the same binding in §3.1 pass 4.
 - `certificateFile`은 export projection의 명시적 필드다 — verifier는 파일명에서 신원을 역추론하지 않고 이 필드로 본문을 찾는다.
 - runtime manifest의 `irHash` 필드 자체를 고치는 것은 이 계약의 범위가 아니다(§5.2 open decision). exporter는 위 lookup으로 결속하고, `certificateFile`에 실제 basename을 기록한다.
 
@@ -116,8 +117,8 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
 - **정의**: export의 입력은 vault 전체가 아니라 **admission이 검증 대상으로 선언한 proposition target 집합**이다. target 표기는 `<modulePath>::<functionName>`(proposals artifact의 `propositions[].target`)이다.
 - **정본 위치**: exporter는 정규화·정렬된 target 목록을 `vault-manifest.json` top-level `scope` 객체(`schema: "axiom.admission.cert-scope.v1"`, `targets: [...]`)에 기록한다. scope는 digest 입력에 포함된다(§2.5). scope가 없는 bundle은 legacy whole-vault export로 해석한다(§2.8a 이전 artifact).
 - **adapter 의무**: producer adapter는 proposals artifact를 `--proposals <file>`로 전달해야 한다. scope 없이 export된 bundle은 소비자가 선언 집합과 대조할 수 없으므로 admission claim으로 사용할 수 없다.
-- **outOfScope**: 선언되지 않은 verified-status row는 `vault-manifest.json`의 `outOfScope` 배열에 `{modulePath, functionName, status, certificateFile, reason: "not-declared"}`로 **공개(disclosure)**한다. 이는 claim도 entry도 아니며 digest 입력에서 제외된다. 목적은 "vault에 verified row가 더 있었다"는 사실을 숨기지 않는 것이다.
-- **fail-closed**: 선언 target이 vault manifest에 없거나, target 표기가 `<modulePath>::<functionName>`이 아니거나, manifest scope가 malformed면 `CERT_INVENTORY_MISMATCH`다. 소비자가 선언 집합을 알고 있는데 bundle scope와 다르면 `CERT_SCOPE_MISMATCH`다. 선언 target의 entry가 verified status가 아니면 `CERT_STATUS_MISMATCH`다.
+- **outOfScope**: an undeclared verified-status row is **disclosed** in the `vault-manifest.json` `outOfScope` array as `{modulePath, functionName, [carrierName], status, certificateFile, reason: "not-declared"}`. It is neither a claim nor an entry and is excluded from the digest input; the disclosure exists so the fact that the vault held further verified rows is never hidden.
+- **fail-closed**: a declared target that is absent from the vault manifest, has a target spelling other than `<modulePath>::<functionName>`, or appears under a malformed manifest scope yields `CERT_INVENTORY_MISMATCH`. A declared target that exists as a manifest entry but whose identity lookup ends with **zero bodies** yields `CERT_NO_BODY_FOR_TARGET`. The zero-body invariant is unconditional: an unscoped export whose selected entries resolve to zero certificate bodies (for example a vault whose only entry is a carrier-identity row with no body) yields `CERT_NO_BODY_FOR_TARGET` as well; a `PASS` with `certificateCount=0` is unreachable in every mode, including when the caller does not restate a scope. On the consumer side a bundle with zero certificate bodies fails closed with the same code. The addressable target is the examined/wave-facing symbol; `carrierName` is metadata, not a target. If the consumer knows the declared set and it differs from the bundle scope, the result is `CERT_SCOPE_MISMATCH`. A declared target's entry must be either a verified status or a body-backed claim-bound negative certificate (`status=certRed` with a valid `negativeCertificateProblem` witness); anything else (for example `certZ3Candidate`) yields `CERT_STATUS_MISMATCH`.
 - **비주장**: scope는 "선언된 명제만 증명했다"는 주장이 아니다. `outOfScope` row의 body 미존재를 숨기지 않으며, producer-side body 영속화는 별도 follow-up이다(§5.2-8).
 
 ### 2.3 E2 — Inventory exact match
@@ -150,6 +151,7 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
 
 | 필드 | 정의 |
 |---|---|
+| `carrierName` | (optional) the claim/carrier identity, preserved only when the runtime manifest entry carries `carrierName`; `functionName` stays the examined/wave-facing identity |
 | `certificateFile` | export된 certificate basename 또는 `null` |
 | `certificateSha256` | export된 certificate 파일 바이트의 SHA-256; `certificateFile == null`이면 `null` |
 | `recomputedStatus` | certificate 본문에 대한 기존 엔진 투영 결과 `tierToCertStatus(tierFromEvidence(certificateEvidenceFromJson(cert)))`; 본문이 없으면 `null`. verified entry에서 `status`와 **일치해야 한다** |
@@ -158,6 +160,7 @@ Evidence artifact에서 vault export set은 **`vault/` 하위 디렉터리**로 
 
 - runtime `vault_manifest.nim`의 `ManifestEntry`·TrustCommit claim·signed certificate bytes는 이 계약으로 변경하지 않는다. E3는 **export projection에만** 적용된다 — certificate identity(`evidenceDigest`/`subjectId`/`identityDigest`)를 보존하기 위한 결정이다.
 - `contentHash`/`fingerprint` 등 runtime manifest에 이미 있는 필드는 보존한다.
+- `carrierName` is the explicit two-field identity when the names differ (§2.2a). The carrier body's `functionName`/`claim.functionName` must equal this value, and the verifier re-checks this binding.
 
 ### 2.5 E4 — Certificate set digest
 
@@ -168,6 +171,7 @@ Export producer는 다음 canonical JSON의 SHA-256을 `certificateSetDigest`로
   "schema": "axiom.admission.cert-set.v1",
   "certificates": [
     {"file": "<basename>", "sha256": "<hex>", "modulePath": "...", "functionName": "...",
+     "carrierName": "..." /* only when the entry carries one */,
      "status": "...", "recomputedStatus": "...", "theoremIdentity": "..."|null,
      "axiomObservation": "observed"|"not-observed"|"not-applicable"}
   ]
@@ -178,13 +182,12 @@ Export producer는 다음 canonical JSON의 SHA-256을 `certificateSetDigest`로
 
 1. **해시 대상**: certificate 본문은 파싱 후 재직렬화하지 않고 **원본 bytes 그대로** SHA-256 한다(`sha256Hex(rawBytes)`).
 2. **canonicalization**: digest 입력은 위 객체를 `canonicalJsonString`(`src/verification/canonical_json.nim`)으로 직렬화한 bytes다. 키는 canonical 정렬(RFC 8785), 추가 공백·trailing newline 없음.
-3. **정렬**: `certificates`는 `file` basename의 byte 순서 오름차순으로 정렬한다. 정렬은 실행 순서·locale·파일시스템 순회 순서와 무관해야 한다. `scope.targets`도 byte 순서로 정렬한다.
-4. **파일명**: `file`은 64자 소문자 hex + `.json`이며, **본문 자신의 CAS key**(UAP: body `irHash`, subject-continuity: body `subjectId`)와 일치해야 한다. manifest entry의 `irHash`와의 일치는 요구하지 않는다 — 두 값은 서로 다른 해시 공간이다(§2.2a). 중복 `file` 또는 규약 위반 basename은 `CERT_INVENTORY_MISMATCH`다.
-   - Issue #1731: for a UAP/IR body WITH the `certvault-v1` marker the CAS key is the composite vault key `sha256Hex(irHash & modulePath & functionName)`; for a pre-#1731 body (no marker) it remains the body `irHash`. Two targets sharing one canonical body hash thus export as two `file` entries. The lookup index is `modulePath::functionName`, not `irHash`.
-5. **digest 입력 제외**: `certificateSetDigest` 자기 자신(자기 참조 금지), `vault-manifest.json`, `vault-certificates.txt`, `verify-record.json`, `admission-verdict.json`, `outOfScope`, GitHub artifact digest/attestation, 생성 시각·실행 ID 등 비결정 메타데이터. 이 필드들은 digest 대상이 아니다.
-6. **포함**: `sha256`, `recomputedStatus`, `theoremIdentity`, `axiomObservation`은 포함한다 — status/관측이 바뀌면 digest가 바뀐다. **`scope`(§2.2b)도 포함한다** — claim 집합이 바뀌면 digest가 바뀐다. scope가 없는 legacy bundle은 `scope` 키 없이 기존 shape로 계산한다(기존 digest 보존).
-7. **추가·누락**: manifest가 참조하는 본문이 없거나(`CERT_BODY_MISSING`), 참조되지 않는 본문이 `vault/`에 있거나(`CERT_INVENTORY_MISMATCH`), symlink·비정규 파일이면 digest 검증 이전에 fail-closed다.
-8. **결정론**: 동일 bytes 집합 → OS·실행 순서와 무관하게 동일 digest. exporter는 동일 입력 2회 실행에서 동일 digest를 내야 한다(M5, exporter determinism).
+3. **Ordering**: `certificates` is sorted by `file` basename in ascending byte order; the order is independent of execution order, locale, and filesystem traversal order. `scope.targets` is also sorted by byte order.
+4. **File name**: `file` is a 64-character lowercase hex string plus `.json` and must equal the **body's own CAS key** (UAP: body `irHash`; subject-continuity: body `subjectId`). Equality with the manifest entry's `irHash` is not required — the two values live in different hash spaces (§2.2a). Duplicate `file` values or basenames that break the convention yield `CERT_INVENTORY_MISMATCH`.
+5. **Excluded from the digest input**: `certificateSetDigest` itself (no self-reference), `vault-manifest.json`, `vault-certificates.txt`, `verify-record.json`, `admission-verdict.json`, `outOfScope`, GitHub artifact digests/attestations, and non-deterministic metadata such as generation time or run ID.
+6. **Included**: `sha256`, `recomputedStatus`, `theoremIdentity`, `axiomObservation` are included — a change in status or observation changes the digest. **`scope` (§2.2b) is included** — a change in the claim set changes the digest. When the entry carries `carrierName`, the digest certificate row includes it too, binding the two-field identity mapping to the digest. A legacy bundle without `scope` is computed with the old shape and no `scope` key (existing digests preserved).
+7. **Additions and omissions**: a body referenced by the manifest but absent (`CERT_BODY_MISSING`), an unreferenced body present under `vault/` (`CERT_INVENTORY_MISMATCH`), or a symlink or non-regular file is fail-closed before digest verification.
+8. **Determinism**: identical byte sets produce the same digest regardless of OS or execution order. The exporter must produce the same digest across two runs on the same input (M5, exporter determinism).
 
 > **구분**: 본 digest는 **의미 결속**(어떤 인증서가 어떤 status·관측으로 한 집합을 구성하는가)이다. GitHub artifact digest는 **바이트 전달**의 SHA-256이고, attestation은 둘을 predicate로 연결한다(§2.7). 의미 digest와 바이트 digest를 같은 값으로 취급하지 않는다.
 
@@ -223,12 +226,13 @@ Export producer는 다음 canonical JSON의 SHA-256을 `certificateSetDigest`로
 - `ax cert export --vault <dir> --out <artifact-root> [--proposals <file>|--target <module::func> ...] [--json]`
   - `--vault` 기본값: `$AXIOM_STATE_DIR/build/certificates`. 출력: `<artifact-root>/vault/`.
   - **claim scope(§2.2b)**: `--proposals <file>`은 proposals artifact의 `propositions[].target` 집합을 scope로 사용한다. `--target`은 반복 가능하며 직접 target을 지정한다(둘 다 주면 합집합). scope를 주지 않으면 legacy whole-vault export다 — admission claim에는 scope가 필수다.
+  - A declared target is located by the vault manifest entry's `(modulePath, functionName)` (the examined symbol), and the body is resolved with the 2.2a direct-then-`carrierName`-fallback lookup. A declared target that ends with zero bodies yields `CERT_NO_BODY_FOR_TARGET` (exit 1) and never a `PASS` with `certificateCount=0`; an unscoped export that resolves zero certificate bodies does the same (exit 1, `CERT_NO_BODY_FOR_TARGET`).
   - `vault-manifest.json`(schema v3 + `scope` + `certificateSetDigest`), byte-identical 본문, `vault-certificates.txt`를 쓴다.
   - exit: 0 성공, 1 export 위반(E1–E5), 2 usage/IO(빈 target 집합 포함). `<artifact-root>/vault/`가 이미 존재하고 비어있지 않으면 exit 1(잔여 파일 혼입 금지 — 결정론).
   - `--json` stdout: `{"schema":"axiom.cert-export.v1","verdict":"PASS","certificateSetDigest":"<64hex>","certificateCount":N,"diagnostics":[]}`.
 - `ax cert verify-export --bundle <artifact-root>/vault [--closure --project <subject>] [--proposals <file>|--target <module::func> ...] [--json]`
   - 본문을 다시 읽어 tier/status를 재계산하고 §3.1 순서로 검증한다. export projection 값을 신뢰하지 않는다.
-  - claim scope가 주어지면 manifest `scope`와 **정확히 일치**해야 한다(`CERT_SCOPE_MISMATCH`). scope 없는 bundle에 scope를 요구하면 `CERT_SCOPE_MISMATCH`다.
+  - When a claim scope is given, it must **exactly match** the manifest `scope` (`CERT_SCOPE_MISMATCH`); demanding a scope from a bundle that has none is also `CERT_SCOPE_MISMATCH`. A declared target must be a verified-status entry or a body-backed `certRed` entry with a valid `negativeCertificateProblem` witness (§2.2b).
   - `--closure`: producer job 전용. journal이 있는 환경에서 verified entry 전체에 `verifyCertificateClosure`를 실행하고 그 결과를 `CERTIFICATE_INTEGRITY`로 기록한다(§3.1-5). journal이 없거나 closure 입력이 불완전하면 exit 2 — PASS로 강등하지 않는다. 소비자는 이 모드를 실행하지 않고 기록된 결속만 검사한다(§2.6-6).
   - exit: 0 PASS, 1 FAIL, 2 usage/IO/closure 불가.
   - `--json` stdout: `{"schema":"axiom.cert-verify-export.v1","verdict":"PASS|FAIL","reasonCode":null|"<code>","codes":[],"certificateSetDigest":"<64hex>","certificateBodiesPresent":true|false,"entryCount":N,"closure":"executed"|"not-claimed"}`.
@@ -252,10 +256,11 @@ reasonCode/journal strings(새 enum 아님 — 기존 `reasonCode: string` 관�
 
 | code | 조건 | 결과 |
 |---|---|---|
-| `CERT_BODY_MISSING` | verified-status entry의 `certificateFile`이 **null**(본문 미참조). 참조된 본문 파일이 실제로 없는 경우는 우선순위 1의 `CERT_INVENTORY_MISMATCH`다(§3.1) | `CERTIFICATE_EVIDENCE=FAIL` |
-| `CERT_INVENTORY_MISMATCH` | inventory ≠ export set, 또는 manifest가 참조하는 body 파일 부재·중복 참조·미참조 body 존재·비정규 파일 | FAIL |
-| `CERT_DIGEST_MISMATCH` | 파일 SHA-256 ≠ `certificateSha256` | FAIL |
-| `CERT_STATUS_MISMATCH` | `recomputedStatus` ≠ `status` | FAIL |
+| `CERT_BODY_MISSING` | a verified-status entry's `certificateFile` is **null** (no body reference), or a declared `certRed` target is declared without a body. When the referenced body file is actually absent, priority 1 yields `CERT_INVENTORY_MISMATCH` (§3.1) | `CERTIFICATE_EVIDENCE=FAIL` |
+| `CERT_NO_BODY_FOR_TARGET` | a declared target matches a manifest entry but its identity lookup (2.2a) ends with zero bodies, or an unscoped export resolves zero certificate bodies, or the consumer bundle carries zero certificate bodies; `PASS`/`certificateCount=0` is forbidden in every mode | FAIL |
+| `CERT_INVENTORY_MISMATCH` | inventory differs from the export set, a body referenced by the manifest is absent, a body is referenced twice or unreferenced bodies exist, a file is non-regular, or the body/claim identity binding does not match | FAIL |
+| `CERT_DIGEST_MISMATCH` | file SHA-256 differs from `certificateSha256` | FAIL |
+| `CERT_STATUS_MISMATCH` | `recomputedStatus` differs from `status`, a declared target is not a verified or body-backed `certRed` claim, or a `certRed` body's witness is invalid | FAIL |
 | `CERT_SCOPE_MISMATCH` | 소비자가 아는 선언 target 집합 ≠ bundle `scope.targets`, 또는 bundle에 `scope`가 없음, 또는 선언 target이 entry로 존재하지 않음(§2.2b) | FAIL |
 | `CERT_PROJECTION_MISMATCH` | 기록된 projection 필드(`theoremIdentity`·`axiomObservation.names`)가 본문에서 재계산한 값과 다르거나, `certificateFile == null`인 entry가 body projection(`certificateSha256`/`recomputedStatus`)을 주장 | FAIL |
 | `AXIOM_OBSERVATION_MISSING` | Lean-dependent verified entry의 `axiomObservation.status` ≠ `observed` | FAIL |
@@ -270,10 +275,10 @@ Negative control이 "무언가 실패했다"가 아니라 **의도한 안전장�
 | 우선 | 검사 | code |
 |---|---|---|
 | 1 | export set 파일 집합 == manifest 참조 집합(누락·추가·중복·비정규 파일) | `CERT_INVENTORY_MISMATCH` |
-| 1a | bundle `scope` == 소비자가 아는 선언 target 집합, scope 필수·malformed 아님, 선언 target이 verified entry로 존재 | `CERT_SCOPE_MISMATCH` / `CERT_STATUS_MISMATCH` |
-| 2 | verified-status entry의 본문 존재 여부 | `CERT_BODY_MISSING` |
+| 1a | bundle `scope` equals the declared target set known to the consumer, a scope is present and not malformed, and each declared target exists as a verified or body-backed `certRed` entry | `CERT_SCOPE_MISMATCH` / `CERT_STATUS_MISMATCH` / `CERT_BODY_MISSING` |
+| 2 | verified-status entry has a body; a bundle whose entries reference zero certificate bodies fails closed | `CERT_BODY_MISSING` / `CERT_NO_BODY_FOR_TARGET` |
 | 3 | 본문 bytes SHA-256 == `certificateSha256` | `CERT_DIGEST_MISMATCH` |
-| 4 | `tierToCertStatus(tierFromEvidence(certificateEvidenceFromJson(body)))` == `recomputedStatus` == manifest `status` | `CERT_STATUS_MISMATCH` |
+| 4 | `tierToCertStatus(tierFromEvidence(certificateEvidenceFromJson(body)))` == `recomputedStatus` == manifest `status`; body/claim/(carrierName) identity binding matches; a `certRed` body carries a valid negative witness | `CERT_STATUS_MISMATCH` / `CERT_INVENTORY_MISMATCH` |
 | 4a | `theoremIdentity`·`axiomObservation` projection이 본문 재계산과 일치(무body entry는 body projection을 주장할 수 없다) | `CERT_PROJECTION_MISMATCH` |
 | 5 | verified entry의 engine closure 결과(`CERTIFICATE_INTEGRITY`)가 PASS로 결속 | `CERT_INTEGRITY_FAILED` |
 | 6 | Lean-dependent verified entry `axiomObservation.status == "observed"` 및 `names` projection 일치 | `AXIOM_OBSERVATION_MISSING` / `CERT_PROJECTION_MISMATCH` |
@@ -370,6 +375,7 @@ Negative control이 "무언가 실패했다"가 아니라 **의도한 안전장�
    - **lookup 비회귀(정상)**: manifest entry `irHash`와 본문 basename이 달라도 `(modulePath, functionName)`이 일치하면 PASS (§2.2a).
    - scope 불일치: bundle `scope.targets`에서 target 1개 제거(또는 추가) → `CERT_SCOPE_MISMATCH`; scope 없는 bundle에 선언 target 집합 제시 → `CERT_SCOPE_MISMATCH`; 선언 target의 entry status를 비verified로 변경 → `CERT_STATUS_MISMATCH`.
    - scope malformed: `scope.schema` 또는 `targets` 변조 → `CERT_INVENTORY_MISMATCH`(parse 단계).
+   - unscoped zero-body: a vault whose manifest entry resolves to zero certificate bodies (carrier identity row without its mapping, or an empty manifest) exported without `--target`/`--proposals` yields `CERT_NO_BODY_FOR_TARGET` (exit 1, no output written); the same zero-body bundle passed to `verify-export` yields `CERT_NO_BODY_FOR_TARGET`.
    - **scope 비회귀(정상)**: 선언 target 1건 + vault에 미선언 verified row 다수 → export PASS(entry 1건, `outOfScope` disclosure), `verify-export --proposals` PASS, digest가 scope를 포함해 재계산 일치.
 7. **정상 대조**: 정상 export → `verify-export` exit 0, 모든 digest/결속 PASS, 동일 fixture 2회 → 동일 `certificateSetDigest`.
 8. legacy v2 artifact(본문 없음)는 FAIL이 아니라 "`verified` 주장 불가"로 분류한다.

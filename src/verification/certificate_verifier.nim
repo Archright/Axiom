@@ -58,7 +58,7 @@ proc certSourceHashMatchesSource*(cert: JsonNode; projectRoot: string): bool {.r
 
 # ─── Canonical Genuine Qualification Predicate ────────────────────────────────────
 
-func negativeCertificateProblem(cert: JsonNode): string {.raises: [].} =
+func negativeCertificateProblem*(cert: JsonNode): string {.raises: [], axiomDecision.} =
   ## Fail-closed evidence gate for a certRed negative certificate: the raw
   ## status must be exactly certRed, solverStatus must be sat, and
   ## counterExample must be a non-empty string array that passes the shared

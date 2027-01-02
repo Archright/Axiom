@@ -2317,3 +2317,23 @@ configuration; the prior text is unchanged.
 4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
 
 **Approval record (slot)**: Amendment A54 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A53 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
+
+## Amendment A55 (2027-01-01)
+
+**Scope**: finite amendment of A2 (i) for the certificate examined-symbol/carrier identity fix (issue #1761). This decision is binding and append-only; the prior text is unchanged.
+
+**Basis**: the fix edits the trusted-closure members `src/cli/axiom_engine.nim` (disproof-lane `canonicalEvidence` projection), `src/verification/cert_export.nim` (manifest/body identity rule, fail-closed `CERT_NO_BODY_FOR_TARGET`, claim/body binding checks) and `src/verification/certificate_verifier.nim` (exported `negativeCertificateProblem`), edits `src/verification/evidence_bundle/bundle_export.nim` and `src/cli/merge_cli.nim` (this registration), re-anchors the closure pin `config/trusted_checker_closure.json`, regenerates the A6 type registry, and updates `tests/unit/test_cert_export.nim` (already admitted). The paths below are the exact remaining companions measured by the PR #1775 merge_group ROT_ALLOWLIST verdict (run 53078990179, candidate 5098532cb7): the fresh-prove observation workflow comment, the admission evidence export contract and the evidence bundle v2 contract.
+
+1. **Exact registration**: extend `RotationAllowlistExtra` by exactly the following paths:
+
+   - `.github/workflows/fresh-prove-observation.yml`
+   - `docs/spec/admission_evidence_export_contract.md`
+   - `docs/spec/evidence_bundle_v2.md`
+
+2. **Scope bound**: this authorizes the listed exact strings in ROTATION only, not any directory, prefix, or new production source. Enumeration only, no globs (A4 rule). The rule semantics, NORMAL behavior, closure membership, trust-surface configuration, rulesets, and required checks do not change.
+
+3. **Verification**: the A54 suite in `tests/cli/test_merge_cli.nim` exercises the measured #1761 delta and rejects same-directory, exact-prefix, and sibling neighbors with `ROT_ALLOWLIST`. The registration is inert on NORMAL, and a stale head pin still fails with `ROT_NEW_PIN` before trust-surface routing. `tests/unit/test_cert_export.nim` pins the identity rule, the fail-closed zero-body refusal and the certRed witness predicate.
+
+4. **Landing and re-anchor**: `src/cli/merge_cli.nim` is a closure member and a `TRUST_SURFACE_MODIFIED` advisory, not an App-manifest path; the normal queue remains the landing venue. Re-anchor the formal `trustedCheckerTreeClosure` with the canonical writer; membership is unchanged.
+
+**Approval record (slot)**: Amendment A55 finitely amends A2 (i), so it requires explicit approval exactly as A2 and A5-A54 did. Approver: wintrover (owner, sole `@Archright/architect`). Approval date: 2027-01-01. Basis: the owner's session-level authorization to resolve the remaining open Axiom issues by actual fix, verification, and merge, including the approval of required permission points. This approval covers this finite registration only and is not manual-merge authorization.
