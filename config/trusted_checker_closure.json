@@ -59,7 +59,7 @@
     "src/cli/axiom_engine.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "98ccfba9ae5756232ade323b6dfd945d4837cbf0"
+      "sha": "39827332f55fb7bf70d338fa9fcf2a5184200848"
     },
     "src/cli/axiom_status.nim": {
       "mode": "100644",
@@ -1954,7 +1954,7 @@
     "src/core/trusted/axiom_ir_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "7b678779d4bc915cf4ed12d8010b7b2792d611d4"
+      "sha": "9498f0d993fb1a44379c5d0e98c12ecd90b94b50"
     },
     "src/core/trusted/axiom_ir_types.nim": {
       "mode": "100644",
@@ -3194,7 +3194,7 @@
     "src/infrastructure/external_ir_materializer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "15141c650b03d5408f5c0e2d2e7dcaffe1517c02"
+      "sha": "8e80ddeed40c842bfe55d3503c8f33f73437ef7f"
     },
     "src/infrastructure/git_config.nim": {
       "mode": "100644",
@@ -3844,7 +3844,7 @@
     "src/verification/obligation/candidate_eligibility.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "0a3d43c0690143c54f6f4985c0dc33a0be1f4614"
+      "sha": "8515881b54d2a591b10277a609409f48717628a6"
     },
     "src/verification/obligation/canonical_obligation_generator.nim": {
       "mode": "100644",
