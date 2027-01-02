@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "5ee77e1c37f0cab9226c10e1186ab1b190d3208d"
+      "sha": "1bfa6742c4ad3e0358bc94039cd31eab7040d849"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bd2cd55c99ea4a3a9ca9eff67befd055f51b3c3c"
+      "sha": "46bcf2979cdec21ed564ae16a04269aa4755ac8a"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -1954,7 +1954,7 @@
     "src/core/trusted/axiom_ir_helpers.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "bd9b887f3726f5f47c1ef73ed038ff52397a99db"
+      "sha": "7b678779d4bc915cf4ed12d8010b7b2792d611d4"
     },
     "src/core/trusted/axiom_ir_types.nim": {
       "mode": "100644",
@@ -2154,7 +2154,7 @@
     "src/core/trusted/pnode_to_canon.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "369b11db2f785e3ea5b7971db570444bf4ff1d67"
+      "sha": "5df17823dd350491e3d5930dd83e3d0df629e939"
     },
     "src/core/trusted/private/chc_build_result.nim": {
       "mode": "100644",
@@ -3194,7 +3194,7 @@
     "src/infrastructure/external_ir_materializer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b1a2aab304cdfbd5adf13d09ba36b291e3cfad8a"
+      "sha": "15141c650b03d5408f5c0e2d2e7dcaffe1517c02"
     },
     "src/infrastructure/git_config.nim": {
       "mode": "100644",
@@ -3444,7 +3444,7 @@
     "src/verification/ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "a29469f43ef049a66bac4b91443e0205d357cc79"
+      "sha": "2e936563910f536b097a83106c2720fe8b214950"
     },
     "src/verification/attestation_orchestrator.nim": {
       "mode": "100644",
@@ -3659,7 +3659,7 @@
     "src/verification/counterexample_replay.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "821b018ed11ad5e051ac63162fce4e8f4792ed05"
+      "sha": "532746db5ee81d31448bb2b8471c404140100f21"
     },
     "src/verification/counterexample_validator.nim": {
       "mode": "100644",
@@ -3694,7 +3694,7 @@
     "src/verification/extraction_agreement.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ff6488ad771aba2ff81856bccaf6f9b0ede4b3f4"
+      "sha": "4971b71dfc6e42cdfe26ec3748fa59348468cc7f"
     },
     "src/verification/extraction_provenance.nim": {
       "mode": "100644",
