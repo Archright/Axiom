@@ -15,6 +15,14 @@ that holds while the rustc→LLBC channel remains Qualified.
 §1). Machine enforcement of this ADR's verdicts is NOT part of this ADR — see
 Residual Limits U1–U4.
 
+**Status update (2027-01-03, #1797)** -- the U1-U4 status statements below have been
+corrected against main 64fb9305 and re-verified after rebase onto ef43fdbb1:
+U1 is partially enforced (the readiness evaluator
+consumes `AxiomTrustBoundary`), U2 has a scanner (landing-gate absorption still needs a
+policy-version PR), U3 `rust_targets` / `vksRust` exist in `data/verification_scope.lock`,
+and U4 has a Rust TCB row in `docs/spec/certification_continuity_contract.md`. This ADR
+remains a verdict record, not the enforcement change itself.
+
 ---
 
 ## Context
@@ -28,10 +36,10 @@ makes any of those verdicts today:
 
 | Instrument (Nim) | Rust counterpart (today) |
 |---|---|
-| TCB row naming the frontend **Qualified** (`docs/spec/certification_continuity_contract.md:71`) | none — no Rust row exists |
-| Scope lock `data/verification_scope.lock` (schema v3: `kernel_symbols` / `vksTotal`) | none — no `vks_rust` declaration exists |
-| Fail-closed codec boundary (`src/verification/ast_wire.nim:60-68`, `aweUnsupportedKind` `:79-83`) | none on a Rust path |
-| INV-9 forbidden-claim static scan (`docs/spec/certification_continuity_contract.md:252`) | scanner unimplemented (U2) |
+| TCB row naming the frontend **Qualified** | `docs/spec/certification_continuity_contract.md` section 3 Rust TCB row (Qualified, bounded/conditional, added 2027-01-03); register rows remain `exists: false` |
+| Scope lock `data/verification_scope.lock` | `rust_targets` (6 entries) + `vksRust: 6` declared; fail-closed `validateRustScopeSection` in `src/core/trusted/axiom_pragmas_procs.nim` |
+| Fail-closed codec boundary | `src/core/trusted/rust_canonical.nim` + `src/verification/rust_ast_wire.nim` fail-closed Rust canonical/wire boundary (declared subset in `docs/spec/rust_certified_subset.md` section 2) |
+| INV-9 forbidden-claim static scan | `src/verification/forbidden_claim_scan.nim` + `tools/ci/check_inv9_forbidden_claims.nim` + `tests/verification/test_forbidden_claim_scan.nim` exist; landing-gate absorption open (U2) |
 
 This is the same reading hazard ADR-0029 §Context U1 identified for Nim: a documented gap reads
 as **permission**. Without a Rust verdict, nothing forbids Axiom from estimating unresolved
@@ -149,53 +157,82 @@ sentences that outrun the machinery (`certification_continuity_contract.md:247,:
 
 | Verdict | Fixed | Still open |
 |---|---|---|
-| D1 authority | rustc = authority; reimplementation + bypass banned | no Rust TCB row in the continuity contract (U4) |
-| D2 fact status | assumption-only, `fsObserved` cap; tool trust via fingerprint→evidence + obligation-id preimage | Rust-path producers wiring the fingerprint binding (U3) |
-| D3 grade ceiling | Qualified-bound claim shapes only | machine-enforced forbidden-claim scan (U2); trust-boundary admission (U1) |
+| D1 authority | rustc = authority; reimplementation + bypass banned | Rust TCB row is a contract row (Qualified, bounded/conditional); register rows remain `exists: false` (U4) |
+| D2 fact status | assumption-only, `fsObserved` cap; tool trust via fingerprint->evidence + obligation-id preimage | Rust-path producers wiring the fingerprint binding; the `vks_rust` scope lock exists (U3) |
+| D3 grade ceiling | Qualified-bound claim shapes only | landing-gate absorption of the forbidden-claim scan (U2); full register admission beyond the readiness lane gate (U1 partial) |
 
 **Positive**: the Rust subject starts with the authority, fact-status, and assurance-ceiling
 questions closed from day one — the Nim gap analysis never has to be re-derived for Rust.
 
 **Negative**: the verifiable Rust candidate set is permanently narrowed to the declared subset
 (`docs/spec/rust_certified_subset.md`); overflow-input semantics is outside it by construction.
-Until U1–U4 close, every clause above is **document discipline**, not machine enforcement —
-and must not be described as enforced.
+Until U1-U4 close, no clause above is fully machine-enforced: U1 has partial
+readiness-lane enforcement, U2 has a test/CLI scanner only, U3 has the fail-closed scope
+lock, and U4 is a contract row; the remaining clauses are document discipline and must not
+be described as machine-enforced.
 
 ---
 
-## Residual Limits (U-issues — what is NOT yet machine-enforced)
+## Residual Limits (U-issues -- what is NOT yet machine-enforced)
 
-- **U1 — `AxiomTrustBoundary` is tests-only.** The trust freeze is declared
-  (`src/core/trusted/trust_boundary.nim:24` — `TrustCategory` disjointness, `exists` field) but
-  its only consumers are unit tests
-  (`tests/unit/test_evidence_calculus.nim:17-35`). No gate reads
-  `categoryOf` / `isTrusted` / `existsInTrustBoundary` at admission time, so the
-  recorded≠trusted discipline is documentation + tests, not enforced admission.
-- **U2 — INV-9 static scan unimplemented.** `certification_continuity_contract.md:252` mandates
-  a static scan of forbidden claim sentences; no scanner exists. After this ADR the same scan
-  must catch the Rust analogue ("Rust semantics certified"). Until then the D3 assurance
-  ceiling is review-bound, not machine-bound.
+**Status update (2027-01-03, #1797; checked against main 64fb9305, re-verified on
+ef43fdbb1)** -- the 2026-10-12 statements below are superseded by the current statements.
 
-  **Status update (2026-10-13, `feat/inv9-sentence-scan`)** — the scanner now exists:
-  `src/verification/forbidden_claim_scan.nim` (closed 4-phrase forbidden vocabulary — the two
-  INV-9 sentences, the "Rust semantics certified" analogue, and the source-semantics
-  certification axis; deterministic case-sensitive word-boundary matching; JSON payload
-  field-path symbol anchors) + `tools/ci/check_inv9_forbidden_claims.nim` (fail-closed CLI:
-  exit 1 on forbidden claim, exit 2 on unreadable/malformed target) +
-  `tests/verification/test_forbidden_claim_scan.nim`. The scan is machine-bound at the
-  test/CLI layer only; the INV-9 "gate FAIL" absorption into the landing lane (pre-commit
-  hook, Makefile target, gateway landing policy) touches FROZEN surfaces (`src/gate/**`,
-  `Makefile`, `.githooks/**`, `config/policy/**` under `config/repository_surface.json`
-  v79) and requires a policy-version PR — until that lands, enforcement is the test-side
-  assertion + caller-invoked CLI, not the gate lane. Allowlist:
-  `tools/ci/inv9_forbidden_claim_allowlist.json` (symbol-anchored + content-hash, currently
-  empty — the repo's certificate data surfaces scan clean).
-- **U3 — No `vks_rust` scope lock.** `data/verification_scope.lock` (schema v3) declares only
-  the Nim kernel universe. Until a Rust scope declaration exists, no Rust claim has a
-  machine-declared denominator. `docs/spec/rust_certified_subset.md` names `vks_rust` as the
-  required mechanism; it does not exist yet.
-- **U4 — No Rust TCB row.** `certification_continuity_contract.md:71` names the Nim frontend
-  Qualified; no row names the rustc→LLBC channel. D1/D3's grade lives in this ADR text only.
+- **U1 -- `AxiomTrustBoundary` is consumed by readiness admission (partial enforcement,
+  NOT tests-only).** The trust freeze is declared
+  (`src/core/trusted/trust_boundary.nim:24` -- `TrustCategory` disjointness, `exists`
+  field). The readiness evaluator reads the register directly (`tools/readiness_evaluator.nim`
+  `trustLaneViolations`): for every claimed `subjectLane`, each component mapped in policy
+  `r1.trustBoundaryLanes[lane]` must be declared in `AxiomTrustBoundary` with
+  `exists: true`; an unregistered lane, an undeclared component, or `exists: false` fails
+  R1 closed (no GO). The three Rust subject boundary rows remain `tcRecorded` with
+  `exists: false` (`src/core/trusted/trust_boundary.nim:73-91`), so a `rust` lane claim
+  fails R1 -> NO-GO. Still open: general admission does not read `categoryOf` / `isTrusted`
+  / `existsInTrustBoundary` across the register; the Rust register rows stay `exists: false`
+  until the implementation exists and a human approval flips them (the register is read-only
+  to readiness).
+- **U2 -- INV-9 static scan exists; landing-gate absorption open (policy-version PR).**
+  `certification_continuity_contract.md` section 5 INV-9 mandates a static scan of forbidden
+  claim sentences. The scanner exists: `src/verification/forbidden_claim_scan.nim` (closed
+  4-phrase forbidden vocabulary -- the two INV-9 sentences, the "Rust semantics certified"
+  analogue, and the source-semantics certification axis; deterministic case-sensitive
+  word-boundary matching; JSON payload field-path symbol anchors) +
+  `tools/ci/check_inv9_forbidden_claims.nim` (fail-closed CLI: exit 1 on forbidden claim,
+  exit 2 on unreadable/malformed target) + `tests/verification/test_forbidden_claim_scan.nim`.
+  The scan is machine-bound at the test/CLI layer only. Absorbing the INV-9 gate FAIL into
+  the landing lane (pre-commit hook, Makefile target, gateway landing policy) touches
+  protected surfaces under `config/repository_surface.json` v124 (`src/gate/**` and
+  `.githooks/**` FROZEN globs; `config/policy/**` policy data) and requires a policy-version
+  PR -- until that lands, enforcement is the test-side assertion plus the caller-invoked CLI,
+  not the gate lane. Allowlist: `tools/ci/inv9_forbidden_claim_allowlist.json`
+  (symbol-anchored + content-hash, currently empty -- the repo's certificate data surfaces
+  scan clean).
+- **U3 -- `vks_rust` scope lock EXISTS (machine-declared Rust denominator).**
+  `data/verification_scope.lock` already declares `rust_targets` (6 entries) and
+  `vksRust: 6`; `src/core/trusted/axiom_pragmas_procs.nim:1092-1104` validates the section
+  fail-closed (both fields must coexist; malformed entries, duplicate targets, feature-set
+  mismatch, or declared `vksRust` != derived count are rejected), and
+  `docs/spec/verification_density.md:184-195` describes the two separate denominators
+  (Nim `vksTotal` vs Rust `vksRust`, never summed or substituted). Still open: the scope
+  currently declares only the 6 in-tree fixture targets; expanding the Rust denominator is
+  a scope-lock data change (a human/scope decision), not an absent mechanism. This is
+  consistent with the ADR-0127 amendment note below: the lock has no rust-decimal target
+  declaration, only the in-tree fixture targets.
+- **U4 -- Rust TCB row ADDED to the continuity contract table (documentation row; register
+  rows stay `exists: false`).** `docs/spec/certification_continuity_contract.md` section 3
+  now has a Rust TCB row naming the `rustc->LLBC` extraction channel with the honest grade
+  Qualified (bounded/conditional, not verified): Charon pin 0.1.281
+  (`798016509139eb51f0d764645f76d068d34ba5f6`), toolchain `nightly-2026-09-17`,
+  determinism limited to a given Charon version and options (Charon versioning.md allows
+  translation changes without a version bump), and identity recording
+  version+commit+options+toolchain+sysroot+target+features+lockfile; the Lean 4.33.0
+  kernel does not remove the TCB (translation assumptions, imported libraries, custom
+  axioms, `sorryAx`, native evaluation remain). The three Rust register rows remain
+  `tcRecorded` / `exists: false`; readiness additionally checks the Rust TCB row channel
+  name against the policy lane mapping and forbids a `tcTrusted` register category for the
+  Qualified channel (U4 machine check, not a trust upgrade). External-tool boundary facts
+  (Kani, Aeneas, `ExactSizeIterator::len`, licenses) are recorded in the same contract
+  section as honest scope notes, not gate enforcement.
 
 **Not done by this ADR (out of scope)**: product-contract amendment beyond what
 `rust_certified_subset.md` declares, waivers, baseline changes, code or gate changes.
@@ -209,6 +246,13 @@ cited file read as of 2026-10-12; `AxiomTrustBoundary` consumer search over `src
 (production consumers: none); repository-wide search for `vks_rust` / LLBC references in
 `docs/` (none besides this ADR and `rust_certified_subset.md`). No build or gate run was
 required — nothing outside `docs/` was touched.
+
+**Status update (2027-01-03, #1797)** -- re-verified against main 64fb9305 and on rebase
+base ef43fdbb1. The readiness
+evaluator consumes `AxiomTrustBoundary` for `subjectLane` claims (U1 partial); the scope lock
+declares `rust_targets` / `vksRust` with fail-closed validation (U3); the INV-9 scanner and
+tests exist (U2, test/CLI layer only); and the continuity contract section 3 carries the
+Rust TCB row (U4, documentation; register rows remain `exists: false`).
 
 ---
 
@@ -228,8 +272,8 @@ required — nothing outside `docs/` was touched.
   program (D2)
 - `docs/spec/obligation_semantics.md:69,:114` — `computeBoundObligationId` SSOT + fail-closed
   malformed components (D2)
-- `docs/spec/certification_continuity_contract.md:71` — Nim frontend Qualified TCB row
-  (D3 grade pattern; U4 gap)
+- `docs/spec/certification_continuity_contract.md:71` -- Nim frontend Qualified TCB row
+  (D3 grade pattern); Rust TCB row added in section 3 (U4)
 - `docs/spec/certification_continuity_contract.md:235` — INV-4 structural independence (D2)
 - `docs/spec/certification_continuity_contract.md:252` — INV-9 forbidden-claim static scan
   (D3; U2)
@@ -241,9 +285,11 @@ required — nothing outside `docs/` was touched.
   `canonicalizeKaa → kaaDigest → evidenceId` (D2 binding path)
 - `src/verification/obligation/obligation_types.nim:437` — `computeBoundObligationId` (D2)
 - `src/core/trusted/semantic_fact_types.nim:29-33` — `FactStatus` evidence ladder (D2 cap)
-- `src/core/trusted/trust_boundary.nim:24` — `AxiomTrustBoundary` declaration (U1)
-- `tests/unit/test_evidence_calculus.nim:17-35` — the boundary's only consumers (U1)
-- `data/verification_scope.lock` — schema v3, Nim-only universe (U3)
+- `src/core/trusted/trust_boundary.nim:24` -- `AxiomTrustBoundary` declaration (U1)
+- `src/core/trusted/trust_boundary.nim:73-91` -- Rust boundary rows (`tcRecorded`, `exists: false`) (U1)
+- `tools/readiness_evaluator.nim` `trustLaneViolations` -- readiness lane gate consuming the register (U1 partial, U4)
+- `tests/unit/test_evidence_calculus.nim:17-35` -- unit tests of the boundary accessors (U1)
+- `data/verification_scope.lock` -- schema v3 with the Nim universe + `rust_targets` / `vksRust` (U3)
 - `docs/spec/rust_certified_subset.md` — the declared subset this ADR bounds (scope)
 
 ---

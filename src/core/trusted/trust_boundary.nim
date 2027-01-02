@@ -91,6 +91,23 @@ const AxiomTrustBoundary*: array[11, TrustBoundary] = [
   ),
 ]
 
+# Rust subject TCB row (ADR-0030 U4): the single machine-readable declaration
+# of the rustc->LLBC channel grade and pin identity. The register above remains
+# the SSOT for category/exists; this row carries only the contract metadata
+# (grade + pin + toolchain) and the channel name. It is NOT a trust upgrade:
+# the three register entries above stay tcRecorded with exists:false until the
+# implementation and a human approval exist. Readiness consumes the channel name
+# and grade ceiling and fails closed if the policy lane drops the row or the
+# register marks the Qualified channel tcTrusted (an unconditional TCB).
+# Pointers: docs/spec/certification_continuity_contract.md section 3 Rust TCB
+# row; docs/adr/0030-rust-subject-semantic-authority.md.
+const
+  RustTcbComponent* = "rustc to LLBC lowering"
+  RustTcbGrade* = "Qualified (bounded, conditional)"
+  RustTcbCharonVersion* = "0.1.281"
+  RustTcbCharonCommit* = "798016509139eb51f0d764645f76d068d34ba5f6"
+  RustTcbToolchain* = "nightly-2026-09-17"
+
 func categoryOf*(component: string): TrustCategory =
   ## Returns the trust category for a known component.
   ## Falls back to tcRecorded for unknown components (fail-closed).

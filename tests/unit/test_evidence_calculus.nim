@@ -47,6 +47,20 @@ suite "Phase 0 — Trust Boundary Freeze":
       check isTrusted(name) == false
       check existsInTrustBoundary(name) == false
 
+  test "Rust TCB row declaration (ADR-0030 U4) names the register row":
+    check RustTcbComponent == "rustc to LLBC lowering"
+    check RustTcbGrade == "Qualified (bounded, conditional)"
+    check RustTcbCharonVersion == "0.1.281"
+    check RustTcbCharonCommit == "798016509139eb51f0d764645f76d068d34ba5f6"
+    check RustTcbToolchain == "nightly-2026-09-17"
+    var found = false
+    for b in AxiomTrustBoundary:
+      if b.component == RustTcbComponent:
+        found = true
+        check b.category == tcRecorded
+        check b.exists == false
+    check found
+
 suite "Phase 1 — Canonical Evidence Model":
   test "toEvidenceBundle promotes CertificateEvidence":
     let ev = CertificateEvidence(z3Passed: true, leanVerified: false)
