@@ -239,7 +239,7 @@
     "src/cli/proposition_intake.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "b0fe2ae6c43e194cca3cf0b51d9759fd60dc96a5"
+      "sha": "5ee77e1c37f0cab9226c10e1186ab1b190d3208d"
     },
     "src/cli/queue_limit.nim": {
       "mode": "100644",
@@ -1939,7 +1939,7 @@
     "src/core/trusted/ast_to_ir.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "ebc847208e8313e093a6746d100156dbb441f03d"
+      "sha": "bd2cd55c99ea4a3a9ca9eff67befd055f51b3c3c"
     },
     "src/core/trusted/authoritative_hydration.nim": {
       "mode": "100644",
@@ -3194,7 +3194,7 @@
     "src/infrastructure/external_ir_materializer.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "81a285147a621de5a25799c82122cfd5b7e9bb83"
+      "sha": "b1a2aab304cdfbd5adf13d09ba36b291e3cfad8a"
     },
     "src/infrastructure/git_config.nim": {
       "mode": "100644",
@@ -3444,7 +3444,7 @@
     "src/verification/ast_wire.nim": {
       "mode": "100644",
       "type": "blob",
-      "sha": "55c0677443c465c34912c669b4ffdad434f1e5e7"
+      "sha": "a29469f43ef049a66bac4b91443e0205d357cc79"
     },
     "src/verification/attestation_orchestrator.nim": {
       "mode": "100644",
