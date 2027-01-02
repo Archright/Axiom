@@ -1903,6 +1903,32 @@ suite "claim-v2 general relational replay (#1783)":
       check claimRollupVerdictOf(outNode) == "UNKNOWN"
       check not claimDisproofEstablished(outNode)
 
+  test "untracked relational module stays UNKNOWN without witness":
+    if findExe("z3").len == 0:
+      echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"
+    else:
+      let root = writeRelationalSubjectRepo("ax_tpi_relational_untracked",
+        relationalAcceptTrueSource)
+      let (removeOutput, removeCode) = execCmdEx(
+        "git -C \"" & root & "\" rm -q --cached b/accept_mod.nim",
+        options = {poStdErrToStdOut, poUsePath})
+      doAssert removeCode == 0, removeOutput
+      let (commitOutput, commitCode) = execCmdEx(
+        "git -C \"" & root & "\" -c user.name=ax -c user.email=ax@test " &
+        "commit -q -m remove-accept", options = {poStdErrToStdOut, poUsePath})
+      doAssert commitCode == 0, commitOutput
+      let intake = intakeClaimV2Replay(
+        $v2RelationalReplayClaimWithBinding(), "relational_untracked", root,
+        target = relationalSignTarget)
+      let outNode = intake.claimOutputs[0]
+      let rw = outNode{"replayWitness"}
+      check rw{"observed"}.getBool(true) == false
+      check rw{"replayResult"}.getStr("") == "unavailable"
+      check rw{"unsupportedReason"}.getStr("") == "subject-unavailable"
+      check rw{"witnessPayload"}.len == 0
+      check claimRollupVerdictOf(outNode) == "UNKNOWN"
+      check not claimDisproofEstablished(outNode)
+
   test "scalar inequality replays and fixed equality control stays UNKNOWN":
     if findExe("z3").len == 0:
       echo "[claim-v2] z3 unavailable - skipping solver-backed assertions"

@@ -2132,7 +2132,11 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
   try:
     let agree = runExtractionAgreement(source, symbol)
     if differentialBlocked != nil:
-      differentialBlocked[] = agree.verdict in {eaUnsupported, eaMismatch, eaInternalError}
+      # Only a missing worker binary is clean named unavailability. Worker IO
+      # failures, missing output, and every other non-agreement verdict block.
+      differentialBlocked[] = agree.verdict != eaAgree and
+        not (agree.verdict == eaReferenceError and
+          agree.reason.startsWith("reference extractor binary unavailable:"))
     result.add(prefix & ".differential=" & $agree.verdict)
     if agree.verdict == eaAgree:
       result.add(prefix & ".nimDigest=" & agree.nimDigest)
@@ -2146,22 +2150,38 @@ proc claimV2ExtractionEvidence(moduleRelPath, symbol, source,
     result.add(prefix & ".differentialReason=" &
       "reference extractor invocation failed")
 
-proc claimV2ProjectCommitProblem(projectRoot, subjectCommit: string): string {.
+proc claimV2ProjectCommitProblem(projectRoot, subjectCommit: string;
+    binding: ClaimV2ReplayBinding): string {.
     raises: [], axiomEffect: IOEffect,
     tags: [AxiomIOEffect, IOEffect, RootEffect].} =
   ## Replay admission requires the measured checkout HEAD to equal the claim's
-  ## subject commit. The declared value is never used as a substitute for the
-  ## checkout measurement.
+  ## subject commit and every explicit replay module to equal its HEAD blob.
+  ## The declared value is never used as a substitute for either measurement.
   if projectRoot.strip().len == 0:
     return "fixture-missing"
   try:
-    let measured = captureRunSubject(projectRoot)
-    if measured.isErr:
+    let subjectMeasurement = captureRunSubject(projectRoot)
+    if subjectMeasurement.isErr:
       return "subject-unavailable"
-    let actual = measured.get{"commit"}.getStr("")
+    let actual = subjectMeasurement.get{"commit"}.getStr("")
     if actual.len != 40 or
         actual.toLowerAscii() != subjectCommit.toLowerAscii():
       return "subject-unavailable"
+    var modulePaths: seq[string] = @[]
+    if binding.kind == "relational":
+      for step in binding.steps:
+        var modulePath, symbol: string
+        if claimV2ReplayTargetParts(step.target, modulePath, symbol) and
+            modulePath notin modulePaths:
+          modulePaths.add(modulePath)
+    else:
+      modulePaths.add(binding.file)
+    if modulePaths.len > 0:
+      let cfg = ReplayConfig(subjectRepoRoot: projectRoot,
+        subjectModulePath: modulePaths[0], subjectModulePaths: modulePaths)
+      let moduleMeasurement = measureRelationalModuleDigest(cfg, projectRoot)
+      if moduleMeasurement.error.len > 0:
+        return "subject-unavailable"
   except Exception:
     return "subject-unavailable"
   ""
@@ -2336,7 +2356,13 @@ proc claimV2RelationalReplay(projectRoot: string;
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
   let root = projectRoot.strip()
-  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  for step in binding.steps:
+    var modulePath, symbol: string
+    if not claimV2ReplayTargetParts(step.target, modulePath, symbol) or
+        step.target notin draft.targets:
+      return claimV2ReplayRefusal("unsupported-call-shape",
+        "relational step target is not a declared claim target")
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit, binding)
   if commitProblem.len > 0:
     return claimV2ReplayRefusal(commitProblem,
       "checkout HEAD does not equal claim subjectCommit")
@@ -2444,7 +2470,7 @@ proc claimV2GroundedReplay(projectRoot: string;
     return claimV2ReplayRefusal("fixture-missing",
       "subject project root not supplied (--project absent)")
   let root = projectRoot.strip()
-  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit)
+  let commitProblem = claimV2ProjectCommitProblem(root, subjectCommit, binding)
   if commitProblem.len > 0:
     return claimV2ReplayRefusal(commitProblem,
       "checkout HEAD does not equal claim subjectCommit")

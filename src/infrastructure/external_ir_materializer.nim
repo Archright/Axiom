@@ -623,6 +623,25 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
   # --- canonical IR production ---
   let funcDefNode = matches[0]
   let canonNode = pnodeToCanon(funcDefNode)
+  let moduleCanon = pnodeToCanon(ast)
+  let inequalityProblem = canonInequalityProblem(canonNode)
+  if inequalityProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = ExternalIrEntry(unsupportedReason:
+      "non-scalar inequality: " & inequalityProblem)
+    return
+  let divisionProblem = canonFloatDivisionProblem(canonNode)
+  if divisionProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = ExternalIrEntry(unsupportedReason:
+      "float-returning division is outside the external BV64/BOOL subset: " &
+      divisionProblem)
+    return
+  let booleanScopeProblem = canonBooleanScopeProblem(moduleCanon, canonNode, true)
+  if booleanScopeProblem.len > 0:
+    result.outcome = moUnsupportedDeclKind
+    result.entry = ExternalIrEntry(unsupportedReason: booleanScopeProblem)
+    return
   var irFuncDef = axiomBodyCanon(canonNode)
   if irFuncDef.name.len == 0:
     result.outcome = moParseFailure
@@ -631,6 +650,35 @@ func materializeExternalIRCore(symRef: SubjectSymbolRef; ast: PNode; source: str
   # --- explicit axiom-spec ingestion (pragma channel) ---
   let spec = extractAxiomSpecP(funcDefNode, handlers)
   if spec.pre.len > 0 or spec.post.len > 0:
+    # Specs are separate PNodes, so include them in the same admission checks
+    # as the body. The function root supplies parameter/local declarations;
+    # the module root supplies module declarations and import visibility.
+    var specRoots = @[canonNode]
+    for p in spec.pre: specRoots.add(pnodeToCanon(p))
+    for p in spec.post: specRoots.add(pnodeToCanon(p))
+    let specRoot = CanonNode(kind: ckStmtList, children: specRoots)
+    let specInequalityProblem = canonInequalityProblem(specRoot)
+    if specInequalityProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = ExternalIrEntry(unsupportedReason:
+        "axiom spec expression has non-scalar inequality: " &
+        specInequalityProblem)
+      return
+    let specDivisionProblem = canonFloatDivisionProblem(specRoot)
+    if specDivisionProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = ExternalIrEntry(unsupportedReason:
+        "axiom spec expression has float-returning division: " &
+        specDivisionProblem)
+      return
+    let specBooleanScopeProblem = canonBooleanScopeProblem(
+      moduleCanon, specRoot, true)
+    if specBooleanScopeProblem.len > 0:
+      result.outcome = moUnsupportedDeclKind
+      result.entry = ExternalIrEntry(unsupportedReason:
+        "axiom spec expression has Boolean scope problem: " &
+        specBooleanScopeProblem)
+      return
     if ingestExplicitSpec(irFuncDef, spec):
       result.outcome = moUnsupportedDeclKind
       result.entry = ExternalIrEntry(unsupportedReason:
@@ -893,7 +941,7 @@ const
   ## Infix operator spellings the external CanonNode translator lowers without
   ## a sentinel. Scalar `!=` is desugared to `not(eq)` before checkedBinOp;
   ## other unsupported spellings remain precise translation-loss refusals.
-  SupportedExtractionInfix = ["+", "-", "*", "/", "div", "mod", "%%",
+  SupportedExtractionInfix = ["+", "-", "*", "div", "mod", "%%",
     "<", "<=", ">", ">=", "==", "!=", "and", "or"]
   LayoutIntrinsicNames = ["sizeof", "alignof", "offsetOf", "offsetOfDotExpr"]
 
@@ -1154,6 +1202,9 @@ func preScanUnsupported(root: PNode; symbolName: string):
           "infix operator " & (if op.len > 0: op else: "<unknown>"))
     if n.kind == nkCall and n.len > 0:
       let callee = pnodeCalleeName(n)
+      if callee in ["!=", "/"]:
+        return (eucUnsupportedOperator,
+          "explicit operator call " & callee & " is outside the certified subset")
       if callee in LayoutIntrinsicNames:
         return (eucUnsupportedLayoutIntrinsic,
           "layout intrinsic " & callee & " is not extracted")
@@ -1358,10 +1409,17 @@ proc extractNimCarrierImpl(modulePath, symbolName, source, claimSpecDigest: stri
       $matches.len & " declarations named " & symbolName,
       symbolName, sourceMap, bindingDigest)
   let defNode = matches[0]
-  let inequalityProblem = canonInequalityProblem(pnodeToCanon(defNode))
+  let defCanon = pnodeToCanon(defNode)
+  let inequalityProblem = canonInequalityProblem(defCanon)
   if inequalityProblem.len > 0:
     return unsupportedOutcome(eucUnsupportedOperator,
       "non-scalar inequality: " & inequalityProblem, symbolName, sourceMap,
+      bindingDigest)
+  let moduleCanon = pnodeToCanon(ast)
+  let booleanScopeProblem = canonBooleanScopeProblem(moduleCanon, defCanon, true)
+  if booleanScopeProblem.len > 0:
+    return unsupportedOutcome(eucUnsupportedOperator,
+      "boolean scope: " & booleanScopeProblem, symbolName, sourceMap,
       bindingDigest)
   let span = measureSymbolSpanP(defNode)
   sourceMap.measuredStartLine = span.startLine

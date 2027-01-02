@@ -482,6 +482,8 @@ func serializeCallWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     return failOutcome(aweUnsupportedKind, $n.children[0].kind)
   if isLayoutIntrinsic(shape.name):
     return failOutcome(aweUnsupportedKind, "ckCall(" & shape.name & ")")
+  if shape.name in ["!=", "/"]:
+    return failOutcome(aweUnsupportedKind, "ckCall(" & shape.name & ")")
   var nodes: seq[CanonNode] = @[]
   if shape.hasReceiver:
     nodes.add(shape.receiver)
@@ -612,7 +614,8 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     okOutcome()
   of ckIdent:
     let name = stripGensymWire(n.name)
-    if name == "true" or name == "false":
+    let booleanName = canonBooleanLiteralName(n.name)
+    if booleanName.len > 0:
       # Reuse the existing BV64 equality encoding for Boolean literals so the
       # Nim and Lean extractors produce the same typed IR without a new tag.
       writeTagAligned(buf, awInfix)
@@ -620,7 +623,7 @@ func serializeNodeWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
       writeTagAligned(buf, awIntLit)
       writeI64Aligned(buf, 1)
       writeTagAligned(buf, awIntLit)
-      writeI64Aligned(buf, if name == "true": 1 else: 0)
+      writeI64Aligned(buf, if booleanName == "true": 1 else: 0)
       return okOutcome()
     writeTagAligned(buf, awIdent)
     writeStrAligned(buf, name)
@@ -750,15 +753,31 @@ func serializeFuncDefWire(buf: var seq[byte]; n: CanonNode): SerializeOutcome =
     return failOutcome(aweUnsupportedKind, $body.kind)
   serializeStmtListWire(buf, body, 0)
 
-func serializeAstWire*(root: CanonNode): AstWireResult =
+func serializeAstWire*(root: CanonNode; moduleRoot: ptr CanonNode = nil): AstWireResult =
   ## Entry point: serialize a certified-subset function def to the wire form.
   ## Unsupported/malformed AST → ok=false with the failing kind recorded
   ## (fail-closed — the caller must not proceed with partial evidence).
+  ## A module root enables declaration/import-aware Boolean scope admission;
+  ## omitting it is deliberately refused for Boolean-style identifiers.
   result = AstWireResult(ok: false, bytes: @[], error: aweNone, kindName: "")
   let inequalityProblem = canonInequalityProblem(root)
   if inequalityProblem.len > 0:
     result.error = aweUnsupportedKind
     result.kindName = inequalityProblem
+    return
+  let divisionProblem = canonFloatDivisionProblem(root)
+  if divisionProblem.len > 0:
+    result.error = aweUnsupportedKind
+    result.kindName = divisionProblem
+    return
+  var scopeProblem = ""
+  if moduleRoot == nil:
+    scopeProblem = canonBooleanScopeProblem(root, root, false)
+  else:
+    scopeProblem = canonBooleanScopeProblem(moduleRoot[], root, true)
+  if scopeProblem.len > 0:
+    result.error = aweUnsupportedKind
+    result.kindName = scopeProblem
     return
   var buf: seq[byte] = @[]
   writeTagAligned(buf, awMagic)

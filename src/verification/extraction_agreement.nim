@@ -251,7 +251,8 @@ proc runExtractionAgreement*(
     result.reason = "func '" & funcName & "' not found in source"
     return
   let canon = pnodeToCanon(defNode)
-  let wire = serializeAstWire(canon)
+  let moduleCanon = pnodeToCanon(ast)
+  let wire = serializeAstWire(canon, addr(moduleCanon))
   if not wire.ok:
     result.verdict = eaUnsupported
     result.reason = unsupportedAstReason(wire.kindName)

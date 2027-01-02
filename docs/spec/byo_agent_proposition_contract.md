@@ -540,11 +540,17 @@ The closed admission and replay rules are:
   digest-bound evidence rather than silently presented as agreement.
   Scalar `!=` is normalized to the existing `not(eq)` IR shape and Boolean
   literals use the existing equality encoding; no new claim operator is
-  introduced. Only the conservative scalar operand subset is admitted;
-  sequence, string, object, and unknown-call `!=` shapes are refused as
-  `ckInfix(!= non-scalar)`. Unsupported, mismatched, or internal differential
-  outcomes block relational replay. A named reference-worker unavailability
-  remains explicit evidence and is never presented as `eaAgree`.
+  introduced. Boolean-style identifiers are admitted only when module
+  declarations and imports prove an unshadowed, declaration-complete scope;
+  otherwise they are refused, including uses outside `!=`. Only the
+  conservative scalar operand subset is admitted. Float-returning `/` is
+  refused throughout the external extraction and wire surface, and explicit
+  operator-call `!=` shapes are refused; sequence, string, object, and
+  unknown-call infix `!=` shapes are refused as `ckInfix(!= non-scalar)`, and
+  explicit calls as `ckCall(!= non-scalar)`. Unsupported, mismatched, internal,
+  reference-IO, and missing-output differential outcomes block relational
+  replay. Only a missing reference-worker binary is clean named unavailability;
+  it remains explicit evidence and is never presented as `eaAgree`.
 - Replay admission measures the `--project` checkout with `captureRunSubject`
   and requires its HEAD to equal `doc.subjectCommit`; a missing project is
   `fixture-missing`, and an unavailable or mismatched checkout is

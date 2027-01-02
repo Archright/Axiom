@@ -693,14 +693,19 @@ fails closed (UNSUPPORTED_AST:ckInfix(shr)).
 
 Scalar `!=` is normalized to `not(eq)` in the external CanonNode lowering and
 in the AST wire. Boolean literals use the existing `1=1` and `1=0` equality
-encodings. No new IR operator or wire tag is introduced, and the independent
-Lean reference extractor derives byte-equal IR through the existing nodes.
-The compile-time NimNode macro lowering remains on its previous subset.
-The shared CanonNode admission analysis in `tools/shared/canonical_ast.nim`
-accepts only conservative scalar operands; sequence, string, object, and
-unknown-call `!=` shapes fail closed as `ckInfix(!= non-scalar)`.
+encodings only when module declarations and imports prove an unshadowed,
+declaration-complete scope; otherwise Boolean-style identifiers are refused,
+including uses outside `!=`. No new IR operator or wire tag is introduced, and
+the independent Lean reference extractor derives byte-equal IR through the
+existing nodes. The compile-time NimNode macro lowering remains on its previous
+subset. The shared CanonNode admission analysis in
+`src/core/trusted/axiom_ir_helpers.nim` accepts only conservative scalar operands.
+Float-returning `/` is refused throughout the external extraction and wire
+surface, and explicit operator-call `!=` shapes fail closed; sequence, string,
+object, and unknown-call infix `!=` shapes are refused as
+`ckInfix(!= non-scalar)`, and explicit calls as `ckCall(!= non-scalar)`.
 Sequence-valued relational steps remain outside the scalar BV64/BOOL replay
 subset: `seq[byte]` is reported as `LIST(BV64)` and is never coerced to BV64.
-Relational replay refuses unsupported, mismatched, or internal differential
-outcomes while preserving named reference-worker unavailability as explicit
-evidence rather than agreement.
+Relational replay refuses unsupported, mismatched, internal, reference-IO, and
+missing-output differential outcomes. Only a missing reference-worker binary is
+clean named unavailability, preserved as explicit evidence rather than agreement.

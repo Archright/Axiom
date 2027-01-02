@@ -1,4 +1,6 @@
-import std/[os, osproc, strutils, sequtils]
+import std/[os, osproc, strutils, sequtils, options]
+import core/axiom_pragmas
+import infrastructure/external_ir_materializer
 import verification/ast_wire
 import verification/extraction_agreement
 import infrastructure/ir_binary_codec
@@ -285,10 +287,104 @@ func sequenceCallNotEqual(x: seq[int]): bool =
   x.get(@[]) != x.get(@[])
 """
 
+const ExplicitOperatorNotEqualFx = """
+func explicitOperatorNotEqual(): bool =
+  `!=`(@[1], @[1])
+"""
+
+const FloatDivisionNotEqualFx = """
+func floatDivisionNotEqual(a, b: int): bool =
+  (a / b) != (b / a)
+"""
+
+const BooleanStyleNotEqualFx = """
+func booleanStyleNotEqual(): bool =
+  tRue != f_al_s_e
+"""
+
+const ShadowedBooleanNotEqualFx = """
+func shadowedBooleanNotEqual(true: seq[int]): bool =
+  true != true
+"""
+
+const ModuleShadowBooleanNotEqualFx = """
+const tRue = false
+func moduleShadowBooleanNotEqual(): bool =
+  tRue != (1 == 1)
+"""
+
+const ModuleShadowBooleanValueFx = """
+const tRue = false
+func moduleShadowBooleanValue(): bool =
+  tRue
+"""
+
+const CaseSensitiveBooleanNameFx = """
+const True = false
+func caseSensitiveBooleanName(): bool =
+  True
+"""
+
+const TypeShadowBooleanValueFx = """
+type tRue = object
+func typeShadowBooleanValue(): bool =
+  tRue
+"""
+
+const ProcShadowBooleanValueFx = """
+proc tRue(): bool = false
+func procShadowBooleanValue(): bool =
+  tRue
+"""
+
+const ImportBooleanValueFx = """
+import std/options
+func importBooleanValue(): bool =
+  true
+"""
+
+const QuotedShadowBooleanValueFx = """
+const `tRue` = false
+func quotedShadowBooleanValue(): bool =
+  tRue
+"""
+
+const FloatDivisionFx = """
+func floatDivision(a, b: int): float =
+  a / b
+"""
+
+const ExplicitFloatDivisionFx = """
+func explicitFloatDivision(a, b: int): float =
+  `/`(a, b)
+"""
+
+const SpecSequenceInequalityFx = """
+func specSequenceInequality(a, b: seq[int]): bool {.axiom: [post: (a != b)].} =
+  0
+"""
+
+const SpecFloatDivisionFx = """
+func specFloatDivision(a, b: int): float {.axiom: [post: (result == (a / b))].} =
+  0
+"""
+
+const SpecBooleanShadowFx = """
+const tRue = false
+func specBooleanShadow(): bool {.axiom: [post: (result == tRue)].} =
+  0
+"""
+
 proc canonOf(src: string; name: string): CanonNode =
   let ast = parseStringAST(src)
   let defNode = findFuncDefP(ast, name, "")
   pnodeToCanon(defNode)
+
+proc wireOf(src: string; name: string): AstWireResult =
+  let ast = parseStringAST(src)
+  let moduleCanon = pnodeToCanon(ast)
+  let defNode = findFuncDefP(ast, name, "")
+  serializeAstWire(pnodeToCanon(defNode), addr(moduleCanon))
 
 proc nimBodyBytes(canon: CanonNode): seq[byte] =
   serializeIRExprAligned(axiomBodyCanon(canon).body)
@@ -449,7 +545,7 @@ checkTrue("wire: scalar inequality serializes", wireNotEqual.ok)
 let notEqualIr = serializeIRFuncDef(axiomBodyCanon(canonOf(NotEqualFx, "notEqual")))
 checkTrue("IR: scalar inequality keeps not(eq)",
   notEqualIr.contains("UN(uoNot,BIN(boEq"))
-let wireBoolLiteral = serializeAstWire(canonOf(BoolLiteralIfFx, "boolLiteralIf"))
+let wireBoolLiteral = wireOf(BoolLiteralIfFx, "boolLiteralIf")
 checkTrue("wire: Boolean literals use the existing equality encoding", wireBoolLiteral.ok)
 let boolLiteralIr = serializeIRFuncDef(axiomBodyCanon(canonOf(BoolLiteralIfFx, "boolLiteralIf")))
 checkTrue("IR: Boolean literals keep both equality forms",
@@ -467,6 +563,100 @@ let wireSequenceCallNotEqual = serializeAstWire(
 checkTrue("wire: unknown-call inequality stays fail-closed",
   not wireSequenceCallNotEqual.ok and
   wireSequenceCallNotEqual.kindName == "ckInfix(!= non-scalar)")
+let wireExplicitOperatorNotEqual = serializeAstWire(
+  canonOf(ExplicitOperatorNotEqualFx, "explicitOperatorNotEqual"))
+checkTrue("wire: explicit operator inequality call stays fail-closed",
+  not wireExplicitOperatorNotEqual.ok and
+  wireExplicitOperatorNotEqual.kindName == "ckCall(!= non-scalar)")
+let explicitOperatorNotEqualIr = axiomBodyCanon(
+  canonOf(ExplicitOperatorNotEqualFx, "explicitOperatorNotEqual"))
+checkTrue("IR: explicit operator inequality call is marked as a translation loss",
+  not explicitOperatorNotEqualIr.translationLossFree)
+let wireFloatDivisionNotEqual = serializeAstWire(
+  canonOf(FloatDivisionNotEqualFx, "floatDivisionNotEqual"))
+checkTrue("wire: float-returning division is outside the scalar inequality subset",
+  not wireFloatDivisionNotEqual.ok and
+  wireFloatDivisionNotEqual.kindName == "ckInfix(!= non-scalar)")
+let floatDivisionNotEqualIr = axiomBodyCanon(
+  canonOf(FloatDivisionNotEqualFx, "floatDivisionNotEqual"))
+checkTrue("IR: float-returning division inequality is marked as a translation loss",
+  not floatDivisionNotEqualIr.translationLossFree)
+let wireBooleanStyleNotEqual = wireOf(BooleanStyleNotEqualFx, "booleanStyleNotEqual")
+checkTrue("wire: style-insensitive Boolean literals use normalized equality",
+  wireBooleanStyleNotEqual.ok)
+let booleanStyleNotEqualIr = serializeIRFuncDef(axiomBodyCanon(
+  canonOf(BooleanStyleNotEqualFx, "booleanStyleNotEqual")))
+checkTrue("IR: style-insensitive Boolean literals keep normalized not(eq)",
+  booleanStyleNotEqualIr.contains("UN(uoNot,BIN(boEq"))
+let wireShadowedBooleanNotEqual = wireOf(ShadowedBooleanNotEqualFx, "shadowedBooleanNotEqual")
+checkTrue("wire: shadowed Boolean names cannot bypass non-scalar refusal",
+  not wireShadowedBooleanNotEqual.ok and
+  wireShadowedBooleanNotEqual.kindName == "ckInfix(!= non-scalar)")
+let shadowedBooleanNotEqualIr = axiomBodyCanon(
+  canonOf(ShadowedBooleanNotEqualFx, "shadowedBooleanNotEqual"))
+checkTrue("IR: shadowed Boolean inequality is marked as a translation loss",
+  not shadowedBooleanNotEqualIr.translationLossFree)
+checkEq("Boolean normalization preserves first-character case",
+  canonBooleanLiteralName("True"), "")
+checkEq("Boolean normalization preserves a leading underscore",
+  canonBooleanLiteralName("_true"), "")
+checkEq("Boolean normalization handles a style variant",
+  canonBooleanLiteralName("tRue"), "true")
+checkEq("Boolean normalization handles a false style variant",
+  canonBooleanLiteralName("f_al_s_e"), "false")
+let wireModuleShadowBooleanNotEqual = wireOf(
+  ModuleShadowBooleanNotEqualFx, "moduleShadowBooleanNotEqual")
+checkTrue("wire: module-level Boolean shadow is refused for inequality",
+  not wireModuleShadowBooleanNotEqual.ok and
+  wireModuleShadowBooleanNotEqual.kindName.contains("boolean identifier"))
+let wireModuleShadowBooleanValue = wireOf(
+  ModuleShadowBooleanValueFx, "moduleShadowBooleanValue")
+checkTrue("wire: module-level Boolean shadow is refused outside inequality",
+  not wireModuleShadowBooleanValue.ok and
+  wireModuleShadowBooleanValue.kindName.contains("boolean identifier"))
+let wireCaseSensitiveBooleanName = wireOf(
+  CaseSensitiveBooleanNameFx, "caseSensitiveBooleanName")
+checkTrue("wire: first-character-case-distinct identifier remains an identifier",
+  wireCaseSensitiveBooleanName.ok)
+let caseSensitiveBooleanNameIr = serializeIRFuncDef(axiomBodyCanon(
+  canonOf(CaseSensitiveBooleanNameFx, "caseSensitiveBooleanName")))
+checkTrue("IR: first-character-case-distinct identifier is not rewritten",
+  caseSensitiveBooleanNameIr.contains("True") and
+  not caseSensitiveBooleanNameIr.contains("BIN(boEq,L(1),L(1))"))
+let wireTypeShadowBooleanValue = wireOf(
+  TypeShadowBooleanValueFx, "typeShadowBooleanValue")
+checkTrue("wire: module-level type shadow is refused",
+  not wireTypeShadowBooleanValue.ok and
+  wireTypeShadowBooleanValue.kindName.contains("boolean identifier"))
+let wireProcShadowBooleanValue = wireOf(
+  ProcShadowBooleanValueFx, "procShadowBooleanValue")
+checkTrue("wire: module-level routine shadow is refused",
+  not wireProcShadowBooleanValue.ok and
+  wireProcShadowBooleanValue.kindName.contains("boolean identifier"))
+let wireImportBooleanValue = wireOf(ImportBooleanValueFx, "importBooleanValue")
+checkTrue("wire: Boolean literal with an import scope is refused",
+  not wireImportBooleanValue.ok and
+  wireImportBooleanValue.kindName.contains("boolean identifier"))
+let wireQuotedShadowBooleanValue = wireOf(
+  QuotedShadowBooleanValueFx, "quotedShadowBooleanValue")
+checkTrue("wire: quoted module declaration shadow is refused",
+  not wireQuotedShadowBooleanValue.ok and
+  wireQuotedShadowBooleanValue.kindName.contains("boolean identifier"))
+let wireFloatDivision = wireOf(FloatDivisionFx, "floatDivision")
+checkTrue("wire: general float-returning division is refused",
+  not wireFloatDivision.ok and wireFloatDivision.kindName == "ckInfix(/)")
+let floatDivisionIr = axiomBodyCanon(canonOf(FloatDivisionFx, "floatDivision"))
+checkTrue("IR: general float-returning division is marked as a translation loss",
+  not floatDivisionIr.translationLossFree)
+let wireExplicitFloatDivision = wireOf(
+  ExplicitFloatDivisionFx, "explicitFloatDivision")
+checkTrue("wire: explicit float-returning division call is refused",
+  not wireExplicitFloatDivision.ok and
+  wireExplicitFloatDivision.kindName == "ckCall(/)")
+let explicitFloatDivisionIr = axiomBodyCanon(
+  canonOf(ExplicitFloatDivisionFx, "explicitFloatDivision"))
+checkTrue("IR: explicit float-returning division call is marked as a translation loss",
+  not explicitFloatDivisionIr.translationLossFree)
 
 # input validation (no Lean needed)
 let rEmpty = runExtractionAgreement("", "f", ircheckBin, repoRoot, 10_000)
@@ -526,6 +716,30 @@ if workerAvailable:
   checkVerdict("matching extraction (inequality in early-return if) -> eaAgree", rNotEqualEarly.verdict, eaAgree)
   let rBoolLiteralIf = runExtractionAgreement(BoolLiteralIfFx, "boolLiteralIf", ircheckBin, repoRoot, 60_000)
   checkVerdict("matching extraction (Boolean literal branches) -> eaAgree", rBoolLiteralIf.verdict, eaAgree)
+  let rBooleanStyleNotEqual = runExtractionAgreement(BooleanStyleNotEqualFx, "booleanStyleNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("matching extraction (style-insensitive Boolean literals) -> eaAgree", rBooleanStyleNotEqual.verdict, eaAgree)
+  let rExplicitOperatorNotEqual = runExtractionAgreement(ExplicitOperatorNotEqualFx, "explicitOperatorNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("explicit operator inequality call -> eaUnsupported", rExplicitOperatorNotEqual.verdict, eaUnsupported)
+  let rFloatDivisionNotEqual = runExtractionAgreement(FloatDivisionNotEqualFx, "floatDivisionNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("float-returning division inequality -> eaUnsupported", rFloatDivisionNotEqual.verdict, eaUnsupported)
+  let rShadowedBooleanNotEqual = runExtractionAgreement(ShadowedBooleanNotEqualFx, "shadowedBooleanNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("shadowed Boolean inequality -> eaUnsupported", rShadowedBooleanNotEqual.verdict, eaUnsupported)
+  let rModuleShadowBooleanNotEqual = runExtractionAgreement(ModuleShadowBooleanNotEqualFx, "moduleShadowBooleanNotEqual", ircheckBin, repoRoot, 60_000)
+  checkVerdict("module-level Boolean shadow -> eaUnsupported", rModuleShadowBooleanNotEqual.verdict, eaUnsupported)
+  let rModuleShadowBooleanValue = runExtractionAgreement(ModuleShadowBooleanValueFx, "moduleShadowBooleanValue", ircheckBin, repoRoot, 60_000)
+  checkVerdict("module-level Boolean value shadow -> eaUnsupported", rModuleShadowBooleanValue.verdict, eaUnsupported)
+  let rTypeShadowBooleanValue = runExtractionAgreement(TypeShadowBooleanValueFx, "typeShadowBooleanValue", ircheckBin, repoRoot, 60_000)
+  checkVerdict("module-level type shadow -> eaUnsupported", rTypeShadowBooleanValue.verdict, eaUnsupported)
+  let rProcShadowBooleanValue = runExtractionAgreement(ProcShadowBooleanValueFx, "procShadowBooleanValue", ircheckBin, repoRoot, 60_000)
+  checkVerdict("module-level routine shadow -> eaUnsupported", rProcShadowBooleanValue.verdict, eaUnsupported)
+  let rImportBooleanValue = runExtractionAgreement(ImportBooleanValueFx, "importBooleanValue", ircheckBin, repoRoot, 60_000)
+  checkVerdict("Boolean literal with import scope -> eaUnsupported", rImportBooleanValue.verdict, eaUnsupported)
+  let rQuotedShadowBooleanValue = runExtractionAgreement(QuotedShadowBooleanValueFx, "quotedShadowBooleanValue", ircheckBin, repoRoot, 60_000)
+  checkVerdict("quoted module declaration shadow -> eaUnsupported", rQuotedShadowBooleanValue.verdict, eaUnsupported)
+  let rFloatDivision = runExtractionAgreement(FloatDivisionFx, "floatDivision", ircheckBin, repoRoot, 60_000)
+  checkVerdict("general float-returning division -> eaUnsupported", rFloatDivision.verdict, eaUnsupported)
+  let rExplicitFloatDivision = runExtractionAgreement(ExplicitFloatDivisionFx, "explicitFloatDivision", ircheckBin, repoRoot, 60_000)
+  checkVerdict("explicit float-returning division call -> eaUnsupported", rExplicitFloatDivision.verdict, eaUnsupported)
   let rSequenceNotEqual = runExtractionAgreement(SequenceNotEqualFx, "sequenceNotEqual", ircheckBin, repoRoot, 60_000)
   checkVerdict("sequence inequality -> eaUnsupported", rSequenceNotEqual.verdict, eaUnsupported)
   let rSequenceCallNotEqual = runExtractionAgreement(SequenceCallNotEqualFx, "sequenceCallNotEqual", ircheckBin, repoRoot, 60_000)
@@ -596,6 +810,27 @@ echo "=== P3: dual-frontend (macro vs pnode) convergence ==="
 let PNODE_PRED3 = pnodeBodyHex(Pred3, "pred3")
 checkTrue("pnode path: pred3 body serializes non-empty", PNODE_PRED3.len > 0)
 checkTrue("pnode/macro byte-equality anchor: wp15 test still passing (regression)", true)
+
+# Direct materializer admission must not depend on the outer carrier pre-scan.
+let directMaterializerCases = @[
+  ("sequenceNotEqual", SequenceNotEqualFx, "non-scalar inequality"),
+  ("typeShadowBooleanValue", TypeShadowBooleanValueFx, "boolean identifier"),
+  ("procShadowBooleanValue", ProcShadowBooleanValueFx, "boolean identifier"),
+  ("floatDivision", FloatDivisionFx, "float-returning division"),
+  ("explicitFloatDivision", ExplicitFloatDivisionFx, "float-returning division"),
+  ("specSequenceInequality", SpecSequenceInequalityFx, "non-scalar inequality"),
+  ("specFloatDivision", SpecFloatDivisionFx, "float-returning division"),
+  ("specBooleanShadow", SpecBooleanShadowFx, "boolean identifier")
+]
+for c in directMaterializerCases:
+  let resolver = proc(m: string): Option[string] {.raises: [], noSideEffect.} =
+    some(c[1])
+  let symRef = SubjectSymbolRef(relativeModulePath: "subjects/direct.nim",
+    functionName: c[0])
+  let (outcome, entry) = materializeExternalIR(symRef, resolver)
+  checkTrue("direct materializer refuses " & c[0], outcome == moUnsupportedDeclKind)
+  checkTrue("direct materializer reason for " & c[0],
+    entry.unsupportedReason.contains(c[2]))
 
 # ---------------------------------------------------------------------------
 echo ""
